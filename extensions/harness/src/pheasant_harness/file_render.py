@@ -111,8 +111,10 @@ def _scene(content: str):
         colour = _colour(shape.get("fill", "#14243C"))
         if kind == "line":
             draw.line(box, fill=colour, width=4)
-        elif kind in {"rectangle", "ellipse"} and box[0] < box[2] and box[1] < box[3]:
-            (draw.rectangle if kind == "rectangle" else draw.ellipse)(box, fill=colour)
+        elif kind in {"rectangle", "ellipse"}:
+            (draw.rectangle if kind == "rectangle" else draw.ellipse)(
+                _shape_bounds(box), fill=colour
+            )
         elif kind == "text" and isinstance(shape.get("text"), str):
             size = shape.get("size", 26)
             if type(size) is not int or not 12 <= size <= 84:
@@ -121,6 +123,16 @@ def _scene(content: str):
         else:
             raise HarnessError(f"Unsupported or incomplete image shape {kind!r}.")
     return image
+
+
+def _shape_bounds(box: list[int]) -> tuple[int, int, int, int]:
+    left, top, right, bottom = box
+    if right <= left or bottom <= top:
+        # Some models describe a positioned shape as x, y, width, height.
+        right, bottom = min(1200, left + right), min(800, top + bottom)
+    if right <= left or bottom <= top:
+        raise HarnessError("A rectangle or ellipse needs a positive width and height.")
+    return left, top, right, bottom
 
 
 def _image_bytes(image, suffix: str) -> bytes:

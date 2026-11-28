@@ -132,6 +132,7 @@ def test_document_image_and_code_bundle_delivers_real_files(region):  # noqa: F8
                 "background": "#EEF6FA",
                 "shapes": [
                     {"kind": "rectangle", "box": [15, 15, 410, 160], "fill": "#152640"},
+                    {"kind": "ellipse", "box": [720, 230, 120, 80], "fill": "#1A807C"},
                     {"kind": "text", "box": [34, 35, 0, 0], "fill": "#FFFFFF", "text": "Workshop"},
                 ],
             }

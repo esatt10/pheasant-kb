@@ -1299,6 +1299,8 @@ class ModelPlanner:
             'Use {"background":"#F4F6FA","shapes":[{"kind":"rectangle","box":[20,20,420,120],'
             '"fill":"#375A75"},{"kind":"text","box":[40,43,0,0],"fill":"#FFFFFF",'
             '"size":30,"text":"Title"}]}. Supported shapes are rectangle, ellipse, line and text. '
+            "For rectangles and ellipses, box means absolute [left, top, right, bottom]. "
+            "Right must exceed left and bottom must exceed top. "
             "Include enough shapes to convey the requested illustration."
         )
         try:
