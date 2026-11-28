@@ -134,7 +134,9 @@ class Verifier:
 
     def _claims_grounded(self, run, criterion, candidate, cancelled):
         """Material sentences cite evidence or say what they are (inference, proposal, unknown)."""
-        text = self._text(candidate)
+        from pheasant_harness.diagrams import split
+
+        text, _ = split(self._text(candidate))
         section = None
         unsupported, checked, supported = [], 0, 0
         lines = text.splitlines()

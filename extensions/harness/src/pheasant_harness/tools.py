@@ -226,6 +226,13 @@ def _resolve(ctx: ToolContext, args: dict) -> dict:
 
 def _discover(ctx: ToolContext, args: dict) -> dict:
     regs = [ctx.harness.registry.get(r) for r in ctx.run["request"].get("inputs", [])]
+    scoped = any(r.resolver == "pheasant" for r in regs)
+    if scoped:
+        regs = [
+            r
+            for r in regs
+            if "read" in r.operations and ctx.harness.registry.authorized(r, ctx.run["actor"])
+        ]
     result = discovery.discover(
         ctx.harness,
         args["query"],
@@ -234,6 +241,7 @@ def _discover(ctx: ToolContext, args: dict) -> dict:
         limit=int(args.get("limit", 8)),
         registrations=regs,
         enabled=ctx.run["request"].get("discovery") != "off",
+        scoped=scoped,
     )
     return {"outcome": result["outcome"], "observation": result}
 

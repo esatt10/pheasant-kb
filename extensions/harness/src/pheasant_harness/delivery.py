@@ -276,11 +276,13 @@ class ArtifactAdapter(Adapter):
     def dispatch(self, operation_id, target, payload, expected):
         from pheasant.services import artifacts as artifact_service
         from pheasant_harness.connections import _who
+        from pheasant_harness.diagrams import split
 
         found = self._find(operation_id)
         if found:
             return {"downstream_id": found, "downstream_revision": digest_bytes(payload)}
         markdown, files, kind = self._content(payload)
+        markdown, diagram = split(markdown)
         heading = next(
             (line.lstrip("# ").strip() for line in markdown.splitlines() if line.strip()), ""
         )
@@ -296,6 +298,8 @@ class ArtifactAdapter(Adapter):
                 principal=_who().get("actor"),
                 conversation_id=operation_id,
                 channel="api",
+                visual=diagram.get("visual"),
+                citations=diagram.get("citations"),
             ),
         )
         faults.hit("after_sink_commit")

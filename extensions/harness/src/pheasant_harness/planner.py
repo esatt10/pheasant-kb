@@ -731,7 +731,60 @@ class RulePlanner:
 
     # -- build content ---------------------------------------------------------
 
+    def _ground_content(self, ledger: Ledger) -> Plan | None:
+        if any(e["method"] == "read" and e["extract"].strip() for e in ledger.evidence):
+            return None
+        request = ledger.request
+        if request.get("discovery") != "off" and not ledger.attempted("discover"):
+            return Plan(
+                [Proposal("discover", {"query": request["question"], "limit": 12}, required=False)]
+            )
+        reads = self._context_reads(ledger, limit=6)
+        if reads:
+            return Plan(reads)
+        terms = [(word, {"max_matches": 8}) for word in request.get("identifiers", [])]
+        if not terms:
+            words = keywords(request["question"], limit=8)
+            if words:
+                terms = [
+                    (
+                        "|".join(map(re.escape, words)),
+                        {"regex": True, "case_insensitive": True, "max_matches": 8},
+                    )
+                ]
+        pending = [
+            Proposal(
+                "grep",
+                {"registration_id": reg.id, "pattern": term, "options": options},
+                required=False,
+            )
+            for reg in self._regs(ledger, "grep")
+            for term, options in terms
+        ]
+        if pending := self._new(ledger, pending):
+            return Plan(pending)
+        return Plan(
+            finish={
+                "status": "partial",
+                "reason": "No readable source passages matched. "
+                "Select relevant sources or add an exact phrase to find.",
+            }
+        )
+
     def _build_content(self, ledger: Ledger) -> Plan:
+        if not ledger.request.get("facts"):
+            if grounding := self._ground_content(ledger):
+                return grounding
+            from pheasant_harness.diagrams import requested
+
+            if requested(ledger.request["question"]):
+                return Plan(
+                    finish={
+                        "status": "partial",
+                        "reason": "A model is needed to build a source-grounded diagram.",
+                    }
+                )
+            return self._draft_cycle(ledger, "brief.md", self.compose_brief)
         terms = [
             (f["pattern"], {"regex": True, "case_insensitive": True, "max_matches": 10})
             for f in ledger.request.get("facts", [])
@@ -812,6 +865,24 @@ class RulePlanner:
             f"{request.get('purpose') or request['question']}",
             "",
         ]
+        if not request.get("facts"):
+            out = [f"# {title}", "", f"**Question.** {request['question']}", "", "## Findings", ""]
+            seen = set()
+            for item in self._lines(ledger):
+                line = _quote(item["text"])
+                if (
+                    not line
+                    or line.startswith(("#", "```", "|"))
+                    or line in seen
+                    or untrusted_instructions(line)
+                ):
+                    continue
+                seen.add(line)
+                out.append(f"> {line[:320]} [{item['id']}]")
+                out.append("")
+                if len(seen) == 6:
+                    break
+            return "\n".join(out).rstrip() + "\n"
         out += ["## Key figures", ""]
         if strict:
             # Repair after a clipped render: units get a column of their own, and every
@@ -1085,15 +1156,38 @@ class ModelPlanner:
         base = self.fallback._resolution(ledger)
         if base is not None:
             return base
+        if ledger.request["workload"] == "build_content" and not ledger.request.get("facts"):
+            if grounding := self.fallback._ground_content(ledger):
+                return grounding
+            drafts = ledger.documents()
+            if drafts:
+                latest = drafts[-1]["digest"]
+                if self.fallback._candidate_state(ledger, latest, "primary") in (
+                    "unchecked",
+                    "checked",
+                ):
+                    return Plan(ready={"primary": latest}, planner=self.name)
+            from pheasant_harness.diagrams import requested
+
+            if requested(ledger.request["question"]):
+                return self._diagram(ledger, drafts)
+            if len(drafts) > int(ledger.request.get("max_repairs", 2)):
+                return self.fallback._build_content(ledger)
         context, compacted = ledger.context()
         tools = {
             name: list(spec["args"])
             for name, spec in TOOLS.items()
             if name not in ("verify", "deliver")
+            and not (name == "discover" and ledger.request.get("discovery") == "off")
         }
+        feedback = [
+            {"criterion": c["criterion_id"], "outcome": c["outcome"], "observed": c["observed"]}
+            for c in ledger.checks[-4:]
+        ]
         prompt = (
             f"Tools and required arguments: {json.dumps(tools)}\n"
             f"Inputs: {json.dumps(ledger.request.get('inputs'))}\n"
+            f"Verification feedback: {json.dumps(feedback)}\n"
             f"Ledger:\n{context}\n\n"
             'Reply: {"actions":[{"tool":"grep","args":{...},"required":true,"why":"..."}],'
             '"draft":{"name":"answer.md","content":"..."} or null,"ready":true|false}'
@@ -1119,7 +1213,11 @@ class ModelPlanner:
         ]
         proposals = self.fallback._new(ledger, proposals)
         draft = data.get("draft")
-        if isinstance(draft, dict) and draft.get("content"):
+        if (
+            isinstance(draft, dict)
+            and draft.get("content")
+            and not ledger.attempted("draft", content=draft["content"])
+        ):
             proposals.append(
                 Proposal(
                     "draft",
@@ -1140,3 +1238,31 @@ class ModelPlanner:
         plan.spent = spent
         plan.notes.append("model proposed nothing usable; rules chose this step")
         return plan
+
+    def _diagram(self, ledger: Ledger, drafts: list[dict]) -> Plan:
+        from pheasant_harness.diagrams import compose
+
+        if len(drafts) > int(ledger.request.get("max_repairs", 2)):
+            return Plan(
+                finish={
+                    "status": "partial",
+                    "reason": "The sourced diagram did not pass verification.",
+                }
+            )
+        content, reason, spent = compose(ledger, self.llm)
+        if content is None or ledger.attempted("draft", content=content):
+            return Plan(
+                finish={
+                    "status": "partial",
+                    "reason": reason or "The diagram repair produced no new candidate.",
+                },
+                spent=spent,
+            )
+        args = {"name": "architecture.md", "content": content}
+        if drafts:
+            args["parent"] = drafts[-1]["digest"]
+        return Plan(
+            [Proposal("draft", args, why="draw a diagram grounded in the read passages")],
+            spent=spent,
+            planner=self.name,
+        )

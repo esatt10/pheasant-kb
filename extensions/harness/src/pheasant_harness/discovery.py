@@ -51,6 +51,7 @@ def discover(
     limit: int = 10,
     registrations: list | None = None,
     enabled: bool = True,
+    scoped: bool = False,
 ) -> dict:
     if not enabled:
         return {
@@ -65,6 +66,15 @@ def discover(
 
     offset = _offset(cursor)
     filters = dict(filters or {})
+    if scoped and not registrations:
+        return {"outcome": "success", "status": "ok", "candidates": [], "next_cursor": None}
+    source_names = (
+        sorted({r.scope["source"] for r in registrations or [] if r.resolver == "pheasant"})
+        if scoped
+        else None
+    )
+    if source_names and filters.get("source_name") not in (None, *source_names):
+        return {"outcome": "success", "status": "ok", "candidates": [], "next_cursor": None}
     try:
         response = retrieval.search(
             harness.services,
@@ -72,6 +82,7 @@ def discover(
                 query=question,
                 max_results=offset + limit,
                 source_name=filters.get("source_name"),
+                source_names=source_names if not filters.get("source_name") else None,
                 path_prefix=filters.get("path_prefix"),
             ),
         )
@@ -91,6 +102,9 @@ def discover(
         provenance = hit.get("provenance") or {}
         source = provenance.get("source_name") or provenance.get("source_id")
         relative = hit.get("relative_path") or provenance.get("relative_path") or ""
+        mapped = _matching(registrations or [], source, relative, hit)
+        if scoped and not mapped:
+            continue
         chunk = (hit.get("chunks") or [{}])[0]
         candidate = {
             "rank": rank,
@@ -103,7 +117,7 @@ def discover(
             "indexed_digest": _indexed_digest(harness.state, source, relative),
             "snippet": (chunk.get("text_preview") or hit.get("summary") or "")[:400],
             "retrieved_by": hit.get("retrieved_by"),
-            "registrations": _matching(registrations or [], source, relative, hit),
+            "registrations": mapped,
         }
         candidates.append(candidate)
     generation = response.get("graph_generation") or (response.get("lineage") or {}).get(
@@ -129,7 +143,9 @@ def _matching(registrations: list, source: str | None, relative: str, hit: dict)
     found = []
     for reg in registrations:
         if reg.resolver == "pheasant" and reg.scope.get("source") == source:
-            found.append({"registration_id": reg.id, "path": relative})
+            prefix = reg.scope.get("prefix", "").rstrip("/")
+            if not prefix or relative == prefix or relative.startswith(f"{prefix}/"):
+                found.append({"registration_id": reg.id, "path": relative})
         elif reg.resolver in ("folder", "git") and absolute:
             root = Path(reg.scope["root"]).resolve()
             try:

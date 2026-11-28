@@ -286,7 +286,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
         } else ids.push(input.id);
       }
       const request: Record<string, unknown> = {
-        workload: mode, question: prompt, inputs: ids, discovery: "off",
+        workload: mode, question: prompt, inputs: ids, discovery: selectedSources.length ? "auto" : "off",
         identifiers: list(identifiers), symbols: list(symbols),
         destination: target(), acceptance: [...checksToCriteria(checks), ...(parseJson(acceptance, []) as Record<string, unknown>[])],
       };

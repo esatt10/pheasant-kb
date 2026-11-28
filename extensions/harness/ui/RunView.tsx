@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { McpAppFrame } from "@pheasant/ui/chat/McpAppFrame";
 import { harnessApi } from "./api";
 import { renderMarkdown } from "./markdown";
 import { CallsTable } from "./Connections";
@@ -56,21 +57,35 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
 }) {
   const content = useQuery({ queryKey: ["harness-artifact", runId, artifact.digest], queryFn: () => harnessApi.artifact(runId, artifact.digest) });
   const body = content.data;
-  const html = useMemo(() => body?.content && artifact.media_type === "text/markdown" ? renderMarkdown(body.content, figures) : null,
-    [body, artifact.media_type, figures]);
+  const document = useMemo(() => {
+    if (!body?.content || artifact.media_type !== "text/markdown") return null;
+    const block = /\n```pheasant-diagram\n([^\n]+)\n```\s*$/.exec(body.content);
+    if (block) {
+      try {
+        const result = JSON.parse(block[1]);
+        if (result?.visual?.type === "diagram" && result.visual.status === "ok" && Array.isArray(result.citations)) {
+          return { html: renderMarkdown(body.content.slice(0, block.index), figures), result };
+        }
+      } catch { /* An older or malformed artifact still has a Markdown preview. */ }
+    }
+    return { html: renderMarkdown(body.content, figures), result: null };
+  }, [body, artifact.media_type, figures]);
   if (content.isLoading) return <p className="muted">Loading artifact…</p>;
   if (content.error) return <p className="error">{(content.error as Error).message}</p>;
   if (!body) return null;
   if (body.content_base64) {
     return <img className="hx-figure" alt={artifact.name} src={`data:${body.media_type};base64,${body.content_base64}`} />;
   }
-  if (html) {
+  if (document) {
     return (
-      <div className="hx-md" dangerouslySetInnerHTML={{ __html: html }}
+      <>
+      {document.result ? <McpAppFrame result={document.result} title="Harness diagram" /> : null}
+      <div className="hx-md" dangerouslySetInnerHTML={{ __html: document.html }}
         onClick={(event) => {
           const cite = (event.target as HTMLElement).closest("[data-ev]");
           if (cite) onCite(cite.getAttribute("data-ev") ?? "");
         }} />
+      </>
     );
   }
   if (artifact.kind === "tree") {
