@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { McpAppFrame } from "@pheasant/ui/chat/McpAppFrame";
 import { harnessApi } from "./api";
 import { renderMarkdown } from "./markdown";
@@ -59,16 +60,28 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
   const body = content.data;
   const document = useMemo(() => {
     if (!body?.content || artifact.media_type !== "text/markdown") return null;
-    const block = /\n```pheasant-diagram\n([^\n]+)\n```\s*$/.exec(body.content);
+    let markdown = body.content;
+    let files: { name: string; content: string }[] = [];
+    const bundle = /\n```pheasant-files\n([^\n]+)\n```\s*$/.exec(markdown);
+    if (bundle) {
+      try {
+        const parsed = JSON.parse(bundle[1]);
+        if (Array.isArray(parsed) && parsed.every((f) => typeof f?.name === "string" && typeof f?.content === "string")) {
+          files = parsed;
+          markdown = markdown.slice(0, bundle.index);
+        }
+      } catch { /* Leave an unreadable draft visible for troubleshooting. */ }
+    }
+    const block = /\n```pheasant-diagram\n([^\n]+)\n```\s*$/.exec(markdown);
     if (block) {
       try {
         const result = JSON.parse(block[1]);
         if (result?.visual?.type === "diagram" && result.visual.status === "ok" && Array.isArray(result.citations)) {
-          return { html: renderMarkdown(body.content.slice(0, block.index), figures), result };
+          return { html: renderMarkdown(markdown.slice(0, block.index), figures), result, files };
         }
       } catch { /* An older or malformed artifact still has a Markdown preview. */ }
     }
-    return { html: renderMarkdown(body.content, figures), result: null };
+    return { html: renderMarkdown(markdown, figures), result: null, files };
   }, [body, artifact.media_type, figures]);
   if (content.isLoading) return <p className="muted">Loading artifact…</p>;
   if (content.error) return <p className="error">{(content.error as Error).message}</p>;
@@ -85,6 +98,12 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
           const cite = (event.target as HTMLElement).closest("[data-ev]");
           if (cite) onCite(cite.getAttribute("data-ev") ?? "");
         }} />
+      {document.files.map((file, index) => (
+        <details key={index}>
+          <summary className="mono">{file.name}</summary>
+          <pre className="code-view hx-pre">{file.content}</pre>
+        </details>
+      ))}
       </>
     );
   }
@@ -444,9 +463,11 @@ export function RunView({ runId }: { runId: string }) {
             <p className="hx-receipt-link">Pull request: <a href={String(result.receipt.pull_request)} target="_blank" rel="noreferrer">{String(result.receipt.pull_request)}</a></p>
           ) : null}
           {result?.receipt?.files_changed ? <p className="muted">{String(result.receipt.files_changed)} file(s) in one commit</p> : null}
-          {run.effects.some((e) => e.adapter === "artifact" && e.state === "committed") ? (
-            <p className="hx-receipt-link">Kept as artifact <span className="mono">{String(result?.receipt?.downstream_id ?? "")}</span> in the Artifacts tab.</p>
-          ) : null}
+          {run.effects.filter((e) => e.adapter === "artifact" && e.state === "committed" && e.downstream_id).map((e) => (
+            <p key={e.operation_id} className="hx-receipt-link">
+              <Link to={`/artifacts?artifact=${encodeURIComponent(e.downstream_id ?? "")}`}>Open saved artifact</Link>
+            </p>
+          ))}
           {handoff ? <p className="hx-handoff"><Pill value={`${handoff.verified_criteria.length} verified`} />{" "}
             {handoff.unverified_criteria.length ? <Pill value={`${handoff.unverified_criteria.length} unverified`} /> : null}{" "}
             {handoff.coverage_gaps.length ? <span className="muted">gap: {handoff.coverage_gaps.join(", ")}</span> : null}</p> : null}

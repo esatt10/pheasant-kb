@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pheasant_harness.broker import TOOLS, untrusted_instructions
+from pheasant_harness.generated_files import pack, python_requested
 from pheasant_harness.ledger import Ledger
 
 PLANNER_VERSION = "harness-rules-1"
@@ -74,7 +75,15 @@ def default_criteria(request: dict) -> list[dict]:
     """The workload's definition of done, plus whatever the caller asked for."""
     workload = request["workload"]
     out: list[dict] = []
-    if workload in ("answer", "summarize", "build_content"):
+    sandboxed = python_requested(request)
+    if sandboxed:
+        out.extend(
+            [
+                {"id": "python-sandbox", "type": "python_sandbox", "target": "primary"},
+                {"id": "citations-resolve", "type": "citations_resolve", "target": "primary"},
+            ]
+        )
+    elif workload in ("answer", "summarize", "build_content"):
         out += [
             {"id": "citations-resolve", "type": "citations_resolve", "target": "primary"},
             {"id": "claims-grounded", "type": "claims_grounded", "target": "primary"},
@@ -109,6 +118,8 @@ def default_criteria(request: dict) -> list[dict]:
     seen = {c["id"] for c in out}
     for criterion in request.get("acceptance") or []:
         item = dict(criterion)
+        if item["type"] == "python_sandbox" or (sandboxed and item["id"] == "python-sandbox"):
+            continue
         item.setdefault(
             "target",
             "tree"
@@ -1156,6 +1167,8 @@ class ModelPlanner:
         base = self.fallback._resolution(ledger)
         if base is not None:
             return base
+        if python_requested(ledger.request):
+            return self._python(ledger)
         if ledger.request["workload"] == "build_content" and not ledger.request.get("facts"):
             if grounding := self.fallback._ground_content(ledger):
                 return grounding
@@ -1184,11 +1197,23 @@ class ModelPlanner:
             {"criterion": c["criterion_id"], "outcome": c["outcome"], "observed": c["observed"]}
             for c in ledger.checks[-4:]
         ]
+        file_guidance = ""
+        if ledger.request["workload"] == "build_content" and (
+            ledger.request.get("destination", {}).get("adapter") in ("artifact", "record")
+        ):
+            file_guidance = (
+                'When the task requests standalone files, include "files" in the draft: '
+                '[{"name":"relative/path.csv","content":"actual file bytes as UTF-8 text"}]. '
+                "Supported formats are Markdown, plain text, JSON, CSV, and TSV. "
+                "Use actual file contents rather than only examples in the report.\n"
+            )
         prompt = (
+            f"Task: {ledger.request['question']}\n"
             f"Tools and required arguments: {json.dumps(tools)}\n"
             f"Inputs: {json.dumps(ledger.request.get('inputs'))}\n"
             f"Verification feedback: {json.dumps(feedback)}\n"
             f"Ledger:\n{context}\n\n"
+            f"{file_guidance}"
             'Reply: {"actions":[{"tool":"grep","args":{...},"required":true,"why":"..."}],'
             '"draft":{"name":"answer.md","content":"..."} or null,"ready":true|false}'
         )
@@ -1213,17 +1238,16 @@ class ModelPlanner:
         ]
         proposals = self.fallback._new(ledger, proposals)
         draft = data.get("draft")
-        if (
-            isinstance(draft, dict)
-            and draft.get("content")
-            and not ledger.attempted("draft", content=draft["content"])
-        ):
+        content = str(draft.get("content") or "") if isinstance(draft, dict) else ""
+        if content and file_guidance and "files" in draft:
+            content = pack(content, draft["files"])
+        if content and not ledger.attempted("draft", content=content):
             proposals.append(
                 Proposal(
                     "draft",
                     {
                         "name": str(draft.get("name") or "answer.md"),
-                        "content": str(draft["content"]),
+                        "content": content,
                     },
                     why="model draft",
                 )
@@ -1238,6 +1262,61 @@ class ModelPlanner:
         plan.spent = spent
         plan.notes.append("model proposed nothing usable; rules chose this step")
         return plan
+
+    def _python(self, ledger: Ledger) -> Plan:
+        if ledger.request.get("inputs"):
+            grounding = self.fallback._ground_content(ledger)
+            if grounding is not None and not grounding.finish:
+                return grounding
+        drafts = ledger.documents("python.md")
+        if drafts:
+            latest = drafts[-1]["digest"]
+            state = self.fallback._candidate_state(ledger, latest, "primary")
+            if state in ("unchecked", "checked"):
+                return Plan(ready={"primary": latest}, planner=self.name)
+        reason = "Generated Python did not pass its sandbox tests within the repair limit."
+        if len(drafts) > int(ledger.request.get("max_repairs", 2)):
+            return Plan(finish={"status": "partial", "reason": reason}, planner=self.name)
+        context, compacted = ledger.context()
+        feedback = [c["observed"] for c in ledger.checks[-3:]]
+        prompt = (
+            f"Task: {ledger.request['question']}\n"
+            f"Source context:\n{context}\n"
+            f"Verification feedback: {json.dumps(feedback)}\n"
+            'Return {"content":"short Markdown usage guide","files":[{"name":"tool.py",'
+            '"content":"complete source as text"},'
+            '{"name":"test_tool.py","content":"complete tests"}]}. '
+            "Write working Python and at least one root test_*.py unittest suite that exercises "
+            "the requested behavior and edge cases. Use the standard library and include "
+            "all required files for this offline sandbox. Include requested Markdown, text, JSON, "
+            "CSV or TSV as separate files. Cite any source facts in the report."
+        )
+        try:
+            reply = self.llm.complete(self.SYSTEM, prompt, json_mode=True, max_output_tokens=4500)
+            data = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
+            content = pack(data["content"], data["files"])
+        except Exception as exc:  # noqa: BLE001 - an unusable generation cannot become tested code
+            return Plan(
+                finish={
+                    "status": "partial",
+                    "reason": f"Could not generate Python files ({type(exc).__name__}).",
+                },
+                planner=self.name,
+            )
+        spent = {"model_calls": 1, "model_tokens": (len(prompt) + len(reply)) // 4}
+        if ledger.attempted("draft", content=content):
+            return Plan(
+                finish={"status": "partial", "reason": reason}, spent=spent, planner=self.name
+            )
+        args = {"name": "python.md", "content": content}
+        if drafts:
+            args["parent"] = drafts[-1]["digest"]
+        return Plan(
+            [Proposal("draft", args, why="generate Python files and their test suite")],
+            compacted=compacted,
+            spent=spent,
+            planner=self.name,
+        )
 
     def _diagram(self, ledger: Ledger, drafts: list[dict]) -> Plan:
         from pheasant_harness.diagrams import compose

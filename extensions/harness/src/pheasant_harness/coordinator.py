@@ -133,6 +133,14 @@ class Coordinator:
                 )
             return {**self.status(existing["id"]), "reused": True}
         view = upgrade_request(workflow_version, data)
+        from pheasant_harness.generated_files import python_requested
+        from pheasant_harness.python_sandbox import endpoint
+
+        if python_requested(view):
+            if not endpoint() or self._planner_name(view) != ModelPlanner.name:
+                raise HarnessError("Python builds need a configured model and Python sandbox.")
+            if (view.get("destination") or {}).get("adapter") not in ("artifact", "record"):
+                raise HarnessError("Save a Python build to Artifacts or keep it in the run.")
         for reg_id in [*view.get("inputs", []), *view.get("fixtures", [])]:
             reg = self.harness.registry.get(reg_id)
             if reg_id in view.get("inputs", []) and not self.harness.registry.authorized(

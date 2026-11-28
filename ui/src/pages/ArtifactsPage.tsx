@@ -1,13 +1,19 @@
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { ArtifactRecords } from "../artifacts/ArtifactRecords";
 
 export function ArtifactsPage() {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const select = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set("artifact", id);
+    else next.delete("artifact");
+    setParams(next);
+  };
   return <div className="page">
     <h1>Artifacts</h1>
     <p className="muted">Published knowledge, composed files, reports, and the evidence behind them.</p>
     <ArtifactRecords />
-    <ArtifactsPanel selectedId={selected} onSelect={setSelected} />
+    <ArtifactsPanel selectedId={params.get("artifact")} onSelect={select} />
   </div>;
 }

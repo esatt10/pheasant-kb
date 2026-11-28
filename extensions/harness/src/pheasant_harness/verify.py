@@ -18,6 +18,7 @@ import urllib.request
 from typing import Any
 
 from pheasant_harness.common import HarnessError, digest_bytes, digest_value, new_id, now
+from pheasant_harness.generated_files import python_requested, unpack
 from pheasant_harness.render import render_print
 from pheasant_harness.tools import EVIDENCE_REF, ToolContext, matches_any
 
@@ -80,6 +81,21 @@ class Verifier:
         found = re.findall(criterion["pattern"], text, re.I)
         return _result("fail" if found else "pass", {"found": found[:10]})
 
+    def _python_sandbox(self, run, criterion, candidate, cancelled):
+        from pheasant_harness import python_sandbox
+
+        if not python_requested(run["request"]):
+            return _result("fail", {"reason": "This candidate is not a Python sandbox run."})
+        try:
+            _, files = unpack(self._text(candidate), python=True)
+        except HarnessError as exc:
+            return _result("fail", {"reason": str(exc)})
+        result = python_sandbox.test(files)
+        return {
+            **_result("pass" if result.pop("success") else "fail", result),
+            "environment": {"where": "Azure Dynamic Sessions", "runtime": "Python"},
+        }
+
     def _citations_resolve(self, run, criterion, candidate, cancelled):
         """Every cited evidence id exists and its extract is still at its locator."""
         text = self._text(candidate)
@@ -118,7 +134,7 @@ class Verifier:
             if row["extract"].strip() and row["extract"].strip()[:200] not in span:
                 problems.append({"evidence": ev_id, "problem": "extract not found at locator"})
         outcome = "fail" if problems else ("inconclusive" if inconclusive else "pass")
-        if not cited:
+        if not cited and not python_requested(run["request"]):
             outcome = "fail"
             problems.append({"problem": "the document cites no evidence"})
         return _result(
@@ -136,7 +152,13 @@ class Verifier:
         """Material sentences cite evidence or say what they are (inference, proposal, unknown)."""
         from pheasant_harness.diagrams import split
 
-        text, _ = split(self._text(candidate))
+        text = self._text(candidate)
+        if run["request"]["workload"] == "build_content":
+            try:
+                text, _ = unpack(text)
+            except HarnessError as exc:
+                return _result("fail", {"reason": str(exc)})
+        text, _ = split(text)
         section = None
         unsupported, checked, supported = [], 0, 0
         lines = text.splitlines()

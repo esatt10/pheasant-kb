@@ -16,7 +16,8 @@ import type { AttachedFile, AttachResult, BrowseResult, Registration, UsableConn
  */
 
 const MODES = [
-  { id: "build_content", label: "Build content", hint: "A document or brief built from the sources, rendered and checked before it is kept." },
+  { id: "build_content", label: "Build content", hint: "A report or standalone files built and checked against your sources." },
+  { id: "build_python", label: "Build and test Python", hint: "Generate Python files and run their tests in an isolated sandbox." },
   { id: "code_change", label: "Change code", hint: "Isolated workspace, your tests, an independent check; one commit when it passes." },
 ] as const;
 
@@ -190,8 +191,16 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
   const client = useQueryClient();
   const usable = useQuery({ queryKey: ["harness-usable"], queryFn: harnessApi.usable });
   const kbSources = useQuery({ queryKey: ["harness-kb-sources"], queryFn: harnessApi.kbSources });
+  const contract = useQuery({ queryKey: ["harness-contract"], queryFn: harnessApi.contract });
   const connections = usable.data?.connections ?? [];
-  const [mode, setMode] = useState<string>(/^(change|fix|refactor|patch|implement)\b/i.test(initialPrompt) ? "code_change" : "build_content");
+  const [requestedMode, setMode] = useState<string>(/^(change|fix|refactor|patch|implement)\b/i.test(initialPrompt) ? "code_change" : "build_content");
+  const preview = contract.data?.production_preview === true;
+  const codeChangesAvailable = !!contract.data && !preview;
+  const pythonAvailable = contract.data?.python_sandbox === true;
+  const modes = MODES.filter((m) => m.id === "build_content"
+    || (m.id === "code_change" ? codeChangesAvailable : pythonAvailable));
+  const mode = modes.some((m) => m.id === requestedMode) ? requestedMode : "build_content";
+  const buildPython = mode === "build_python";
   const [prompt, setPrompt] = useState(initialPrompt);
   const [checks, setChecks] = useState<Check[]>([{ kind: "mention", text: "" }]);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -286,10 +295,11 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
         } else ids.push(input.id);
       }
       const request: Record<string, unknown> = {
-        workload: mode, question: prompt, inputs: ids, discovery: selectedSources.length ? "auto" : "off",
+        workload: buildPython ? "build_content" : mode, question: prompt, inputs: ids, discovery: selectedSources.length ? "auto" : "off",
         identifiers: list(identifiers), symbols: list(symbols),
         destination: target(), acceptance: [...checksToCriteria(checks), ...(parseJson(acceptance, []) as Record<string, unknown>[])],
       };
+      if (buildPython) request.output = { sandbox: "python" };
       if (mode === "code_change") {
         request.test_command = testCommand.split(/\s+/).filter(Boolean);
         request.proposals = parseJson(proposals, []);
@@ -301,15 +311,18 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
     onSuccess: (status) => { client.invalidateQueries({ queryKey: ["harness-runs"] }); client.invalidateQueries({ queryKey: ["harness-registrations"] }); onStarted(status.run_id); },
     onError: (failure: Error) => setError(failure.message),
   });
-  const canStart = !start.isPending && !!prompt.trim() && hasSource;
+  const canStart = !start.isPending && !!prompt.trim() && (hasSource || buildPython);
 
   return (
     <form className="hx-composer" onSubmit={(e) => { e.preventDefault(); if (canStart) start.mutate(); }}>
       <div className="card hx-composer__task">
         <div className="hx-modes" role="radiogroup" aria-label="What to do">
-          {MODES.map((m) => (
+          {modes.map((m) => (
             <button key={m.id} type="button" role="radio" aria-checked={mode === m.id}
-              className={`hx-workload${mode === m.id ? " hx-workload--active" : ""}`} onClick={() => setMode(m.id)}>{m.label}</button>
+              className={`hx-workload${mode === m.id ? " hx-workload--active" : ""}`} onClick={() => {
+                setMode(m.id);
+                if (m.id === "build_python" && (deliver === "branch" || deliver === "drive")) setDeliver("artifact");
+              }}>{m.label}</button>
           ))}
           <span className="muted hx-hint">{hint}</span>
         </div>
@@ -409,7 +422,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
             ["drive", "Save to a Drive folder", drive ? `Through ${drive.name}.` : "No Drive connection allows writes."],
             ["record", "Result record only", "Kept with the run; nothing is written anywhere else."],
           ] as const).map(([id, label, note]) => {
-            const disabled = (id === "branch" && !writer) || (id === "drive" && !drive);
+            const disabled = (id === "branch" && (!writer || buildPython)) || (id === "drive" && (!drive || buildPython));
             return (
               <label key={id} className={`hx-deliver__option${deliver === id ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}>
                 <input type="radio" name="deliver" checked={deliver === id} disabled={disabled} onChange={() => setDeliver(id)} />
@@ -467,7 +480,9 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
             </div>
           ))}
           <button type="button" className="btn btn--small" onClick={() => setChecks([...checks, { kind: "mention", text: "" }])}>Add a check</button>
-          <p className="muted small">Every result is also checked for citations that resolve to the sources and claims those sources support.</p>
+          <p className="muted small">{buildPython
+            ? "The generated tests must pass in the Python sandbox before the files are saved."
+            : "The result is also checked for citations that resolve to the sources and claims those sources support."}</p>
         </fieldset>
         <fieldset className="hx-fieldset hx-grid2">
           <legend>What it should look for</legend>
@@ -500,7 +515,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
       </details>
 
       {error ? <p className="error" role="alert">{error}</p> : null}
-      {!hasSource && !kbSources.isLoading ? <p className="muted small">Select a KB source, choose another place, or attach a file to start.</p> : null}
+      {!hasSource && !buildPython && !kbSources.isLoading ? <p className="muted small">Select a KB source, choose another place, or attach a file to start.</p> : null}
       <div className="hx-new__actions">
         <button className="btn btn--primary" type="submit" disabled={!canStart}>
           {start.isPending ? "Starting…" : mode === "code_change" ? "Start the change" : "Start building"}

@@ -29,6 +29,15 @@ never part of recovery), `PHEASANT_HARNESS_DELIVERY_ROOT` (the `file`
 adapter's root, default `<exports>/harness`), `PHEASANT_HARNESS_RUNNER=off`
 (no in-process background runner; use `pheasant harness worker`).
 
+**Build and test Python** is available when a model and an Azure Container Apps
+Python Dynamic Sessions pool are configured. Set
+`PHEASANT_HARNESS_PYTHON_SESSION_ENDPOINT` to the pool management endpoint and
+grant the API's managed identity **Azure ContainerApps Session Executor** on
+that pool. Use a pool with egress disabled. The identity defaults to
+`AZURE_CLIENT_ID` or the system-assigned identity. Set
+`PHEASANT_HARNESS_PYTHON_SESSION_CLIENT_ID` to select a different assigned identity.
+The API request uses `output: {"sandbox": "python"}` with `workload: "build_content"`.
+
 ## How a run works
 
 `accepted → running ⇄ verifying → delivering → succeeded`, with `waiting`,
@@ -88,10 +97,12 @@ The Harness page opens on a composer (`ui/Composer.tsx`), modelled on how a
 coding agent's task composer works: say what to build, choose where it works,
 choose where the result goes.
 
-* **Change code** or **Build content.** The harness is an optional build layer,
-  not the way questions are answered: nothing routes a chat or a search here
-  unless someone types `@harness` (below). (`answer` and `summarize` remain in
-  the API and the chat keyword; the composer does not offer them.)
+* **Build content** can produce standalone Markdown, plain text, JSON, CSV,
+  and TSV files. **Build and test Python** adds Python source and a generated
+  `unittest` suite. The run shows the test result under Verification. With
+  **Keep as a Pheasant artifact**, a passing run saves the files under
+  Artifacts and links to them from the run. **Change code** works on an
+  existing repository. Chat routes to the harness through `@harness` (below).
 * **Work in a repository, branch and folder.** Pick a connection, a repository
   (or Drive folder, or OneDrive drive), a branch and a directory by browsing
   them (`GET /harness/connections/{name}/browse`, `harness_browse_connection`;

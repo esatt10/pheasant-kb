@@ -5,6 +5,7 @@ import json
 from pheasant_harness.diagrams import split
 from pheasant_harness.models import RunRequest
 
+from pheasant.services import artifacts
 from tests.harness_support import region, write_tree  # noqa: F401
 
 
@@ -67,3 +68,7 @@ def test_architecture_visual_uses_read_evidence_and_delivers_a_diagram(region): 
     assert visual["visual"]["grounding"]["ratio"] == 1.0
     assert visual["citations"][0]["harness_evidence"] in text
     assert final["budget"]["spent"]["model_calls"] == 1
+    record = artifacts.get(region.services, final["result"]["receipt"]["downstream_id"])
+    files = {f["name"]: f["content"] for f in record["payload"]["files"]}
+    assert "report.md" in files
+    assert json.loads(files["architecture.json"])["title"] == "Extension protocol and GTM"

@@ -10,7 +10,7 @@ from pheasant.security.identity import current_identity
 from pheasant.services.inventory import ARTIFACT_SCOPE, MEMORY_ARTIFACT_TYPE
 from pheasant_harness import connections as connections_mod
 from pheasant_harness import discovery as discovery_mod
-from pheasant_harness import investigate, runner
+from pheasant_harness import investigate, python_sandbox, runner
 from pheasant_harness.broker import TOOLS
 from pheasant_harness.common import (
     POLICY_VERSION,
@@ -735,6 +735,7 @@ def reap(services: Any, knowledge_base: str | None = None) -> dict:
 def contract(services: Any, knowledge_base: str | None = None) -> dict:
     """What this harness supports, derived from the code that implements it."""
     _kb(services, knowledge_base)
+    has_model = _llm(services) is not None
     return {
         "workflow_version": WORKFLOW_VERSION,
         "policy_version": POLICY_VERSION,
@@ -780,5 +781,6 @@ def contract(services: Any, knowledge_base: str | None = None) -> dict:
             "failed",
             "cancelled",
         ],
-        "model_planner": _llm(services) is not None,
+        "model_planner": has_model,
+        "python_sandbox": has_model and python_sandbox.endpoint() is not None,
     }
