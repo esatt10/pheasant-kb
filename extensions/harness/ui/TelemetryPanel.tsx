@@ -52,10 +52,12 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 function Table({ head, rows, empty }: { head: string[]; rows: (string | JSX.Element)[][]; empty: string }) {
   if (!rows.length) return <p className="muted small">{empty}</p>;
   return (
-    <div className="table-scroll">
-      <table className="data-table">
-        <thead><tr>{head.map((name) => <th key={name}>{name}</th>)}</tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>)}</tbody>
+    <div className="table-scroll table-scroll--cards">
+      <table className="data-table data-table--cards" role="table">
+        <thead role="rowgroup"><tr role="row">{head.map((name) => <th key={name} role="columnheader" scope="col">{name || "Actions"}</th>)}</tr></thead>
+        <tbody role="rowgroup">{rows.map((row, index) => <tr key={index} role="row">{row.map((cell, column) => (
+          <td key={column} role="cell" data-label={head[column] || undefined} className={head[column] ? undefined : "actions-cell"}>{cell}</td>
+        ))}</tr>)}</tbody>
       </table>
     </div>
   );

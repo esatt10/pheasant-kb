@@ -6869,6 +6869,21 @@ select.text-input {
 /* Administration (pages/AdminPage.tsx): access, models, usage, knowledge bases. */
 .admin-tabs, .admin-tabs--inline { flex: 0 0 auto; }
 .admin-tabs .tab, .admin-tabs--inline .tab { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 860px) {
+  .admin-page > .page__header { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .admin-page .admin-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+    border-radius: var(--radius);
+  }
+  .admin-page .admin-tabs--inline { flex-wrap: wrap; }
+  .admin-page .admin-tabs .tab, .admin-page .admin-tabs--inline .tab {
+    min-inline-size: 0;
+    min-block-size: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .admin-toolbar__select { width: auto; }
 .admin-pill { margin-left: calc(6px * var(--sp)); }
 .admin-actions { text-align: right; white-space: nowrap; }

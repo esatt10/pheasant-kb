@@ -107,6 +107,18 @@
 .hx-trace__fill { position: absolute; inset-block: 0; background: var(--accent); border-radius: 3px; min-inline-size: 2px; }
 .hx-trace__fill.is-error { background: var(--danger, #b3261e); }
 .hx-metrics { max-block-size: 320px; overflow: auto; background: var(--bg-sunken); padding: calc(10px * var(--sp)); border-radius: var(--radius-sm); }
+@media (max-width: 860px) {
+  .hx-telemetry .data-table--cards td { overflow-wrap: anywhere; }
+  .hx-telemetry .admin-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hx-telemetry .admin-stats .stat { min-inline-size: 0; overflow-wrap: anywhere; }
+  .hx-telemetry .hx-dests { grid-template-columns: minmax(0, 1fr); }
+  .hx-telemetry .hx-row-actions { flex-wrap: wrap; }
+  .hx-telemetry .actions-cell .hx-row-actions .btn, .hx-telemetry .hx-dest__test { min-height: 44px; }
+  .hx-telemetry .hx-trace .admin-toolbar > * { min-inline-size: 0; overflow-wrap: anywhere; }
+  .hx-telemetry .hx-trace__spans li { grid-template-columns: minmax(0, 1fr) auto; }
+  .hx-telemetry .hx-trace__name { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+  .hx-telemetry .hx-trace__bar { overflow: hidden; }
+}
 
 .hx-runlist, .hx-reglist, .hx-evidence, .hx-journal, .hx-files {
   list-style: none;

@@ -50,7 +50,7 @@ export function AdminPage() {
     <div className="page page--wide admin-page">
       <header className="page__header">
         <h1>Administration</h1>
-        <div className="tabs admin-tabs" role="tablist">
+        <div className="tabs admin-tabs" role="tablist" aria-label="Administration sections">
           {offered.map((entry) => (
             <button
               key={entry.id}
