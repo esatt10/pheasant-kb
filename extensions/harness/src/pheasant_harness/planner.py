@@ -76,6 +76,7 @@ def default_criteria(request: dict) -> list[dict]:
     workload = request["workload"]
     out: list[dict] = []
     sandboxed = python_requested(request)
+    formats = (request.get("output") or {}).get("file_formats", [])
     if sandboxed:
         out.extend(
             [
@@ -90,6 +91,8 @@ def default_criteria(request: dict) -> list[dict]:
         ]
     if workload == "answer":
         out.append({"id": "coverage-stated", "type": "coverage_stated", "target": "primary"})
+    if workload == "build_content" and formats:
+        out.append({"id": "file-outputs", "type": "file_outputs", "target": "primary"})
     if workload == "build_content" and request.get("facts"):
         out.append(
             {"id": "render-visual", "type": "render_ok", "target": "primary", "required": False}
@@ -118,7 +121,11 @@ def default_criteria(request: dict) -> list[dict]:
     seen = {c["id"] for c in out}
     for criterion in request.get("acceptance") or []:
         item = dict(criterion)
-        if item["type"] == "python_sandbox" or (sandboxed and item["id"] == "python-sandbox"):
+        if (
+            item["type"] in {"python_sandbox", "file_outputs"}
+            or (sandboxed and item["id"] == "python-sandbox")
+            or (formats and item["id"] == "file-outputs")
+        ):
             continue
         item.setdefault(
             "target",
@@ -1170,8 +1177,10 @@ class ModelPlanner:
         if python_requested(ledger.request):
             return self._python(ledger)
         if ledger.request["workload"] == "build_content" and not ledger.request.get("facts"):
+            formats = set((ledger.request.get("output") or {}).get("file_formats", []))
             if grounding := self.fallback._ground_content(ledger):
-                return grounding
+                if not formats or not grounding.finish:
+                    return grounding
             drafts = ledger.documents()
             if drafts:
                 latest = drafts[-1]["digest"]
@@ -1182,8 +1191,14 @@ class ModelPlanner:
                     return Plan(ready={"primary": latest}, planner=self.name)
             from pheasant_harness.diagrams import requested
 
-            if requested(ledger.request["question"]):
+            if (
+                requested(ledger.request["question"])
+                and not (formats - {".png"})
+                and any(e["method"] == "read" and e["extract"].strip() for e in ledger.evidence)
+            ):
                 return self._diagram(ledger, drafts)
+            if formats:
+                return self._files(ledger, drafts, formats)
             if len(drafts) > int(ledger.request.get("max_repairs", 2)):
                 return self.fallback._build_content(ledger)
         context, compacted = ledger.context()
@@ -1204,7 +1219,7 @@ class ModelPlanner:
             file_guidance = (
                 'When the task requests standalone files, include "files" in the draft: '
                 '[{"name":"relative/path.csv","content":"actual file bytes as UTF-8 text"}]. '
-                "Supported formats are Markdown, plain text, JSON, CSV, and TSV. "
+                "Use any Pheasant text, configuration or source-code format, including HTML. "
                 "Use actual file contents rather than only examples in the report.\n"
             )
         prompt = (
@@ -1262,6 +1277,60 @@ class ModelPlanner:
         plan.spent = spent
         plan.notes.append("model proposed nothing usable; rules chose this step")
         return plan
+
+    def _files(self, ledger: Ledger, drafts: list[dict], formats: set[str]) -> Plan:
+        reason = "The requested files could not be produced and verified within the repair limit."
+        if len(drafts) > int(ledger.request.get("max_repairs", 2)):
+            return Plan(finish={"status": "partial", "reason": reason}, planner=self.name)
+        context, compacted = ledger.context()
+        checks = [c["observed"] for c in ledger.checks[-4:]]
+        prompt = (
+            f"Task: {ledger.request['question']}\n"
+            f"Required file extensions: {', '.join(sorted(formats))}\n"
+            f"Source context:\n{context}\n"
+            f"Verification feedback: {json.dumps(checks)}\n"
+            'Return {"content":"# Title\\n\\nWhat was created and what it is for.",'
+            '"files":[{"name":"required.ext","description":"What this file contains or does.",'
+            '"content":"complete contents as text"}]}. '
+            "For .docx and .pdf, provide the complete document as Markdown in content. "
+            "Use source citations for factual claims from the sources. Use actual complete source "
+            "for code and standalone HTML. Do not use report.md, README.md, or report.html. "
+            "For raster images, content is a JSON string describing a 1200 by 800 canvas. "
+            'Use {"background":"#F4F6FA","shapes":[{"kind":"rectangle","box":[20,20,420,120],'
+            '"fill":"#375A75"},{"kind":"text","box":[40,43,0,0],"fill":"#FFFFFF",'
+            '"size":30,"text":"Title"}]}. Supported shapes are rectangle, ellipse, line and text. '
+            "Include enough shapes to convey the requested illustration."
+        )
+        try:
+            reply = self.llm.complete(self.SYSTEM, prompt, json_mode=True, max_output_tokens=6600)
+            data = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
+            candidate = pack(data["content"], data["files"])
+        except Exception as exc:  # noqa: BLE001 - malformed model output is not a deliverable
+            return Plan(
+                finish={
+                    "status": "partial",
+                    "reason": f"File generation failed ({type(exc).__name__}).",
+                },
+                planner=self.name,
+            )
+        spent = {"model_calls": 1, "model_tokens": (len(prompt) + len(reply)) // 4}
+        if ledger.attempted("draft", content=candidate):
+            return Plan(
+                finish={"status": "partial", "reason": reason}, spent=spent, planner=self.name
+            )
+        args = {"name": "deliverables.md", "content": candidate}
+        if drafts:
+            args["parent"] = drafts[-1]["digest"]
+        return Plan(
+            [
+                Proposal(
+                    "draft", args, why="generate the requested files and explain their contents"
+                )
+            ],
+            compacted=compacted,
+            spent=spent,
+            planner=self.name,
+        )
 
     def _python(self, ledger: Ledger) -> Plan:
         if ledger.request.get("inputs"):

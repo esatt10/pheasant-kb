@@ -315,7 +315,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
   const [copied, setCopied] = useState(false);
   const artifact = useQuery({ queryKey: ["artifact", id], queryFn: () => api.artifact(id), retry: false });
   const current = file ? artifact.data?.files.find((f) => f.name === file) : undefined;
-  const shownMode = current?.previewable ? mode : "code";
+  const shownMode = current?.binary ? "preview" : current?.previewable ? mode : "code";
   const document_ = useQuery({
     queryKey: ["artifact-document", id, file, shownMode, theme],
     queryFn: () => api.artifactDocument(id, { file, mode: shownMode, theme }),
@@ -429,7 +429,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
         ))}
       </div>
       <div className="artifact__actions">
-        {current?.previewable ? (
+        {current?.previewable && !current.binary ? (
           <div className="segmented" role="group" aria-label="Show as">
             <button type="button" className={mode === "preview" ? "active" : ""} onClick={() => setMode("preview")}>
               Preview
@@ -441,9 +441,9 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
         ) : null}
         {current ? (
           <>
-            <button type="button" className="btn btn--small" onClick={copy}>
+            {!current.binary ? <button type="button" className="btn btn--small" onClick={copy}>
               {copied ? "Copied" : "Copy"}
-            </button>
+            </button> : null}
             <button type="button" className="btn btn--small" onClick={() => download.mutate({ file: current.name })}>
               Download
             </button>

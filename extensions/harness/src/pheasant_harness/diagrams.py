@@ -10,7 +10,10 @@ from pheasant.assistant.visuals import build_diagram, validate_spec
 from pheasant_harness.broker import untrusted_instructions
 
 _VISUAL_BLOCK = "\n```pheasant-diagram\n"
-_INTENT = re.compile(r"\b(?:diagrams?|flowcharts?|architecture\s+visuals?)\b", re.I)
+_INTENT = re.compile(
+    r"\b(?:diagrams?|flowcharts?|architecture\s+visuals?|(?:image|visual)\b.*?\barchitectures?)\b",
+    re.I,
+)
 
 
 def requested(question: str) -> bool:

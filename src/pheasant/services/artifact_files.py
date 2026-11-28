@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pheasant.services import artifact_binary
 from pheasant.services import artifact_render as render
 from pheasant.services.errors import InvalidRequest
 
@@ -67,13 +68,13 @@ def index_page(record: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def source_files(record: dict[str, Any]) -> list[tuple[str, str]]:
-    """``(name, text)`` for every file of the artifact's folder, the index page first."""
+def source_files(record: dict[str, Any]) -> list[tuple[str, str | bytes]]:
+    """Files in the artifact's folder, with the index page first."""
 
     payload = record.get("payload") or {}
-    files = [(INDEX_FILE, index_page(record))]
+    files: list[tuple[str, str | bytes]] = [(INDEX_FILE, index_page(record))]
     files += [
-        (render.safe_name(str(f.get("name") or ""), "file.txt"), str(f.get("content") or ""))
+        (render.safe_name(str(f.get("name") or ""), "file.txt"), artifact_binary.file_content(f))
         for f in payload.get("files") or []
     ]
     # Any kept artifact with a drawn diagram gets the page that draws it.

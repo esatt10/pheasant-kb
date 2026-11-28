@@ -1,6 +1,8 @@
 """Generated file delivery and the required Python execution check."""
 
+import io
 import json
+import zipfile
 
 import pytest
 from pheasant_harness import python_sandbox
@@ -98,12 +100,8 @@ def test_build_content_saves_requested_file(region):  # noqa: F811
             assert cite
             return json.dumps(
                 {
-                    "actions": [],
-                    "draft": {
-                        "name": "answer.md",
-                        "content": f"# Routes\nThe host loads declared routes. [{cite.group()}]",
-                        "files": [{"name": "totals.csv", "content": "name,total\nexample,6\n"}],
-                    },
+                    "content": f"# Routes\nThe host loads declared routes. [{cite.group()}]",
+                    "files": [{"name": "totals.csv", "content": "name,total\nexample,6\n"}],
                 }
             )
 
@@ -125,3 +123,103 @@ def test_build_content_saves_requested_file(region):  # noqa: F811
     assert {"name": "totals.csv", "content": "name,total\nexample,6\n"}.items() <= (
         next(f for f in record["payload"]["files"] if f["name"] == "totals.csv").items()
     )
+
+
+def test_document_image_and_code_bundle_delivers_real_files(region):  # noqa: F811
+    class Model:
+        def complete(self, system, prompt, **kwargs):
+            drawing = {
+                "background": "#EEF6FA",
+                "shapes": [
+                    {"kind": "rectangle", "box": [15, 15, 410, 160], "fill": "#152640"},
+                    {"kind": "text", "box": [34, 35, 0, 0], "fill": "#FFFFFF", "text": "Workshop"},
+                ],
+            }
+            return json.dumps(
+                {
+                    "content": "# Workshop kit\n\nA set of files to use in the workshop.",
+                    "files": [
+                        {"name": name, "description": description, "content": content}
+                        for name, description, content in [
+                            ("card.png", "Workshop cover image.", json.dumps(drawing)),
+                            (
+                                "guide.docx",
+                                "Editable instructions.",
+                                "# Workshop\n\nOpen the files.",
+                            ),
+                            (
+                                "guide.pdf",
+                                "Print-ready instructions.",
+                                "# Workshop\n\nOpen the files.",
+                            ),
+                            ("page.html", "Workshop web page.", "<!doctype html><h1>Workshop</h1>"),
+                            ("hello.go", "Go greeting.", "package main\nfunc main() {}\n"),
+                            ("notes.txt", "Plain-text notes.", "Bring a laptop."),
+                        ]
+                    ],
+                }
+            )
+
+    coordinator = region.coordinator(llm=Model())
+    start = coordinator.start(
+        RunRequest(
+            workload="build_content",
+            question="Create card.png, guide.docx, guide.pdf, page.html, hello.go and notes.txt.",
+            destination={"adapter": "artifact"},
+            discovery="off",
+        ),
+        actor="local",
+        client_key="full-format-kit",
+    )
+    final = coordinator.drive(start["run_id"])
+    assert final["state"] == "succeeded", final["result"]
+    record = artifacts.get(region.services, final["result"]["receipt"]["downstream_id"])
+    assert "## Files created" in record["payload"]["answer"]
+    assert "Editable instructions." in record["payload"]["answer"]
+    archive = artifacts.export(region.services, record["id"], format="zip")
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as files:
+        assert files.read("card.png").startswith(b"\x89PNG\r\n\x1a\n")
+        assert files.read("guide.pdf").startswith(b"%PDF-")
+        assert files.read("guide.docx").startswith(b"PK")
+        assert b"<h1>Workshop" in files.read("page.html")
+        assert b"package main" in files.read("hello.go")
+        assert b"Print-ready instructions." in files.read("report.md")
+    assert (
+        "data:image/png;base64,"
+        in artifacts.view(region.services, record["id"], file="card.png", mode="preview").content
+    )
+    check = next(
+        v
+        for v in coordinator.detail(start["run_id"])["verifications"]
+        if v["criterion_id"] == "file-outputs"
+    )
+    assert check["outcome"] == "pass"
+    assert len(check["observed"]["files"]) == 6
+
+
+def test_markdown_is_not_a_pass_for_a_requested_png(region):  # noqa: F811
+    class Model:
+        def complete(self, *args, **kwargs):
+            return json.dumps(
+                {
+                    "content": "# Illustration\n\nAn image was requested.",
+                    "files": [{"name": "notes.txt", "content": "The illustration goes here."}],
+                }
+            )
+
+    coordinator = region.coordinator(llm=Model())
+    start = coordinator.start(
+        RunRequest(
+            workload="build_content",
+            question="Create a PNG image of a tree.",
+            destination={"adapter": "artifact"},
+            discovery="off",
+            max_repairs=0,
+        ),
+        actor="local",
+        client_key="missing-image",
+    )
+    assert coordinator.drive(start["run_id"])["state"] == "partial"
+    detail = coordinator.detail(start["run_id"])
+    assert not detail["effects"]
+    assert any(v["observed"].get("missing") == [".png"] for v in detail["verifications"])

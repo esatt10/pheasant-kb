@@ -16,7 +16,7 @@ import type { AttachedFile, AttachResult, BrowseResult, Registration, UsableConn
  */
 
 const MODES = [
-  { id: "build_content", label: "Build content", hint: "A report or standalone files built and checked against your sources." },
+  { id: "build_content", label: "Build content", hint: "Create reports, images, Word and PDF documents, web pages, or source files." },
   { id: "build_python", label: "Build and test Python", hint: "Generate Python files and run their tests in an isolated sandbox." },
   { id: "code_change", label: "Change code", hint: "Isolated workspace, your tests, an independent check; one commit when it passes." },
 ] as const;
@@ -311,7 +311,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
     onSuccess: (status) => { client.invalidateQueries({ queryKey: ["harness-runs"] }); client.invalidateQueries({ queryKey: ["harness-registrations"] }); onStarted(status.run_id); },
     onError: (failure: Error) => setError(failure.message),
   });
-  const canStart = !start.isPending && !!prompt.trim() && (hasSource || buildPython);
+  const canStart = !start.isPending && !!prompt.trim() && (hasSource || mode !== "code_change");
 
   return (
     <form className="hx-composer" onSubmit={(e) => { e.preventDefault(); if (canStart) start.mutate(); }}>
@@ -515,7 +515,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
       </details>
 
       {error ? <p className="error" role="alert">{error}</p> : null}
-      {!hasSource && !buildPython && !kbSources.isLoading ? <p className="muted small">Select a KB source, choose another place, or attach a file to start.</p> : null}
+      {!hasSource && mode === "code_change" && !kbSources.isLoading ? <p className="muted small">Choose a repository or another place to start.</p> : null}
       <div className="hx-new__actions">
         <button className="btn btn--primary" type="submit" disabled={!canStart}>
           {start.isPending ? "Starting…" : mode === "code_change" ? "Start the change" : "Start building"}

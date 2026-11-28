@@ -61,7 +61,7 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
   const document = useMemo(() => {
     if (!body?.content || artifact.media_type !== "text/markdown") return null;
     let markdown = body.content;
-    let files: { name: string; content: string }[] = [];
+    let files: { name: string; content: string; description?: string }[] = [];
     const bundle = /\n```pheasant-files\n([^\n]+)\n```\s*$/.exec(markdown);
     if (bundle) {
       try {
@@ -100,7 +100,7 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
         }} />
       {document.files.map((file, index) => (
         <details key={index}>
-          <summary className="mono">{file.name}</summary>
+          <summary><span className="mono">{file.name}</span>{file.description ? <span> · {file.description}</span> : null}</summary>
           <pre className="code-view hx-pre">{file.content}</pre>
         </details>
       ))}

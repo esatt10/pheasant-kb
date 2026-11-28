@@ -97,12 +97,15 @@ The Harness page opens on a composer (`ui/Composer.tsx`), modelled on how a
 coding agent's task composer works: say what to build, choose where it works,
 choose where the result goes.
 
-* **Build content** can produce standalone Markdown, plain text, JSON, CSV,
-  and TSV files. **Build and test Python** adds Python source and a generated
-  `unittest` suite. The run shows the test result under Verification. With
-  **Keep as a Pheasant artifact**, a passing run saves the files under
-  Artifacts and links to them from the run. **Change code** works on an
-  existing repository. Chat routes to the harness through `@harness` (below).
+* **Build content** saves standalone Pheasant text and code formats, HTML,
+  Word (`.docx`), PDF, and images. Ask for a format or name it in the task,
+  such as `guide.docx` or `architecture.png`. Images can be diagrams or
+  illustrations. The run checks requested formats and lists each saved file
+  with its description in `report.md`. **Build and test Python** also runs a
+  generated `unittest` suite. Verification shows the file checks and test
+  results. **Keep as a Pheasant artifact** saves the originals and links to
+  them from the run. **Change code** works on an existing repository. Chat
+  routes to the harness through `@harness` (below).
 * **Work in a repository, branch and folder.** Pick a connection, a repository
   (or Drive folder, or OneDrive drive), a branch and a directory by browsing
   them (`GET /harness/connections/{name}/browse`, `harness_browse_connection`;

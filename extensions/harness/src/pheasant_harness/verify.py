@@ -11,14 +11,23 @@ tree by digest, with any held-out fixtures copied in there and only there.
 
 from __future__ import annotations
 
+import ast
+import io
 import json
 import re
 import urllib.error
 import urllib.request
+from pathlib import PurePosixPath
 from typing import Any
 
+from pheasant.services import artifact_binary
 from pheasant_harness.common import HarnessError, digest_bytes, digest_value, new_id, now
-from pheasant_harness.generated_files import python_requested, unpack
+from pheasant_harness.generated_files import (
+    materialize,
+    python_requested,
+    report_with_files,
+    unpack,
+)
 from pheasant_harness.render import render_print
 from pheasant_harness.tools import EVIDENCE_REF, ToolContext, matches_any
 
@@ -87,13 +96,71 @@ class Verifier:
         if not python_requested(run["request"]):
             return _result("fail", {"reason": "This candidate is not a Python sandbox run."})
         try:
-            _, files = unpack(self._text(candidate), python=True)
+            _, generated = unpack(self._text(candidate))
         except HarnessError as exc:
             return _result("fail", {"reason": str(exc)})
+        files = [{k: f[k] for k in ("name", "content")} for f in generated]
         result = python_sandbox.test(files)
         return {
             **_result("pass" if result.pop("success") else "fail", result),
             "environment": {"where": "Azure Dynamic Sessions", "runtime": "Python"},
+        }
+
+    def _file_outputs(self, run, criterion, candidate, cancelled):
+        from pheasant.services.artifacts import MAX_BYTES
+
+        required = set((run["request"].get("output") or {}).get("file_formats", []))
+        try:
+            report, diagram, files = materialize(self._text(candidate))
+            observed = [self._check_file(file) for file in files]
+        except (HarnessError, OSError, ValueError, SyntaxError) as exc:
+            return _result("fail", {"reason": str(exc)[:400]})
+        delivered = {PurePosixPath(file["name"]).suffix.lower() for file in files}
+        missing = sorted(required - delivered)
+        report = report_with_files(report, files)
+        payload = {
+            "answer": report,
+            "files": [{"name": "report.md", "content": report}, *files],
+            **diagram,
+        }
+        if len(json.dumps(payload).encode("utf-8")) > MAX_BYTES:
+            return _result("fail", {"reason": "The files exceed the saved artifact size limit."})
+        return _result("fail" if missing else "pass", {"files": observed, "missing": missing})
+
+    @staticmethod
+    def _check_file(file: dict) -> dict:
+        name = file["name"]
+        kind = artifact_binary.media_type(name)
+        content = artifact_binary.file_content(file)
+        if not content:
+            raise HarnessError(f"{name} is empty.")
+        if kind in artifact_binary.IMAGE_TYPES:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(content)) as image:
+                image.verify()
+        elif name.lower().endswith(".docx"):
+            from docx import Document
+
+            if not any(p.text.strip() for p in Document(io.BytesIO(content)).paragraphs):
+                raise HarnessError(f"{name} has no readable document text.")
+        elif name.lower().endswith(".pdf"):
+            from pypdfium2 import PdfDocument
+
+            pdf = PdfDocument(content)
+            try:
+                if not len(pdf):
+                    raise HarnessError(f"{name} has no PDF pages.")
+            finally:
+                pdf.close()
+        elif name.lower().endswith(".py"):
+            ast.parse(content, filename=name)
+        data = content.encode("utf-8") if isinstance(content, str) else content
+        return {
+            "name": name,
+            "description": file.get("description"),
+            "bytes": len(data),
+            "sha256": digest_bytes(data),
         }
 
     def _citations_resolve(self, run, criterion, candidate, cancelled):
@@ -134,7 +201,7 @@ class Verifier:
             if row["extract"].strip() and row["extract"].strip()[:200] not in span:
                 problems.append({"evidence": ev_id, "problem": "extract not found at locator"})
         outcome = "fail" if problems else ("inconclusive" if inconclusive else "pass")
-        if not cited and not python_requested(run["request"]):
+        if not cited and not python_requested(run["request"]) and not self._source_free_build(run):
             outcome = "fail"
             problems.append({"problem": "the document cites no evidence"})
         return _result(
@@ -159,6 +226,8 @@ class Verifier:
             except HarnessError as exc:
                 return _result("fail", {"reason": str(exc)})
         text, _ = split(text)
+        if self._source_free_build(run):
+            return _result("pass", {"basis": "The user supplied the task specification."})
         section = None
         unsupported, checked, supported = [], 0, 0
         lines = text.splitlines()
@@ -195,6 +264,15 @@ class Verifier:
                 "ratio": ratio,
                 "unsupported": unsupported[:12],
             },
+        )
+
+    def _source_free_build(self, run: dict) -> bool:
+        if not (run["request"].get("output") or {}).get("file_formats"):
+            return False
+        return not self.harness.state.rows(
+            "SELECT id FROM harness_evidence WHERE run_id=? AND method='read' "
+            "AND length(trim(extract))>0 LIMIT 1",
+            (run["id"],),
         )
 
     def _coverage_stated(self, run, criterion, candidate, cancelled):

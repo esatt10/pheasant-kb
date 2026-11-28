@@ -147,7 +147,14 @@ def summary_of(record: dict[str, Any]) -> dict[str, Any]:
             {
                 "name": f.get("name"),
                 "language": f.get("language"),
-                "previewable": render.previewable(str(f.get("name") or ""), f.get("language")),
+                "previewable": "content_base64" in f
+                or render.previewable(str(f.get("name") or ""), f.get("language")),
+                **(
+                    {"binary": True, "media_type": f["media_type"], "bytes": f["bytes"]}
+                    if "content_base64" in f
+                    else {}
+                ),
+                **({"description": f["description"]} if f.get("description") else {}),
             }
             for f in payload.get("files") or []
         ],

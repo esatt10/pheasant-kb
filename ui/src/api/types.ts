@@ -672,7 +672,7 @@ export interface ArtifactSummary {
   /** The source it lives in as knowledge (`artifacts`), and its folder there. */
   source: string | null;
   folder: string | null;
-  files: { name: string; language: string | null; previewable: boolean }[];
+  files: { name: string; language: string | null; previewable: boolean; binary?: boolean; description?: string; media_type?: string; bytes?: number }[];
   has_visual: boolean;
   conversation_id?: string | null;
   /** ui, api or mcp: where it was kept from. */
@@ -686,7 +686,8 @@ export interface ArtifactSummary {
 export interface ArtifactFile {
   name: string;
   language: string | null;
-  content: string;
+  content?: string;
+  content_base64?: string;
 }
 
 /** `GET /artifacts/{id}`: the listing entry plus its contents. */

@@ -132,10 +132,15 @@ class Coordinator:
                     f"{existing['id']})"
                 )
             return {**self.status(existing["id"]), "reused": True}
-        view = upgrade_request(workflow_version, data)
-        from pheasant_harness.generated_files import python_requested
+        from pheasant_harness.generated_files import python_requested, requested_formats
         from pheasant_harness.python_sandbox import endpoint
 
+        if data.get("workload") == "build_content" and not data.get("facts"):
+            data["output"] = {
+                **(data.get("output") or {}),
+                "file_formats": sorted(requested_formats(data["question"])),
+            }
+        view = upgrade_request(workflow_version, data)
         if python_requested(view):
             if not endpoint() or self._planner_name(view) != ModelPlanner.name:
                 raise HarnessError("Python builds need a configured model and Python sandbox.")

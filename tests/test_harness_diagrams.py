@@ -52,7 +52,7 @@ def test_architecture_visual_uses_read_evidence_and_delivers_a_diagram(region): 
     started = coordinator.start(
         RunRequest(
             workload="build_content",
-            question="Build an architecture visual of the extension protocol and the GTM example.",
+            question="Create an image that describes the extension architectures and GTM example.",
             discovery="off",
             inputs=[region.register(source)],
             destination={"adapter": "artifact"},
@@ -69,6 +69,11 @@ def test_architecture_visual_uses_read_evidence_and_delivers_a_diagram(region): 
     assert visual["citations"][0]["harness_evidence"] in text
     assert final["budget"]["spent"]["model_calls"] == 1
     record = artifacts.get(region.services, final["result"]["receipt"]["downstream_id"])
-    files = {f["name"]: f["content"] for f in record["payload"]["files"]}
+    files = {f["name"]: f for f in record["payload"]["files"]}
     assert "report.md" in files
-    assert json.loads(files["architecture.json"])["title"] == "Extension protocol and GTM"
+    assert (
+        json.loads(files["architecture.json"]["content"])["title"] == "Extension protocol and GTM"
+    )
+    png = artifacts.export(region.services, record["id"], file="architecture.png")
+    assert png.media_type == "image/png"
+    assert png.content.startswith(b"\x89PNG")

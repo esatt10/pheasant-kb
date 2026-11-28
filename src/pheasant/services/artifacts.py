@@ -51,7 +51,7 @@ from pheasant.assistant.artifact_files import artifact_payload
 from pheasant.config.schema import ARTIFACT_KINDS
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import effective_principal
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, artifact_binary
 from pheasant.services import artifact_render as render
 from pheasant.services.artifact_dispatch import (
     _defer_removal,
@@ -283,10 +283,10 @@ def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
     items = [
         ingestion.SubmissionItem(
             relative_path=f"{folder}/{name}",
-            content=text.encode("utf-8"),
+            content=data.encode("utf-8") if isinstance(data, str) else data,
             idempotency_key=f"artifact:{record['id']}:{name}",
         )
-        for name, text in source_files(record)
+        for name, data in source_files(record)
     ]
     try:
         landed = ingestion.submit(
@@ -517,15 +517,19 @@ def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
                 payload["visual_citations"] = drawn_citations
         title = request.title or _title(question, payload["files"])
     else:
-        files = [
-            {
-                "name": render.safe_name(str(f.get("name") or ""), f"file-{n}.txt"),
-                "language": f.get("language"),
-                "content": str(f.get("content") or ""),
-            }
-            for n, f in enumerate(request.files or [], 1)
-            if isinstance(f, dict)
-        ]
+        files = []
+        for n, file in enumerate(request.files or [], 1):
+            if not isinstance(file, dict):
+                continue
+            name = render.safe_name(str(file.get("name") or ""), f"file-{n}.txt")
+            fields = {"name": name, "language": file.get("language")}
+            if "content_base64" in file:
+                fields.update(artifact_binary.normalize(name, file["content_base64"], MAX_BYTES))
+            else:
+                fields["content"] = str(file.get("content") or "")
+            if file.get("description"):
+                fields["description"] = str(file["description"])[:500]
+            files.append(fields)
         if not (request.markdown or files or drawn):
             raise InvalidRequest("save_artifact needs answer_id, markdown, files or a visual")
         payload = {
@@ -785,8 +789,8 @@ def export(
         if chosen is None:
             raise InvalidRequest(f"artifact {artifact_id} has no file named {file}")
         return Rendered(
-            str(chosen.get("content") or ""),
-            "text/plain; charset=utf-8",
+            artifact_binary.file_content(chosen),
+            chosen.get("media_type") or "text/plain; charset=utf-8",
             render.safe_name(file, "file.txt"),
         )
     if format == "zip":

@@ -277,28 +277,26 @@ class ArtifactAdapter(Adapter):
         from pheasant.services import artifacts as artifact_service
         from pheasant_harness.connections import _who
         from pheasant_harness.diagrams import split
-        from pheasant_harness.generated_files import unpack
+        from pheasant_harness.generated_files import materialize, report_with_files
 
         found = self._find(operation_id)
         if found:
             return {"downstream_id": found, "downstream_revision": digest_bytes(payload)}
         markdown, files, kind = self._content(payload)
         if kind == "report":
-            markdown, generated = unpack(markdown, python=True)
-            files.extend(generated)
-        markdown, diagram = split(markdown)
-        if kind == "report" and markdown.strip():
-            files.insert(0, {"name": "report.md", "content": markdown})
-        if kind == "report" and diagram and not generated:
-            files.append(
-                {
-                    "name": "architecture.json",
-                    "content": json.dumps(
-                        diagram["visual"]["diagram"], ensure_ascii=False, indent=2
-                    )
-                    + "\n",
-                }
-            )
+            markdown, diagram, files = materialize(markdown)
+            markdown = report_with_files(markdown, files)
+            if markdown.strip():
+                files.insert(
+                    0,
+                    {
+                        "name": "report.md",
+                        "content": markdown,
+                        "description": "Overview of the deliverable and its files.",
+                    },
+                )
+        else:
+            markdown, diagram = split(markdown)
         heading = next(
             (line.lstrip("# ").strip() for line in markdown.splitlines() if line.strip()), ""
         )
