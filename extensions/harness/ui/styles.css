@@ -57,6 +57,11 @@
 .hx-pickplace { padding: calc(8px * var(--sp)); border-radius: var(--radius-sm); border: 1px solid transparent; }
 .hx-pickplace:hover { border-color: var(--border); background: var(--bg-sunken); }
 .hx-pickplace__uri { display: block; overflow-wrap: anywhere; margin-top: 2px; }
+.hx-kb-sources { border: 1px solid var(--border); border-radius: var(--radius-md); padding: calc(10px * var(--sp)) calc(12px * var(--sp)); }
+.hx-kb-sources summary { cursor: pointer; overflow-wrap: anywhere; }
+.hx-kb-sources summary .muted { margin-inline-start: calc(8px * var(--sp)); }
+.hx-kb-sources__actions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-block: calc(8px * var(--sp)); }
+.hx-kb-sources .hx-pickplace { min-block-size: 44px; overflow-wrap: anywhere; }
 
 /* The task box: the text, and under it "+" and the microphone. */
 .hx-promptbox { border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); }

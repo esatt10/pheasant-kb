@@ -47,6 +47,10 @@ def register_harness_routes(app: FastAPI, *, services: Any) -> None:
     def contract() -> dict:
         return service.contract(services)
 
+    @app.get("/harness/kb-sources")
+    def kb_sources() -> dict:
+        return service.kb_sources(services)
+
     @app.get("/harness/registrations")
     def registrations() -> dict:
         return service.registrations(services)

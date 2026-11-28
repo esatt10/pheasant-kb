@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 from typing import Any
 
+from pheasant.security.authorization import allowed
 from pheasant.security.identity import current_identity
+from pheasant.services.inventory import ARTIFACT_SCOPE, MEMORY_ARTIFACT_TYPE
 from pheasant_harness import connections as connections_mod
 from pheasant_harness import discovery as discovery_mod
 from pheasant_harness import investigate, runner
@@ -31,6 +33,7 @@ from pheasant_harness.models import (
     StartRequest,
 )
 from pheasant_harness.planner import default_criteria
+from pheasant_harness.registry import indexed_source_uri
 from pheasant_harness.sandbox import isolation_manifest
 from pheasant_harness.verify import GRADER_VERSION
 
@@ -41,8 +44,6 @@ def actor() -> str:
 
 
 def is_operator() -> bool:
-    from pheasant.security.authorization import allowed
-
     return allowed("security.manage") or allowed("settings.manage")
 
 
@@ -93,6 +94,39 @@ def _register(services: Any, request: RegisterRequest) -> dict:
 def registrations(services: Any, knowledge_base: str | None = None) -> dict:
     _kb(services, knowledge_base)
     return {"registrations": harness_for(services).registry.list(actor())}
+
+
+def may_register_indexed_sources(services: Any) -> bool:
+    acl = bool(getattr(getattr(services.config, "security", None), "acl_enforced", False))
+    return not acl or allowed("sources.manage")
+
+
+def _indexed_sources(services: Any) -> dict[str, str | None]:
+    harness = harness_for(services)
+    rows = harness.state.rows(
+        "SELECT DISTINCT s.name FROM sources s JOIN artifacts a ON a.source_id = s.id "
+        f"WHERE {ARTIFACT_SCOPE} ORDER BY s.name",
+        (MEMORY_ARTIFACT_TYPE,),
+    )
+    authorized = {
+        reg["scope"]["source"]: reg["id"]
+        for reg in harness.registry.list(actor())
+        if reg["resolver"] == "pheasant"
+        and reg["authorized"]
+        and not reg["scope"].get("prefix")
+        and {"resolve", "read"}.issubset(reg["operations"])
+    }
+    may_register = may_register_indexed_sources(services)
+    return {
+        row["name"]: authorized.get(row["name"])
+        for row in rows
+        if may_register or row["name"] in authorized
+    }
+
+
+def kb_sources(services: Any) -> dict:
+    _kb(services, None)
+    return {"sources": list(_indexed_sources(services))}
 
 
 def resolve(
@@ -213,8 +247,25 @@ def start_run(
     _kb(services, knowledge_base)
     coordinator = _coordinator(services)
     with _direct("start"):
+        run_request = request.request
+        if request.source_names:
+            selected = list(dict.fromkeys(request.source_names))
+            available = _indexed_sources(services)
+            if any(name not in available for name in selected):
+                raise AccessDenied(
+                    "A selected KB source is unavailable. Refresh the source picker."
+                )
+            registry = coordinator.harness.registry
+            indexed_inputs = [
+                available[name]
+                or registry.register(indexed_source_uri(name), actor(), label=name)["id"]
+                for name in selected
+            ]
+            run_request = run_request.model_copy(
+                update={"inputs": list(dict.fromkeys([*run_request.inputs, *indexed_inputs]))}
+            )
         status = coordinator.start(
-            request.request,
+            run_request,
             actor=actor(),
             client_key=request.client_key,
             tenant=request.request.tenant,

@@ -104,6 +104,7 @@ class RunRequest(BaseModel):
 class StartRequest(BaseModel):
     request: RunRequest
     client_key: str = Field(..., min_length=1, max_length=200)
+    source_names: list[str] = Field(default_factory=list, description="Indexed KB sources to read.")
 
 
 class ResumeRequest(BaseModel):

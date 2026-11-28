@@ -33,7 +33,9 @@ from tests.harness_support import build_region, write_tree
 pytest.importorskip("pheasant_harness")
 
 from pheasant_harness import attachments, service, telemetry  # noqa: E402
+from pheasant_harness.common import AccessDenied  # noqa: E402
 from pheasant_harness.context import harness_for  # noqa: E402
+from pheasant_harness.models import RunRequest, StartRequest  # noqa: E402
 
 from pheasant.api.app import create_app  # noqa: E402
 from pheasant.assistant import keywords  # noqa: E402
@@ -246,6 +248,69 @@ def test_quoted_phrases_are_what_a_chat_run_looks_for_and_it_cites_them(region):
     assert final["state"] == "succeeded", final["result"]
     brief = region.text(final["result"]["candidates"]["primary"])
     assert "on-call manager approves every rollback" in brief
+
+
+def test_composer_starts_from_selected_indexed_sources_without_preparing_places(
+    tmp_path, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    r = build_region(
+        tmp_path,
+        monkeypatch,
+        SOURCES + SOURCES.replace("notes", "policies") + SOURCES.replace("notes", "empty"),
+    )
+    write_tree(r.workspace / "notes", NOTES)
+    write_tree(
+        r.workspace / "policies",
+        {"policy.md": "# Release policy\n\nA release needs blue cedar approval.\n"},
+    )
+    for source in ("notes", "policies"):
+        r.tools.sync_source(r.config.knowledge_base_id, source)
+
+    with TestClient(create_app(r.config)) as client:
+        assert client.get("/harness/kb-sources").json() == {"sources": ["notes", "policies"]}
+        assert client.get("/harness/registrations").json()["registrations"] == []
+        response = client.post(
+            "/harness/runs",
+            json={
+                "client_key": "selected-kb-sources",
+                "source_names": ["policies", "policies"],
+                "request": {"workload": "summarize", "question": "Summarize the release policy"},
+            },
+        )
+        assert response.status_code == 201, response.text
+        run_id = response.json()["run_id"]
+        places = client.get("/harness/registrations").json()["registrations"]
+        assert [place["uri"] for place in places] == ["pheasant://policies"]
+
+    final = r.coordinator().drive(run_id)
+    assert final["state"] == "succeeded", final["result"]
+    assert "blue cedar approval" in r.text(final["result"]["candidates"]["primary"])
+
+
+def test_composer_kb_sources_preserve_reader_grants_when_acl_is_enabled(region, monkeypatch):
+    monkeypatch.setattr(region.config.security, "acl_enforced", True)
+    registry = region.harness.registry
+    request = StartRequest(
+        client_key="reader-source-selection",
+        source_names=["notes"],
+        request=RunRequest(workload="summarize", question="Summarize the notes"),
+    )
+    token = _as("reader", "Reader")
+    try:
+        assert service.kb_sources(region.services) == {"sources": []}
+        with pytest.raises(AccessDenied, match="selected KB source is unavailable"):
+            service.start_run(region.services, request, background=False)
+        assert registry.list("reader") == []
+
+        reg = registry.register("pheasant://notes", "ops")
+        registry.grant(reg["id"], "reader", "ops")
+        assert service.kb_sources(region.services) == {"sources": ["notes"]}
+        started = service.start_run(region.services, request, background=False)
+        assert region.harness.runs.get(started["run_id"])["request"]["inputs"] == [reg["id"]]
+    finally:
+        reset_identity(token)
 
 
 def test_harness_in_the_chat_with_nothing_to_read_starts_nothing(tmp_path, monkeypatch):

@@ -11,6 +11,7 @@ one is an operator's decision, which the service checks itself.
 
 HTTP = {
     ("GET", "/harness/contract"): "knowledge.use",
+    ("GET", "/harness/kb-sources"): "knowledge.use",
     ("GET", "/harness/registrations"): "knowledge.use",
     ("POST", "/harness/registrations"): "sources.manage",
     ("POST", "/harness/registrations/{registration_id}/resolve"): "knowledge.use",

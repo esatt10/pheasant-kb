@@ -28,8 +28,9 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
+from pheasant.services.inventory import ARTIFACT_SCOPE, MEMORY_ARTIFACT_TYPE
 from pheasant_harness.blobs import BlobStore
 from pheasant_harness.common import (
     AccessDenied,
@@ -405,9 +406,9 @@ class PheasantResolver(Resolver):
         state = self.harness.state
         rows = state.rows(
             "SELECT a.id, a.relative_path, a.sha256, a.size_bytes, a.mime_type, a.last_indexed_at "
-            "FROM artifacts a JOIN sources s ON s.id=a.source_id WHERE s.name=? "
-            "ORDER BY a.relative_path",
-            (scope["source"],),
+            "FROM artifacts a JOIN sources s ON s.id=a.source_id "
+            f"WHERE s.name=? AND {ARTIFACT_SCOPE} ORDER BY a.relative_path",
+            (scope["source"], MEMORY_ARTIFACT_TYPE),
         )
         prefix = scope.get("prefix") or ""
         return [r for r in rows if str(r["relative_path"] or "").startswith(prefix)]
@@ -521,6 +522,10 @@ def refuse_credentials(uri: str) -> None:
         raise HarnessError("A registered URI never carries credentials. Use a connection instead.")
 
 
+def indexed_source_uri(source: str, path: str = "") -> str:
+    return f"pheasant://{quote(source, safe='')}" + (f"/{quote(path, safe='/')}" if path else "")
+
+
 def parse_uri(uri: str, resolver: str | None, config: Any) -> tuple[str, dict]:
     parts = urlsplit(uri)
     refuse_credentials(uri)
@@ -531,7 +536,7 @@ def parse_uri(uri: str, resolver: str | None, config: Any) -> tuple[str, dict]:
             "connection://"
         )
     if scheme == "pheasant":
-        source = parts.netloc
+        source = unquote(parts.netloc)
         if not source:
             raise HarnessError("pheasant:// URIs name a source: pheasant://<source>/<prefix>")
         return "pheasant", {"source": source, "prefix": unquote(parts.path.lstrip("/"))}
@@ -595,35 +600,31 @@ class Registry:
             "reg_"
             + hashlib.sha256(f"{self.kb}\0{uri}\0{canonical(merged)}".encode()).hexdigest()[:16]
         )
-        existing = self.state.rows(
-            "SELECT * FROM harness_registrations WHERE kb_id=? AND id=?", (self.kb, reg_id)
+        inserted = self.state.execute_returning(
+            "INSERT INTO harness_registrations(kb_id,id,uri,resolver,scope_json,freshness_json,"
+            "operations_json,classification,label,registered_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (kb_id,id) DO NOTHING RETURNING id",
+            (
+                self.kb,
+                reg_id,
+                uri,
+                chosen,
+                canonical(merged),
+                canonical(freshness_policy or {"max_age_seconds": 0, "snapshot": False}),
+                canonical(list(ops)),
+                classification,
+                label or uri.rsplit("/", 1)[-1] or uri,
+                actor,
+                now(),
+            ),
         )
-        if not existing:
-            self.state.execute(
-                "INSERT INTO harness_registrations(kb_id,id,uri,resolver,scope_json,freshness_json,"
-                "operations_json,classification,label,registered_by,created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    self.kb,
-                    reg_id,
-                    uri,
-                    chosen,
-                    canonical(merged),
-                    canonical(freshness_policy or {"max_age_seconds": 0, "snapshot": False}),
-                    canonical(list(ops)),
-                    classification,
-                    label or uri.rsplit("/", 1)[-1] or uri,
-                    actor,
-                    now(),
-                ),
-            )
         self.grant(reg_id, actor, actor)
         registration = self.get(reg_id)
         return {
             **registration.public(),
             "supported_operations": list(supported),
             "source_classification": classification,
-            "created": not existing,
+            "created": bool(inserted),
         }
 
     def get(self, reg_id: str) -> Registration:

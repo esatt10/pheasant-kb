@@ -8,11 +8,12 @@ const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.strin
 
 export const harnessApi = {
   contract: () => request<Record<string, unknown>>("/harness/contract"),
+  kbSources: () => request<{ sources: string[] }>("/harness/kb-sources"),
   registrations: () => request<{ registrations: Registration[] }>("/harness/registrations"),
   register: (body: { uri: string; label?: string; operations?: string[]; freshness_policy?: Record<string, unknown> }) =>
     request<Registration>("/harness/registrations", json(body)),
   runs: () => request<{ runs: RunSummary[] }>(`/harness/runs${qs({ limit: 60 })}`),
-  start: (body: { request: Record<string, unknown>; client_key: string }) =>
+  start: (body: { request: Record<string, unknown>; client_key: string; source_names: string[] }) =>
     request<RunStatus>("/harness/runs", json(body)),
   detail: (runId: string) => request<RunDetail>(`/harness/runs/${encodeURIComponent(runId)}/detail`),
   events: (runId: string, afterSeq = 0) =>

@@ -189,6 +189,7 @@ function AttachedFiles({ result }: { result: AttachResult }) {
 export function Composer({ registrations, onStarted, initialPrompt = "" }: { registrations: Registration[]; onStarted: (runId: string) => void; initialPrompt?: string }) {
   const client = useQueryClient();
   const usable = useQuery({ queryKey: ["harness-usable"], queryFn: harnessApi.usable });
+  const kbSources = useQuery({ queryKey: ["harness-kb-sources"], queryFn: harnessApi.kbSources });
   const connections = usable.data?.connections ?? [];
   const [mode, setMode] = useState<string>(/^(change|fix|refactor|patch|implement)\b/i.test(initialPrompt) ? "code_change" : "build_content");
   const [prompt, setPrompt] = useState(initialPrompt);
@@ -196,6 +197,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
   const [attachError, setAttachError] = useState<string | null>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [inputs, setInputs] = useState<Input[]>([]);
+  const [kbSelection, setKbSelection] = useState<Set<string> | null>(null);
   const [tab, setTab] = useState<"connection" | "registered" | "attach">("connection");
   const [deliver, setDeliver] = useState<Deliver>("artifact");
   const [title, setTitle] = useState("");
@@ -217,6 +219,15 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
   const hint = useMemo(() => MODES.find((m) => m.id === mode)?.hint, [mode]);
   const readable = registrations.filter((r) => r.authorized && !r.revoked && r.resolver !== "attachment");
   const add = (input: Input) => setInputs((now) => [...now.filter((i) => i.label !== input.label), input]);
+  const sourceNames = kbSources.data?.sources ?? [];
+  const selectedSources = mode === "code_change" ? [] : sourceNames.filter((name) => kbSelection === null || kbSelection.has(name));
+  const hasSource = inputs.length > 0 || selectedSources.length > 0;
+  const toggleSource = (name: string, checked: boolean) => setKbSelection((previous) => {
+    const next = new Set(previous ?? sourceNames);
+    if (checked) next.add(name);
+    else next.delete(name);
+    return next;
+  });
 
   // The task box's "+": the same attachment path as the Attach files tab.
   const quickAttach = useMutation({
@@ -284,15 +295,16 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
         request.proposals = parseJson(proposals, []);
         request.output = { release_note: true, release_note_title: prompt.split("\n")[0].slice(0, 80) };
       }
-      return harnessApi.start({ request, client_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
+      return harnessApi.start({ request, source_names: selectedSources, client_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
     },
     onMutate: () => dictation.cancel(),
     onSuccess: (status) => { client.invalidateQueries({ queryKey: ["harness-runs"] }); client.invalidateQueries({ queryKey: ["harness-registrations"] }); onStarted(status.run_id); },
     onError: (failure: Error) => setError(failure.message),
   });
+  const canStart = !start.isPending && !!prompt.trim() && hasSource;
 
   return (
-    <form className="hx-composer" onSubmit={(e) => { e.preventDefault(); setError(null); start.mutate(); }}>
+    <form className="hx-composer" onSubmit={(e) => { e.preventDefault(); if (canStart) start.mutate(); }}>
       <div className="card hx-composer__task">
         <div className="hx-modes" role="radiogroup" aria-label="What to do">
           {MODES.map((m) => (
@@ -323,11 +335,42 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
               <button type="button" aria-label={`Remove ${input.label}`} onClick={() => setInputs(inputs.filter((i) => i !== input))}>×</button>
             </span>
           ))}
-          {!inputs.length ? <span className="muted">Nothing chosen yet: pick a repository, a place below, or attach files with +.</span> : null}
         </div>
       </div>
 
       <section className="card hx-composer__where">
+        {mode !== "code_change" ? (
+          <details className="hx-kb-sources">
+            <summary>
+              <strong>Pheasant KB sources</strong>
+              <span className="muted">{sourceNames.length > 0 && selectedSources.length === sourceNames.length
+                ? `All ${sourceNames.length} selected` : `${selectedSources.length} selected`}</span>
+            </summary>
+            {kbSources.isLoading ? <p className="muted" role="status">Loading sources…</p> : null}
+            {kbSources.error ? <p className="error" role="alert">
+              Couldn’t load KB sources. <button type="button" className="btn btn--small" onClick={() => kbSources.refetch()}>Retry</button>
+            </p> : null}
+            {kbSources.isSuccess && !sourceNames.length ? <p className="muted">No indexed KB sources are available.</p> : null}
+            {sourceNames.length ? (
+              <>
+                <div className="hx-kb-sources__actions">
+                  <button type="button" className="btn btn--small" disabled={selectedSources.length === sourceNames.length}
+                    onClick={() => setKbSelection(null)}>Select all</button>
+                  <button type="button" className="btn btn--small" disabled={!selectedSources.length}
+                    onClick={() => setKbSelection(new Set())}>Clear all</button>
+                </div>
+                <div className="hx-pickplaces hx-scroll hx-scroll--short" role="group" aria-label="Available KB sources">
+                  {sourceNames.map((name) => (
+                    <label key={name} className="hx-check hx-pickplace">
+                      <input type="checkbox" checked={selectedSources.includes(name)} onChange={(e) => toggleSource(name, e.target.checked)} />
+                      <span>{name}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </details>
+        ) : null}
         <div className="tabs" role="tablist" aria-label="Work in">
           {([["connection", "Repository or folder"], ["registered", "Places"], ["attach", "Attach files"]] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab${tab === id ? " active" : ""}`} onClick={() => setTab(id)}>{label}</button>
@@ -457,8 +500,9 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
       </details>
 
       {error ? <p className="error" role="alert">{error}</p> : null}
+      {!hasSource && !kbSources.isLoading ? <p className="muted small">Select a KB source, choose another place, or attach a file to start.</p> : null}
       <div className="hx-new__actions">
-        <button className="btn btn--primary" type="submit" disabled={start.isPending || !prompt || !inputs.length}>
+        <button className="btn btn--primary" type="submit" disabled={!canStart}>
           {start.isPending ? "Starting…" : mode === "code_change" ? "Start the change" : "Start building"}
         </button>
       </div>

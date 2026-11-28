@@ -30,6 +30,7 @@ from typing import Any
 from urllib.parse import quote
 
 from pheasant_harness.common import HarnessError, digest_value
+from pheasant_harness.registry import indexed_source_uri
 
 #: The first word of the request says what kind of run it is.
 _WORKLOADS = {
@@ -81,13 +82,6 @@ def _title(text: str) -> str:
     return line[:80].rstrip(" .,:;")
 
 
-def _may_register(services: Any) -> bool:
-    from pheasant.security.authorization import allowed
-
-    acl = bool(getattr(getattr(services.config, "security", None), "acl_enforced", False))
-    return not acl or allowed("sources.manage")
-
-
 def _places(services: Any, request: Any) -> list[tuple[str, str, str]]:
     """(uri, label, why) for what the person is looking at, most specific first."""
     from pheasant.services import scope
@@ -97,24 +91,23 @@ def _places(services: Any, request: Any) -> list[tuple[str, str, str]]:
     document = scope.locate(services, request.current_document, directory=False)
     if folder:
         source, path = folder
-        found.append((_uri(source, path), f"{source}/{path}".rstrip("/"), "the open folder"))
+        found.append(
+            (indexed_source_uri(source, path), f"{source}/{path}".rstrip("/"), "the open folder")
+        )
     elif document:
         source, path = document
-        found.append((_uri(source, path), f"{source}/{path}", "the open document"))
+        found.append((indexed_source_uri(source, path), f"{source}/{path}", "the open document"))
     else:
         names = list(request.source_names) or ([request.source_name] if request.source_name else [])
         for name in names[:MAX_INPUTS]:
             if services.state.get_source(name):
-                found.append((_uri(name, ""), name, "this chat's source scope"))
+                found.append((indexed_source_uri(name), name, "this chat's source scope"))
     return found
-
-
-def _uri(source: str, path: str) -> str:
-    return f"pheasant://{quote(source, safe='')}" + (f"/{quote(path, safe='/')}" if path else "")
 
 
 def _inputs(services: Any, request: Any, who: str) -> tuple[list[dict], str]:
     from pheasant_harness.context import harness_for
+    from pheasant_harness.service import may_register_indexed_sources
 
     registry = harness_for(services).registry
     mine = [r for r in registry.list(who) if r["authorized"] and not r["revoked"]]
@@ -124,7 +117,7 @@ def _inputs(services: Any, request: Any, who: str) -> tuple[list[dict], str]:
         for uri, label, _why in places:
             existing = next((r for r in mine if r["uri"] == uri), None)
             if existing is None:
-                if not _may_register(services):
+                if not may_register_indexed_sources(services):
                     raise HarnessError(
                         f"{label} is not registered for you yet. Ask someone who manages "
                         "sources to register it on the Harness page, then ask again."
