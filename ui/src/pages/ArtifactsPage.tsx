@@ -4,6 +4,7 @@ import { ArtifactRecords } from "../artifacts/ArtifactRecords";
 
 export function ArtifactsPage() {
   const [params, setParams] = useSearchParams();
+  const selected = params.get("artifact");
   const select = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set("artifact", id);
@@ -13,7 +14,7 @@ export function ArtifactsPage() {
   return <div className="page">
     <h1>Artifacts</h1>
     <p className="muted">Published knowledge, composed files, reports, and the evidence behind them.</p>
-    <ArtifactRecords />
-    <ArtifactsPanel selectedId={params.get("artifact")} onSelect={select} />
+    {!selected ? <ArtifactRecords /> : null}
+    <ArtifactsPanel selectedId={selected} onSelect={select} />
   </div>;
 }
