@@ -72,8 +72,9 @@ COPY scripts/benchmark_job_publication.py /app/scripts/benchmark_job_publication
 # above and PYTHONPATH still points at the copied source tree.
 RUN pip install --no-cache-dir --no-deps .
 ARG PHEASANT_BUILD_EXTENSIONS=
+# Resolve each selected extension's dependencies against the installed host.
 RUN --mount=type=bind,source=extensions,target=/extensions \
-    PHEASANT_BUILD_EXTENSIONS="${PHEASANT_BUILD_EXTENSIONS}" python -c "import os,re,subprocess,sys; names=[name.strip() for name in os.environ['PHEASANT_BUILD_EXTENSIONS'].split(',') if name.strip()]; assert all(re.fullmatch('[a-z][a-z0-9-]{0,39}',name) for name in names); names and subprocess.check_call([sys.executable,'-m','pip','install','--no-cache-dir','--no-deps',*['/extensions/'+name for name in names]])"
+    PHEASANT_BUILD_EXTENSIONS="${PHEASANT_BUILD_EXTENSIONS}" python -c "import os,re,subprocess,sys; names=[name.strip() for name in os.environ['PHEASANT_BUILD_EXTENSIONS'].split(',') if name.strip()]; assert all(re.fullmatch('[a-z][a-z0-9-]{0,39}',name) for name in names); names and subprocess.check_call([sys.executable,'-m','pip','install','--no-cache-dir',*['/extensions/'+name for name in names]])"
 
 COPY --from=ui /ui/dist /app/ui
 COPY pheasant.example.yaml /app/pheasant.default.yaml

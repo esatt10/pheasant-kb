@@ -380,7 +380,7 @@ saved artifact first.
 
 ## Dependencies
 
-One new third-party dependency, `pillow>=10` (checked at 13.0.0,
+One new third-party dependency, `pillow>=10.1` (checked at 13.0.0,
 https://github.com/python-pillow/Pillow, License-Expression `MIT-CMU`), used
 for image inspection and generated figures. Its wheel bundles native
 libraries, each checked against the wheel's own license file: FreeType (dual
@@ -393,9 +393,8 @@ libXau (MIT/X11). The copyleft texts in that file cover XZ's command-line
 tools and FreeType's alternative license, neither of which is shipped or
 chosen. No restriction on commercial or hosted use was found.
 
-The image installs extensions with `--no-deps`, so add Pillow to an image
-that should inspect media; without it, image inspection and generated figures
-return `partial` and the rest of the harness is unaffected. Markdown
-rendering uses Pheasant's own `markdown-it-py` (MIT). Browser renders use a
+Installing Harness from Python or building an image with Harness selected
+installs Pillow. Markdown rendering uses Pheasant's own `markdown-it-py`
+(MIT). Browser renders use a
 Chromium/Playwright already on the host when present and are recorded as
 `skipped` otherwise; nothing is installed for them.
