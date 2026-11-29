@@ -60,7 +60,12 @@ from pheasant.services.artifact_dispatch import (
     _pacing,
     _wake_projection,
 )
-from pheasant.services.artifact_files import INDEX_FILE, kept_visual, source_files
+from pheasant.services.artifact_files import (
+    INDEX_FILE,
+    kept_visual,
+    normalize_saved_files,
+    source_files,
+)
 from pheasant.services.artifact_inventory import record as _record
 from pheasant.services.artifact_scope import (  # noqa: F401 - the module's public names
     ARTIFACT_MODES,
@@ -517,19 +522,7 @@ def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
                 payload["visual_citations"] = drawn_citations
         title = request.title or _title(question, payload["files"])
     else:
-        files = []
-        for n, file in enumerate(request.files or [], 1):
-            if not isinstance(file, dict):
-                continue
-            name = render.safe_name(str(file.get("name") or ""), f"file-{n}.txt")
-            fields = {"name": name, "language": file.get("language")}
-            if "content_base64" in file:
-                fields.update(artifact_binary.normalize(name, file["content_base64"], MAX_BYTES))
-            else:
-                fields["content"] = str(file.get("content") or "")
-            if file.get("description"):
-                fields["description"] = str(file["description"])[:500]
-            files.append(fields)
+        files = normalize_saved_files(request.files, MAX_BYTES)
         if not (request.markdown or files or drawn):
             raise InvalidRequest("save_artifact needs answer_id, markdown, files or a visual")
         payload = {

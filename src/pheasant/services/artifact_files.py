@@ -19,6 +19,26 @@ INDEX_FILE = "README.md"
 REPORT_FILE = "report.html"
 
 
+def normalize_saved_files(
+    files: list[dict[str, Any]] | None, max_bytes: int
+) -> list[dict[str, Any]]:
+    """Normalize the files supplied with a saved report."""
+    normalized = []
+    for n, file in enumerate(files or [], 1):
+        if not isinstance(file, dict):
+            continue
+        name = render.safe_name(str(file.get("name") or ""), f"file-{n}.txt")
+        fields = {"name": name, "language": file.get("language")}
+        if "content_base64" in file:
+            fields.update(artifact_binary.normalize(name, file["content_base64"], max_bytes))
+        else:
+            fields["content"] = str(file.get("content") or "")
+        if file.get("description"):
+            fields["description"] = str(file["description"])[:500]
+        normalized.append(fields)
+    return normalized
+
+
 def index_page(record: dict[str, Any]) -> str:
     """The artifact's ``README.md``: what it is, its content's gist, and its sources.
 
