@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.services import ServiceContext
+from pheasant.services.artifact_binary import encode
 from pheasant.services.artifact_files import source_files
 from pheasant.services.artifact_scope import ARTIFACTS_SOURCE
 
@@ -36,6 +37,7 @@ def _enqueue(context: ServiceContext, record: dict, operation: str) -> None:
     from pheasant.services import artifact_settings
 
     settings = artifact_settings.current(context)
+    files = source_files(record)
     artifact_outbox.enqueue(
         context.state,
         context.config.knowledge_base_id,
@@ -43,7 +45,10 @@ def _enqueue(context: ServiceContext, record: dict, operation: str) -> None:
         operation,
         {
             "artifact_id": record["id"],
-            "files": list(source_files(record)),
+            "files": [(name, data) for name, data in files if isinstance(data, str)],
+            "binary_files": [
+                (name, encode(data)) for name, data in files if isinstance(data, bytes)
+            ],
             "pacing": _pacing(settings),
             "index": settings.index_on_save,
         },

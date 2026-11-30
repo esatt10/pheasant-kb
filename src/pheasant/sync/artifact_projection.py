@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -98,11 +99,16 @@ def apply(engine: Any) -> tuple[int, bool, list[dict], list[str]]:
                         (kb, payload["artifact_id"]),
                     )
                     if live and not live[0]["archived_at"]:
-                        for name, content in payload["files"]:
+                        files = [(name, text.encode("utf-8")) for name, text in payload["files"]]
+                        files.extend(
+                            (name, base64.b64decode(data, validate=True))
+                            for name, data in payload.get("binary_files", [])
+                        )
+                        for name, content in files:
                             zone.write(
                                 "artifacts",
                                 f"{task['folder']}/{name}",
-                                content.encode("utf-8"),
+                                content,
                                 unique=False,
                             )
                         indexed |= bool(payload.get("index", True))

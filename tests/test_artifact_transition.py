@@ -770,6 +770,32 @@ def test_a_serving_replica_hands_a_new_record_to_the_indexer(context, monkeypatc
     assert len(list((source.path / "org").glob("*.md"))) == 1
 
 
+def test_artifact_projection_preserves_binary_files(context, monkeypatch):
+    from pathlib import Path
+
+    from pheasant.ingestion.pdf_write import wrapped_text_pdf
+    from pheasant.services.artifact_binary import encode
+    from pheasant.services.artifact_scope import ARTIFACTS_SOURCE
+
+    serving = _serving(context, monkeypatch)
+    data = wrapped_text_pdf("The original document bytes.")
+    written = artifacts.save(
+        serving,
+        artifacts.SaveRequest(
+            title="Export sample",
+            files=[
+                {"name": "notes.txt", "content": "Keep the text."},
+                {"name": "document.pdf", "content_base64": encode(data)},
+            ],
+        ),
+    )
+    _project(context)
+    root = context.landing_zone().directory(ARTIFACTS_SOURCE)
+    folder = Path(root) / written["folder"]
+    assert (folder / "notes.txt").read_text(encoding="utf-8") == "Keep the text."
+    assert (folder / "document.pdf").read_bytes() == data
+
+
 def test_a_serving_replica_retires_a_record_through_the_indexer(context, monkeypatch):
     from pheasant.persistence import artifact_outbox
 

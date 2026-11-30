@@ -31,6 +31,8 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import TextLexer, get_lexer_by_name, get_lexer_for_filename
 from pygments.util import ClassNotFound
 
+from pheasant.services import artifact_binary
+
 #: Inline scripts and styles, data: images and fonts, and nothing fetched.
 DOCUMENT_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -309,6 +311,18 @@ def has_visual(payload: dict[str, Any]) -> bool:
     return isinstance(visual, dict) and visual.get("status") == "ok" and bool(visual.get("diagram"))
 
 
+def _binary_body(file: dict[str, Any]) -> str:
+    description = file.get("description")
+    body = f"<p>{_esc(description)}</p>" if description else ""
+    kind = artifact_binary.media_type(file["name"])
+    if kind in artifact_binary.IMAGE_TYPES:
+        return body + (
+            f'<img class="svg-preview" alt="{_esc(description or file["name"])}" '
+            f'src="data:{kind};base64,{_esc(file["content_base64"])}">'
+        )
+    return body + '<p class="meta">Download this file to open the complete document.</p>'
+
+
 def _file_section(file: dict[str, Any], payload: dict[str, Any]) -> str:
     """One file in the whole-artifact page: drawn when it is a picture or a page.
 
@@ -325,6 +339,8 @@ def _file_section(file: dict[str, Any], payload: dict[str, Any]) -> str:
         f'<section class="file"><p class="file__name"><strong>{_esc(name)}</strong>'
         f'<span class="file__lang">{_esc(file.get("language"))}</span></p>'
     )
+    if "content_base64" in file:
+        return head + _binary_body(file) + "</section>"
     source = highlighted(content, name, file.get("language"))
     head += _file_citations(payload, name)
     if suffix in (".html", ".htm"):
@@ -427,6 +443,8 @@ def file_document(
     """One file: its source, pheasant-coloured, or drawn as what it is."""
 
     name = str(file.get("name") or "file")
+    if "content_base64" in file:
+        return _page(name, f"<h1>{_esc(name)}</h1>" + _binary_body(file), theme=theme)
     content = str(file.get("content") or "")
     suffix = suffix_of(name, file.get("language"))
     from pheasant.services.artifact_evidence import file_mapping, normalize, remap
@@ -497,6 +515,12 @@ def markdown_export(artifact: dict[str, Any]) -> str:
     for file in payload.get("files") or []:
         from pheasant.services.artifact_evidence import file_mapping
 
+        if "content_base64" in file:
+            filename = str(file["name"])
+            parts.append(
+                f"## `{filename}`\n\n{file.get('description') or 'Included in the ZIP export.'}"
+            )
+            continue
         mapping = file_mapping(payload, str(file.get("name")))
         content = str(file.get("content") or "")
         fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`+", content))])
@@ -565,7 +589,7 @@ def zip_export(artifact: dict[str, Any]) -> bytes:
             if path in taken:
                 path = f"{number}-{path}"
             taken.add(path)
-            archive.writestr(path, str(file.get("content") or ""))
+            archive.writestr(path, artifact_binary.file_content(file))
         archive.writestr("README.md", markdown_export(artifact))
         from pheasant.services.artifact_evidence import normalize
 
