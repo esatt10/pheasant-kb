@@ -30,6 +30,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from pheasant.telemetry.usage import channel as usage_channel
 from pheasant_harness import budget, connections, delivery, faults, tools
 from pheasant_harness import ledger as ledger_mod
 from pheasant_harness.broker import TOOLS, WORKLOAD_CAPABILITIES
@@ -253,7 +254,12 @@ class Coordinator:
         self._local.fence = fence
         owner = self.runs.get(run_id)["actor"]
         try:
-            with connections.caller(actor=owner, run_id=run_id, purpose="coordinator"):
+            # Every model call a run makes counts as the harness's on Admin >
+            # Usage, whether the runner, an HTTP step or MCP advanced it.
+            with (
+                usage_channel("harness"),
+                connections.caller(actor=owner, run_id=run_id, purpose="coordinator"),
+            ):
                 for _ in range(max_rounds):
                     run = self._view(self.runs.get(run_id))
                     if run["fence"] != fence:

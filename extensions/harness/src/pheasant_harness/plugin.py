@@ -36,6 +36,12 @@ def run_chat_command(services, request):
     return run_command(services, request)
 
 
+def telemetry_summary(services, window_hours):
+    from pheasant_harness.telemetry import summary
+
+    return summary(services, window_hours)
+
+
 def extension() -> Extension:
     return Extension(
         id="harness",
@@ -54,6 +60,7 @@ def extension() -> Extension:
         ),
         migrations=MIGRATIONS,
         ui_routes=("/harness",),
+        telemetry=telemetry_summary,
         chat_commands=(
             ChatCommand(
                 "harness",

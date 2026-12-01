@@ -223,6 +223,19 @@ trace is its owner's.
   records what happened and who ran it. With no collector configured the test
   says `not_configured` rather than looking healthy.
 
+* **On the region's Telemetry tab.** The destinations above are the region's
+  own (`pheasant.telemetry.destinations`): this tab and Admin → Telemetry list
+  the same rows, and Application Insights reached through Container Apps'
+  managed OpenTelemetry agent counts as connected (the agent holds the
+  connection string; a replica sees only `OTEL_EXPORTER_OTLP_*`). The harness
+  also contributes a summary row there (`Extension.telemetry`, `summary`):
+  runs, success rate, run traces emitted and exported, approvals waiting,
+  unconfirmed writes, the span and metric names, and KQL for them.
+* **Usage.** Every model call a run makes is attributed to the `harness`
+  usage channel (`Coordinator.tick`), whether the runner, an HTTP step or MCP
+  advanced it, so Admin → Usage → By surface shows the harness's tokens and
+  cost apart from chat's.
+
 ## The page
 
 Runs sit in their own rail that scrolls independently, with a search box and a

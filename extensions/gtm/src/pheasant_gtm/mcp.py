@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
 from pheasant_gtm import run_service as gtm
+from pheasant_gtm import telemetry as gtm_telemetry_service
 from pheasant_gtm.catalog import (
     Enrichment,
     ExcerptLimit,
@@ -144,3 +145,14 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def get_gtm_report(knowledge_base: str, run_id: str) -> dict:
         """Read the structured report with opaque evidence references."""
         return gtm.operation(tools.services, knowledge_base, gtm.report, run_id)
+
+    @mcp.tool()
+    @anticipated
+    def gtm_telemetry(knowledge_base: str, window_hours: float = 168) -> dict:
+        """GTM research for an operator (Admin only): research runs by phase, paused and
+        busy runs, issues by stage, page requests, documents and quarantines, model calls
+        and tokens, each catalog's companies (published, failed, in progress, requested,
+        due), single-company collections, recent runs and the pheasant_gtm_* metrics.
+        Spans are pheasant.gtm.step / .refresh / .describe; model usage is the gtm channel
+        on get_usage. Same operation as GET /gtm/telemetry."""
+        return gtm_telemetry_service.describe(tools.services, window_hours, knowledge_base)

@@ -3,6 +3,7 @@ import { AccessPanel } from "../admin/AccessPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
+import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
 import { useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
@@ -14,6 +15,9 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   { id: "access", label: "Access", permission: "settings.manage" },
   { id: "models", label: "Models", permission: "security.manage" },
   { id: "usage", label: "Usage", permission: "security.manage" },
+  // Where traces, logs and metrics go (OTLP, Application Insights), and each
+  // extension's telemetry; addresses and tests are an operator admin's.
+  { id: "telemetry", label: "Telemetry", permission: "security.manage" },
   // Read by an Admin; changed by an operator admin only (the server says which).
   { id: "controls", label: "Controls", permission: "security.manage" },
   { id: "fleet", label: "Knowledge bases", permission: "security.manage" },
@@ -67,6 +71,7 @@ export function AdminPage() {
       {current.id === "access" ? <AccessPanel /> : null}
       {current.id === "models" ? <ModelsPanel /> : null}
       {current.id === "usage" ? <UsagePanel /> : null}
+      {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
       {current.id === "controls" ? <ControlsPanel /> : null}
       {current.id === "fleet" ? <FleetPanel /> : null}
       {extensionTabs.map(({ id, Panel }) => (current.id === id ? <Panel key={id} /> : null))}

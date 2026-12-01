@@ -24,6 +24,7 @@ from pheasant_gtm import (
     offerings,
     presentation,
     runbook,
+    telemetry,
     web_archive,
     workflow,
 )
@@ -197,6 +198,7 @@ class GTMConnector(SourceConnector):
             )
         return items
 
+    @telemetry.refresh("describe")
     def _projection(self, target: Request, snapshot: dict) -> tuple[dict, dict, dict]:
         fields = ordered_fields(target)
         report, pages = snapshot["profile"], snapshot["web_pages"]
@@ -301,6 +303,7 @@ class GTMConnector(SourceConnector):
         gtm_catalog.checkpoint(self.state, self.source.name, row, {"snapshot": snapshot})
         gtm_catalog.prepare(self.state, self.source.name, row, revision, profile, content, evidence)
 
+    @telemetry.refresh("refresh")
     def _collect(
         self,
         target: Request,

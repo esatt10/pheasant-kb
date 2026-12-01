@@ -39,6 +39,15 @@ const duration = (ms: number | null) =>
  * Cost appears only for whoever operates the region; an Admin a customer
  * granted sees the same activity and tokens without the operator's rates.
  */
+/** Usage channels by name (`telemetry/usage.channel`); an unknown one shows as stored. */
+const CHANNELS: Record<string, string> = {
+  api: "Web app and HTTP API",
+  mcp: "Agents (MCP)",
+  cli: "Command line",
+  harness: "Harness runs",
+  gtm: "GTM research",
+};
+
 export function UsagePanel() {
   const [days, setDays] = useState(30);
   const [metric, setMetric] = useState<Metric>("questions");
@@ -223,6 +232,26 @@ export function UsagePanel() {
             compact(row.active_people),
             compact(row.questions),
             compact(row.searches),
+            compact(tokens(row)),
+            ...(data.cost_visible ? [money(row.cost, data.currency)] : []),
+          ])}
+          empty="No activity in this period."
+        />
+      </section>
+
+      <section className="section">
+        <h2 className="section__title">By surface</h2>
+        <p className="muted small">
+          Where the work came from: the web app and HTTP API, agents over MCP, and each
+          extension's own work (harness runs, GTM research) wherever it was started.
+        </p>
+        <Table
+          head={["Surface", "Questions", "Searches", "Model calls", "Tokens", ...(data.cost_visible ? ["Cost"] : [])]}
+          rows={data.by_channel.map((row) => [
+            CHANNELS[row.channel] ?? row.channel,
+            compact(row.questions),
+            compact(row.searches),
+            compact(row.model_calls),
             compact(tokens(row)),
             ...(data.cost_visible ? [money(row.cost, data.currency)] : []),
           ])}

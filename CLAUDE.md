@@ -229,7 +229,9 @@ pheasant-kb/
 │   │                            request), models (the catalog: pick per
 │   │                            question, switch the embedding model),
 │   │                            usage (tokens, activity, latency and cost for
-│   │                            the operator), fleet (claim a slot for a new
+│   │                            the operator), telemetry_status (the Admin
+│   │                            Telemetry tab: destinations, signals, each
+│   │                            extension's), fleet (claim a slot for a new
 │   │                            knowledge base, capacity requests),
 │   │                            quick_add (one field to sources, for the UI's
 │   │                            Add box and MCP add_source)
@@ -268,9 +270,11 @@ pheasant-kb/
 │   │                            corpus_policy (what may never be indexed),
 │   │                            acl, idp
 │   └── telemetry/             ← metrics.py (Prometheus exposition),
-│                                interactions.py (the observation plane)
+│                                interactions.py (the observation plane),
+│                                destinations.py (where telemetry goes:
+│                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 247 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 248 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1891,8 +1895,24 @@ operator provisions, the users decide.
   is not `storage.max_state_size_gb`, the snapshot-history cap the first cut
   of the usage page reported as the limit. `tests/test_knowledge_base_limit.py`.
 - **The Admin page is the same services again** (`ui/src/pages/AdminPage.tsx`,
-  `ui/src/admin/`): Access, Models, Usage, Knowledge bases. Each tab offers
+  `ui/src/admin/`): Access, Models, Usage, Telemetry, Controls, Knowledge
+  bases, then each extension's `adminTabs` (Harness, GTM). Each tab offers
   only what the server says the caller may do.
+- **Telemetry is visible where it is configured** (`telemetry/destinations.py`,
+  `services/telemetry_status.py`; `GET /telemetry`, `POST /telemetry/test`, MCP
+  `get_telemetry_status` / `test_telemetry_destination`, Admin → Telemetry).
+  Each destination (Prometheus, stdout spans, OTLP, Application Insights) says
+  whether it is connected on the process that answered, and Application
+  Insights counts as connected through Container Apps' managed agent, which
+  holds the connection string on the environment and injects only
+  `OTEL_EXPORTER_OTLP_*`: keying off `APPLICATIONINSIGHTS_CONNECTION_STRING`
+  alone called every documented Azure region "not configured". Addresses and
+  tests are an operator admin's. Extensions add a row through
+  `Extension.telemetry`; the harness and GTM also keep their own Admin tabs,
+  emit SDK spans (`pheasant.harness.*` per run, `pheasant.gtm.step` /
+  `.refresh` / `.describe`), `pheasant_<id>_*` metrics, and count model calls
+  under their own usage channel (`harness`, `gtm`), which Usage → By surface
+  shows. `tests/test_admin_telemetry.py`.
 
 **Every cited passage can be opened where it is**
 (`assistant/citation_targets.py`). A passage reached through the graph arm is

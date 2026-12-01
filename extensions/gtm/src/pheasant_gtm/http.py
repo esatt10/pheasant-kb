@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
 from pheasant_gtm import run_service as gtm
+from pheasant_gtm import telemetry as gtm_telemetry
 from pheasant_gtm.catalog import (
     Enrichment,
     ExcerptLimit,
@@ -119,6 +120,12 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             excerpt_limit=excerpt_limit,
             descriptions=descriptions,
         )
+
+    @app.get("/gtm/telemetry")
+    def telemetry(window_hours: float = 168) -> dict:
+        """GTM research for an operator: runs by phase, issues by stage, pages and
+        tokens, catalogs' companies by state, recent runs (Admin)."""
+        return gtm_telemetry.describe(services, window_hours)
 
     @app.post("/gtm/runs", status_code=201)
     def create(request: Request) -> dict:

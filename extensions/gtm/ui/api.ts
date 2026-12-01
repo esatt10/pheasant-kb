@@ -7,6 +7,7 @@ import type {
   GtmFieldEvidence,
   GtmEnrichmentSettings,
   GtmTechnologyTaxonomy,
+  GtmTelemetry,
 } from "./types";
 
 export const gtmApi = {
@@ -26,6 +27,8 @@ export const gtmApi = {
     request<{ companies: GtmCompanyRow[]; has_more: boolean }>(`/gtm/catalogs/${encodeURIComponent(source)}/query`, {
       method: "POST", body: JSON.stringify(criteria),
     }),
+  /** GTM research for an operator (Admin); the Admin page's GTM tab. */
+  gtmTelemetry: (windowHours = 168) => request<GtmTelemetry>(`/gtm/telemetry${qs({ window_hours: windowHours })}`),
   gtmNaics: () => request<{ edition: number; codes: GtmIndustry[] }>("/gtm/naics"),
   gtmTechnologyTaxonomy: () => request<GtmTechnologyTaxonomy>("/gtm/technology-taxonomy"),
   readGtmCompany: (source: string, company: string) =>

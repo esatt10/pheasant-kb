@@ -135,3 +135,9 @@
   .gtm-firmographics, .gtm-tech-groups, .gtm-sales-signals { grid-template-columns: 1fr; }
   .gtm-scroll-area.table-scroll :is(td, th) { padding-inline: calc(8px * var(--sp)); }
 }
+
+/* Admin: GTM telemetry. */
+.gtm-telemetry .section { margin-bottom: calc(22px * var(--sp)); }
+.gtm-telemetry .stat-row { flex-wrap: wrap; }
+.gtm-telemetry__chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
+.gtm-telemetry__metrics { max-block-size: 320px; overflow: auto; background: var(--bg-sunken); padding: calc(10px * var(--sp)); border-radius: var(--radius-sm); }

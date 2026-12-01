@@ -1427,6 +1427,15 @@ policy** — never files, never chunked, never indexed, never returned by a
 search. A UI session's chat does not become knowledge because it was observed;
 only an admission crosses that line.
 
+The Admin page's **Telemetry** tab (`GET /telemetry`, MCP `get_telemetry_status`)
+shows what this block resolves to on the server that answered: each destination
+and whether it is connected, the sampling ratio and log export, the signals the
+region and its extensions emit, and KQL to find them. Application Insights counts
+as connected through a connection string on the container or through Container
+Apps' managed OpenTelemetry agent (`deploy/terraform/azure-observability`), which
+injects only `OTEL_EXPORTER_OTLP_*`. An operator admin can send a test span to
+each destination from there.
+
 Exporting spans needs the `[otel]` extra (`pip install "pheasant[otel]"`).
 Without it, spans still feed the ledger and the exporter is simply never
 attached — `pytest` stays network-free by construction rather than by mocking.

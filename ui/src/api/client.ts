@@ -66,6 +66,8 @@ import type {
   ModelPrices,
   RegionControls,
   RegionControlsChange,
+  TelemetryStatus,
+  TelemetryTestResult,
   UsageReport,
   TraceCalls,
   UsageSelection,
@@ -728,6 +730,15 @@ export const api = {
     request<RegionControls>("/region/controls", {
       method: "PUT",
       body: JSON.stringify(change),
+    }),
+  /** Where the region's telemetry goes, what it records, each extension's (Admin). */
+  telemetry: (windowHours = 24) =>
+    request<TelemetryStatus>(`/telemetry?window_hours=${encodeURIComponent(windowHours)}`),
+  /** Send one test span to a telemetry destination (operator admin). */
+  testTelemetry: (destination: string) =>
+    request<TelemetryTestResult>("/telemetry/test", {
+      method: "POST",
+      body: JSON.stringify({ destination }),
     }),
   /** The sessions behind a usage row (Admin), read only when asked for. */
   usageSessions: (

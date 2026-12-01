@@ -10,7 +10,7 @@ from typing import Any
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, models
 from pheasant.services.errors import InvalidRequest, ServiceError
-from pheasant_gtm import presentation, workflow
+from pheasant_gtm import presentation, telemetry, workflow
 from pheasant_gtm.catalog import FieldSpec, Request, RunControl, now_iso
 from pheasant_gtm.evidence import eligible, resolve, verify_proposals
 from pheasant_gtm.run_store import RunStore
@@ -83,7 +83,9 @@ def start(store: RunStore, request: Request, *, config: Any = None) -> dict:
             models.effective_config(config, store.state), request.model, request.decision_model
         )
     payload = workflow.initialize(request)
-    return status(store, store.create(payload))
+    run_id = store.create(payload)
+    telemetry.run_started()
+    return status(store, run_id)
 
 
 def _read(store: RunStore, run_id: str) -> tuple[dict, dict]:
@@ -226,7 +228,15 @@ def step(store: RunStore, run_id: str, *, config: Any = None) -> dict:
         or ((current.get("next_step_at") or 0) > time.time())
     ):
         return current
-    _change(store, run_id, lambda run: _advance(store, run, config))
+
+    def advance(run: dict) -> None:
+        # A span, metrics and GTM's usage channel around the step itself
+        # (after the lease is held), so its model calls are counted as GTM's.
+        with telemetry.step(run_id, run) as finished:
+            _advance(store, run, config)
+            finished(run)
+
+    _change(store, run_id, advance)
     return status(store, run_id)
 
 

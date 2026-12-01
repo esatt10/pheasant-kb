@@ -624,6 +624,37 @@ def test_a_finished_run_is_one_trace_emitted_once_and_counted(region, capsys):
     assert view["trace_id"] == trace and len(view["spans"]) == len(lines)
 
 
+def test_a_runs_model_calls_count_as_the_harnesss_on_the_usage_tab(region, monkeypatch):
+    """Whoever advances a run (the runner, an HTTP step, MCP), what it spends is the
+    harness's: Admin > Usage shows it under its own channel, not as API traffic."""
+    from pheasant_harness.coordinator import Coordinator
+
+    from pheasant.telemetry.usage import _CHANNEL
+
+    seen = []
+    advance = Coordinator._advance
+
+    def recording(self, run, fence):
+        seen.append(_CHANNEL.get())
+        return advance(self, run, fence)
+
+    monkeypatch.setattr(Coordinator, "_advance", recording)
+    assert _finished_run(region)["state"] == "succeeded"
+    assert seen and set(seen) == {"harness"}
+    assert _CHANNEL.get() == ""
+
+
+def test_the_harness_summarises_itself_for_the_telemetry_tab(region):
+    _finished_run(region)
+    telemetry.emit_pending(region.harness)
+    row = telemetry.summary(region.services, 24)
+    assert row["admin_tab"] == "telemetry"
+    headline = {item["label"]: item for item in row["headline"]}
+    assert headline["Runs"]["value"] == "1" and headline["Succeeded"]["value"] == "100%"
+    assert headline["Run traces"]["value"] == "1"
+    assert any(signal["name"].startswith("pheasant.harness.run") for signal in row["signals"])
+
+
 def test_the_operator_overview_counts_what_the_tables_hold(region):
     status = _finished_run(region)
     overview = service.telemetry(region.services, 24)
