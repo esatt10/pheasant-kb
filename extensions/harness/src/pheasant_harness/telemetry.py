@@ -248,6 +248,7 @@ def run_spans(harness: Any, run: dict) -> list[dict]:
     """The run's trace, rebuilt from its journal: a root and one child per thing it did."""
     trace = trace_id(run["id"])
     usage = {**(run.get("usage") or {}), **spent_by_run(harness, [run["id"]]).get(run["id"], {})}
+    cost = run_costs(harness, [run["id"]]).get(run["id"], {}).get("run")
     result = run.get("result") or {}
     root_key = "run"
     root_id = _span_id(trace, root_key)
@@ -278,6 +279,19 @@ def run_spans(harness: Any, run: dict) -> list[dict]:
                     for k, v in usage.items()
                     if isinstance(v, (int, float))
                 },
+                # What the run's model calls cost, as the meter priced them (in
+                # the catalog's currency); spans go to the operator's collector.
+                **(
+                    {
+                        "pheasant.harness.cost": _money(cost["cost_micros"]),
+                        "pheasant.harness.cost_currency": harness.config.models.currency,
+                        "pheasant.harness.model_calls_priced": cost["model_calls"]
+                        - cost["unpriced_calls"],
+                        "pheasant.harness.model_calls_unpriced": cost["unpriced_calls"],
+                    }
+                    if cost
+                    else {}
+                ),
             },
             message=result.get("reason") if run["state"] != "succeeded" else None,
         )
@@ -593,6 +607,154 @@ def test_destination(harness: Any, destination_id: str, actor: str) -> dict:
     return {"destination": destination_id, "ok": ok, "id": test_id, **detail}
 
 
+# -- cost --------------------------------------------------------------------------
+
+
+def record_run_cost(harness: Any, run_id: str, scope: str, counted: Any) -> None:
+    """Add what a tick (``run``) or an attempt (``step:<action>``) spent to the run.
+
+    ``counted`` is a ``telemetry.usage.CostTally``: the region's meter priced
+    every call, exactly as the Usage tab's totals are priced. Additive, so a
+    run advanced by two replicas in turn keeps both. Never raises: a cost that
+    cannot be written costs the figure, not the run.
+    """
+    if counted is None or not counted.calls:
+        return
+    try:
+        harness.state.execute(
+            "INSERT INTO harness_run_costs(kb_id,run_id,scope,cost_micros,model_calls,"
+            "unpriced_calls,input_tokens,output_tokens,updated_at) VALUES(?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (kb_id,run_id,scope) DO UPDATE SET "
+            "cost_micros=harness_run_costs.cost_micros+excluded.cost_micros, "
+            "model_calls=harness_run_costs.model_calls+excluded.model_calls, "
+            "unpriced_calls=harness_run_costs.unpriced_calls+excluded.unpriced_calls, "
+            "input_tokens=harness_run_costs.input_tokens+excluded.input_tokens, "
+            "output_tokens=harness_run_costs.output_tokens+excluded.output_tokens, "
+            "updated_at=excluded.updated_at",
+            (
+                harness.kb_id,
+                run_id,
+                scope,
+                int(counted.micros),
+                int(counted.calls),
+                int(counted.calls - counted.priced_calls),
+                int(counted.input_tokens),
+                int(counted.output_tokens),
+                now(),
+            ),
+        )
+    except Exception:  # noqa: BLE001 - telemetry never fails a run
+        logger.warning("cost of harness run %s could not be recorded", run_id, exc_info=True)
+
+
+def run_costs(harness: Any, run_ids: list[str]) -> dict[str, dict[str, dict]]:
+    """Each run's recorded cost by scope: ``{run_id: {scope: row}}``."""
+    found: dict[str, dict[str, dict]] = {}
+    for start in range(0, len(run_ids), 500):
+        chunk = run_ids[start : start + 500]
+        if not chunk:
+            continue
+        marks = ",".join("?" for _ in chunk)
+        for row in harness.state.rows(
+            "SELECT run_id, scope, cost_micros, model_calls, unpriced_calls, input_tokens, "
+            f"output_tokens FROM harness_run_costs WHERE kb_id=? AND run_id IN ({marks})",
+            (harness.kb_id, *chunk),
+        ):
+            found.setdefault(row["run_id"], {})[row["scope"]] = {
+                key: int(row[key] or 0)
+                for key in (
+                    "cost_micros",
+                    "model_calls",
+                    "unpriced_calls",
+                    "input_tokens",
+                    "output_tokens",
+                )
+            }
+    return found
+
+
+def _money(micros: int | None) -> float | None:
+    return None if micros is None else round(micros / 1_000_000, 6)
+
+
+def _operator(harness: Any) -> bool:
+    from pheasant.services.usage import is_operator
+
+    return is_operator(harness.config)
+
+
+def cost_overview(harness: Any, runs: list[dict], window_hours: float) -> dict:
+    """What harness work cost: the Usage tab's totals over the ``harness`` channel,
+    and each run's, workload's and action's share, from ``harness_run_costs``.
+
+    Every figure is the meter's, so they agree with Admin > Usage. Amounts are
+    the operator's (``cost_visible``); an Admin a customer granted sees the
+    calls and tokens and no money, exactly as on the Usage tab.
+    """
+    from pheasant.services.usage import channel_cost
+
+    region = channel_cost(harness.services, "harness", hours=window_hours)
+    visible = bool(region.get("cost_visible"))
+    costs = run_costs(harness, [run["id"] for run in runs])
+    by_workload: dict[str, dict[str, int]] = {}
+    by_action: dict[str, dict[str, int]] = {}
+    for run in runs:
+        scopes = costs.get(run["id"], {})
+        whole = scopes.get("run")
+        if whole:
+            bucket = by_workload.setdefault(
+                run["workload"], {"runs": 0, "cost_micros": 0, "model_calls": 0}
+            )
+            bucket["runs"] += 1
+            bucket["cost_micros"] += whole["cost_micros"]
+            bucket["model_calls"] += whole["model_calls"]
+        steps_micros = 0
+        steps_calls = 0
+        for scope, row in scopes.items():
+            if not scope.startswith("step:"):
+                continue
+            steps_micros += row["cost_micros"]
+            steps_calls += row["model_calls"]
+            bucket = by_action.setdefault(scope[5:], {"cost_micros": 0, "model_calls": 0})
+            bucket["cost_micros"] += row["cost_micros"]
+            bucket["model_calls"] += row["model_calls"]
+        if whole and whole["model_calls"] > steps_calls:
+            # Planning and the coordinator's own judgements: the run's total
+            # less what its attempts spent.
+            bucket = by_action.setdefault("(planning)", {"cost_micros": 0, "model_calls": 0})
+            bucket["cost_micros"] += max(0, whole["cost_micros"] - steps_micros)
+            bucket["model_calls"] += whole["model_calls"] - steps_calls
+
+    def money(micros: int) -> float | None:
+        return _money(micros) if visible else None
+
+    return {
+        **region,
+        "workloads": [
+            {
+                "workload": name,
+                "runs": b["runs"],
+                "model_calls": b["model_calls"],
+                "cost": money(b["cost_micros"]),
+            }
+            for name, b in sorted(by_workload.items(), key=lambda kv: -kv[1]["cost_micros"])
+        ],
+        "actions": [
+            {"action": name, "model_calls": b["model_calls"], "cost": money(b["cost_micros"])}
+            for name, b in sorted(by_action.items(), key=lambda kv: -kv[1]["cost_micros"])
+        ],
+        "_runs": {
+            run_id: {
+                "cost": money(scopes["run"]["cost_micros"]),
+                "model_calls": scopes["run"]["model_calls"],
+                "unpriced_calls": scopes["run"]["unpriced_calls"],
+            }
+            for run_id, scopes in costs.items()
+            if "run" in scopes
+        },
+    }
+
+
 # -- overview ------------------------------------------------------------------------
 
 
@@ -739,11 +901,14 @@ def overview(harness: Any, *, window_hours: float = 24 * 7, recent: int = 25) ->
             (kb, since),
         )
     }
+    cost = cost_overview(harness, runs, window_hours)
+    per_run = cost.pop("_runs")
     recent_runs = []
     for run in runs[:recent]:
         trace = traces.get(run["id"])
         recent_runs.append(
             {
+                "cost": per_run.get(run["id"], {}).get("cost"),
                 "run_id": run["id"],
                 "workload": run["workload"],
                 "state": run["state"],
@@ -775,6 +940,7 @@ def overview(harness: Any, *, window_hours: float = 24 * 7, recent: int = 25) ->
         },
         "workloads": workloads,
         "usage": totals,
+        "cost": cost,
         "steps": steps,
         "verifications": verifications,
         "deliveries": deliveries,

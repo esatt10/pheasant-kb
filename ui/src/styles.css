@@ -7346,3 +7346,7 @@ select.text-input {
 .tl-query { margin-top: calc(8px * var(--sp)); color: var(--text); }
 .tl-query__head { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--sp)); }
 .tl-query__kql { margin: calc(4px * var(--sp)) 0 0; padding: calc(8px * var(--sp)); background: var(--bg-sunken); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
+/* Admin: an extension's model cost (CostSummary). */
+.cost-summary { display: flex; flex-direction: column; gap: calc(6px * var(--sp)); margin-block: calc(8px * var(--sp)); }
+.cost-summary .stat-row { flex-wrap: wrap; }
+.cost-summary p { margin: 0; }

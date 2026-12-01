@@ -153,6 +153,9 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         busy runs, issues by stage, page requests, documents and quarantines, model calls
         and tokens, each catalog's companies (published, failed, in progress, requested,
         due), single-company collections, recent runs and the pheasant_gtm_* metrics.
-        Spans are pheasant.gtm.step / .refresh / .describe; model usage is the gtm channel
-        on get_usage. Same operation as GET /gtm/telemetry."""
+        ``cost`` is what GTM's model calls cost, priced by the region's meter exactly as
+        get_usage prices them (the gtm channel: runs, catalog refreshes and descriptions),
+        with the research runs' share and each recent run's ``cost``; money is an operator
+        admin's (``cost_visible``). Spans are pheasant.gtm.step / .refresh / .describe.
+        Same operation as GET /gtm/telemetry."""
         return gtm_telemetry_service.describe(tools.services, window_hours, knowledge_base)

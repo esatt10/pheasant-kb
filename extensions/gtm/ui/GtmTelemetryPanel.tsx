@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { CostSummary, costText } from "@pheasant/ui/admin/CostSummary";
 import { gtmApi } from "./api";
 import type { GtmTelemetry } from "./types";
 
@@ -96,10 +97,18 @@ export function GtmTelemetryPanel() {
         <div className="stat-row admin-stats">
           <Stat name="Page requests" value={count(t.research.page_requests)} />
           <Stat name="Documents kept" value={count(t.research.documents)} note={`${count(t.research.quarantined)} quarantined`} />
-          <Stat name="Model calls" value={count(t.research.model_calls)} note={`${count(t.research.decision_calls)} judgements`} />
-          <Stat name="Model tokens" value={count(tokens)} note={t.research.models.join(", ") || undefined} />
+          <Stat name="Model calls in runs" value={count(t.research.model_calls)} note={`${count(t.research.decision_calls)} judgements`} />
+          <Stat name="Tokens in runs" value={count(tokens)} note={t.research.models.join(", ") || undefined} />
         </div>
-        <p className="muted small">Cost is on the Usage tab, under the gtm channel.</p>
+        <h4 className="gtm-telemetry__subhead">What it cost</h4>
+        <CostSummary cost={t.cost} label="GTM research and catalog refreshes" />
+        {t.cost?.cost_visible && t.cost.runs?.costed ? (
+          <p className="muted small">
+            Of that, the {t.cost.runs.costed} research {t.cost.runs.costed === 1 ? "run" : "runs"} below
+            cost {costText(t.cost.runs.cost, t.cost.currency)}; the rest is catalog refreshes and
+            descriptions inside syncs.
+          </p>
+        ) : null}
         <Table head={["Stage", "Issues"]} empty="No issues recorded in this period."
           rows={issues.map(([stage, n]) => [label(stage), count(n)])} />
       </section>
@@ -120,7 +129,7 @@ export function GtmTelemetryPanel() {
 
       <section className="section">
         <h3 className="section__title">Recent runs</h3>
-        <Table head={["Updated", "Company", "Phase", "Identity", "Pages", "Issues", "Model calls", "Tokens"]}
+        <Table head={["Updated", "Company", "Phase", "Identity", "Pages", "Issues", "Model calls", "Tokens", ...(t.cost?.cost_visible ? ["Cost"] : [])]}
           empty="No runs in this period."
           rows={t.recent_runs.map((r) => [
             stamp(r.updated_at),
@@ -129,6 +138,7 @@ export function GtmTelemetryPanel() {
             r.identity ?? "—", count(r.pages),
             r.errors ? `${r.errors}${r.last_issue_stage ? ` (last: ${label(r.last_issue_stage)})` : ""}` : "0",
             count(r.model_calls), count(r.tokens),
+            ...(t.cost?.cost_visible ? [costText(r.cost, t.cost.currency)] : []),
           ])} />
         <p className="small"><Link to="/gtm">Open GTM</Link></p>
       </section>

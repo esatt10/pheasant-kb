@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { CostSummary, costText } from "@pheasant/ui/admin/CostSummary";
 import { harnessApi } from "./api";
 import { Pill } from "./RunView";
 import type { TelemetryDestination, TraceSpan } from "./types";
@@ -168,6 +169,16 @@ export function TelemetryPanel() {
           <Stat label="Tool calls" value={count(t.usage.tool_calls)} />
           <Stat label="Bytes read" value={bytes(t.usage.bytes_scanned)} />
         </div>
+        <h4 className="hx-subhead">What it cost</h4>
+        <CostSummary cost={t.cost} label="harness runs" />
+        {t.cost?.workloads?.length ? (
+          <Table head={["Kind of run", "Runs costed", "Model calls", "Cost"]} empty=""
+            rows={t.cost.workloads.map((w) => [w.workload.replace(/_/g, " "), count(w.runs), count(w.model_calls), t.cost.cost_visible ? costText(w.cost, t.cost.currency) : "—"])} />
+        ) : null}
+        {t.cost?.actions?.length ? (
+          <Table head={["Step action", "Model calls", "Cost"]} empty=""
+            rows={t.cost.actions.map((a) => [a.action, count(a.model_calls), t.cost.cost_visible ? costText(a.cost, t.cost.currency) : "—"])} />
+        ) : null}
         <Table head={["Step", "Outcome", "Attempts", "Mean time"]} empty="No steps ran in this period."
           rows={t.steps.map((s) => [s.action, <Pill key="o" value={s.status} />, count(s.n), seconds(s.mean_seconds)])} />
       </section>
@@ -209,10 +220,11 @@ export function TelemetryPanel() {
 
       <section className="section">
         <h3 className="section__title">Recent runs and their traces</h3>
-        <Table head={["Started", "Kind", "State", "Time", "Model calls", "Trace", ""]} empty="No runs in this period."
+        <Table head={["Started", "Kind", "State", "Time", "Model calls", ...(t.cost?.cost_visible ? ["Cost"] : []), "Trace", ""]} empty="No runs in this period."
           rows={t.recent_runs.map((r) => [
             when(r.created_at), r.workload.replace(/_/g, " "), <Pill key="s" value={r.state} />, seconds(r.seconds),
             count(r.usage.model_calls ?? 0),
+            ...(t.cost?.cost_visible ? [costText(r.cost, t.cost.currency)] : []),
             <span key="t" className="small">{r.trace}{r.spans ? ` · ${r.spans} spans` : ""}{r.exported ? " · exported" : ""}</span>,
             <span key="a" className="hx-row-actions">
               <button type="button" className="btn btn--small btn--ghost" onClick={() => setTraceOf(r.run_id)}>Trace</button>

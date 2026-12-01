@@ -1,3 +1,4 @@
+import type { ChannelCost } from "@pheasant/ui/api/admin";
 export interface GtmCatalogQuery {
   company_id?: string;
   segment?: string;
@@ -155,6 +156,8 @@ export interface GtmTelemetry {
     models: string[];
   };
   errors_by_stage: Record<string, number>;
+  /** What GTM's model calls cost: the region's usage totals over the gtm channel, and the research runs' share. */
+  cost: (ChannelCost & { runs?: { costed: number; cost: number | null } }) | null;
   recent_runs: {
     run_id: string;
     company: string | null;
@@ -168,6 +171,8 @@ export interface GtmTelemetry {
     last_issue_stage: string | null;
     model_calls: number | null;
     tokens: number | null;
+    /** What this run's model calls cost; null unless the caller operates the region. */
+    cost: number | null;
     created_at: string;
     updated_at: string;
   }[];

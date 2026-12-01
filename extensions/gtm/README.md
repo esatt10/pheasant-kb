@@ -37,6 +37,13 @@ it spans every caller's runs and every catalog).
 * **Usage**: every model call inside a step, refresh or description counts
   under the `gtm` usage channel, so Admin → Usage → By surface separates GTM's
   tokens and cost.
+* **Cost**, priced by the region's meter exactly as Admin → Usage prices it:
+  the tab's *What it cost* is `services.usage.channel_cost` over the `gtm`
+  channel (research runs, catalog refreshes and descriptions), and each run's
+  own figure is `telemetry.usage.tally()` around its steps, kept on its
+  checkpoint as `cost` (`telemetry.add_cost`) where no owner-facing view reads
+  it. Refresh and step spans carry `pheasant.gtm.cost`. Money is shown to an
+  operator admin only (`cost_visible`).
 * **The region's Telemetry tab** carries GTM's summary row (`Extension.telemetry`)
   with its span and metric names and KQL for them.
 

@@ -321,6 +321,29 @@ CREATE INDEX IF NOT EXISTS idx_harness_telemetry_tests_at ON harness_telemetry_t
 """
 
 
+# What each run's model calls cost, priced by the region's meter as the Usage
+# tab prices them (``telemetry.usage.tally``). ``scope`` is ``run`` for
+# everything a tick spent (planning included) and ``step:<action>`` for what
+# the attempts of that action spent -- a subset of ``run``, never added to it.
+# Additive, so two replicas advancing one run in turn both land; kept outside
+# the run's own rows because cost is the operator's, and a run's owner reads
+# those (``spent_json``, its budget).
+_RUN_COSTS = """
+CREATE TABLE IF NOT EXISTS harness_run_costs (
+  kb_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  cost_micros BIGINT NOT NULL DEFAULT 0,
+  model_calls INTEGER NOT NULL DEFAULT 0,
+  unpriced_calls INTEGER NOT NULL DEFAULT 0,
+  input_tokens BIGINT NOT NULL DEFAULT 0,
+  output_tokens BIGINT NOT NULL DEFAULT 0,
+  updated_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (kb_id, run_id, scope)
+)
+"""
+
+
 def _statements(text: str) -> tuple[str, ...]:
     return tuple(s.strip() for s in text.split(";") if s.strip())
 
@@ -329,4 +352,5 @@ MIGRATIONS = (
     _statements(_TABLES),
     _statements(_CONNECTIONS),
     _statements(_ATTACHMENTS_AND_TELEMETRY),
+    _statements(_RUN_COSTS),
 )

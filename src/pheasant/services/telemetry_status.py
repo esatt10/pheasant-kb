@@ -36,7 +36,7 @@ import time
 from typing import Any
 
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, usage
 from pheasant.services.errors import InvalidRequest, OperatorRequired
 from pheasant.telemetry import destinations
 
@@ -188,6 +188,14 @@ def _extensions(context: ServiceContext, hours: float) -> list[dict[str, Any]]:
             logger.warning("telemetry summary of extension %s failed", extension.id, exc_info=True)
             row["error"] = f"{type(exc).__name__}: {exc}"
         row.setdefault("label", extension.id)
+        # What its model calls cost: the Usage tab's own arithmetic over the
+        # usage channel named after the extension (it wraps its work in
+        # ``telemetry.usage.channel(<id>)``), never a figure it computes itself.
+        try:
+            row["cost"] = usage.channel_cost(context, extension.id, hours=hours)
+        except Exception as exc:  # noqa: BLE001 - a cost read never fails the tab
+            logger.warning("cost of extension %s could not be read", extension.id, exc_info=True)
+            row["cost"] = {"channel": extension.id, "error": f"{type(exc).__name__}: {exc}"}
         found.append(row)
     return found
 

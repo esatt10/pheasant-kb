@@ -175,7 +175,9 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         every span, logger and metric prefix the region emits, and ``queries``
         gives KQL to find them in Log Analytics. ``extensions`` carries each
         installed extension's summary (the harness's runs and traces, GTM's
-        research steps) and the Admin tab that shows it. ``answered_by`` names
+        research steps) and the Admin tab that shows it, with ``cost``: what its model
+        calls cost over the window, priced exactly as get_usage prices them (the usage
+        channel named after the extension; money an operator admin's). ``answered_by`` names
         the process: every tier carries its own settings. Collector addresses
         are shown to an operator admin only (``addresses_shown``).
         """

@@ -162,9 +162,12 @@ def test_a_failing_extension_is_shown_not_raised(region, operator, monkeypatch):
     fake = extensions.Extension(id="broken", api_version=1, telemetry=broken)
     monkeypatch.setattr(extensions, "installed_extensions", lambda: (fake,))
     rows = telemetry_status.describe(region)["extensions"]
-    assert rows == [
-        {"id": "broken", "error": "RuntimeError: collector table missing", "label": "broken"}
-    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == "broken" and row["label"] == "broken"
+    assert row["error"] == "RuntimeError: collector table missing"
+    # Its cost is the region's figure, not the extension's, so it is still shown.
+    assert row["cost"]["channel"] == "broken" and row["cost"]["metered"] is True
 
 
 def test_a_granted_admin_sees_states_not_addresses_and_cannot_test(region):
@@ -422,3 +425,129 @@ def test_gtm_telemetry_is_an_admins_and_counts_catalog_companies(loaded_config, 
         gtm_row = next(row for row in region["extensions"] if row["id"] == "gtm")
         assert {"label": "Catalog companies", "value": "2", "note": None} in gtm_row["headline"]
     app.state.engine.close()
+
+
+# -- 7. cost: the Usage tab's arithmetic, per extension ------------------------------
+
+
+@pytest.fixture
+def metered(tmp_path: Path):
+    """A region whose meter prices calls at the catalog's stated prices
+    (gpt-6-luna: 1.0 in / 4.0 out per million)."""
+    from pheasant.sync.engine import SyncEngine
+    from pheasant.telemetry.usage import METER
+
+    config = _config(tmp_path)
+    engine = SyncEngine(config)
+    engine.state.migrate()
+    yield ServiceContext(config=config, state=engine.state, searcher=None)
+    METER.unbind()
+    engine.close()
+
+
+def test_a_tally_prices_calls_exactly_as_the_usage_tab_does(metered, operator):
+    from pheasant.services import usage
+    from pheasant.telemetry.usage import METER, channel, tally
+
+    with channel("harness"), tally() as run:
+        with tally() as step:
+            METER.model_call("chat", "gpt-6-luna", 1_000_000, 250_000)  # 1.00 + 1.00
+        METER.model_call("chat", "no-price-model", 10, 10)
+    METER.model_call("chat", "gpt-6-luna", 1_000_000, 0)  # chat's, not the harness's
+    assert step.calls == 1 and step.micros == 2_000_000
+    assert run.calls == 2 and run.priced_calls == 1 and run.micros == 2_000_000
+    assert run.unpriced == {"no-price-model"}, "an unpriced call is named, never costed at zero"
+
+    cost = usage.channel_cost(metered, "harness", hours=24)
+    assert cost["metered"] is True and cost["cost_visible"] is True
+    assert cost["totals"]["cost"] == 2.0 and cost["totals"]["model_calls"] == 2
+    assert cost["unpriced_models"] == ["no-price-model"]
+    assert cost["by_model"][0]["model"] == "gpt-6-luna"
+    surface = next(
+        row for row in usage.describe(metered)["by_channel"] if row["channel"] == "harness"
+    )
+    assert surface["cost"] == cost["totals"]["cost"], "one ledger, one arithmetic"
+
+
+def test_a_granted_admin_sees_an_extensions_tokens_and_no_money(metered):
+    from pheasant.services import usage
+    from pheasant.telemetry.usage import METER, channel
+
+    with channel("gtm"):
+        METER.model_call("chat", "gpt-6-luna", 1000, 100)
+    token = _granted_admin(metered.config)
+    try:
+        cost = usage.channel_cost(metered, "gtm", hours=24)
+        tab = telemetry_status.describe(metered)
+    finally:
+        reset_identity(token)
+    assert cost["cost_visible"] is False and cost["currency"] is None
+    assert cost["totals"]["cost"] is None and cost["totals"]["input_tokens"] == 1000
+    assert all(row["cost"] is None for row in cost["by_model"])
+    for row in tab["extensions"]:
+        assert row["cost"]["totals"]["cost"] is None
+
+
+def test_without_metering_cost_says_so_rather_than_zero(tmp_path, operator):
+    from pheasant.services import usage
+    from pheasant.telemetry.usage import METER, tally
+
+    METER.unbind()
+    config = _config(tmp_path, usage_on=False)
+    state = StateStore()
+    state.migrate()
+    try:
+        with tally() as counted:
+            METER.model_call("chat", "gpt-6-luna", 1000, 100)
+        assert counted.calls == 0, "an unbound meter prices nothing"
+        cost = usage.channel_cost(ServiceContext(config, state, None), "gtm", hours=24)
+    finally:
+        state.close()
+    assert cost["metered"] is False and "observability.usage" in cost["note"]
+
+
+def test_the_telemetry_tab_shows_each_extensions_cost_from_its_channel(metered, operator):
+    from pheasant.telemetry.usage import METER, channel
+
+    with channel("harness"):
+        METER.model_call("chat", "gpt-6-luna", 500_000, 0)  # 0.50
+    with channel("gtm"):
+        METER.model_call("chat", "gpt-6-luna", 0, 250_000)  # 1.00
+    rows = {row["id"]: row for row in telemetry_status.describe(metered, 24)["extensions"]}
+    if "harness" in rows:
+        assert rows["harness"]["cost"]["totals"]["cost"] == 0.5
+    if "gtm" in rows:
+        assert rows["gtm"]["cost"]["totals"]["cost"] == 1.0
+
+
+def test_a_gtm_run_keeps_its_own_cost_and_the_overview_shows_it(metered, operator, monkeypatch):
+    pytest.importorskip("pheasant_gtm")
+    from pheasant_gtm import run_service as gtm
+    from pheasant_gtm import telemetry as gtm_telemetry
+    from pheasant_gtm.catalog import Request
+    from pheasant_gtm.run_store import RunStore
+
+    from pheasant.telemetry.usage import METER
+
+    def advance(_store, run, _config):
+        METER.model_call("chat", "gpt-6-luna", 500_000, 0)  # 0.50, inside the step
+        run["tasks"][0]["attempts"] = 1
+
+    monkeypatch.setattr(gtm, "_advance", advance)
+    kb = metered.config.knowledge_base_id
+    store = RunStore(metered.state, kb, "alice")
+    run_id = gtm.start(store, Request(website="https://acme.example/", search=False))["run_id"]
+    gtm.step(store, run_id)
+    status = gtm.status(store, run_id)
+    assert "cost" not in status, "a run's owner never reads the operator's cost"
+    seen = gtm_telemetry.overview(metered.state, kb, window_hours=24, services=metered)
+    mine = next(r for r in seen["recent_runs"] if r["run_id"] == run_id)
+    assert mine["cost"] == 0.5
+    assert seen["cost"]["totals"]["cost"] == 0.5 and seen["cost"]["runs"]["cost"] == 0.5
+    token = _granted_admin(metered.config)
+    try:
+        hidden = gtm_telemetry.overview(metered.state, kb, window_hours=24, services=metered)
+    finally:
+        reset_identity(token)
+    assert next(r for r in hidden["recent_runs"] if r["run_id"] == run_id)["cost"] is None
+    assert hidden["cost"]["runs"]["cost"] is None and hidden["cost"]["totals"]["cost"] is None

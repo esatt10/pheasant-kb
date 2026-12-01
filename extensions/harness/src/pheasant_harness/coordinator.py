@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from pheasant.telemetry.usage import channel as usage_channel
+from pheasant.telemetry.usage import tally as usage_tally
 from pheasant_harness import budget, connections, delivery, faults, tools
 from pheasant_harness import ledger as ledger_mod
 from pheasant_harness.broker import TOOLS, WORKLOAD_CAPABILITIES
@@ -253,11 +254,15 @@ class Coordinator:
             return {**self.status(run_id), "busy": True}
         self._local.fence = fence
         owner = self.runs.get(run_id)["actor"]
+        counted = None
         try:
             # Every model call a run makes counts as the harness's on Admin >
-            # Usage, whether the runner, an HTTP step or MCP advanced it.
+            # Usage, whether the runner, an HTTP step or MCP advanced it, and
+            # what this tick's calls cost (planning included) is added to the
+            # run's own total however the tick ends: the calls were made.
             with (
                 usage_channel("harness"),
+                usage_tally() as counted,
                 connections.caller(actor=owner, run_id=run_id, purpose="coordinator"),
             ):
                 for _ in range(max_rounds):
@@ -288,6 +293,11 @@ class Coordinator:
             )
             self.runs.release(run_id, fence)
             raise
+        finally:
+            if counted is not None:
+                from pheasant_harness import telemetry
+
+                telemetry.record_run_cost(self.harness, run_id, "run", counted)
         self.runs.release(run_id, fence)
         return self.status(run_id)
 
@@ -614,8 +624,20 @@ class Coordinator:
         self, run: dict, step_id: str, action: str, args: dict, cancelled=None
     ) -> dict:
         """Run one attempt. Pure with respect to run state: nothing is committed here."""
-        with connections.caller(actor=run["actor"], run_id=run["id"], purpose=action):
-            return self._execute_attempt(run, step_id, action, args, cancelled)
+        # What this attempt's model calls cost, as the meter priced them, is
+        # recorded beside the run (``step:<action>``), never in its spent_json:
+        # the run's owner reads that, and cost is the operator's.
+        counted = None
+        try:
+            with (
+                usage_tally() as counted,
+                connections.caller(actor=run["actor"], run_id=run["id"], purpose=action),
+            ):
+                return self._execute_attempt(run, step_id, action, args, cancelled)
+        finally:
+            from pheasant_harness import telemetry
+
+            telemetry.record_run_cost(self.harness, run["id"], f"step:{action}", counted)
 
     def _execute_attempt(self, run, step_id, action, args, cancelled) -> dict:
         if action == "verify":

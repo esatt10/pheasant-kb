@@ -141,3 +141,4 @@
 .gtm-telemetry .stat-row { flex-wrap: wrap; }
 .gtm-telemetry__chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
 .gtm-telemetry__metrics { max-block-size: 320px; overflow: auto; background: var(--bg-sunken); padding: calc(10px * var(--sp)); border-radius: var(--radius-sm); }
+.gtm-telemetry__subhead { font-size: calc(13px * var(--fs)); margin: calc(12px * var(--sp)) 0 calc(6px * var(--sp)); }

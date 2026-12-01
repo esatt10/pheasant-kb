@@ -93,6 +93,58 @@ def _add_cost(held: int | None, more: int | None) -> int | None:
     return held if more is None else (held or 0) + more
 
 
+class CostTally:
+    """What the model calls made inside one :func:`tally` block cost.
+
+    Priced by the meter exactly as the ledger prices them (the catalog's price,
+    or an operator's override, at the moment of the call), so a run's cost and
+    the Usage tab's total are the same arithmetic. Thread-safe: a pool that
+    copies the caller's context (``contextvars.copy_context``) adds to the same
+    tally. Counts nothing while the meter is unbound (usage metering off).
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.micros = 0
+        self.calls = 0
+        self.priced_calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.unpriced: set[str] = set()
+
+    def add(self, model: str | None, micros: int | None, fresh: int, written: int) -> None:
+        with self._lock:
+            self.calls += 1
+            self.input_tokens += fresh
+            self.output_tokens += written
+            if micros is None:
+                self.unpriced.add(str(model or "unknown"))
+            else:
+                self.priced_calls += 1
+                self.micros += int(micros)
+
+    @property
+    def cost(self) -> float:
+        return self.micros / 1_000_000
+
+
+#: Every tally open in this context, outermost first: nested blocks (a harness
+#: run asking a deep-research question) each count the calls made inside them.
+_TALLIES: ContextVar[tuple[CostTally, ...]] = ContextVar("pheasant_cost_tallies", default=())
+
+
+@contextmanager
+def tally():
+    """Count what the model calls made inside the block cost (see :class:`CostTally`)."""
+
+    counting = CostTally()
+    token = _TALLIES.set((*_TALLIES.get(), counting))
+    try:
+        yield counting
+    finally:
+        _TALLIES.reset(token)
+
+
 def bucket_of(milliseconds: float) -> int:
     for index, bound in enumerate(BUCKETS_MS):
         if milliseconds <= bound:
@@ -209,6 +261,8 @@ class Meter:
         from pheasant.telemetry import answer_spend
 
         answer_spend.record(spent, model)  # a deep answer's own limit, if one is open
+        for counting in _TALLIES.get():  # a harness run's or GTM step's own cost
+            counting.add(model, spent, fresh, written)
         with self._lock:
             row = self._rows.setdefault(self._key(kind, str(model or "")), Totals())
             row.requests += 1

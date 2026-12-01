@@ -1912,7 +1912,14 @@ operator provisions, the users decide.
   emit SDK spans (`pheasant.harness.*` per run, `pheasant.gtm.step` /
   `.refresh` / `.describe`), `pheasant_<id>_*` metrics, and count model calls
   under their own usage channel (`harness`, `gtm`), which Usage → By surface
-  shows. `tests/test_admin_telemetry.py`.
+  shows. **Their cost is the region's arithmetic, never theirs**:
+  `services.usage.channel_cost` is the Usage tab's own summing (shared
+  `_blank`/`_add`, stored costs, operator-only money) over one channel, and the
+  Telemetry tab attaches it to every extension row; a run's own figure comes
+  from `telemetry.usage.tally()`, which the meter feeds beside `answer_spend`
+  (nested tallies all count), stored where the run's owner cannot read it
+  (`harness_run_costs`, GTM's checkpoint `cost`), and drawn by
+  `ui/src/admin/CostSummary.tsx`. `tests/test_admin_telemetry.py`.
 
 **Every cited passage can be opened where it is**
 (`assistant/citation_targets.py`). A passage reached through the graph arm is

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { CostSummary } from "./CostSummary";
 import type {
   ExtensionTelemetry,
   TelemetryDestinationRow,
@@ -166,6 +167,7 @@ function ExtensionRow({
           ))}
         </div>
       ) : null}
+      <CostSummary cost={row.cost} label={row.label} maxModels={4} />
       {row.signals?.length ? (
         <ul className="tl-signals">
           {row.signals.map((signal) => (

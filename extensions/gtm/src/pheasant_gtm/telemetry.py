@@ -124,12 +124,44 @@ def metric_values() -> dict[str, list[dict]]:
 
 @contextmanager
 def _attributed(name: str, attributes: dict[str, Any]):
-    """A span named ``name`` with GTM's usage channel for everything inside it."""
-    from pheasant.telemetry.spans import span
-    from pheasant.telemetry.usage import channel
+    """A span named ``name`` with GTM's usage channel for everything inside it.
 
-    with channel(CHANNEL), span(name, attributes=attributes) as active:
-        yield active
+    Yields ``(span, tally)``: the tally is what the calls inside cost, priced by
+    the region's meter exactly as Admin > Usage prices them.
+    """
+    from pheasant.telemetry.spans import span
+    from pheasant.telemetry.usage import channel, tally
+
+    with channel(CHANNEL), tally() as counted, span(name, attributes=attributes) as active:
+        yield active, counted
+
+
+def _cost_attributes(counted: Any) -> dict[str, Any]:
+    """The span attributes for what a block's model calls cost (operator's collector)."""
+    if counted is None or not counted.calls:
+        return {}
+    return {
+        "pheasant.gtm.cost": round(counted.cost, 6),
+        "pheasant.gtm.model_calls_priced": counted.priced_calls,
+        "pheasant.gtm.model_calls_unpriced": counted.calls - counted.priced_calls,
+    }
+
+
+def add_cost(run: dict, counted: Any) -> None:
+    """Add what one step cost to the run's checkpoint (``run["cost"]``).
+
+    Kept on the checkpoint so a run's total survives restarts and replicas;
+    every view a run's owner reads is an allowlist that leaves it out, because
+    cost is the operator's.
+    """
+    if counted is None or not counted.calls:
+        return
+    held = run.setdefault("cost", {"micros": 0, "model_calls": 0, "unpriced_calls": 0})
+    held["micros"] = int(held.get("micros", 0)) + int(counted.micros)
+    held["model_calls"] = int(held.get("model_calls", 0)) + int(counted.calls)
+    held["unpriced_calls"] = int(held.get("unpriced_calls", 0)) + int(
+        counted.calls - counted.priced_calls
+    )
 
 
 def _set(active: Any, attributes: dict[str, Any]) -> None:
@@ -166,7 +198,11 @@ def step(run_id: str, run: dict | None):
     after: dict[str, Any] = {}
     errors_before = list((run or {}).get("errors", []))
 
+    counting: list[Any] = []
+
     def finished(updated: dict) -> None:
+        if counting:
+            add_cost(updated, counting[0])
         after.update(_progress(updated))
         for issue in updated.get("errors", [])[len(errors_before) :]:
             _metric("inc", "pheasant_gtm_errors_total", stage=str(issue.get("stage") or "unknown"))
@@ -175,7 +211,8 @@ def step(run_id: str, run: dict | None):
     with _attributed(
         f"{SPAN_PREFIX}.step",
         {"pheasant.gtm.run_id": run_id, "pheasant.gtm.phase": phase},
-    ) as active:
+    ) as (active, counted):
+        counting.append(counted)
         try:
             yield finished
             if not after:
@@ -203,6 +240,7 @@ def step(run_id: str, run: dict | None):
                     "pheasant.gtm.outcome": outcome,
                     "pheasant.gtm.phase_after": after.get("phase"),
                     **{f"pheasant.gtm.added.{key}": value for key, value in delta.items()},
+                    **_cost_attributes(counted),
                 },
             )
             _metric("inc", "pheasant_gtm_steps_total", phase=phase, outcome=outcome)
@@ -233,7 +271,7 @@ def refresh(kind: str):
             started, outcome = time.monotonic(), "failed"
             with _attributed(
                 f"{SPAN_PREFIX}.{kind}", {k: v for k, v in attributes.items() if v is not None}
-            ) as active:
+            ) as (active, counted):
                 try:
                     result = method(self, *args, **kwargs)
                     outcome = "ok"
@@ -242,7 +280,7 @@ def refresh(kind: str):
                     _set(active, {"pheasant.gtm.error_class": type(exc).__name__})
                     raise
                 finally:
-                    _set(active, {"pheasant.gtm.outcome": outcome})
+                    _set(active, {"pheasant.gtm.outcome": outcome, **_cost_attributes(counted)})
                     _metric("inc", "pheasant_gtm_refreshes_total", kind=kind, outcome=outcome)
                     _metric(
                         "observe",
@@ -324,9 +362,45 @@ def _collections(state: Any, kb_id: str) -> list[dict]:
     return found
 
 
-def overview(state: Any, kb_id: str, *, window_hours: float = 168, recent: int = 25) -> dict:
-    """Everything an operator needs to see about GTM research, over a window."""
+def _cost_block(services: Any, window_hours: float, totals: Any, visible: bool) -> dict | None:
+    if services is None:
+        return None
+    from pheasant.services.usage import channel_cost
+
+    region = channel_cost(services, CHANNEL, hours=window_hours)
+    return {
+        **region,
+        # The research runs read in this window, from their checkpoints; the
+        # channel total also holds catalog refreshes and descriptions.
+        "runs": {
+            "costed": int(totals["costed_runs"]),
+            "cost": round(totals["cost_micros"] / 1_000_000, 6) if visible else None,
+        },
+    }
+
+
+def overview(
+    state: Any,
+    kb_id: str,
+    *,
+    window_hours: float = 168,
+    recent: int = 25,
+    services: Any = None,
+) -> dict:
+    """Everything an operator needs to see about GTM research, over a window.
+
+    With the region's ``services``, ``cost`` is what GTM's model calls cost:
+    the Usage tab's totals over the ``gtm`` channel (research runs, catalog
+    refreshes and descriptions alike) and each run's own share from its
+    checkpoint, both priced by the region's meter. Amounts are the operator's.
+    """
     from pheasant_gtm import presentation, workflow
+
+    visible = False
+    if services is not None:
+        from pheasant.services.usage import is_operator
+
+        visible = is_operator(services.config)
 
     now = time.time()
     since = (datetime.now(UTC) - timedelta(hours=float(window_hours))).isoformat()
@@ -369,6 +443,9 @@ def overview(state: Any, kb_id: str, *, window_hours: float = 168, recent: int =
         totals["output_tokens"] += progress["output_tokens"]
         totals["model_calls"] += tokens.get("calls") or 0
         totals["decision_calls"] += progress["decision_calls"]
+        run_cost = run.get("cost") or {}
+        totals["cost_micros"] += int(run_cost.get("micros", 0))
+        totals["costed_runs"] += bool(run_cost)
         totals["documents"] += sum(
             1 for doc in run.get("documents", {}).values() if doc.get("attributed")
         )
@@ -392,6 +469,9 @@ def overview(state: Any, kb_id: str, *, window_hours: float = 168, recent: int =
                     else None,
                     "model_calls": tokens.get("calls"),
                     "tokens": (progress["input_tokens"] + progress["output_tokens"]) or None,
+                    "cost": round(int(run_cost.get("micros", 0)) / 1_000_000, 6)
+                    if visible and run_cost
+                    else None,
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
                 }
@@ -427,6 +507,7 @@ def overview(state: Any, kb_id: str, *, window_hours: float = 168, recent: int =
             "models": sorted(models),
         },
         "errors_by_stage": dict(errors.most_common()),
+        "cost": _cost_block(services, window_hours, totals, visible),
         "recent_runs": recent_runs,
         "catalogs": catalogs,
         "collections": _collections(state, kb_id),
@@ -460,12 +541,9 @@ def summary(services: Any, window_hours: float) -> dict:
                 "value": str(sum(data["errors_by_stage"].values())),
                 "note": ", ".join(list(data["errors_by_stage"])[:3]) or None,
             },
+            # Model calls, tokens and cost are the region's ledger figures, which
+            # the Telemetry tab draws beside this row (runs and refreshes alike).
             {"label": "Page requests", "value": f"{research['page_requests']:,}"},
-            {
-                "label": "Model tokens",
-                "value": f"{research['input_tokens'] + research['output_tokens']:,}",
-                "note": f"{research['model_calls']} calls",
-            },
             {
                 "label": "Catalog companies",
                 "value": str(companies),
@@ -536,4 +614,7 @@ def describe(services: Any, window_hours: Any = 168, knowledge_base: str | None 
     if not 0 < hours <= 24 * 90:
         raise InvalidRequest("window_hours must be between 0 and 2160")
     kb = services.knowledge_base(knowledge_base)
-    return {"knowledge_base": kb, **overview(services.state, kb, window_hours=hours)}
+    return {
+        "knowledge_base": kb,
+        **overview(services.state, kb, window_hours=hours, services=services),
+    }

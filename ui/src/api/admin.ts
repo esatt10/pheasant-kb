@@ -395,6 +395,28 @@ export interface TelemetrySignal {
 }
 
 /** An installed extension's telemetry summary (`Extension.telemetry`). */
+/** Model usage totals without the question/search counters. */
+export type ModelTotals = Omit<UsageTotals, "questions" | "searches">;
+
+/**
+ * What one usage channel's model calls cost (`services.usage.channel_cost`):
+ * the Usage tab's own arithmetic over an extension's channel. Daily, so the
+ * window is whole days; `cost` is null unless the caller operates the region.
+ */
+export interface ChannelCost {
+  channel: string;
+  /** False when usage metering is off: nothing is counted or priced. */
+  metered?: boolean;
+  note?: string;
+  error?: string;
+  window?: { days: number; from: string; to: string };
+  cost_visible?: boolean;
+  currency?: string | null;
+  totals?: ModelTotals;
+  by_model?: (ModelTotals & { kind: string; model: string })[];
+  unpriced_models?: string[];
+}
+
 export interface ExtensionTelemetry {
   id: string;
   label: string;
@@ -403,6 +425,8 @@ export interface ExtensionTelemetry {
   signals?: TelemetrySignal[];
   queries?: TelemetryQuery[];
   error?: string;
+  /** Its channel's model cost, from the region's usage ledger. */
+  cost?: ChannelCost;
 }
 
 /** The region's telemetry (`GET /telemetry`). */

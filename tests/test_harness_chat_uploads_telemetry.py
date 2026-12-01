@@ -644,6 +644,78 @@ def test_a_runs_model_calls_count_as_the_harnesss_on_the_usage_tab(region, monke
     assert _CHANNEL.get() == ""
 
 
+def test_what_a_run_spends_is_recorded_by_the_meter_and_shown_to_the_operator(region, monkeypatch):
+    """A tick's model calls (planning included) and each action's are priced by the
+    region's meter and kept beside the run, never in what its owner reads."""
+    from pheasant_harness.coordinator import Coordinator
+
+    from pheasant.services.usage import is_operator
+    from pheasant.telemetry import spend
+    from pheasant.telemetry.usage import METER
+
+    METER.bind(region.harness.state, region.config.knowledge_base_id)
+    monkeypatch.setattr(spend.GUARD, "call_micros", lambda *_args: 250_000)  # 0.25 a call
+    advance, execute = Coordinator._advance, Coordinator._execute_attempt
+
+    def planning(self, run, fence):
+        METER.model_call("chat", "planner-model", 100, 10)  # the coordinator's own call
+        return advance(self, run, fence)
+
+    def attempt(self, run, step_id, action, args, cancelled):
+        METER.model_call("chat", "step-model", 100, 10)
+        return execute(self, run, step_id, action, args, cancelled)
+
+    monkeypatch.setattr(Coordinator, "_advance", planning)
+    monkeypatch.setattr(Coordinator, "_execute_attempt", attempt)
+    try:
+        status = _finished_run(region)
+    finally:
+        METER.unbind()
+    run_id = status["run_id"]
+    costs = telemetry.run_costs(region.harness, [run_id])[run_id]
+    steps = {scope: row for scope, row in costs.items() if scope.startswith("step:")}
+    assert steps and costs["run"]["model_calls"] > sum(r["model_calls"] for r in steps.values())
+    assert costs["run"]["cost_micros"] == 250_000 * costs["run"]["model_calls"]
+    # Not in spent_json: the run's owner reads that (budget, run detail).
+    spent = telemetry.spent_by_run(region.harness, [run_id])[run_id]
+    assert "cost_micros" not in spent
+    assert is_operator(region.config)
+    seen = telemetry.overview(region.harness, window_hours=24)
+    cost = seen["cost"]
+    mine = next(r for r in seen["recent_runs"] if r["run_id"] == run_id)
+    assert mine["cost"] == costs["run"]["cost_micros"] / 1_000_000
+    actions = {a["action"]: a for a in cost["actions"]}
+    assert "(planning)" in actions and actions["(planning)"]["cost"] > 0
+    assert sum(a["cost"] for a in cost["actions"]) == pytest.approx(mine["cost"])
+    assert cost["workloads"][0]["workload"] == "answer"
+    root = next(
+        s
+        for s in telemetry.run_spans(region.harness, region.harness.runs.get(run_id))
+        if s["parent_span_id"] is None
+    )
+    assert root["attributes"]["pheasant.harness.cost"] == mine["cost"]
+    # An Admin a customer granted sees the calls, never the money.
+    token = bind_identity(
+        Identity(
+            "ada@contoso.com",
+            "entra_sso",
+            subject="b" * 8,
+            roles=("Admin",),
+            tenant_id="11111111-2222-3333-4444-555555555555",
+        )
+    )
+    region.config.security.entra.delegated_access = True
+    try:
+        hidden = telemetry.overview(region.harness, window_hours=24)
+    finally:
+        reset_identity(token)
+        region.config.security.entra.delegated_access = False
+    assert next(r for r in hidden["recent_runs"] if r["run_id"] == run_id)["cost"] is None
+    assert all(a["cost"] is None for a in hidden["cost"]["actions"])
+    assert all(w["cost"] is None for w in hidden["cost"]["workloads"])
+    assert "cost_micros" not in json.dumps(hidden)
+
+
 def test_the_harness_summarises_itself_for_the_telemetry_tab(region):
     _finished_run(region)
     telemetry.emit_pending(region.harness)
