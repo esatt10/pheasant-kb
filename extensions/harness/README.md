@@ -223,6 +223,30 @@ trace is its owner's.
   records what happened and who ran it. With no collector configured the test
   says `not_configured` rather than looking healthy.
 
+* **On the region's Telemetry tab.** The destinations above are the region's
+  own (`pheasant.telemetry.destinations`): this tab and Admin → Telemetry list
+  the same rows, and Application Insights reached through Container Apps'
+  managed OpenTelemetry agent counts as connected (the agent holds the
+  connection string; a replica sees only `OTEL_EXPORTER_OTLP_*`). The harness
+  also contributes a summary row there (`Extension.telemetry`, `summary`):
+  runs, success rate, run traces emitted and exported, approvals waiting,
+  unconfirmed writes, the span and metric names, and KQL for them.
+* **Usage.** Every model call a run makes is attributed to the `harness`
+  usage channel (`Coordinator.tick`), whether the runner, an HTTP step or MCP
+  advanced it, so Admin → Usage → By surface shows the harness's tokens and
+  cost apart from chat's.
+* **Cost**, priced by the region's meter exactly as Admin → Usage prices it,
+  never by the harness. The tab's *What it cost* is `services.usage.channel_cost`
+  over the `harness` channel (totals and by model, unpriced models named). Each
+  run's own figure comes from `telemetry.usage.tally()` around every tick
+  (planning included, scope `run`) and every attempt (scope `step:<action>`),
+  added to `harness_run_costs` (migration 4) however the tick ends; the
+  overview splits it by workload and by action, `(planning)` being the run's
+  total less its attempts. It is kept out of `spent_json` and the run's own
+  rows because a run's owner reads those and cost is the operator's: money is
+  shown to an operator admin only (`cost_visible`), as on the Usage tab. The
+  run's root span carries `pheasant.harness.cost` for the operator's collector.
+
 ## The page
 
 Runs sit in their own rail that scrolls independently, with a search box and a

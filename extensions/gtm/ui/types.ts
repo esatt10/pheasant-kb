@@ -1,3 +1,4 @@
+import type { ChannelCost } from "@pheasant/ui/api/admin";
 export interface GtmCatalogQuery {
   company_id?: string;
   segment?: string;
@@ -129,4 +130,64 @@ export interface GtmFieldEvidence {
     proposals?: GtmResearchChoice[];
     related?: GtmResearchCitation[];
   }) | null;
+}
+
+/** GTM research for an operator (`GET /gtm/telemetry`). */
+export interface GtmTelemetry {
+  knowledge_base: string;
+  window_hours: number;
+  generated_at: number;
+  runs: {
+    total: number;
+    read: number;
+    complete: number;
+    by_phase: Record<string, number>;
+    paused: number;
+    busy: number;
+  };
+  research: {
+    page_requests: number;
+    documents: number;
+    quarantined: number;
+    model_calls: number;
+    decision_calls: number;
+    input_tokens: number;
+    output_tokens: number;
+    models: string[];
+  };
+  errors_by_stage: Record<string, number>;
+  /** What GTM's model calls cost: the region's usage totals over the gtm channel, and the research runs' share. */
+  cost: (ChannelCost & { runs?: { costed: number; cost: number | null } }) | null;
+  recent_runs: {
+    run_id: string;
+    company: string | null;
+    website: string | null;
+    phase: string;
+    paused: boolean;
+    busy: boolean;
+    identity: string | null;
+    pages: number;
+    errors: number;
+    last_issue_stage: string | null;
+    model_calls: number | null;
+    tokens: number | null;
+    /** What this run's model calls cost; null unless the caller operates the region. */
+    cost: number | null;
+    created_at: string;
+    updated_at: string;
+  }[];
+  catalogs: {
+    source: string;
+    last_status: string | null;
+    last_indexed_at: string | null;
+    companies: number;
+    published: number;
+    failed: number;
+    in_progress: number;
+    requested: number;
+    due: number;
+    last_checked: number | null;
+  }[];
+  collections: { source: string; last_status: string | null; last_indexed_at: string | null; state: string }[];
+  metrics: Record<string, { series: string; value: number }[]>;
 }

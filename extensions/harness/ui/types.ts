@@ -1,3 +1,4 @@
+import type { ChannelCost } from "@pheasant/ui/api/admin";
 export type RunState =
   | "accepted" | "running" | "waiting" | "verifying" | "delivering" | "reconciling"
   | "succeeded" | "partial" | "failed" | "cancelled";
@@ -351,7 +352,9 @@ export interface TelemetryOverview {
   approvals_pending: number;
   effects_uncertain: number;
   traces: { emitted: number; exported: number; errors: number };
-  recent_runs: { run_id: string; workload: string; state: string; created_at: number; seconds: number; usage: Record<string, number>; result: string | null; reason: string | null; trace_id: string; spans: number | null; trace: string; exported: boolean }[];
+  /** What runs cost: the region's usage totals over the harness channel, and each workload's and action's share. */
+  cost: HarnessCost;
+  recent_runs: { run_id: string; workload: string; state: string; created_at: number; seconds: number; usage: Record<string, number>; result: string | null; reason: string | null; trace_id: string; spans: number | null; trace: string; exported: boolean; cost: number | null }[];
   destinations: TelemetryDestination[];
   metrics: Record<string, { series: string; value: number }[]>;
 }
@@ -367,3 +370,9 @@ export interface TraceSpan {
   status: { code: string; message?: string };
   attributes: Record<string, unknown>;
 }
+
+/** The harness's cost: `ChannelCost` plus what each workload and action spent (money null unless the caller operates the region). */
+export type HarnessCost = ChannelCost & {
+  workloads?: { workload: string; runs: number; model_calls: number; cost: number | null }[];
+  actions?: { action: string; model_calls: number; cost: number | null }[];
+};

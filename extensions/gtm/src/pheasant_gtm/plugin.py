@@ -57,6 +57,12 @@ def gtm_settings(data: dict) -> dict:
     return source_settings(data, GTM_SOURCE) or {}
 
 
+def telemetry_summary(services, window_hours):
+    from pheasant_gtm.telemetry import summary
+
+    return summary(services, window_hours)
+
+
 def extension() -> Extension:
     return Extension(
         id="gtm",
@@ -76,4 +82,5 @@ def extension() -> Extension:
         ),
         migrations=MIGRATIONS,
         ui_routes=("/gtm",),
+        telemetry=telemetry_summary,
     )

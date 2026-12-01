@@ -111,6 +111,9 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Switch the embedding model | — | `PUT /models/embedding` | Admin → Models | `select_embedding_model` |
 | Usage, cost and traces | — | `GET /usage`, `GET /usage/sessions[/{id}]`, `GET /usage/export` | Admin → Usage | `get_usage`, `list_usage_sessions`, `get_usage_session`, `export_usage`, `export_usage_traces` |
 | Kill switch and monthly spend limit | — | `GET`/`PUT /region/controls` | Admin → Controls | `get_region_controls`, `set_region_controls` |
+| Telemetry: destinations, signals, each extension's | — | `GET /telemetry`, `POST /telemetry/test` | Admin → Telemetry | `get_telemetry_status`, `test_telemetry_destination` |
+| Harness telemetry | — | `GET /harness/telemetry`, `POST /harness/telemetry/test` | Admin → Harness | `harness_telemetry`, `harness_test_telemetry` |
+| GTM research telemetry | — | `GET /gtm/telemetry` | Admin → GTM | `gtm_telemetry` |
 | Waking from zero | — | `GET /region/status` | Banner | `get_region_status` |
 | Fleet directory: slots and capacity requests | — | `GET /fleet`, `POST /fleet/knowledge-bases`, `POST /fleet/requests` | Admin → Knowledge bases | `list_fleet`, `create_knowledge_base`, `request_capacity`, `resolve_capacity_request` |
 

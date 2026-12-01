@@ -9,3 +9,41 @@ docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml up -d --
 ```
 
 For a Python checkout, install with `python -m pip install -e ./extensions/gtm`. Use `PHEASANT_BUILD_EXTENSIONS=gtm` when building the UI. See the [host protocol](../../docs/extensions.md) and the [GTM runbook](../../docs/how-to/gtm-research.md).
+
+## Telemetry: the Admin page's GTM tab
+
+`telemetry.py`; `GET /gtm/telemetry` and MCP `gtm_telemetry` (`security.manage`:
+it spans every caller's runs and every catalog).
+
+* **The overview** is computed from the GTM tables over a window, so every
+  replica shows the same thing: research runs by phase, paused and working
+  runs, issues by stage, page requests, documents kept and quarantined, model
+  and judgement calls with their tokens and models, each catalog's companies
+  (published, failed last refresh, in progress, requested, due), single-company
+  sources, recent runs and the raw `pheasant_gtm_*` series. The latest 200 runs'
+  checkpoints are read; `runs.read` says how many of `runs.total` that was. The
+  person who started a run is never shown.
+* **Spans**: `pheasant.gtm.step` around each run step (run id, phase before and
+  after, and the pages, issues, tokens and judgements it added), and
+  `pheasant.gtm.refresh` / `pheasant.gtm.describe` around a connector's company
+  research and its model description inside a sync. They are SDK spans, so they
+  sit under the HTTP request or `pheasant.sync` that ran them, with the model
+  calls beneath, and reach Application Insights through the region's collector.
+* **Prometheus**: `pheasant_gtm_steps_total{phase,outcome}`,
+  `_step_seconds{phase}`, `_runs_started_total`, `_runs_completed_total`,
+  `_page_requests_total`, `_errors_total{stage}`,
+  `_refreshes_total{kind,outcome}`, `_refresh_seconds{kind}`, and gauges
+  `_runs{phase}` and `_catalog_companies{state}` (set when the overview is read).
+* **Usage**: every model call inside a step, refresh or description counts
+  under the `gtm` usage channel, so Admin → Usage → By surface separates GTM's
+  tokens and cost.
+* **Cost**, priced by the region's meter exactly as Admin → Usage prices it:
+  the tab's *What it cost* is `services.usage.channel_cost` over the `gtm`
+  channel (research runs, catalog refreshes and descriptions), and each run's
+  own figure is `telemetry.usage.tally()` around its steps, kept on its
+  checkpoint as `cost` (`telemetry.add_cost`) where no owner-facing view reads
+  it. Refresh and step spans carry `pheasant.gtm.cost`. Money is shown to an
+  operator admin only (`cost_visible`).
+* **The region's Telemetry tab** carries GTM's summary row (`Extension.telemetry`)
+  with its span and metric names and KQL for them.
+

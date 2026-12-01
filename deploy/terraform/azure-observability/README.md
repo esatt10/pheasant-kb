@@ -41,6 +41,13 @@ its destinations to empty lists when intentionally disabling it.
 
 ## Verify ingestion
 
+The Admin page's **Telemetry** tab is the first check: on a replica the managed
+agent configured, *Azure Monitor / Application Insights* reads **connected**
+through Container Apps' managed OpenTelemetry agent, and an operator admin's
+**Send a test** returns the KQL that finds that test span here. The agent's
+destination list lives on the environment and cannot be read from inside a
+replica, so the queries below are what prove ingestion.
+
 In the **Log Analytics workspace**, use the workspace table names:
 
 ```kusto

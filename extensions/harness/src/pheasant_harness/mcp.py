@@ -289,7 +289,11 @@ def register_harness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def harness_telemetry(knowledge_base: str, window_hours: float = 168) -> dict:
         """Operator view: runs by state and workload, durations, spend, checks, deliveries,
         connection calls, approvals waiting, trace export status and every telemetry
-        destination (Prometheus, stdout spans, OTLP, Azure Monitor) with its last test."""
+        destination (Prometheus, stdout spans, OTLP, Azure Monitor) with its last test.
+        ``cost`` is what runs' model calls cost, priced by the region's meter exactly as
+        get_usage prices them: the harness channel's totals by model, each workload's and
+        step action's share (planning separately), and each recent run's ``cost``. Money
+        is an operator admin's (``cost_visible``); others get the calls and tokens."""
         return service.telemetry(services, window_hours, knowledge_base)
 
     @mcp.tool()

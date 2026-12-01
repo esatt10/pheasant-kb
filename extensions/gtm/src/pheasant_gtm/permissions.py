@@ -23,6 +23,8 @@ HTTP = {
     ("POST", "/gtm/runs/{run_id}/step"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/control"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/review"): "sources.manage",
+    # Telemetry spans every caller's runs and every catalog.
+    ("GET", "/gtm/telemetry"): "security.manage",
 }
 
 MCP = {
@@ -39,4 +41,5 @@ MCP = {
     "inspect_gtm_persistence": "knowledge.use",
     "get_gtm_run": "knowledge.use",
     "get_gtm_report": "knowledge.use",
+    "gtm_telemetry": "security.manage",
 }

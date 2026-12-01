@@ -63,6 +63,18 @@ class RegionTools:
                 changes[name] = None if default else value
         return region_controls.update(self.services, changes)
 
+    def get_telemetry_status(self, knowledge_base: str, window_hours: float = 24) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import telemetry_status
+
+        return telemetry_status.describe(self.services, window_hours)
+
+    def test_telemetry_destination(self, knowledge_base: str, destination: str) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import telemetry_status
+
+        return telemetry_status.test(self.services, destination)
+
 
 def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
@@ -146,3 +158,43 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             max_concurrent_deep_answers,
             max_concurrent_answers,
         )
+
+    @mcp.tool()
+    @anticipated
+    def get_telemetry_status(knowledge_base: str, window_hours: float = 24) -> dict:
+        """Where this region's telemetry goes and what it records (Admin only).
+
+        ``destinations`` lists Prometheus (/metrics), span lines on stdout, the
+        OpenTelemetry collector (OTLP traces and logs: endpoint, protocol,
+        whether this process is exporting, the sampling ratio) and Azure
+        Monitor / Application Insights, which is reached through that collector
+        -- a connection string on the container, or Container Apps' managed
+        OpenTelemetry agent (``via``). Each says ``configured`` and why.
+        ``recording`` is what is captured (UI events, the interaction ledger and
+        its stage-digest rate, usage metering, log export). ``signals`` names
+        every span, logger and metric prefix the region emits, and ``queries``
+        gives KQL to find them in Log Analytics. ``extensions`` carries each
+        installed extension's summary (the harness's runs and traces, GTM's
+        research steps) and the Admin tab that shows it, with ``cost``: what its model
+        calls cost over the window, priced exactly as get_usage prices them (the usage
+        channel named after the extension; money an operator admin's). ``answered_by`` names
+        the process: every tier carries its own settings. Collector addresses
+        are shown to an operator admin only (``addresses_shown``).
+        """
+
+        return tools.get_telemetry_status(knowledge_base, window_hours)
+
+    @mcp.tool()
+    @anticipated
+    def test_telemetry_destination(knowledge_base: str, destination: str) -> dict:
+        """Send one test span to a telemetry destination and say what happened
+        (operator admin only: OPERATOR_REQUIRED otherwise).
+
+        ``destination`` is ``prometheus``, ``stdout``, ``otlp`` or
+        ``azure_monitor``. ``outcome`` is ``sent``, ``not_configured``,
+        ``refused``, ``unreachable`` or ``unavailable``, with ``message``;
+        ``trace_id`` names the span, and for a collector ``query`` is the KQL
+        that finds it in Application Insights a few minutes later.
+        """
+
+        return tools.test_telemetry_destination(knowledge_base, destination)

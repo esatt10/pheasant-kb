@@ -26,6 +26,7 @@ bound of the bucket the percentile falls in, not an exact figure.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -120,6 +121,130 @@ def _size(context: ServiceContext) -> dict[str, Any]:
     }
 
 
+def _ledger_prices(context: ServiceContext) -> dict[str, Any]:
+    """Prices for rows written before costs were stored.
+
+    Each row's cost was fixed when its calls were made; the prices in force now
+    only price a row recorded before then.
+    """
+
+    config = context.config
+    return spend.effective_prices(
+        config, spend.read_price_overrides(config, context.state).get("prices")
+    )
+
+
+def _blank() -> dict[str, Any]:
+    return {
+        "questions": 0,
+        "searches": 0,
+        "model_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cached_input_tokens": 0,
+        "embedding_tokens": 0,
+        "cost": 0.0,
+    }
+
+
+def _add(into: dict[str, Any], row: dict[str, Any], prices: dict[str, Any]) -> None:
+    kind = row["kind"]
+    if kind == metering.ANSWER:
+        into["questions"] += int(row["requests"])
+    elif kind == metering.SEARCH:
+        into["searches"] += int(row["requests"])
+    elif kind == metering.EMBEDDING:
+        into["model_calls"] += int(row["requests"])
+        into["embedding_tokens"] += int(row["input_tokens"])
+    else:
+        into["model_calls"] += int(row["requests"])
+        into["input_tokens"] += int(row["input_tokens"])
+        into["output_tokens"] += int(row["output_tokens"])
+        into["cached_input_tokens"] += int(row["cached_input_tokens"])
+    if kind in metering.MODEL_KINDS:
+        into["cost"] += _cost(row, prices) or 0.0
+
+
+def window_days(hours: float) -> int:
+    """The ledger is daily: the days, today included, that cover ``hours``."""
+
+    return max(1, min(MAX_DAYS, math.ceil(float(hours) / 24)))
+
+
+def channel_cost(context: ServiceContext, channel: str, *, hours: float) -> dict[str, Any]:
+    """What one usage channel's model calls cost, priced exactly as ``describe`` prices them.
+
+    For an extension's telemetry: the harness and GTM attribute their model
+    calls to their own channel (``telemetry/usage.channel``), so this is the
+    Usage tab's own arithmetic -- stored costs, the operator's prices for rows
+    that predate them, unpriced models named -- over that channel alone. The
+    ledger is daily, so the window is whole days (``window.days``). Cost is the
+    operator's, as on the Usage tab (``cost_visible``); tokens are every
+    Admin's. With usage metering off nothing is priced, and ``metered`` says so
+    rather than reporting zero. The caller checks its own permission.
+    """
+
+    config = context.config
+    show_cost = is_operator(config)
+    currency = config.models.currency if show_cost else None
+    if not config.observability.usage:
+        return {
+            "channel": channel,
+            "metered": False,
+            "cost_visible": show_cost,
+            "currency": currency,
+            "note": "Usage metering is off (observability.usage), so model calls are not "
+            "counted or priced.",
+        }
+    days = window_days(hours)
+    metering.METER.flush()  # so a reader sees what this process just counted
+    today = datetime.now(UTC).date()
+    first = today - timedelta(days=days - 1)
+    rows = [
+        row
+        for row in usage_ledger.window(
+            context.state, config.knowledge_base_id, first.isoformat(), today.isoformat()
+        )
+        if (row["channel"] or "api") == channel and row["kind"] in metering.MODEL_KINDS
+    ]
+    prices = _ledger_prices(context) if show_cost else {}
+    totals = _blank()
+    by_model: dict[tuple[str, str], dict[str, Any]] = {}
+    unpriced: set[str] = set()
+    for row in rows:
+        _add(totals, row, prices)
+        entry = by_model.setdefault(
+            (row["kind"], row["model"]),
+            {"kind": row["kind"], "model": row["model"] or "(unnamed)", **_blank()},
+        )
+        _add(entry, row, prices)
+        if _cost(row, prices) is None and (row["input_tokens"] or row["output_tokens"]):
+            unpriced.add(row["model"] or "(unnamed)")
+
+    def shown(entry: dict[str, Any]) -> dict[str, Any]:
+        entry = {key: value for key, value in entry.items() if key not in ("questions", "searches")}
+        entry["cost"] = round(entry["cost"], 4) if show_cost else None
+        return entry
+
+    return {
+        "channel": channel,
+        "metered": True,
+        "window": {"days": days, "from": first.isoformat(), "to": today.isoformat()},
+        "cost_visible": show_cost,
+        "currency": currency,
+        "totals": shown(totals),
+        "by_model": sorted(
+            (shown(entry) for entry in by_model.values()),
+            key=lambda m: (
+                -(m["cost"] or 0.0),
+                -(m["input_tokens"] + m["output_tokens"] + m["embedding_tokens"]),
+            ),
+        ),
+        # Named so a cost total is never read as complete when it is not.
+        "unpriced_models": sorted(unpriced) if show_cost else [],
+    }
+
+
 def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
     """Usage over the last ``days`` days, today included."""
 
@@ -139,48 +264,16 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
     kb_id = config.knowledge_base_id
     rows = usage_ledger.window(context.state, kb_id, first.isoformat(), today.isoformat())
     show_cost = is_operator(config)
-    # Each row's cost was fixed when its calls were made; the prices in force
-    # now only price a row recorded before costs were stored.
-    prices = (
-        spend.effective_prices(
-            config, spend.read_price_overrides(config, context.state).get("prices")
-        )
-        if show_cost
-        else {}
-    )
+    prices = _ledger_prices(context) if show_cost else {}
     home = config.security.entra.tenant_id
     names = {home: "operator", "": "(indexing and shared credentials)"}
     for tenant, org in access_grants.snapshot(context.state, kb_id).orgs.items():
         names[tenant] = org.get("display_name") or (org.get("domains") or [tenant])[0]
 
-    def blank() -> dict[str, Any]:
-        return {
-            "questions": 0,
-            "searches": 0,
-            "model_calls": 0,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cached_input_tokens": 0,
-            "embedding_tokens": 0,
-            "cost": 0.0,
-        }
+    blank = _blank
 
     def add(into: dict[str, Any], row: dict[str, Any]) -> None:
-        kind = row["kind"]
-        if kind == metering.ANSWER:
-            into["questions"] += int(row["requests"])
-        elif kind == metering.SEARCH:
-            into["searches"] += int(row["requests"])
-        elif kind == metering.EMBEDDING:
-            into["model_calls"] += int(row["requests"])
-            into["embedding_tokens"] += int(row["input_tokens"])
-        else:
-            into["model_calls"] += int(row["requests"])
-            into["input_tokens"] += int(row["input_tokens"])
-            into["output_tokens"] += int(row["output_tokens"])
-            into["cached_input_tokens"] += int(row["cached_input_tokens"])
-        if kind in metering.MODEL_KINDS:
-            into["cost"] += _cost(row, prices) or 0.0
+        _add(into, row, prices)
 
     totals = blank()
     by_day: dict[str, dict[str, Any]] = {

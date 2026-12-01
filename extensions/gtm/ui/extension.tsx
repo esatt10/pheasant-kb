@@ -1,6 +1,7 @@
 import type { SourceEditorProps, UiExtension } from "@pheasant/ui/extensions";
 import { GtmPage } from "./GtmPage";
 import { GtmRegistration } from "./GtmRegistration";
+import { GtmTelemetryPanel } from "./GtmTelemetryPanel";
 import { GtmResearchDocuments } from "./GtmResearchDocuments";
 import { gtmLocation, isGtmCatalog } from "./GtmCatalog";
 import "./styles.css";
@@ -30,4 +31,7 @@ export default {
     } : { label: "GTM research", pathLabel: "Public web" },
   }],
   graphColors: { gtm_evidence: "#5c767a" },
+  // The Admin page's GTM tab: runs, issues, pages, tokens and catalogs, gated as
+  // `GET /gtm/telemetry` is.
+  adminTabs: [{ id: "telemetry", label: "GTM", permission: "security.manage", Panel: GtmTelemetryPanel }],
 } satisfies UiExtension;

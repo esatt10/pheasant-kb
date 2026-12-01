@@ -41,8 +41,6 @@ import logging
 import os
 import socket
 import time
-import urllib.error
-import urllib.request
 from datetime import UTC, datetime
 from typing import Any
 
@@ -250,6 +248,7 @@ def run_spans(harness: Any, run: dict) -> list[dict]:
     """The run's trace, rebuilt from its journal: a root and one child per thing it did."""
     trace = trace_id(run["id"])
     usage = {**(run.get("usage") or {}), **spent_by_run(harness, [run["id"]]).get(run["id"], {})}
+    cost = run_costs(harness, [run["id"]]).get(run["id"], {}).get("run")
     result = run.get("result") or {}
     root_key = "run"
     root_id = _span_id(trace, root_key)
@@ -280,6 +279,19 @@ def run_spans(harness: Any, run: dict) -> list[dict]:
                     for k, v in usage.items()
                     if isinstance(v, (int, float))
                 },
+                # What the run's model calls cost, as the meter priced them (in
+                # the catalog's currency); spans go to the operator's collector.
+                **(
+                    {
+                        "pheasant.harness.cost": _money(cost["cost_micros"]),
+                        "pheasant.harness.cost_currency": harness.config.models.currency,
+                        "pheasant.harness.model_calls_priced": cost["model_calls"]
+                        - cost["unpriced_calls"],
+                        "pheasant.harness.model_calls_unpriced": cost["unpriced_calls"],
+                    }
+                    if cost
+                    else {}
+                ),
             },
             message=result.get("reason") if run["state"] != "succeeded" else None,
         )
@@ -416,36 +428,9 @@ def run_spans(harness: Any, run: dict) -> list[dict]:
 
 def _exporting() -> bool:
     """Whether this process's OTLP exporter is attached (spans reach a collector)."""
-    try:
-        from pheasant.telemetry.interactions import TRACING
+    from pheasant.telemetry.destinations import exporting
 
-        return bool(TRACING.enabled)
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _readable(span: dict) -> Any:
-    """One span dict as the SDK's ``ReadableSpan``, for a synchronous test export."""
-    from opentelemetry.sdk.resources import Resource
-    from opentelemetry.sdk.trace import ReadableSpan
-    from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode, TraceFlags
-
-    def ns(value: str) -> int:
-        return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1e9)
-
-    return ReadableSpan(
-        name=span["name"],
-        context=SpanContext(
-            int(span["trace_id"], 16), int(span["span_id"], 16), False, TraceFlags(1)
-        ),
-        parent=None,
-        kind=SpanKind.INTERNAL,
-        resource=Resource.create(span["resource"]),
-        attributes=span["attributes"],
-        start_time=ns(span["start_time"]),
-        end_time=ns(span["end_time"]),
-        status=Status(StatusCode.OK),
-    )
+    return exporting()
 
 
 def emit_pending(harness: Any, limit: int = 25) -> int:
@@ -539,88 +524,30 @@ def _observability(harness: Any) -> Any:
 
 
 def destinations(harness: Any) -> list[dict]:
-    """Every place harness telemetry goes, whether it is configured, and its last test."""
-    from pheasant.telemetry.tracing import destination
+    """Every place harness telemetry goes, whether it is configured, and its last test.
 
-    settings = _observability(harness)
-    try:
-        endpoint, protocol, headers = destination(settings, "traces")
-        problem = None
-    except ValueError as exc:
-        endpoint, protocol, headers, problem = "", "", {}, str(exc)
-    try:
-        import opentelemetry.sdk  # noqa: F401
+    The rows are the region's own (`pheasant.telemetry.destinations`), so this tab
+    and the Admin page's Telemetry tab agree -- including that Application
+    Insights reached through Container Apps' managed agent is configured --
+    with the two always-on rows saying what the harness puts there.
+    """
+    from pheasant.telemetry.destinations import describe
 
-        sdk = True
-    except ImportError:
-        sdk = False
-    azure = os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING", "")
+    rows = describe(_observability(harness))
     tests = _last_tests(harness)
-    rows = [
-        {
-            "id": "prometheus",
-            "label": "Prometheus metrics",
-            "kind": "metrics",
-            "configured": True,
-            "where": "GET /metrics on every Pheasant process (pheasant_harness_*)",
-            "detail": "Always on. Scrape it, or let Container Apps' Prometheus add-on do so.",
-        },
-        {
-            "id": "stdout",
-            "label": "Span lines on stdout",
-            "kind": "traces",
-            "configured": True,
-            "where": "one otel.span JSON line per span in the process log",
-            "detail": "Always on. Container Apps and Kubernetes ship stdout to Log Analytics / "
-            "your log pipeline, so a run's trace is searchable there by its trace id.",
-        },
-        {
-            "id": "otlp",
-            "label": "OpenTelemetry collector (OTLP)",
-            "kind": "traces",
-            "configured": bool(endpoint) and problem is None,
-            "where": endpoint or "not configured",
-            "protocol": protocol or None,
-            "headers": sorted(headers),
-            "sdk_installed": sdk,
-            "exporting": _exporting(),
-            "detail": problem
-            or (
-                "Set observability.otlp_endpoint (or OTEL_EXPORTER_OTLP_ENDPOINT) to send run "
-                "traces to a collector."
-                if not endpoint
-                else "Run traces are exported here as they finish."
-                if sdk
-                else "Configured, but the OpenTelemetry SDK is not installed (pheasant[otel]); "
-                "a test is sent as OTLP/JSON instead."
-            ),
-        },
-        {
-            "id": "azure_monitor",
-            "label": "Azure Monitor / Application Insights",
-            "kind": "traces",
-            "configured": bool(azure),
-            "where": _ingestion_host(azure) or "not configured",
-            "detail": "Reached through the OTLP collector (the Container Apps managed "
-            "OpenTelemetry agent forwards to Application Insights). "
-            + (
-                "A connection string is present."
-                if azure
-                else "Set APPLICATIONINSIGHTS_CONNECTION_STRING on the environment to connect."
-            ),
-        },
-    ]
     for row in rows:
+        if row["id"] == "prometheus":
+            row["where"] = "GET /metrics on every Pheasant process (pheasant_harness_*)"
+        elif row["id"] == "stdout":
+            row["where"] = "one otel.span JSON line per span in the process log"
+            row["detail"] = (
+                "Always on. Container Apps and Kubernetes ship stdout to Log Analytics / "
+                "your log pipeline, so a run's trace is searchable there by its trace id."
+            )
+        elif row["id"] == "otlp" and row["configured"] and row.get("exporting"):
+            row["detail"] = "Run traces are exported here as they finish."
         row["last_test"] = tests.get(row["id"])
     return rows
-
-
-def _ingestion_host(connection_string: str) -> str | None:
-    for part in connection_string.split(";"):
-        key, _, value = part.partition("=")
-        if key.strip().lower() == "ingestionendpoint" and value:
-            return value.strip()
-    return None
 
 
 def _last_tests(harness: Any) -> dict[str, dict]:
@@ -657,165 +584,19 @@ def _test_span(trace: str) -> dict:
     )
 
 
-def _otlp_json(span: dict) -> bytes:
-    def ns(iso: str) -> str:
-        return str(
-            int(
-                datetime.strptime(iso, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC).timestamp()
-                * 1e9
-            )
-        )
-
-    def value(item: Any) -> dict:
-        if isinstance(item, bool):
-            return {"boolValue": item}
-        if isinstance(item, int):
-            return {"intValue": str(item)}
-        if isinstance(item, float):
-            return {"doubleValue": item}
-        return {"stringValue": str(item)}
-
-    return json.dumps(
-        {
-            "resourceSpans": [
-                {
-                    "resource": {
-                        "attributes": [
-                            {"key": k, "value": value(v)} for k, v in span["resource"].items()
-                        ]
-                    },
-                    "scopeSpans": [
-                        {
-                            "scope": {"name": "pheasant.harness"},
-                            "spans": [
-                                {
-                                    "traceId": span["trace_id"],
-                                    "spanId": span["span_id"],
-                                    "name": span["name"],
-                                    "kind": 1,
-                                    "startTimeUnixNano": ns(span["start_time"]),
-                                    "endTimeUnixNano": ns(span["end_time"]),
-                                    "attributes": [
-                                        {"key": k, "value": value(v)}
-                                        for k, v in span["attributes"].items()
-                                    ],
-                                    "status": {"code": 1},
-                                }
-                            ],
-                        }
-                    ],
-                }
-            ]
-        }
-    ).encode()
-
-
-def _send_otlp(settings: Any, span: dict) -> dict:
-    from pheasant.telemetry.tracing import destination, exporter
-
-    endpoint, protocol, headers = destination(settings, "traces")
-    if not endpoint:
-        return {"outcome": "not_configured", "message": "no OTLP endpoint is configured"}
-    started = time.perf_counter()
-    try:
-        from opentelemetry.sdk.trace.export import SpanExportResult
-
-        sdk = True
-    except ImportError:
-        sdk = False
-    if sdk:
-        sender = exporter(settings, "traces")
-        try:
-            result = sender.export([_readable(span)])
-        except Exception as exc:  # noqa: BLE001 - said, not raised
-            return {
-                "outcome": "unreachable",
-                "via": f"OpenTelemetry SDK ({protocol})",
-                "endpoint": endpoint,
-                "message": f"{type(exc).__name__}: {exc}",
-            }
-        finally:
-            sender.shutdown()
-        ok = result == SpanExportResult.SUCCESS
-        return {
-            "outcome": "sent" if ok else "refused",
-            "via": f"OpenTelemetry SDK ({protocol})",
-            "endpoint": endpoint,
-            "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
-            "message": "the collector accepted the test span"
-            if ok
-            else "the exporter reported a failure (see the process log)",
-        }
-    if protocol != "http/protobuf":
-        return {
-            "outcome": "unavailable",
-            "endpoint": endpoint,
-            "message": "a gRPC endpoint needs the OpenTelemetry SDK (pip install pheasant[otel])",
-        }
-    request = urllib.request.Request(
-        endpoint,
-        data=_otlp_json(span),
-        headers={"Content-Type": "application/json", **headers},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 - operator's URL
-            code = response.status
-    except urllib.error.HTTPError as exc:
-        code = exc.code
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
-        return {
-            "outcome": "unreachable",
-            "via": "OTLP/JSON",
-            "endpoint": endpoint,
-            "message": str(getattr(exc, "reason", exc)),
-        }
-    return {
-        "outcome": "sent" if 200 <= code < 300 else "refused",
-        "via": "OTLP/JSON",
-        "endpoint": endpoint,
-        "status_code": code,
-        "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
-        "message": "the collector accepted the test span"
-        if 200 <= code < 300
-        else f"the collector answered HTTP {code}",
-    }
-
-
 def test_destination(harness: Any, destination_id: str, actor: str) -> dict:
     """Send one test signal to ``destination_id`` and record what happened."""
-    trace = hashlib.sha256(f"harness-test\0{time.time_ns()}".encode()).hexdigest()[:32]
-    span = _test_span(trace)
+    from pheasant.telemetry.destinations import new_trace_id, send_test
+
     if destination_id == "prometheus":
         _metric("inc", "pheasant_harness_traces_emitted_total", 0.0, exported="test")
-        values = metric_values()
-        detail = {
-            "outcome": "sent",
-            "message": f"{sum(len(v) for v in values.values())} pheasant_harness_* series on "
-            "/metrics in this process",
-        }
-    elif destination_id == "stdout":
-        from pheasant.telemetry.sync_trace import emit
-
-        emit([span])
-        detail = {
-            "outcome": "sent",
-            "message": "one otel.span line written to this process's stdout",
-        }
-    elif destination_id == "otlp":
-        detail = _send_otlp(_observability(harness), span)
-    elif destination_id == "azure_monitor":
-        if not os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"):
-            detail = {
-                "outcome": "not_configured",
-                "message": "no APPLICATIONINSIGHTS_CONNECTION_STRING; Azure Monitor is reached "
-                "through the OTLP collector once one is configured",
-            }
-        else:
-            detail = {**_send_otlp(_observability(harness), span), "through": "otlp"}
-    else:
-        raise ValueError(f"unknown telemetry destination: {destination_id}")
-    detail["trace_id"] = trace
+    trace = new_trace_id("harness-test")
+    detail = send_test(
+        _observability(harness),
+        destination_id,
+        _test_span(trace),
+        metric_prefix="pheasant_harness_",
+    )
     ok = detail["outcome"] == "sent"
     test_id = "tt_" + trace[:16]
     harness.state.execute(
@@ -824,6 +605,154 @@ def test_destination(harness: Any, destination_id: str, actor: str) -> dict:
         (harness.kb_id, test_id, destination_id, int(ok), json.dumps(detail), actor, now()),
     )
     return {"destination": destination_id, "ok": ok, "id": test_id, **detail}
+
+
+# -- cost --------------------------------------------------------------------------
+
+
+def record_run_cost(harness: Any, run_id: str, scope: str, counted: Any) -> None:
+    """Add what a tick (``run``) or an attempt (``step:<action>``) spent to the run.
+
+    ``counted`` is a ``telemetry.usage.CostTally``: the region's meter priced
+    every call, exactly as the Usage tab's totals are priced. Additive, so a
+    run advanced by two replicas in turn keeps both. Never raises: a cost that
+    cannot be written costs the figure, not the run.
+    """
+    if counted is None or not counted.calls:
+        return
+    try:
+        harness.state.execute(
+            "INSERT INTO harness_run_costs(kb_id,run_id,scope,cost_micros,model_calls,"
+            "unpriced_calls,input_tokens,output_tokens,updated_at) VALUES(?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (kb_id,run_id,scope) DO UPDATE SET "
+            "cost_micros=harness_run_costs.cost_micros+excluded.cost_micros, "
+            "model_calls=harness_run_costs.model_calls+excluded.model_calls, "
+            "unpriced_calls=harness_run_costs.unpriced_calls+excluded.unpriced_calls, "
+            "input_tokens=harness_run_costs.input_tokens+excluded.input_tokens, "
+            "output_tokens=harness_run_costs.output_tokens+excluded.output_tokens, "
+            "updated_at=excluded.updated_at",
+            (
+                harness.kb_id,
+                run_id,
+                scope,
+                int(counted.micros),
+                int(counted.calls),
+                int(counted.calls - counted.priced_calls),
+                int(counted.input_tokens),
+                int(counted.output_tokens),
+                now(),
+            ),
+        )
+    except Exception:  # noqa: BLE001 - telemetry never fails a run
+        logger.warning("cost of harness run %s could not be recorded", run_id, exc_info=True)
+
+
+def run_costs(harness: Any, run_ids: list[str]) -> dict[str, dict[str, dict]]:
+    """Each run's recorded cost by scope: ``{run_id: {scope: row}}``."""
+    found: dict[str, dict[str, dict]] = {}
+    for start in range(0, len(run_ids), 500):
+        chunk = run_ids[start : start + 500]
+        if not chunk:
+            continue
+        marks = ",".join("?" for _ in chunk)
+        for row in harness.state.rows(
+            "SELECT run_id, scope, cost_micros, model_calls, unpriced_calls, input_tokens, "
+            f"output_tokens FROM harness_run_costs WHERE kb_id=? AND run_id IN ({marks})",
+            (harness.kb_id, *chunk),
+        ):
+            found.setdefault(row["run_id"], {})[row["scope"]] = {
+                key: int(row[key] or 0)
+                for key in (
+                    "cost_micros",
+                    "model_calls",
+                    "unpriced_calls",
+                    "input_tokens",
+                    "output_tokens",
+                )
+            }
+    return found
+
+
+def _money(micros: int | None) -> float | None:
+    return None if micros is None else round(micros / 1_000_000, 6)
+
+
+def _operator(harness: Any) -> bool:
+    from pheasant.services.usage import is_operator
+
+    return is_operator(harness.config)
+
+
+def cost_overview(harness: Any, runs: list[dict], window_hours: float) -> dict:
+    """What harness work cost: the Usage tab's totals over the ``harness`` channel,
+    and each run's, workload's and action's share, from ``harness_run_costs``.
+
+    Every figure is the meter's, so they agree with Admin > Usage. Amounts are
+    the operator's (``cost_visible``); an Admin a customer granted sees the
+    calls and tokens and no money, exactly as on the Usage tab.
+    """
+    from pheasant.services.usage import channel_cost
+
+    region = channel_cost(harness.services, "harness", hours=window_hours)
+    visible = bool(region.get("cost_visible"))
+    costs = run_costs(harness, [run["id"] for run in runs])
+    by_workload: dict[str, dict[str, int]] = {}
+    by_action: dict[str, dict[str, int]] = {}
+    for run in runs:
+        scopes = costs.get(run["id"], {})
+        whole = scopes.get("run")
+        if whole:
+            bucket = by_workload.setdefault(
+                run["workload"], {"runs": 0, "cost_micros": 0, "model_calls": 0}
+            )
+            bucket["runs"] += 1
+            bucket["cost_micros"] += whole["cost_micros"]
+            bucket["model_calls"] += whole["model_calls"]
+        steps_micros = 0
+        steps_calls = 0
+        for scope, row in scopes.items():
+            if not scope.startswith("step:"):
+                continue
+            steps_micros += row["cost_micros"]
+            steps_calls += row["model_calls"]
+            bucket = by_action.setdefault(scope[5:], {"cost_micros": 0, "model_calls": 0})
+            bucket["cost_micros"] += row["cost_micros"]
+            bucket["model_calls"] += row["model_calls"]
+        if whole and whole["model_calls"] > steps_calls:
+            # Planning and the coordinator's own judgements: the run's total
+            # less what its attempts spent.
+            bucket = by_action.setdefault("(planning)", {"cost_micros": 0, "model_calls": 0})
+            bucket["cost_micros"] += max(0, whole["cost_micros"] - steps_micros)
+            bucket["model_calls"] += whole["model_calls"] - steps_calls
+
+    def money(micros: int) -> float | None:
+        return _money(micros) if visible else None
+
+    return {
+        **region,
+        "workloads": [
+            {
+                "workload": name,
+                "runs": b["runs"],
+                "model_calls": b["model_calls"],
+                "cost": money(b["cost_micros"]),
+            }
+            for name, b in sorted(by_workload.items(), key=lambda kv: -kv[1]["cost_micros"])
+        ],
+        "actions": [
+            {"action": name, "model_calls": b["model_calls"], "cost": money(b["cost_micros"])}
+            for name, b in sorted(by_action.items(), key=lambda kv: -kv[1]["cost_micros"])
+        ],
+        "_runs": {
+            run_id: {
+                "cost": money(scopes["run"]["cost_micros"]),
+                "model_calls": scopes["run"]["model_calls"],
+                "unpriced_calls": scopes["run"]["unpriced_calls"],
+            }
+            for run_id, scopes in costs.items()
+            if "run" in scopes
+        },
+    }
 
 
 # -- overview ------------------------------------------------------------------------
@@ -972,11 +901,14 @@ def overview(harness: Any, *, window_hours: float = 24 * 7, recent: int = 25) ->
             (kb, since),
         )
     }
+    cost = cost_overview(harness, runs, window_hours)
+    per_run = cost.pop("_runs")
     recent_runs = []
     for run in runs[:recent]:
         trace = traces.get(run["id"])
         recent_runs.append(
             {
+                "cost": per_run.get(run["id"], {}).get("cost"),
                 "run_id": run["id"],
                 "workload": run["workload"],
                 "state": run["state"],
@@ -1008,6 +940,7 @@ def overview(harness: Any, *, window_hours: float = 24 * 7, recent: int = 25) ->
         },
         "workloads": workloads,
         "usage": totals,
+        "cost": cost,
         "steps": steps,
         "verifications": verifications,
         "deliveries": deliveries,
@@ -1023,4 +956,97 @@ def overview(harness: Any, *, window_hours: float = 24 * 7, recent: int = 25) ->
         "recent_runs": recent_runs,
         "destinations": destinations(harness),
         "metrics": metric_values(),
+    }
+
+
+# -- the region's Telemetry tab ------------------------------------------------------
+
+
+def summary(services: Any, window_hours: float) -> dict:
+    """The harness's row on the Admin page's Telemetry tab (``Extension.telemetry``).
+
+    A headline over the same tables as :func:`overview`, the names a collector
+    stores, and KQL that finds them; the detail is this extension's own tab.
+    """
+    from pheasant_harness.context import harness_for
+
+    harness = harness_for(services)
+    since = now() - float(window_hours) * 3600
+    states = {
+        row["state"]: int(row["n"])
+        for row in harness.state.rows(
+            "SELECT state, COUNT(*) AS n FROM harness_runs WHERE kb_id=? AND created_at>=? "
+            "GROUP BY state",
+            (harness.kb_id, since),
+        )
+    }
+    traced = harness.state.rows(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(exported),0) AS exported, "
+        "COUNT(export_error) AS errors FROM harness_telemetry_traces "
+        "WHERE kb_id=? AND emitted_at>=?",
+        (harness.kb_id, since),
+    )[0]
+    finished = sum(states.get(state, 0) for state in TERMINAL)
+    succeeded = states.get("succeeded", 0)
+    return {
+        "label": "Harness",
+        "admin_tab": "telemetry",
+        "headline": [
+            {"label": "Runs", "value": str(sum(states.values())), "note": f"{finished} finished"},
+            {
+                "label": "Succeeded",
+                "value": f"{round(100 * succeeded / finished)}%" if finished else "—",
+                "note": f"{succeeded} of {finished}",
+            },
+            {
+                "label": "Run traces",
+                "value": str(int(traced["n"])),
+                "note": f"{int(traced['exported'])} exported"
+                + (f", {int(traced['errors'])} failed" if int(traced["errors"]) else ""),
+            },
+            {"label": "Waiting for approval", "value": str(_count_waiting_approvals(harness))},
+            {"label": "Unconfirmed writes", "value": str(_count_uncertain(harness))},
+        ],
+        "signals": [
+            {
+                "kind": "traces",
+                "name": f"{SPAN_PREFIX}.run, .phase.*, .step.*, .connection.*, .effect.*, .verify",
+                "detail": "One trace per finished run, rebuilt from its journal; the trace id "
+                "is derived from the run id. Also written to stdout.",
+            },
+            {
+                "kind": "traces",
+                "name": "http.model (inside a run step)",
+                "detail": "Model calls a run makes; their tokens are on the Usage tab under "
+                "the harness channel.",
+            },
+            {
+                "kind": "metrics",
+                "name": "pheasant_harness_* on /metrics",
+                "detail": "Runs, steps, connection calls, verifications, traces emitted; live "
+                "runs, approvals pending, uncertain effects.",
+            },
+            {"kind": "logs", "name": "pheasant_harness*", "detail": "Runner and run logs."},
+        ],
+        "queries": [
+            {
+                "label": "Harness runs by kind and state",
+                "kql": "AppDependencies\n"
+                f"| where TimeGenerated > ago({int(window_hours)}h) "
+                f"and Name == '{SPAN_PREFIX}.run'\n"
+                "| extend Workload=tostring(Properties['pheasant.harness.workload']),\n"
+                "    State=tostring(Properties['pheasant.harness.state'])\n"
+                "| summarize Runs=count(), p95_ms=percentile(DurationMs, 95) by Workload, State",
+            },
+            {
+                "label": "Failed harness steps and refused connection calls",
+                "kql": "AppDependencies\n"
+                f"| where TimeGenerated > ago({int(window_hours)}h)\n"
+                f"| where Name startswith '{SPAN_PREFIX}.' and Success == false\n"
+                "| project TimeGenerated, Name, OperationId,\n"
+                "    Run=tostring(Properties['pheasant.harness.run_id']),\n"
+                "    Error=tostring(Properties['pheasant.harness.error_class'])\n"
+                "| order by TimeGenerated desc",
+            },
+        ],
     }

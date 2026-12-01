@@ -102,6 +102,15 @@ class Extension:
     migrations: tuple[tuple[str, ...], ...] = ()
     ui_routes: tuple[str, ...] = ()
     chat_commands: tuple[ChatCommand, ...] = ()
+    #: What the extension tells an operator about its telemetry, for the Admin
+    #: page's Telemetry tab (``services/telemetry_status.py``). Called with the
+    #: region's service context and a window in hours; returns a mapping with
+    #: ``label``, ``admin_tab`` (the id of its own Admin tab, if any),
+    #: ``headline`` (``[{"label", "value", "note"}]``), ``signals``
+    #: (``[{"kind", "name", "detail"}]``: span names, metric prefixes, log
+    #: loggers) and ``queries`` (``[{"label", "kql"}]``). Optional; a failure is
+    #: shown on that extension's row and never fails the tab.
+    telemetry: Callable[[Any, float], Mapping[str, Any]] | None = None
 
 
 @cache

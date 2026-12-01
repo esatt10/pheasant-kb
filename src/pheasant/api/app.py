@@ -36,6 +36,7 @@ from pheasant.api.source_url_routes import register_source_url_routes
 from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
 from pheasant.api.sync_wait_routes import register_sync_wait_routes
+from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
 from pheasant.assistant.credentials import SessionKeyStore
 from pheasant.config.loader import (
     ConfigError,
@@ -2047,6 +2048,7 @@ def create_app(
     register_access_routes(app, services=services)
     register_model_routes(app, services=services)
     register_control_routes(app, services=services)
+    register_telemetry_status_routes(app, services=services)
     register_fleet_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
     from pheasant.services import fleet as fleet_service

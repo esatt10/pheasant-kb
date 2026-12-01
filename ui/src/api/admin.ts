@@ -346,3 +346,115 @@ export interface ModelPrices {
   updated_by: string | null;
   note: string;
 }
+
+/** One place telemetry goes (`GET /telemetry`'s `destinations`). */
+export interface TelemetryDestinationRow {
+  id: "prometheus" | "stdout" | "otlp" | "azure_monitor";
+  label: string;
+  kind: string;
+  configured: boolean;
+  /** The address; "hidden" for an Admin a customer granted. */
+  where: string;
+  detail: string;
+  protocol?: string | null;
+  headers?: string[] | string;
+  logs_where?: string | null;
+  sdk_installed?: boolean;
+  exporting?: boolean;
+  log_export?: boolean;
+  sample_ratio?: number;
+  /** Azure Monitor: "connection_string" or "container_apps_agent". */
+  via?: string | null;
+}
+
+/** What a test sent to one destination came back with (`POST /telemetry/test`). */
+export interface TelemetryTestResult {
+  destination: string;
+  ok: boolean;
+  outcome: "sent" | "not_configured" | "refused" | "unreachable" | "unavailable";
+  message: string;
+  trace_id: string;
+  via?: string;
+  through?: string;
+  endpoint?: string;
+  elapsed_ms?: number;
+  status_code?: number;
+  /** KQL that finds the test span in Application Insights. */
+  query?: string;
+}
+
+export interface TelemetryQuery {
+  label: string;
+  kql: string;
+}
+
+export interface TelemetrySignal {
+  kind: string;
+  name: string;
+  detail: string;
+}
+
+/** An installed extension's telemetry summary (`Extension.telemetry`). */
+/** Model usage totals without the question/search counters. */
+export type ModelTotals = Omit<UsageTotals, "questions" | "searches">;
+
+/**
+ * What one usage channel's model calls cost (`services.usage.channel_cost`):
+ * the Usage tab's own arithmetic over an extension's channel. Daily, so the
+ * window is whole days; `cost` is null unless the caller operates the region.
+ */
+export interface ChannelCost {
+  channel: string;
+  /** False when usage metering is off: nothing is counted or priced. */
+  metered?: boolean;
+  note?: string;
+  error?: string;
+  window?: { days: number; from: string; to: string };
+  cost_visible?: boolean;
+  currency?: string | null;
+  totals?: ModelTotals;
+  by_model?: (ModelTotals & { kind: string; model: string })[];
+  unpriced_models?: string[];
+}
+
+export interface ExtensionTelemetry {
+  id: string;
+  label: string;
+  admin_tab?: string | null;
+  headline?: { label: string; value: string; note?: string | null }[];
+  signals?: TelemetrySignal[];
+  queries?: TelemetryQuery[];
+  error?: string;
+  /** Its channel's model cost, from the region's usage ledger. */
+  cost?: ChannelCost;
+}
+
+/** The region's telemetry (`GET /telemetry`). */
+export interface TelemetryStatus {
+  knowledge_base: string;
+  generated_at: number;
+  window_hours: number;
+  can_test: boolean;
+  addresses_shown: boolean;
+  answered_by: {
+    service_name: string | null;
+    role: string | null;
+    instance: string;
+    container_app: string | null;
+    container_app_revision: string | null;
+  };
+  recording: {
+    service_name: string;
+    sample_ratio: number;
+    ui_events: boolean;
+    usage_metering: boolean;
+    interaction_ledger: boolean;
+    stage_sample_rate: number;
+    log_export: boolean;
+  };
+  exported_off_box: boolean;
+  destinations: TelemetryDestinationRow[];
+  signals: TelemetrySignal[];
+  queries: TelemetryQuery[];
+  extensions: ExtensionTelemetry[];
+}
