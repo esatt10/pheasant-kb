@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -67,9 +67,26 @@ export function SourceBrowser({
   const shownFolders = needle ? folders.filter((f) => f.name.toLowerCase().includes(needle)) : folders;
   const shownFiles = needle ? files.filter((f) => f.name.toLowerCase().includes(needle)) : files;
 
+  // A filter is typed for one folder. Arriving anywhere else -- by a link
+  // from an artifact, a citation, a source or the graph, or by walking --
+  // clears it, or the row a link named could be filtered out of sight.
+  useEffect(() => setFilter(""), [browser.source, browser.path, browser.reveal]);
+
+  // A link into the view scrolls it, and the row it named, into sight once
+  // the folder is listed: in a stacked layout the view can be off screen,
+  // and in a long folder the file can be far down the list.
+  const sectionRef = useRef<HTMLElement>(null);
+  const revealed = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!browser.reveal || revealed.current === browser.reveal || !listing.isSuccess) return;
+    revealed.current = browser.reveal;
+    sectionRef.current?.scrollIntoView({ block: "nearest" });
+    sectionRef.current?.querySelector(".browser-row--active")?.scrollIntoView({ block: "nearest" });
+  }, [browser.reveal, listing.isSuccess, files]);
+
   const go = (source: string | null, path: string) => {
     setFilter("");
-    dispatch({ type: "open-browser", source, path });
+    dispatch({ type: "open-browser", source, path, within: true });
   };
   const up = () => {
     if (!browser.source) return;
@@ -80,7 +97,7 @@ export function SourceBrowser({
     folder.source && !browser.source ? go(folder.source, "") : go(browser.source, folder.path);
   const openFile = (file: BrowseFile) => {
     if (!browser.source || file.id === null) return;
-    dispatch({ type: "open-file", file: { source: browser.source, path: file.path } });
+    dispatch({ type: "open-file", file: { source: browser.source, path: file.path }, within: true });
   };
 
   /** Whether questions are currently answered from exactly this folder or file. */
@@ -108,7 +125,7 @@ export function SourceBrowser({
   };
 
   return (
-    <section className="pane browser" aria-label="Source browser">
+    <section className="pane browser" aria-label="Source browser" ref={sectionRef}>
       <header className="pane__header browser__header">
         <TileGrip />
         <span className="pane__title">Taxonomy</span>
@@ -300,7 +317,7 @@ export function SourceBrowser({
               anchor={browser.file.anchor}
               onClose={() => dispatch({ type: "close-file" })}
               onOpenPath={(path, anchor) =>
-                dispatch({ type: "open-file", file: { source: browser.file!.source, path, anchor } })
+                dispatch({ type: "open-file", file: { source: browser.file!.source, path, anchor }, within: true })
               }
               onBrowse={(folder) => go(browser.file!.source, folder)}
               onAsk={onAsk}

@@ -398,7 +398,10 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
           <button
             type="button"
             className="btn btn--small"
-            onClick={() => dispatch({ type: "open-browser", source: data.source ?? ARTIFACTS_SOURCE, path: data.folder ?? "" })}
+            onClick={() => {
+              dispatch({ type: "open-browser", source: data.source ?? ARTIFACTS_SOURCE, path: data.folder ?? "" });
+              navigate("/");
+            }}
             title={`Its files in the taxonomy view: ${data.source}/${data.folder}`}
           >
             Folder
