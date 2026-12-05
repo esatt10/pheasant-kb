@@ -62,8 +62,11 @@ def exporter(settings: Any, signal: str) -> Any:
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 
             cls = OTLPSpanExporter
-        else:
-            from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
+        else:  # `_log_exporter` is deprecated from 1.46 in favour of `log_exporter`
+            try:
+                from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
+            except ImportError:
+                from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 
             cls = OTLPLogExporter
     elif signal == "traces":
@@ -71,7 +74,10 @@ def exporter(settings: Any, signal: str) -> Any:
 
         cls = OTLPSpanExporter
     else:
-        from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+        try:
+            from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+        except ImportError:
+            from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 
         cls = OTLPLogExporter
     return cls(endpoint=endpoint, headers=headers or None, timeout=5)

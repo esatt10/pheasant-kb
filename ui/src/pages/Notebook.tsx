@@ -232,7 +232,9 @@ export function Notebook() {
 
   // Opening the taxonomy view anywhere (a citation, "browse" on a source, the
   // chat's Taxonomy button) shows it on a phone; closing it goes back to chat.
-  const browserKey = `${browserOpen}|${state.browser.source}|${state.browser.path}|${state.browser.file?.path ?? ""}`;
+  // `reveal` moves on every link, so following one to the place already open
+  // (a second click, after switching to the chat) still shows it.
+  const browserKey = `${browserOpen}|${state.browser.source}|${state.browser.path}|${state.browser.file?.path ?? ""}|${state.browser.reveal ?? 0}`;
   const lastBrowserKey = useRef(browserKey);
   useEffect(() => {
     if (lastBrowserKey.current === browserKey) return;
@@ -344,7 +346,7 @@ export function Notebook() {
       : placed.has(tab) && !specs[tab].collapsed && specs[tab].visible;
   const selectTab = (tab: PanelTab) =>
     tab === "taxonomy" && !browserOpen
-      ? dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "" })
+      ? dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "", within: true })
       : dispatch({ type: "open-tab", tab });
   const dragValue = {
     dragging,
@@ -528,7 +530,7 @@ export function Notebook() {
               onClick={() => {
                 // The taxonomy tab is the view itself; opening it is the tap.
                 if (id === "taxonomy" && !browserOpen) {
-                  dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "" });
+                  dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "", within: true });
                 }
                 setMobileTab(id);
               }}
@@ -645,7 +647,7 @@ export function Notebook() {
                 {browserOpen || compact ? null : (
                   <button
                     className="btn btn--small"
-                    onClick={() => dispatch({ type: "open-browser", source: state.sourceFilter, path: "" })}
+                    onClick={() => dispatch({ type: "open-browser", source: state.sourceFilter, path: "", within: true })}
                     title="Browse a source's folders and files (or type @taxonomy)"
                   >
                     Taxonomy

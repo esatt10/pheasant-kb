@@ -1955,22 +1955,26 @@ class SyncEngine:
         """Sync one source, as one OpenTelemetry-shaped trace (`telemetry.sync_trace`)."""
 
         from pheasant.telemetry.sync_trace import traced
+        from pheasant.telemetry.usage import channel
 
-        embedding_selection.ensure_space(self)  # re-embed first if the model was switched
-        return traced(
-            source_name,
-            mode,
-            on_progress,
-            lambda hook: self._sync_source(
+        # A sync's model calls (embeddings, captions) are indexing, whoever
+        # asked for it: a background entry point names its own channel.
+        with channel("indexing"):
+            embedding_selection.ensure_space(self)  # re-embed first if the model was switched
+            return traced(
                 source_name,
                 mode,
-                max_depth=max_depth,
-                full_scan=full_scan,
-                on_progress=hook,
-                _resume_interrupted_full=_resume_interrupted_full,
-                enrich=enrich,
-            ),
-        )
+                on_progress,
+                lambda hook: self._sync_source(
+                    source_name,
+                    mode,
+                    max_depth=max_depth,
+                    full_scan=full_scan,
+                    on_progress=hook,
+                    _resume_interrupted_full=_resume_interrupted_full,
+                    enrich=enrich,
+                ),
+            )
 
     def _sync_source(
         self,

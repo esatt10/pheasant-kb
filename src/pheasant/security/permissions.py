@@ -121,6 +121,7 @@ HTTP_PERMISSIONS = {
     ("GET", "/usage/sessions"): "security.manage",
     ("GET", "/usage/sessions/{session_key:path}"): "security.manage",
     ("GET", "/usage/sessions/{session_key:path}/export"): "security.manage",
+    ("GET", "/usage/jobs/{job_id}"): "security.manage",
     ("GET", "/usage/traces/export"): "security.manage",
     ("GET", "/tuning/experiments"): "knowledge.use",
     ("GET", "/tuning/glossary"): "knowledge.use",

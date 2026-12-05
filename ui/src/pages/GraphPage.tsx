@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
 import { GraphCanvas } from "../graph/GraphCanvas";
@@ -32,6 +33,7 @@ import { DEFAULT_DEPTH, useSession } from "../state/session";
  */
 export function GraphPage() {
   const { state, dispatch } = useSession();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
   // The side panel folds to a spine so the canvas can take the whole width;
   // remembered for the tab, like the Notebook's panes.
@@ -348,6 +350,11 @@ export function GraphPage() {
                 dispatch({ type: "center-node", nodeId });
               }}
               onPivot={(nodeId) => nodeId && dispatch({ type: "select-node", nodeId })}
+              // The taxonomy view lives in the Notebook, so opening a file goes there.
+              onOpenFile={(source, path) => {
+                dispatch({ type: "open-file", file: { source, path } });
+                navigate("/");
+              }}
             />
           </div>
         ) : null}

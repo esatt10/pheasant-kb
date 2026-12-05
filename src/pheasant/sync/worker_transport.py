@@ -273,6 +273,7 @@ class HttpTransport:
         # the sync path where no interaction trace is ambient -- and correct
         # the moment one is, rather than a call site somebody has to remember.
         inject_traceparent(headers)
+        headers["X-Pheasant-Modality"] = "internal"
 
         attempted_reuse = connection is not None
         if connection is None:

@@ -38,6 +38,8 @@ from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, ServiceError
 from pheasant.telemetry import spend
 from pheasant.telemetry import usage as metering
+from pheasant.telemetry.surface import LABELS as SURFACE_LABELS
+from pheasant.telemetry.surface import SURFACES
 
 MAX_DAYS = 366
 #: People listed by name; the rest are summed as one row, so a very large
@@ -358,6 +360,21 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
         ),
         "by_channel": [
             {"channel": name, **shown(entry)} for name, entry in sorted(by_channel.items())
+        ],
+        # The same totals keyed by the one surface vocabulary the ledger uses
+        # (`telemetry/surface.py`), each with the drill-down that lists its
+        # rows. Reported beside `by_channel` for one release; before this
+        # vocabulary, `api` held the web app's traffic and the HTTP API's.
+        "by_surface": [
+            {
+                "surface": name,
+                "label": SURFACE_LABELS.get(name, name),
+                **shown(entry),
+                "drill_down": {"tool": "list_usage_sessions", "modality": name}
+                if name in SURFACES
+                else None,
+            }
+            for name, entry in sorted(by_channel.items())
         ],
         "people": people[:MAX_PEOPLE],
         "people_omitted": max(0, len(people) - MAX_PEOPLE),

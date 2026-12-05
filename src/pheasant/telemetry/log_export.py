@@ -27,8 +27,12 @@ def safe_message(message: str) -> str:
 class LogExport(logging.Handler):
     def __init__(self, settings: Any, resource: Any) -> None:
         super().__init__(level=logging.INFO)
-        from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-        from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+        try:  # `opentelemetry.sdk._logs` is deprecated from 1.46 in favour of `logs`
+            from opentelemetry.sdk.logs import LoggerProvider
+            from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+        except ImportError:
+            from opentelemetry.sdk._logs import LoggerProvider
+            from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 
         from pheasant.telemetry.tracing import exporter
 
@@ -38,7 +42,7 @@ class LogExport(logging.Handler):
                 exporter(settings, "logs"), max_queue_size=2048, export_timeout_millis=5000
             )
         )
-        self.handler = LoggingHandler(logger_provider=self.provider)
+        self.handler = _record_bridge(self.provider)
         logging.getLogger().addHandler(self)
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -82,3 +86,55 @@ class LogExport(logging.Handler):
     def shutdown(self) -> None:
         logging.getLogger().removeHandler(self)
         self.provider.shutdown()
+
+
+#: ``logging`` levels to OpenTelemetry severity numbers (the data model's
+#: DEBUG 5, INFO 9, WARN 13, ERROR 17, FATAL 21).
+_SEVERITIES = ((logging.DEBUG, 5), (logging.INFO, 9), (logging.WARNING, 13), (logging.ERROR, 17))
+
+
+def _record_bridge(provider: Any) -> Any:
+    """What turns a cleaned ``logging`` record into an OTLP log record.
+
+    The SDK shipped one (``LoggingHandler``) until 1.46 removed it; where it is
+    gone the record is emitted through the provider's own logger, with the
+    current span's context so a log keeps the trace it was written in.
+    """
+    import importlib.util
+
+    if importlib.util.find_spec("opentelemetry.sdk.logs") is not None:
+        return _Bridge(provider)  # 1.46+: the public module, and no handler in it
+    from opentelemetry.sdk._logs import LoggingHandler
+
+    return LoggingHandler(logger_provider=provider)
+
+
+class _Bridge:
+    def __init__(self, provider: Any) -> None:
+        try:
+            from opentelemetry.logs import LogRecord, SeverityNumber
+        except ImportError:
+            from opentelemetry._logs import LogRecord, SeverityNumber
+        self.provider, self.record, self.severity = provider, LogRecord, SeverityNumber
+
+    def emit(self, record: logging.LogRecord) -> None:
+        import time
+
+        from opentelemetry import context
+
+        number = next((n for level, n in _SEVERITIES if record.levelno <= level), 21)
+        self.provider.get_logger(record.name).emit(
+            self.record(
+                timestamp=int(record.created * 1e9),
+                observed_timestamp=time.time_ns(),
+                context=context.get_current(),
+                severity_text=record.levelname,
+                severity_number=self.severity(number),
+                body=record.getMessage(),
+                attributes={
+                    "code.file.path": record.pathname,
+                    "code.function.name": record.funcName,
+                    "code.line.number": record.lineno,
+                },
+            )
+        )

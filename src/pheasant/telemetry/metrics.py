@@ -37,6 +37,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from pheasant.telemetry.surface import register_counters as register_trace_counters
+
 #: Prometheus metric and label names. Enforced at registration: one bad name
 #: makes the entire scrape unparseable, so this fails loudly and early.
 _NAME_RE = re.compile(r"^[a-zA-Z_:][a-zA-Z0-9_:]*$")
@@ -721,6 +723,7 @@ def register_default_metrics(version: str) -> None:
         "(nowhere writable and no spool configured), or 'error'.",
         ("reason",),
     )
+    register_trace_counters(REGISTRY)
     REGISTRY.gauge(
         "pheasant_interaction_rows",
         "Interaction rows currently in the hot store (/state).",

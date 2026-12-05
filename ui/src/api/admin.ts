@@ -79,6 +79,8 @@ export interface UsageReport {
     active_people: number;
   })[];
   by_channel: (UsageTotals & { channel: string })[];
+  /** The same totals by surface (`telemetry/surface.py`); absent before it. */
+  by_surface?: (UsageTotals & { surface: string; label: string })[];
   people: (UsageTotals & {
     principal: string;
     tenant_id: string;
@@ -161,11 +163,13 @@ export interface UsageSelection {
   principal?: string;
   organization?: string;
   model?: string;
+  /** A surface: ui, api, mcp, cli, a2a, internal, harness, gtm, indexing. */
+  modality?: string;
 }
 
 /** Which calls a drill-down reads: the questions and searches the totals
- *  count (default), or every request the ledger observed, polling included. */
-export type TraceCalls = "questions" | "all";
+ *  count (default), writes, every row a job touched, or every request. */
+export type TraceCalls = "questions" | "actions" | "jobs" | "all";
 
 /** How far back the interaction ledger reaches for the selected window. */
 export interface TraceRetention {
@@ -184,6 +188,7 @@ export interface UsageSessionSummary {
   duration_ms: number;
   principal: string | null;
   modality: string | null;
+  client?: string | null;
 }
 
 export interface UsageSessions {
@@ -191,6 +196,8 @@ export interface UsageSessions {
   filter: UsageSelection;
   sessions: UsageSessionSummary[];
   truncated: boolean;
+  /** Pass as `before` for the next page while `truncated`. */
+  next_cursor?: string | null;
   retention: TraceRetention;
   /** A Log Analytics query for this selection's spans, for the window. */
   kql: string | null;
@@ -234,6 +241,20 @@ export interface UsageCall {
   result_count: number | null;
   answer_trace: AnswerTrace | null;
   http_status: number | null;
+  /** 0 for a call, 1 for the job or stream row it started, and so on. */
+  depth?: number;
+  parent_span_id?: string | null;
+  /** What it counted as: question, search, action, read, poll, admin_read, internal. */
+  kind?: string | null;
+  route?: string;
+  method?: string;
+  client?: string | null;
+  job_id?: string;
+  action?: Record<string, unknown>;
+  cost?: { micros: number; amount: number; unpriced_models: string[] };
+  error?: string;
+  client_disconnected?: boolean;
+  declared_modality?: string;
 }
 
 export interface UsageSession {

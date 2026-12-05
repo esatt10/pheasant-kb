@@ -1521,6 +1521,10 @@ def _run_setup(args) -> int:
     return 0
 
 
+#: Commands that serve requests: each request is metered as its own surface.
+_SERVING_COMMANDS = frozenset({"serve", "worker", "mcp", "start"})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pheasant",
@@ -2002,6 +2006,13 @@ def main(argv: list[str] | None = None) -> int:
             commands[command.name] = command.run
 
     args = parser.parse_args(argv)
+    if args.command not in _SERVING_COMMANDS:
+        # A command run by hand is the `cli` surface for whatever it meters
+        # (a sync's embeddings name their own channel inside it). The serving
+        # commands do not: every request they take names its own.
+        from pheasant.telemetry.usage import enter_channel
+
+        enter_channel("cli")
     if args.command in {None, "--help"}:
         parser.print_help()
         return 0

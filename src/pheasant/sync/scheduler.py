@@ -265,6 +265,15 @@ class SchedulerService:
             logger.info("Scheduler stopped")
 
     def _run(self) -> None:
+        # Everything the beat starts (scheduled syncs, consolidation, an
+        # automatic evaluation) is the region's own work: metered as
+        # `indexing`, never left unattributed.
+        from pheasant.telemetry.usage import channel
+
+        with channel("indexing"):
+            self._beat_forever()
+
+    def _beat_forever(self) -> None:
         while not self._stop.wait(self.interval_seconds):
             try:
                 with self._sync_lock:

@@ -137,6 +137,9 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          # The UI's own unit tests (pure modules: diff, artifact folders,
+          # taxonomy navigation, telemetry), which nothing else runs.
+          npm test
           # The optional extensions' browser code is type-checked and bundled too,
           # into a throwaway directory so the default bundle stays extension-free.
           PHEASANT_BUILD_EXTENSIONS=gtm,harness npx tsc -b

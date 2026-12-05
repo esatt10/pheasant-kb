@@ -98,6 +98,14 @@ def start(
             logger.debug("keep-warm: canned search failed", exc_info=True)
 
     def beat() -> None:
+        # The canned search's query embedding is the region's own upkeep, not
+        # any caller's: metered as `internal`, never left unattributed.
+        from pheasant.telemetry.usage import channel
+
+        with channel("internal"):
+            _beat()
+
+    def _beat() -> None:
         # At boot, before anyone's question: the database's search tables
         # (`persistence/prewarm.py`), then one canned search through every arm
         # and connection. The first beat used to wait a whole interval, so the

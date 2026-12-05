@@ -53,6 +53,7 @@ from pheasant.services.archive import Indexing
 from pheasant.services.errors import SourceNotFound
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.web_connector import web_source_for_agent
+from pheasant.telemetry.job_rows import job_target
 
 logger = logging.getLogger(__name__)
 
@@ -313,6 +314,9 @@ class PheasantTools(
             job = self.jobs.create("sync", f"Indexing {source_name}", [source_name])
 
         if self._remote_graph:
+            from pheasant.telemetry.interactions import annotate_current
+
+            annotate_current("job_id", job.id)
             result = self._publish_sync(source_name, mode, max_depth, full_scan)
             self.jobs.finish(job.id, "succeeded", result=result)
             return self.jobs.get(job.id) or job.as_dict()
@@ -346,8 +350,15 @@ class PheasantTools(
                 result=result,
             )
 
+        target = job_target(
+            run,
+            "start_sync_source:job",
+            jobs=self.jobs,
+            job_id=job.id,
+            attributes={"action": {"source_name": source_name, "mode": mode}},
+        )
         threading.Thread(
-            target=background_target(run),
+            target=background_target(target),
             name=f"pheasant-mcp-sync-{source_name}",
             daemon=True,
         ).start()
@@ -1037,8 +1048,9 @@ class PheasantTools(
             except Exception as exc:  # noqa: BLE001 - a job records its own failure
                 self.jobs.finish(job.id, status="failed", error=str(exc))
 
+        target = job_target(_run, "start_evaluation:job", jobs=self.jobs, job_id=job.id)
         threading.Thread(
-            target=background_target(_run), name="pheasant-mcp-evaluation", daemon=True
+            target=background_target(target), name="pheasant-mcp-evaluation", daemon=True
         ).start()
         return {"status": "started", "job_id": job.id, "mode": mode}
 
@@ -1151,8 +1163,9 @@ class PheasantTools(
             except Exception as exc:  # noqa: BLE001 - a job records its own failure
                 self.jobs.finish(job.id, status="failed", error=str(exc))
 
+        target = job_target(_run, "start_retrieval_tuning:job", jobs=self.jobs, job_id=job.id)
         threading.Thread(
-            target=background_target(_run), name="pheasant-mcp-tuning", daemon=True
+            target=background_target(target), name="pheasant-mcp-tuning", daemon=True
         ).start()
         return {"job_id": job.id, "status": "running", "diagnose_only": bool(diagnose_only)}
 

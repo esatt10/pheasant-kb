@@ -44,6 +44,10 @@ class Identity:
     tenant_id: str = ""
     permissions: tuple[str, ...] | None = None
     expires_at: float | None = None
+    #: The name a personal key was given when it was minted: which integration
+    #: is calling, when one person runs several. Identity metadata, recorded
+    #: on the interaction ledger as its ``client_id``; never a secret.
+    client_name: str = ""
 
     @property
     def is_person(self) -> bool:

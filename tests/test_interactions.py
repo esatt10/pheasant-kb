@@ -121,9 +121,13 @@ def test_an_unusable_traceparent_starts_a_fresh_trace_rather_than_failing(header
 
 
 def test_an_unknown_modality_is_data_not_a_crash() -> None:
-    """This is reached from a header on an unauthenticated API."""
+    """This is reached from a header on an unauthenticated API. An unknown
+    claim is never coerced silently: the row is the computed surface (`api`)
+    and the claim is kept beside it."""
 
-    assert InteractionContext.create("not-a-surface").modality is Modality.UI
+    context = InteractionContext.create("not-a-surface")
+    assert context.modality is Modality.API
+    assert context.declared_modality == "not-a-surface"
 
 
 def test_the_row_id_is_content_addressed_on_the_span() -> None:
@@ -726,12 +730,13 @@ def _app_with_corpus(tmp_path: Path, **interactions: Any) -> Any:
     return app
 
 
-def test_an_http_span_is_named_by_its_route_and_the_ledger_keeps_the_segment(
+def test_an_http_span_and_its_ledger_row_are_named_by_the_route(
     tmp_path: Path, otel_spans: Any
 ) -> None:
     """Production's App Insights named every chat, stream and status request
     ``/assistant``: the span took the ledger's first-segment ``operation``.
-    A route template is as bounded, and it is the name a trace needs."""
+    A route template is as bounded, and it is the name a trace and a ledger
+    row both need, so the row's ``operation`` is the template too."""
 
     from fastapi.testclient import TestClient
 
@@ -745,20 +750,22 @@ def test_an_http_span_is_named_by_its_route_and_the_ledger_keeps_the_segment(
     with TestClient(app) as client:
         assert client.get("/sources/docs/overview").status_code == 200
         app.state.interaction_buffer.flush()
+    # Ours, not a framework's own server span of the same name.
     names = {
         span.name: dict(span.attributes or {})
         for span in otel_spans.get_finished_spans()
         if (span.attributes or {}).get("http.request.method")
+        and "pheasant.operation" in (span.attributes or {})
     }
     assert "GET /sources/{source_name}/overview" in names, sorted(names)
     span = names["GET /sources/{source_name}/overview"]
     assert span["http.route"] == "/sources/{source_name}/overview"
-    assert span["pheasant.operation"] == "/sources"
+    assert span["pheasant.operation"] == "/sources/{source_name}/overview"
     operations = {
         row["operation"]
         for row in app.state.state.rows("SELECT operation FROM interaction_events", ())
     }
-    assert "/sources" in operations and "/sources/{source_name}/overview" not in operations
+    assert "/sources/{source_name}/overview" in operations and "/sources" not in operations
 
 
 def test_a_ui_search_records_the_question_and_what_came_back(tmp_path: Path) -> None:
@@ -776,7 +783,14 @@ def test_a_ui_search_records_the_question_and_what_came_back(tmp_path: Path) -> 
         response = client.post(
             "/search",
             json={"query": "filewatch daemon nightly", "mode": "hybrid", "max_results": 5},
-            headers={"X-Pheasant-Session": "sess-7", "X-Pheasant-Principal": "user:ada"},
+            headers={
+                "X-Pheasant-Session": "sess-7",
+                "X-Pheasant-Principal": "user:ada",
+                # What the web app sends: its surface, and the fetch metadata
+                # every browser attaches (a script claiming `ui` is `api`).
+                "X-Pheasant-Modality": "ui",
+                "Sec-Fetch-Mode": "cors",
+            },
         )
         assert response.status_code == 200
         app.state.interaction_buffer.flush()
@@ -832,17 +846,23 @@ def test_a_streamed_answer_is_a_child_of_the_request_that_opened_it(tmp_path: Pa
             (),
         )
     ]
-    parent = next(row for row in rows if row["operation"] == "/assistant")
-    child = next(row for row in rows if row["operation"] == "/assistant/chat/stream")
+    # Both rows name the route; the request's is the root of the trace.
+    parent = next(
+        row
+        for row in rows
+        if row["operation"] == "/assistant/chat/stream" and row["parent_span_id"] is None
+    )
+    child = next(row for row in rows if row["parent_span_id"] == parent["span_id"])
 
     assert child["trace_id"] == parent["trace_id"]
     assert child["parent_span_id"] == parent["span_id"]
     assert child["query_text"] == "what restarts nightly?"
     assert child["answer_text"]
-    # The parent carries no content on purpose: the middleware never sees the
-    # body, and the answer did not exist when its span closed. Formation reads
-    # rows with a question, which is exactly the child.
-    assert parent["query_text"] is None
+    assert child["operation"] == "/assistant/chat/stream"
+    # The request's row says what was asked (the route table reads the body)
+    # but carries no answer: it did not exist when its span closed.
+    assert parent["query_text"] == "what restarts nightly?"
+    assert parent["answer_text"] is None
 
 
 # --------------------------------------------------------------------------

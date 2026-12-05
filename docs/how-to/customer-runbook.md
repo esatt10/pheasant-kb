@@ -169,6 +169,13 @@ by model; how long answers take (typical and slowest); and how full the
 knowledge base is. These are totals only. No question or answer is kept there.
 Cost is shown to the operator, not to you.
 
+**By surface** splits the same totals by where the calls came from: the web
+app (`ui`), the HTTP API from scripts and integrations (`api`), agents over
+MCP (`mcp`), the command line (`cli`), and the region's own work (`internal`,
+`indexing`, and extensions such as the harness). Each row opens the calls
+behind it. Before this release `api` counted the web app and the HTTP API
+together, so older days show the web app under `api`.
+
 API: `GET /usage?days=30`. MCP: `get_usage`.
 
 ## 9. When it is full

@@ -231,7 +231,15 @@ def answer(
     from pheasant.telemetry import usage as metering
 
     answered = False
-    surface = metering.enter_channel(request.channel or "api")
+    # The channel is set where the call's ledger row was opened
+    # (`interactions.observe`), so this agrees with it by construction; a
+    # caller with no row (the CLI, a test) names its own surface here.
+    ambient = metering.current_channel()
+    if ambient and request.channel and ambient != request.channel:
+        logger.debug(
+            "answer metered as %s, not %s: the row's surface wins", ambient, request.channel
+        )
+    surface = metering.enter_channel(ambient or request.channel or "api")
     try:
         from pheasant.search.vector_store import collect_query_embedding_metrics
 

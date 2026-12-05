@@ -250,13 +250,76 @@ Observations are dimensioned by four things, on every row:
 |---|---|---|
 | **Identity** | `user:<id>` / `group:<id>` | the caller's asserted `principal`, as everywhere else |
 | **Session** | opaque string | `X-Pheasant-Session`, or the `session` tool argument |
-| **Modality** | `ui` · `mcp` · `a2a` · `cli` | the surface the call arrived on |
+| **Modality** | `ui` · `api` · `mcp` · `cli` · `a2a` · `internal` · `harness` · `gtm` · `indexing` | the surface the call arrived on (`telemetry/surface.py`) |
 | **Criteria** | the query's own filter object | `source_name`, `node_types`, `section`, … |
 
 Modality is the one that did not previously exist in any usable form.
 `PheasantTools` has always accepted `actor`/`transport`/`client_id`, but the
 MCP server never passed them, so every MCP audit row read literally
 `("mcp", "mcp", NULL)`, and HTTP hardcoded `("ui", "http", None)`.
+
+### Surfaces: one vocabulary for the ledger and the meter
+
+`telemetry/surface.py` is the one table both the ledger's `modality` and the
+usage meter's channel read, so a usage total can always be traced to rows:
+
+| Surface | Meaning | How it is decided |
+|---|---|---|
+| `ui` | the web app in a browser | `X-Pheasant-Modality: ui` **and** a browser: a sign-in session, or the `Sec-Fetch-Mode` header every browser adds to a `fetch()`. A `ui` claim from anything else is `api`, with the claim kept as `attributes.declared_modality`. |
+| `api` | any other HTTP caller: a script, CI, an integration | the default for HTTP |
+| `mcp` | an MCP tool call | the tool wrapper, whatever the transport |
+| `cli` | the `pheasant` command line | `cli.main`, for every command but the serving ones |
+| `a2a` | agent to agent | reserved |
+| `internal` | one tier calling another | the `/internal/*` route itself; a claim of `internal` is never honoured |
+| `harness`, `gtm` | an extension's own work | the extension's coordinator |
+| `indexing` | syncs, embedding, scheduled evaluation and tuning | the sync engine, the vector indexer, the scheduler beat |
+
+An unrecognised claim is never coerced: the row is the computed surface and
+`attributes.declared_modality` keeps the claim. Nothing here is
+authenticated beyond what the credential says (see Known limits).
+
+**The meter's channel is set where the row is opened.** `observe()` sets it
+for the length of the call (and `telemetry/job_rows.observing` for a job's or
+a stream's row), so the meter and the ledger cannot disagree; a call that
+records no row (the ledger off) still sets it, in the HTTP middleware and the
+MCP wrapper. A background entry point sets its own. Anything metered with no
+channel lands in `unattributed` and counts
+`pheasant_usage_unattributed_total{kind}`, which should stay 0.
+
+**Every row says what kind of call it was.** `attributes.kind` comes from the
+route table (`api/observation_map.py`, by route template) or the tool table
+(`mcp_server/observation.py`): `question`, `search`, `action` (a write, with a
+non-secret `attributes.action` summary: ids, names, counts and which keys a
+setting changed, never a value or a URL), `read`, `poll`, `admin_read` (the
+ledger and the access list, an audit trail) or `internal`. `question` and
+`search` are then *measured*: `attributes.counted_as` is `question` exactly
+when the meter counted an answer inside the call, and `search` when it
+counted a search, so the rows counted as questions per surface are the
+totals' questions per surface. Each row also carries `attributes.channel`,
+the models it called (`models`), their tokens (`usage`) and what they cost
+(`cost`, priced as the totals are, unpriced models named). An HTTP row's
+`operation` is its route template (`/sync/{source_id}`), with `route` and
+`method` beside it.
+
+**Work that outlives its call has a row of its own.** A job a tool or route
+starts (`compose_artifact`, `research_knowledge_base`, a sync, an export, an
+upload, an evaluation, a tuning batch) and a streamed answer each get a child
+row in the call's trace, with a fresh span id, open for exactly the work it
+describes (`telemetry/job_rows.py`, `api/stream_rows.py`): its question, its
+answer or summary, its models and cost, the artifact it saved, the job id
+(also on the starting call's row), and, on failure, `status: error` with the
+error and the steps it got through. A diagram drawn after a streamed answer is
+`/assistant/chat/stream:visual`; a reader who left mid-stream is
+`client_disconnected`. A write that still reaches a row already handed to the
+buffer is refused and counted (`pheasant_interaction_late_annotation_total`).
+
+**Polls and hops are counted, not stored.** A read a page repeats on a timer
+(the route table's polls, or any read sent with `X-Pheasant-Poll`) is a row
+only when its status changes or once per `poll_sample_seconds` per caller,
+and every one counts `pheasant_interaction_polls_total`. A tier's
+`/internal/*` call records no row of its own unless it fails (status 500 or
+more): its caller keeps `attributes.internal_hops`, a per-operation count,
+error count and timings. Both are settings (`polls`, `internal_hops`).
 
 ### What one row holds
 
@@ -622,6 +685,13 @@ steering.
 - **A session id is caller-asserted**, exactly like `principal`. One caller can
   claim another's session. Same category as *"`supersedes` is not
   authorization-checked"*: by design for now rather than by decision.
+- **A surface is asserted too, within what the credential allows.** A script
+  can send `Sec-Fetch-Mode` and pass for a browser; it cannot pass for a tier
+  (`internal` is decided by the route), and a machine credential (an MCP
+  client's OAuth token, a service token) is never `ui`.
+- **Rows written before the surface vocabulary keep what they said.** `api`
+  then held the web app's traffic and the HTTP API's alike, and their
+  operation is the first path segment rather than the route template.
 - **The ledger records query text, answers and principals.** `redact_text`
   drops all free text and `max_answer_chars: 0` drops answers alone; the honest
   default is that an operator enabling observation is choosing to record them.

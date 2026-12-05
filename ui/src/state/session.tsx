@@ -9,7 +9,12 @@ import type {
   ModelRoutingPolicy,
   VisualResponse,
 } from "../api/types";
+import { setActiveConversation } from "../api/client";
 import { NOISY_NODE_TYPES } from "../graph/graphStyles";
+import { browseFile, browseFolder } from "./browserNavigation";
+import type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
+
+export type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
 
 /**
  * Workspace session state.
@@ -39,16 +44,6 @@ export function isPanelTab(id: string | null | undefined): id is PanelTab {
   return (PANEL_TABS as string[]).includes(id ?? "");
 }
 
-/** A document open in the source browser's viewer. */
-export interface OpenFile {
-  source: string;
-  path: string;
-  /** The cited passage it was opened at, to scroll to and mark. */
-  chunkId?: string | null;
-  /** A section to open at (a Markdown link's `#fragment`). */
-  anchor?: string | null;
-}
-
 /**
  * "Search only here": one folder, or one file, of a source that every
  * question is answered from. The narrower sibling of `sourceFilter`, set from
@@ -58,17 +53,6 @@ export interface PathScope {
   source: string;
   path: string;
   kind: "folder" | "file";
-}
-
-/**
- * The source browser beside the chat: which folder it shows and which file is
- * open beside it. `source: null` is the level above every source.
- */
-export interface BrowserState {
-  open: boolean;
-  source: string | null;
-  path: string;
-  file: OpenFile | null;
 }
 
 /**
@@ -304,8 +288,9 @@ export type SessionAction =
   | { type: "set-answer-depth"; depth: AnswerDepth | null }
   | { type: "set-model-routing"; routing: ModelRoutingPolicy | null }
   | { type: "set-pane-width"; pane: "rail" | "panel" | "inner" | "browser" | "tree"; width: number }
-  | { type: "open-browser"; source: string | null; path?: string }
-  | { type: "open-file"; file: OpenFile }
+  /** `within`: walking inside the taxonomy view, which keeps its open file. Default: a link. */
+  | { type: "open-browser"; source: string | null; path?: string; within?: boolean }
+  | { type: "open-file"; file: OpenFile; within?: boolean }
   | { type: "close-file" }
   | { type: "close-browser" }
   | { type: "toggle-browser-collapsed" }
@@ -470,7 +455,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       // `@taxonomy` answers from the index and, here, also opens the browser
       // at the folder it listed.
       const browsed = browsedFrom(action.answer);
-      const opened = browsed ? openBrowser(state, browsed.source, browsed.path) : null;
+      const opened = browsed ? openBrowser(state, browsed.source, browsed.path, "link") : null;
       // An answer that cites the document open in the viewer re-opens it at
       // the cited passage, so the passage is highlighted where the reader is
       // already looking. Only on the turn's first answer: the streamed second
@@ -535,21 +520,18 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       return { ...state, panelWidth: width };
     }
     case "open-browser":
-      return { ...state, ...openBrowser(state, action.source, action.path ?? ""), ...showTaxonomy(state) };
-    case "open-file": {
-      const slash = action.file.path.lastIndexOf("/");
       return {
         ...state,
-        ...openBrowser(state, action.file.source, slash > 0 ? action.file.path.slice(0, slash) : ""),
+        ...openBrowser(state, action.source, action.path ?? "", action.within ? "within" : "link"),
         ...showTaxonomy(state),
-        browser: {
-          open: true,
-          source: action.file.source,
-          path: slash > 0 ? action.file.path.slice(0, slash) : "",
-          file: action.file,
-        },
       };
-    }
+    case "open-file":
+      return {
+        ...state,
+        ...showTaxonomy(state),
+        browser: browseFile(state.browser, action.file, action.within ? "within" : "link"),
+        browserCollapsed: false,
+      };
     case "close-file":
       return { ...state, browser: { ...state.browser, file: null } };
     case "close-browser":
@@ -689,14 +671,14 @@ export function moveTile(
   return next;
 }
 
-/** Open the browser, unfolded, at a folder. The open file stays if it is in the same source. */
+/** Open the browser, unfolded, at a folder (`browseFolder` says what happens to the open file). */
 function openBrowser(
   state: SessionState,
   source: string | null,
   path: string,
+  how: BrowserNavigation,
 ): Pick<SessionState, "browser" | "browserCollapsed"> {
-  const file = state.browser.file && state.browser.file.source === source ? state.browser.file : null;
-  return { browser: { open: true, source, path, file }, browserCollapsed: false };
+  return { browser: browseFolder(state.browser, source, path, how), browserCollapsed: false };
 }
 
 /** The folder a `@taxonomy` answer listed, if this answer is one. */
@@ -866,6 +848,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       /* storage unavailable or over quota — in-memory state still works */
     }
   }, [state]);
+
+  // Every request made while a conversation is under way names it, so the
+  // usage drill-down shows a conversation and the work it caused as one
+  // session; a new chat (no turns yet) names none.
+  const hasTurns = state.turns.length > 0;
+  useEffect(() => {
+    setActiveConversation(hasTurns ? state.conversationId : null);
+  }, [state.conversationId, hasTurns]);
 
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -476,6 +476,8 @@ def _build_interaction_buffer(
             capacity=int(getattr(settings, "buffer_size", 10_000)),
             batch_size=int(getattr(settings, "flush_batch_size", 500)),
             interval_seconds=float(getattr(settings, "flush_interval_seconds", 5.0)),
+            max_answer_chars=int(getattr(settings, "max_answer_chars", 4000)),
+            redact_text=bool(getattr(settings, "redact_text", False)),
         )
         buffer.start()
         # The mounted MCP app observes through this same buffer rather than
@@ -558,10 +560,18 @@ def _observe_shed(
         return
     try:
         from pheasant.telemetry.interactions import InteractionContext, InteractionEvent, utc_now
+        from pheasant.telemetry.surface import resolve_http
 
         headers = request.headers  # type: ignore[attr-defined]
+        identity = getattr(getattr(request, "state", None), "identity", None)
+        surface, declared = resolve_http(
+            request.url.path,  # type: ignore[attr-defined]
+            headers,
+            getattr(identity, "method", None),
+        )
         context = InteractionContext.create(
-            "ui",
+            surface,
+            declared_modality=declared,
             principal=headers.get("x-pheasant-principal"),
             session_id=headers.get("x-pheasant-session"),
             client_id=headers.get("x-pheasant-client"),
@@ -1338,33 +1348,63 @@ def create_app(
             if (interaction_buffer is None and not TRACING.enabled) or _metric_path(
                 path
             ) in UNOBSERVED_PATHS:
-                if _metric_path(path) == "/mcp":
-                    # Tools own their spans/ledger rows. Carry the caller's
-                    # context into the mounted transport without counting an
-                    # extra HTTP interaction for every tool invocation.
-                    from pheasant.telemetry.interactions import adopt_trace
+                from pheasant.telemetry.surface import resolve_http
+                from pheasant.telemetry.usage import channel
 
-                    with adopt_trace(request.headers.get("traceparent")):
-                        return await continue_request()
-                return await continue_request()
+                # No row, but the meter still names the surface the call
+                # arrived on (`observe` sets it when there is a row).
+                unobserved = resolve_http(
+                    path,
+                    request.headers,
+                    getattr(getattr(request.state, "identity", None), "method", None),
+                )[0]
+                with channel(unobserved):
+                    if _metric_path(path) == "/mcp":
+                        # Tools own their spans/ledger rows. Carry the caller's
+                        # context into the mounted transport without counting an
+                        # extra HTTP interaction for every tool invocation.
+                        from pheasant.telemetry.interactions import adopt_trace
+
+                        with adopt_trace(request.headers.get("traceparent")):
+                            return await continue_request()
+                    return await continue_request()
             # One bounded append per request and nothing else. Everything the
             # ledger costs beyond this happens on the flusher thread or on the
             # log tier — see `pheasant.telemetry.interactions`.
+            from pheasant.api import observation_map
             from pheasant.security.identity import effective_principal
-            from pheasant.telemetry.interactions import (
-                InteractionContext,
-                cap_answer,
-                observe,
-                redact,
-            )
+            from pheasant.telemetry.interactions import InteractionContext, name_route, observe
+            from pheasant.telemetry.surface import resolve_http, user_agent_class
 
             identity = getattr(request.state, "identity", None)
+            surface, declared = resolve_http(
+                path, request.headers, getattr(identity, "method", None)
+            )
+            # A small JSON body is read here (Starlette replays it to the
+            # handler) so a write can say what it did without every handler
+            # being taught to, and a web-app request names its conversation.
+            body: dict[str, Any] = {}
+            if (
+                request.method in observation_map.WRITES
+                and "json" in (request.headers.get("content-type") or "")
+                and 0
+                < int(request.headers.get("content-length") or 0)
+                <= observation_map.MAX_BODY_BYTES
+            ):
+                body = observation_map.body_of(await request.body())
+            conversation = body.get("conversation_id")
             context = InteractionContext.create(
-                _request_modality(request),
+                surface,
                 principal=effective_principal(request.headers.get("x-pheasant-principal")),
-                session_id=request.headers.get("x-pheasant-session"),
-                client_id=request.headers.get("x-pheasant-client"),
+                # The header, else the conversation the body names, else the
+                # call's own trace (`usage_traces`).
+                session_id=request.headers.get("x-pheasant-session")
+                or (str(conversation)[:200] if isinstance(conversation, str) else None),
+                client_id=request.headers.get("x-pheasant-client")
+                or getattr(identity, "client_name", "")
+                or None,
                 traceparent=request.headers.get("traceparent"),
+                declared_modality=declared,
             )
             settings = config.observability.interactions
             with observe(
@@ -1373,8 +1413,7 @@ def create_app(
                 kb_id=config.pheasant.name,
                 operation=_metric_path(path),
             ) as event:
-                # The middleware cannot see a request body without consuming
-                # the stream, and it cannot see a response body at all. So it
+                # The middleware cannot see a response body at all. So it
                 # publishes the live event and the handlers that know what was
                 # asked and what came back fill it in -- see `observed()`.
                 # Without this, every UI search recorded a path and a status
@@ -1383,15 +1422,35 @@ def create_app(
                 request.state.interaction = event
                 if identity is not None:
                     event.attributes["auth_method"] = identity.method
+                    if identity.token_id:
+                        event.attributes["token_id"] = identity.token_id
+                event.attributes["method"] = request.method
+                event.attributes["user_agent_class"] = user_agent_class(
+                    request.headers.get("user-agent")
+                )
                 response = await continue_request()
                 event.status = "ok" if response.status_code < 400 else "error"
                 event.attributes["http_status"] = response.status_code
-                event.attributes["method"] = request.method
-                from pheasant.telemetry.interactions import name_route
-
-                name_route(getattr(request.scope.get("route"), "path", None))
-                cap_answer(event, max_chars=int(getattr(settings, "max_answer_chars", 4000)))
-                redact(event, enabled=bool(getattr(settings, "redact_text", False)))
+                length = response.headers.get("content-length")
+                if length and length.isdigit():
+                    event.attributes["response_bytes"] = int(length)
+                template = getattr(request.scope.get("route"), "path", None)
+                if template:
+                    # The route template is the row's operation: bounded like
+                    # the first segment was, and it tells `POST
+                    # /sources/{id}/disable` from `GET /sources`.
+                    event.operation = template
+                    event.attributes["route"] = template
+                name_route(template)
+                kind = observation_map.classify(
+                    event,
+                    method=request.method,
+                    template=template,
+                    path_params=dict(request.scope.get("path_params") or {}),
+                    body=body,
+                    poll_header=request.headers.get("x-pheasant-poll") == "1",
+                )
+                event.discard = _sampled_out(kind, event, response.status_code, settings)
                 return response
         finally:
             limiter.release(path)
@@ -1487,60 +1546,33 @@ def create_app(
             suspended=lambda: suspension(config),
         )
 
-    def _record_stream_answer(parent: Any, req: Any, answer: Any, started: Any) -> None:
-        """Observe a streamed answer as a child of the request that opened it.
+    from pheasant.api.observation_map import PollSampler
+    from pheasant.api.stream_rows import StreamRows
 
-        The request's own event was buffered the moment this route returned
-        its `StreamingResponse`, which is long before there is an answer to
-        record -- so this is a second event rather than a late mutation of a
-        first, and the trace is what joins them.
+    poll_sampler = PollSampler(
+        float(getattr(config.observability.interactions, "poll_sample_seconds", 300))
+    )
+
+    def _sampled_out(kind: str, event: Any, status: int, settings: Any) -> bool:
+        """Whether this call stays a count rather than a row.
+
+        A tier's hop is folded into its caller's row (`note_internal_hop`)
+        unless it failed; a poll is sampled (`PollSampler`). Everything else
+        is a row.
         """
 
-        if parent is None or interaction_buffer is None:
-            return
-        try:
-            from pheasant.telemetry.interactions import cap_answer, child_event, redact
-
-            settings = config.observability.interactions
-            event = child_event(parent, "/assistant/chat/stream")
-            # Timed from the child's own start, not the request's: this span
-            # exists precisely to say how long generating the answer took,
-            # which is the slowest thing in the region and the only part the
-            # request's own span cannot see.
-            event.duration_ms = round((time.perf_counter() - started) * 1000.0, 3)
-            record_retrieval(
-                None,
-                query=req.question,
-                payload=answer,
-                criteria={"workflow": req.workflow} if req.workflow else None,
-                answer=str(answer.get("answer") or "") or None,
-                event=event,
-            )
-            from pheasant.services import usage_traces
-
-            # Its models, route and steps: the usage drill-down's row for it.
-            usage_traces.annotate_answer(req, answer, event=event)
-            cap_answer(event, max_chars=int(getattr(settings, "max_answer_chars", 4000)))
-            redact(event, enabled=bool(getattr(settings, "redact_text", False)))
-            interaction_buffer.record(event)
-        except Exception:  # noqa: BLE001 - an observation must never fail a stream
-            logger.debug("could not observe a streamed answer", exc_info=True)
-
-    def _request_modality(request) -> str:  # type: ignore[no-untyped-def]
-        """Which surface this call arrived on.
-
-        An explicit header wins; otherwise the `/mcp` mount is the only thing
-        that can be told apart from a UI or script call by its path, and
-        everything else is `ui` — which is what the existing `audit()` closure
-        has always hardcoded. Making it a guess with a header override is
-        strictly better than making it a constant, and honest about being a
-        guess: nothing here is authenticated.
-        """
-
-        declared = request.headers.get("x-pheasant-modality")
-        if declared:
-            return declared
-        return "mcp" if request.url.path.startswith("/mcp") else "ui"
+        if kind == "internal":
+            mode = str(getattr(settings, "internal_hops", "summarize"))
+            return mode == "off" or (mode != "record" and status < 500)
+        if kind == "poll":
+            mode = str(getattr(settings, "polls", "sample"))
+            if mode == "record":
+                return False
+            if mode == "off":
+                return True
+            caller = event.principal or event.client_id or event.attributes.get("token_id") or ""
+            return not poll_sampler.admit(str(caller), event.operation, status)
+        return False
 
     def _metric_path(path: str) -> str:
         """Collapse to the first segment: a label per artifact id is a leak.
@@ -2470,8 +2502,19 @@ def create_app(
                 f"Indexing {source_name}" if source_name else "Indexing all sources",
                 to_start,
             )
+        from pheasant.telemetry.job_rows import job_target
+
+        # The sync's own row in this request's trace, and `job_id` on the
+        # request's row (`telemetry/job_rows.py`).
+        target = job_target(
+            _run_background_sync,
+            "sync:job",
+            jobs=jobs,
+            job_id=job.id,
+            attributes={"action": {"source_name": source_name, "mode": mode}},
+        )
         threading.Thread(
-            target=background_target(_run_background_sync),
+            target=background_target(target),
             args=(source_name, mode, job.id),
             name=f"pheasant-bgsync-{source_name or 'all'}",
             daemon=True,
@@ -2869,8 +2912,11 @@ def create_app(
             except Exception as exc:  # noqa: BLE001 - a job records its own failure
                 app.state.jobs.finish(job.id, status="failed", error=str(exc))
 
+        from pheasant.telemetry.job_rows import job_target
+
+        target = job_target(_run, "evaluation:job", jobs=app.state.jobs, job_id=job.id)
         threading.Thread(
-            target=background_target(_run), name="pheasant-evaluation", daemon=True
+            target=background_target(target), name="pheasant-evaluation", daemon=True
         ).start()
         return {"job_id": job.id, "status": "running", "mode": req.mode}
 
@@ -2983,8 +3029,11 @@ def create_app(
             except Exception as exc:  # noqa: BLE001 - a job records its own failure
                 app.state.jobs.finish(job.id, status="failed", error=str(exc))
 
+        from pheasant.telemetry.job_rows import job_target
+
+        target = job_target(_run, "tuning:job", jobs=app.state.jobs, job_id=job.id)
         threading.Thread(
-            target=background_target(_run), name="pheasant-tuning", daemon=True
+            target=background_target(target), name="pheasant-tuning", daemon=True
         ).start()
         return {"job_id": job.id, "status": "running"}
 
@@ -4901,7 +4950,7 @@ def create_app(
         app,
         services=services,
         session_keys=lambda: app.state.session_keys,
-        record_stream_answer=_record_stream_answer,
+        stream_rows=StreamRows(interaction_buffer, record_retrieval),
     )
 
     # ------------------------------------------------------------------

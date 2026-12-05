@@ -148,6 +148,7 @@ def export_traces(
     match: str | None = None,
     offset: int = 0,
     limit: int | None = None,
+    **filters: Any,
 ) -> dict[str, Any]:
     """A page of the traces' JSON lines, for a caller that cannot take a download.
 
@@ -173,6 +174,7 @@ def export_traces(
         session_key=session_key,
         calls=calls,
         match=match,
+        **filters,
     )
     page: list[str] = []
     more = False

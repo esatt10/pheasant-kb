@@ -1384,6 +1384,19 @@ class InteractionSettings(ModelMixin):
     #: dominate the ledger's size on a corpus that barely changed. Truncation
     #: is honest: a truncated answer is marked in `attributes`.
     max_answer_chars: int = 4000
+    #: The tiers' own calls to each other (``/internal/*``): ``record`` keeps
+    #: a row per hop; ``summarize`` (default) folds each into the calling
+    #: row's ``internal_hops`` and keeps a row only for a hop that failed
+    #: (status 500 or more); ``off`` keeps neither. Measured on production,
+    #: hops and polling were ~98% of a week's rows.
+    internal_hops: str = "summarize"
+    #: What a page repeats on a timer (``/jobs``, ``/queue``, ``/overview``,
+    #: and any read sent with ``x-pheasant-poll: 1``): ``sample`` (default)
+    #: keeps a row when a caller's status for the route changes or once per
+    #: ``poll_sample_seconds``, and counts the rest; ``record`` keeps every
+    #: one; ``off`` keeps none (all are still counted).
+    polls: str = "sample"
+    poll_sample_seconds: int = 300
 
     # --- the request path ---------------------------------------------------
     #: Events held in memory before a flush. **This is a backpressure knob,

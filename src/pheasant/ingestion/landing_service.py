@@ -55,7 +55,7 @@ from pheasant.ingestion.landing import (
     store_upload,
     upload_root,
 )
-from pheasant.telemetry.interactions import inject_traceparent
+from pheasant.telemetry.interactions import inject_traceparent, note_internal_hop
 
 #: The endpoint a remote zone posts to. One constant, because the client and
 #: the route that serves it are in different layers and a path typed twice is
@@ -241,9 +241,13 @@ class LandingServiceClient:
             # graph boundary does: without it an operator sees "the upload took
             # nine seconds" and cannot see which side of the boundary spent it.
             inject_traceparent(headers)
+            headers["X-Pheasant-Modality"] = "internal"
             request = Request(target, data=data, method=method, headers=headers)
+            ticked = time.perf_counter()
+            status: int | None = None
             try:
                 with self._opener.open(request, timeout=self.timeout) as response:
+                    status = response.status
                     payload = json.loads(response.read().decode("utf-8"))
                 if not isinstance(payload, dict) or "directory" not in payload:
                     raise LandingServiceError("landing service returned an invalid response")
@@ -254,11 +258,15 @@ class LandingServiceClient:
                 # path, a landing zone the far side cannot write either.
                 # Retrying only delays the useful error, and for a request
                 # carrying a document body it re-sends the body to do it.
+                status = exc.code
                 if 400 <= exc.code < 500:
                     raise LandingServiceError(detail or exc.reason) from exc
                 last = exc
             except (OSError, TimeoutError, URLError, json.JSONDecodeError) as exc:
                 last = exc
+            finally:
+                # Summarized on the caller's row (`internal_hops`).
+                note_internal_hop("landing:land", status, (time.perf_counter() - ticked) * 1000.0)
             if attempt < self.retries:
                 time.sleep(0.05 * (attempt + 1))
         raise LandingServiceError(

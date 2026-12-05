@@ -184,13 +184,21 @@ class VectorIndexer:
         self,
         batch: list[dict[str, Any]],
         on_progress: Callable[[int], None] | None,
+        surface: str | None = None,
     ) -> None:
+        from pheasant.telemetry import usage as metering
+
+        # The usage meter's channel for the embeddings: the caller's surface,
+        # else indexing. Carried by hand because a pool thread starts with an
+        # empty context and would meter them as unattributed.
+        surface = surface or metering.current_channel() or "indexing"
         batch_size = max(1, int(getattr(self.embedder, "batch_size", len(batch)) or len(batch)))
         groups = [batch[start : start + batch_size] for start in range(0, len(batch), batch_size)]
         grouped_vectors: list[list[list[float]] | None] = [None] * len(groups)
 
         def embed_group(group: list[dict[str, Any]]) -> list[list[float]]:
-            return self.embedder.embed([str(item["text"]) for item in group])
+            with metering.channel(surface):
+                return self.embedder.embed([str(item["text"]) for item in group])
 
         if self.max_parallel_embeddings <= 1 or len(groups) <= 1:
             for index, group in enumerate(groups):
@@ -250,15 +258,20 @@ class VectorIndexer:
                     max_workers=1, thread_name_prefix="pheasant-embed-bg"
                 )
             executor = self._executor
-        executor.submit(self._run_background, batch, on_progress)
+        from pheasant.telemetry import usage as metering
+
+        executor.submit(
+            self._run_background, batch, on_progress, metering.current_channel() or "indexing"
+        )
 
     def _run_background(
         self,
         batch: list[dict[str, Any]],
         on_progress: Callable[[int], None] | None,
+        surface: str = "indexing",
     ) -> None:
         try:
-            self._embed_and_store(batch, on_progress)
+            self._embed_and_store(batch, on_progress, surface)
         except BaseException as exc:  # noqa: BLE001 - re-raised on the caller's thread
             with self._state:
                 self._pending = batch + self._pending

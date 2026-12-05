@@ -156,13 +156,14 @@ def register_assistant_routes(
     *,
     services: Any,
     session_keys: Callable[[], Any],
-    record_stream_answer: Callable[..., None],
+    stream_rows: Any,
 ) -> None:
     """Register the chat, visual and media routes on ``app``.
 
     ``session_keys`` is a getter because tests swap ``app.state.session_keys``
-    after the app is built; ``record_stream_answer`` observes a streamed
-    answer as a child of its request, which needs the app's interaction buffer.
+    after the app is built; ``stream_rows`` opens and fills a streamed
+    answer's own rows (children of its request, ``api/stream_rows.py``), which
+    need the app's interaction buffer.
     """
 
     from pheasant.api.app import observed, record_retrieval
@@ -262,6 +263,7 @@ def register_assistant_routes(
         loop = asyncio.get_running_loop()
         events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         recorder: answer_resume.AnswerRecorder | None = None
+        disconnected = threading.Event()
 
         def emit(event: dict[str, Any] | None) -> None:
             # Kept for a reader who reconnects, on this worker thread rather
@@ -279,17 +281,20 @@ def register_assistant_routes(
             except RuntimeError:
                 # The client can disconnect while a provider call is still
                 # finishing. Admission remains held by the worker, but there
-                # is no live event loop left to receive its progress.
-                pass
+                # is no live event loop left to receive its progress. The
+                # answer's row says nobody was there to read it.
+                disconnected.set()
 
         credential = session_keys().get(req.session_id)
         environ = connection_environment()
         # Captured here, in the request, because `run()` executes on a worker
         # thread after this route has already returned its response object.
         parent_event = observed(request)
+        if parent_event is not None:
+            parent_event.attributes["stream"] = True
         if parent_event is not None and not parent_event.session_id and req.conversation_id:
             # Still open here, so the request's own row joins the conversation
-            # too; the answer's row (`record_stream_answer`) inherits it.
+            # too; the answer's rows (`stream_rows`) inherit it.
             parent_event.session_id = str(req.conversation_id)[:200]
         # Monotonic, like every other duration here: a wall-clock delta across a
         # generation that can take a minute is exactly where an NTP step shows up.
@@ -301,32 +306,65 @@ def register_assistant_routes(
 
         def run() -> None:
             nonlocal recorder
+            # The answer's own row, open while it runs (`api/stream_rows.py`):
+            # the meter counts the answer, its models and cost onto it, and a
+            # failure or a reader who left is said on it rather than lost.
+            answer_row = stream_rows.open(parent_event, "/assistant/chat/stream")
+            steps: list[dict[str, Any]] = []
+
+            def on_step(step: Any) -> None:
+                payload = step_payload(step)
+                steps.append(payload)
+                emit({"type": "step", **payload})
+
             try:
-                recorder = answer_resume.start(services, req.answer_id, _principal(request))
-                worker_started = time.perf_counter()
-                answer = assistant_service.answer(
-                    services,
-                    answer_request,
-                    credential=credential,
-                    env=environ,
-                    # The text is sent the moment it exists and the visual —
-                    # one more model call — follows as its own event.
-                    defer_visual=True,
-                    permit=permit,
-                    request_budget=budget,
-                    on_step=lambda step: emit({"type": "step", **step_payload(step)}),
-                    on_draft=lambda delta: emit({"type": "draft", "delta": delta}),
-                )
-                answer["executor_wait_ms"] = (worker_started - answer_started) * 1000
-                answer["server_queue_wait_ms"] = server_queue_wait_ms
-                answer["server_observed_ms"] = (
-                    (time.perf_counter() - received) * 1000 if received else None
-                )
-                record_stream_answer(parent_event, req, answer, answer_started)
-                emit({"type": "answer", "answer": answer})
+                with stream_rows.observing(answer_row):
+                    if answer_row is not None:
+                        answer_row.query_text = req.question
+                    try:
+                        recorder = answer_resume.start(services, req.answer_id, _principal(request))
+                        worker_started = time.perf_counter()
+                        answer = assistant_service.answer(
+                            services,
+                            answer_request,
+                            credential=credential,
+                            env=environ,
+                            # The text is sent the moment it exists and the
+                            # visual -- one more model call -- follows as its
+                            # own event.
+                            defer_visual=True,
+                            permit=permit,
+                            request_budget=budget,
+                            on_step=on_step,
+                            on_draft=lambda delta: emit({"type": "draft", "delta": delta}),
+                        )
+                        answer["executor_wait_ms"] = (worker_started - answer_started) * 1000
+                        answer["server_queue_wait_ms"] = server_queue_wait_ms
+                        answer["server_observed_ms"] = (
+                            (time.perf_counter() - received) * 1000 if received else None
+                        )
+                        if req.conversation_id:
+                            # Kept with the answer for a reader who collects
+                            # it after a drop: its row joins the conversation.
+                            answer.setdefault("conversation_id", req.conversation_id)
+                        stream_rows.answered(answer_row, req, answer)
+                        emit({"type": "answer", "answer": answer})
+                    except Exception:
+                        if answer_row is not None:
+                            # The steps it got through: where it stopped.
+                            answer_row.attributes.setdefault("steps", steps[-50:])
+                        raise
+                    finally:
+                        if answer_row is not None and disconnected.is_set():
+                            answer_row.attributes["client_disconnected"] = True
                 if (answer.get("visual") or {}).get("status") == "pending":
-                    visual = assistant_service.render_visual(
-                        services, answer, credential=credential, env=environ
+                    visual = stream_rows.visual(
+                        parent_event,
+                        req,
+                        answer,
+                        lambda: assistant_service.render_visual(
+                            services, answer, credential=credential, env=environ
+                        ),
                     )
                     emit(
                         {
@@ -382,7 +420,22 @@ def register_assistant_routes(
         it is the stream's other half, and MCP has no stream to lose.
         """
 
-        return answer_resume.read(services, answer_id, _principal(request))
+        collected = answer_resume.read(services, answer_id, _principal(request))
+        event = observed(request)
+        if event is not None:
+            # A reader collecting the answer its dropped stream lost is still
+            # in that conversation: the row joins it (the UI also sends
+            # `x-pheasant-session`, which the middleware already applied).
+            event.attributes["resumed_answer_id"] = answer_id
+            answer = collected.get("answer") or {}
+            conversation = answer.get("conversation_id") or (answer.get("trace") or {}).get(
+                "conversation_id"
+            )
+            if conversation and (
+                not event.session_id or str(event.session_id).startswith("trace:")
+            ):
+                event.session_id = str(conversation)[:200]
+        return collected
 
     @app.post("/assistant/visual")
     def assistant_visual(req: VisualRequest) -> dict:
