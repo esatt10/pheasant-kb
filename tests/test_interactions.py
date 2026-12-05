@@ -730,12 +730,13 @@ def _app_with_corpus(tmp_path: Path, **interactions: Any) -> Any:
     return app
 
 
-def test_an_http_span_is_named_by_its_route_and_the_ledger_keeps_the_segment(
+def test_an_http_span_and_its_ledger_row_are_named_by_the_route(
     tmp_path: Path, otel_spans: Any
 ) -> None:
     """Production's App Insights named every chat, stream and status request
     ``/assistant``: the span took the ledger's first-segment ``operation``.
-    A route template is as bounded, and it is the name a trace needs."""
+    A route template is as bounded, and it is the name a trace and a ledger
+    row both need, so the row's ``operation`` is the template too."""
 
     from fastapi.testclient import TestClient
 
@@ -749,20 +750,22 @@ def test_an_http_span_is_named_by_its_route_and_the_ledger_keeps_the_segment(
     with TestClient(app) as client:
         assert client.get("/sources/docs/overview").status_code == 200
         app.state.interaction_buffer.flush()
+    # Ours, not a framework's own server span of the same name.
     names = {
         span.name: dict(span.attributes or {})
         for span in otel_spans.get_finished_spans()
         if (span.attributes or {}).get("http.request.method")
+        and "pheasant.operation" in (span.attributes or {})
     }
     assert "GET /sources/{source_name}/overview" in names, sorted(names)
     span = names["GET /sources/{source_name}/overview"]
     assert span["http.route"] == "/sources/{source_name}/overview"
-    assert span["pheasant.operation"] == "/sources"
+    assert span["pheasant.operation"] == "/sources/{source_name}/overview"
     operations = {
         row["operation"]
         for row in app.state.state.rows("SELECT operation FROM interaction_events", ())
     }
-    assert "/sources" in operations and "/sources/{source_name}/overview" not in operations
+    assert "/sources/{source_name}/overview" in operations and "/sources" not in operations
 
 
 def test_a_ui_search_records_the_question_and_what_came_back(tmp_path: Path) -> None:
