@@ -36,7 +36,7 @@ Repository extensions can add `extensions/<id>/ui/extension.tsx` with a default 
 
 Set the comma-separated `PHEASANT_BUILD_EXTENSIONS` build argument to install selected distributions and build their browser contributions into a Pheasant image. The default image builds without optional extensions. Use the same selected packages in every Pheasant tier that reads or writes the region. For local development, install the distribution with pip and set the same variable when running Vite. Backend-only installs expose HTTP, MCP, CLI and sync without a rebuilt browser bundle.
 
-Extension Python and browser code runs with host trust. Install from operator-controlled packages and build inputs. Run untrusted content processing in a separate restricted worker. GTM uses a networkless parser sidecar and a confined worker per request. A normal extension uninstall leaves database tables and indexed artifacts in place. The connector and extension interfaces return when the package is reinstalled.
+Extension Python and browser code runs with host trust. Install from operator-controlled packages and build inputs. Run untrusted content processing in a separate restricted worker. GTM uses a networkless parser sidecar and a confined worker per request, and runs publisher scripts only in an optional renderer container that holds nothing but its own token and reaches only public https hosts through its own proxy. A normal extension uninstall leaves database tables and indexed artifacts in place. The connector and extension interfaces return when the package is reinstalled.
 
 ## Reference implementation
 

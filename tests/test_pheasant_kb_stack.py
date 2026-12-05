@@ -220,6 +220,30 @@ def test_a_restart_keeps_tokens_and_env_replaces_one(tmp_path: Path) -> None:
 
 
 @needs_sh
+def test_the_gtm_renderer_token_exists_only_when_its_overlay_asks(tmp_path: Path) -> None:
+    _init_secrets(tmp_path)
+    assert not (tmp_path / "secrets" / "gtm-renderer-token").exists()
+
+    renderer = tmp_path / "renderer"
+    _init_secrets(tmp_path, GTM_RENDERER_SECRET_DIR=str(renderer))
+    token = _read(tmp_path / "secrets" / "gtm-renderer-token")
+    assert re.fullmatch(r"[0-9a-f]{64}", token)
+    # The renderer holds its own token and nothing else.
+    assert sorted(path.name for path in renderer.iterdir()) == ["token"]
+    assert _read(renderer / "token") == token
+    assert token not in {_read(tmp_path / "secrets" / name) for name in TOKENS}
+
+    _init_secrets(tmp_path, GTM_RENDERER_SECRET_DIR=str(renderer))
+    assert _read(renderer / "token") == token
+    _init_secrets(
+        tmp_path, GTM_RENDERER_SECRET_DIR=str(renderer), PHEASANT_GTM_RENDERER_TOKEN="pinned"
+    )
+    assert _read(renderer / "token") == "pinned"
+    assert renderer.stat().st_mode & 0o077 == 0
+    assert (renderer / "token").stat().st_mode & 0o077 == 0
+
+
+@needs_sh
 def test_tokens_are_readable_by_their_owner_only(tmp_path: Path) -> None:
     _init_secrets(tmp_path)
     for path in [*(tmp_path / "secrets").iterdir(), *(tmp_path / "worker").iterdir()]:

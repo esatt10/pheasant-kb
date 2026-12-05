@@ -8,6 +8,8 @@ From the repository root:
 docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml up -d --build
 ```
 
+Add `-f deploy/compose/docker-compose.gtm-render.yml` to read script-built pages through the optional renderer (`Dockerfile.renderer`, `pheasant_gtm.renderer`).
+
 For a Python checkout, install with `python -m pip install -e ./extensions/gtm`. Use `PHEASANT_BUILD_EXTENSIONS=gtm` when building the UI. See the [host protocol](../../docs/extensions.md) and the [GTM runbook](../../docs/how-to/gtm-research.md).
 
 ## Telemetry: the Admin page's GTM tab
@@ -32,7 +34,7 @@ it spans every caller's runs and every catalog).
 * **Prometheus**: `pheasant_gtm_steps_total{phase,outcome}`,
   `_step_seconds{phase}`, `_runs_started_total`, `_runs_completed_total`,
   `_page_requests_total`, `_errors_total{stage}`,
-  `_refreshes_total{kind,outcome}`, `_refresh_seconds{kind}`, and gauges
+  `_refreshes_total{kind,outcome}`, `_refresh_seconds{kind}`, `_renders_total{outcome}`, and gauges
   `_runs{phase}` and `_catalog_companies{state}` (set when the overview is read).
 * **Usage**: every model call inside a step, refresh or description counts
   under the `gtm` usage channel, so Admin → Usage → By surface separates GTM's
