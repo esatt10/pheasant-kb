@@ -57,6 +57,39 @@ Hosting several knowledge bases for other people — delegated access, the model
 catalog, usage and spend limits, the fleet directory of slots — is in
 [Host a region for someone else](how-to/hosted-regions.md).
 
+### HTTPS on Container Apps
+
+Container Apps' ingress terminates TLS in front of the api app, so a region
+needs no proxy and no certificate of its own; a custom domain can use a free
+managed certificate. Locally none of this applies: `localhost` is a secure
+context for the browser and an allowed OAuth issuer for MCP, so the default
+plain-HTTP bind on `127.0.0.1` is enough. For each region on Azure:
+
+- [ ] **`security.entra.public_url` is `https://<host>`.** The MCP OAuth
+  metadata and the sign-in callbacks are built from it, and the MCP SDK
+  refuses an issuer that is not HTTPS anywhere but loopback, so MCP sign-in
+  does not start without it (`api/auth.py`'s `oauth_routes`).
+- [ ] **Every address the region is reached at is admitted by the MCP host
+  check.** `public_url` is admitted automatically; any other hostname (the
+  default `*.azurecontainerapps.io` beside a custom domain, say) goes in
+  `server.api.cors_origins` as `https://<host>`, or MCP answers `421`
+  (`mcp_server/server.py`'s `_transport_security`).
+- [ ] **OAuth redirect URIs are registered as HTTPS.** In the Entra app
+  registration, `https://<host>/auth/callback`; for each service sign-in in
+  use (GitHub, Microsoft, GitLab, Google),
+  `https://<host>/connections/oauth/callback`. Set
+  `security.connections.public_url` only when that callback should use a
+  different address than `security.entra.public_url`.
+- [ ] **Only the api app has external ingress, and it does not allow
+  insecure traffic.** Leave `allowInsecure` false so plain HTTP is redirected
+  to HTTPS. The graph, indexer, worker, logger, Postgres and NATS apps stay
+  internal; their traffic inside the environment is plain HTTP, which is a
+  separate decision from the public endpoint.
+
+`FORWARDED_ALLOW_IPS` is not needed: with `public_url` set nothing derives
+the region's address from the request's scheme, and the MCP connect page
+reads `X-Forwarded-Proto` itself.
+
 ## The generic fleet file
 
 `deploy/compose/docker-compose.scale.yml` with `deploy/compose/fleet.yaml` is
