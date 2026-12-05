@@ -104,7 +104,10 @@ await "interaction_events rows" "query 'SELECT count(*) FROM interaction_events;
 log "The rows carry identity, modality and the caller's own trace"
 test "$(query "SELECT count(*) FROM interaction_events WHERE session_id='ci-session';")" != "0"
 test "$(query "SELECT count(*) FROM interaction_events WHERE principal='user:ci';")" != "0"
-test "$(query "SELECT count(*) FROM interaction_events WHERE modality='ui';")" != "0"
+# A script sending no surface and no browser headers is the HTTP API, never
+# the web app (`telemetry/surface.py`).
+test "$(query "SELECT count(*) FROM interaction_events WHERE modality='api';")" != "0"
+test "$(query "SELECT count(*) FROM interaction_events WHERE modality='ui';")" = "0"
 # Timestamps and traces are guaranteed, not best-effort.
 test "$(query "SELECT count(*) FROM interaction_events WHERE trace_id IS NULL OR started_at IS NULL OR duration_ms IS NULL;")" = "0"
 # The agent's inbound trace was adopted rather than replaced.
