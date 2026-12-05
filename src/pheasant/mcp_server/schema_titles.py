@@ -8,6 +8,12 @@ already reading, and were 29 KB of the 108 KB of input schemas in
 their nested models, not their prose. Every client pays for that on every
 connection, so ``tools/list`` sends the schemas without them.
 
+Descriptions are sent as ``inspect.cleandoc`` gives them. A tool's
+description is its docstring, and before Python 3.13 the compiler keeps a
+docstring's indentation, so on 3.11 and 3.12 -- the image runs 3.12 -- every
+continuation line went out with eight spaces in front of it: about 6% of
+core's ``tools/list``, and a listing whose size depended on the interpreter.
+
 Only ``tools/list`` changes. Arguments are still validated against the tool
 as registered, where a title has no effect on what is accepted, and a
 property that is itself *named* ``title`` is a key of ``properties`` and is
@@ -18,6 +24,7 @@ kept. Values that are data rather than schema (``default``, ``const``,
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 #: Keys whose value is data, not a schema: never rewritten.
@@ -44,23 +51,26 @@ def without_generated_titles(schema: Any) -> Any:
 
 
 def list_without_generated_titles(mcp: Any) -> None:
-    """Wrap ``mcp.list_tools`` so each schema is sent without generated titles.
+    """Wrap ``mcp.list_tools``: schemas without generated titles, descriptions dedented.
 
-    Tools are fixed once the server is built, so each schema is rewritten
-    once and the result kept, keyed by the tool's name.
+    Tools are fixed once the server is built, so each tool is rewritten once
+    and the result kept, keyed by its name.
     """
 
     listed = mcp.list_tools
-    rewritten: dict[str, Any] = {}
+    rewritten: dict[str, dict[str, Any]] = {}
 
     async def list_tools() -> list[Any]:
         tools = await listed()
         result = []
         for tool in tools:
-            schema = rewritten.get(tool.name)
-            if schema is None:
-                schema = rewritten[tool.name] = without_generated_titles(tool.input_schema)
-            result.append(tool.model_copy(update={"input_schema": schema}))
+            update = rewritten.get(tool.name)
+            if update is None:
+                update = {"input_schema": without_generated_titles(tool.input_schema)}
+                if tool.description:
+                    update["description"] = inspect.cleandoc(tool.description)
+                rewritten[tool.name] = update
+            result.append(tool.model_copy(update=update))
         return result
 
     mcp.list_tools = list_tools

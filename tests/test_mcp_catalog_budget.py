@@ -150,3 +150,20 @@ def test_without_extensions_the_agent_url_is_the_core_list(monkeypatch):
     assert sum(size(tool) for tool in tools) <= AGENT_CORE_CEILING
     assert list(mcp.pheasant_profiles) == [profiles.AGENT], "no extension, no extension URL"
     assert not extension_tools & {tool.name for tool in listed(mcp)}
+
+
+def test_descriptions_are_listed_dedented(monkeypatch):
+    """A docstring keeps its indentation before Python 3.13; a listing must not.
+
+    Without this the same server sent ~6% more on 3.11/3.12 (the image's
+    interpreter) than on 3.13, and every ceiling above held on one only.
+    """
+
+    import inspect
+
+    indented = {
+        tool.name
+        for tool in listed(build(monkeypatch))
+        if tool.description and tool.description != inspect.cleandoc(tool.description)
+    }
+    assert not indented, sorted(indented)
