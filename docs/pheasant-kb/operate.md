@@ -42,10 +42,12 @@ Two things to know:
 
 ### When a new pheasant image is published
 
-Every merge to `main` publishes one, automatically, once CI passes on the
-merged commit (`.github/workflows/container.yml`):
+Every merge to `main` publishes one, automatically, once the merged tree has
+passed CI (`.github/workflows/container.yml`):
 
-1. CI runs on the merge commit.
+1. If a green pull-request CI run tested exactly this tree, that run counts and
+   CI is not run again. Otherwise (main moved under the pull request, or a
+   direct push) CI runs on the merge commit first.
 2. If it is green, the workflow builds the `Dockerfile` and pushes
    `ghcr.io/esatt10/pheasant:<next version>` and `:latest` (and the
    `pheasant-ui` image under the same version).

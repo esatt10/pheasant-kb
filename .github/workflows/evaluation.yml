@@ -48,9 +48,6 @@ on:
       - "ui/src/pages/EvaluationPage.tsx"
       - "deploy/compose/ci/**"
       - ".github/workflows/evaluation.yml"
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read

@@ -308,10 +308,47 @@ def test_a_merge_that_publishes_nothing_is_not_a_silent_skip() -> None:
     workflow = yaml.safe_load((WORKFLOWS / "container.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["publish"]
 
-    assert "conclusion" not in str(job["if"]), "a failed CI still skips the job silently"
-    assert "workflow_run.event" in str(job["if"]), "the job must stay scoped to main pushes"
+    assert "result" not in str(job["if"]), "a failed CI still skips the job silently"
+    assert "!cancelled()" in str(job["if"]), "a failed CI must reach the gate, not skip it"
+    assert sorted(job["needs"]) == ["ci", "tested"]
 
     gate = _step(job, "Require a green CI run")["run"]
-    assert "workflow_run.conclusion" in gate
+    assert "needs.tested.outputs.tested" in gate
+    assert "needs.ci.result" in gate
     assert "exit 1" in gate, "an unpublished merge must fail rather than pass quietly"
     assert "GITHUB_STEP_SUMMARY" in gate, "say which commit is live without an image"
+
+
+def test_a_merge_is_tested_once() -> None:
+    """CI does not run again on main for a tree its pull request already passed.
+
+    `ci.yml` has no `push` trigger; the publish workflow runs on the push and
+    re-runs CI only when no green pull-request run recorded this exact tree.
+    Both halves matter: dropping the trigger alone would publish untested
+    merges, and keeping it re-ran the whole suite on every merge.
+    """
+
+    def _triggers(name: str) -> dict:
+        document = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+        return document.get("on", document.get(True)) or {}
+
+    ci = _triggers("ci.yml")
+    assert "push" not in ci, "CI runs twice per merge again"
+    assert "workflow_call" in ci, "the publish workflow cannot test an untested merge"
+    for name in ("evaluation.yml", "memory.yml", "tuning.yml"):
+        assert "push" not in _triggers(name), f"{name} re-runs on every merge"
+
+    ci_jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    record = ci_jobs["tested-tree"]
+    others = sorted(name for name in ci_jobs if name != "tested-tree")
+    assert sorted(record["needs"]) == others, "the tree is recorded before every job passed"
+    assert "HEAD^{tree}" in str(record["steps"])
+
+    workflow = yaml.safe_load((WORKFLOWS / "container.yml").read_text(encoding="utf-8"))
+    assert list(_triggers("container.yml")) == ["push"]
+    match = _step(workflow["jobs"]["tested"], "Look for a run that tested this tree")["run"]
+    assert "HEAD^{tree}" in match and "tested-tree" in match
+    assert "status=success" in match, "a red pull-request run must not count as proof"
+    rerun = workflow["jobs"]["ci"]
+    assert rerun["uses"] == "./.github/workflows/ci.yml"
+    assert "!cancelled()" in rerun["if"], "a failed lookup must fall back to testing"
