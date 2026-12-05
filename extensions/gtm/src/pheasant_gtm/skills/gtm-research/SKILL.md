@@ -1,0 +1,52 @@
+---
+name: gtm-research
+description: Query and read Pheasant's GTM company research over MCP, and register or refresh companies when the URL serves those tools. Use when an agent needs company profiles built from public web evidence (industry, technology stack, firmographics, what a company does), wants to filter a company catalog, or must add a company and wait until its profile is indexed.
+---
+
+# Research companies with GTM
+
+GTM builds a company profile from public web evidence and publishes it as an
+ordinary Pheasant source: a catalog source holds one folder per company, and
+each company has a curated `company-context.md` with typed fields, their
+definitions and graph evidence ids. Profiles are searchable like any other
+document once indexed.
+
+## Read what is indexed
+
+- `query_gtm_catalog(knowledge_base, source_name, criteria)` lists indexed
+  companies. Filter by industry, by normalized technology (named products,
+  common aliases, or categories such as ERP and WMS) or by an exact field:
+  `{"field": "technology_stack", "status": "observed", "value": "Kubernetes"}`.
+  Results are in company id order and page with `limit` and `offset`.
+- `get_gtm_company(knowledge_base, source_name, company_id, field)` reads one
+  company: its indexed revision, Markdown, field definitions, typed values,
+  statuses and graph evidence ids. Pass `field` to read just one.
+- `search_context` with `source_name` set to the catalog searches the
+  profiles' text like any other source.
+
+A missing or withheld value is `null` with its status and a separate
+`withheld` flag. Report it as unknown, not as "none".
+
+## Read a research run's result
+
+`get_gtm_report(knowledge_base, run_id)` reads an individual research run's
+summary without advancing it. Runs are started and stepped with
+`start_gtm_run`, `step_gtm_run`, `control_gtm_run` and `get_gtm_run`, which
+are served on `/mcp/gtm` and `/mcp`, not `/mcp/agent`.
+
+## Add or refresh a company (on /mcp/gtm or /mcp)
+
+1. `register_gtm_collection(knowledge_base, request)` with `name` (the catalog
+   source), `company_id` (one folder per company in the catalog) and `target`
+   (`company`, `website`, `urls`, `naics_code`, `search`). Registering the
+   same company id again updates it.
+2. Refresh one company with `sync_gtm_company`, or a whole collection with
+   `sync_gtm_collection`.
+3. Adding content is not instant. Before relying on it, call `wait_for_sync`
+   with `since` set to the source's `last_indexed_at` from `describe_source`
+   taken before the write, and call it again while `timed_out` is true
+   (the pheasant-ingest skill has the full rule). `describe_gtm_collection`
+   reports the crawler's phase and page attempts meanwhile.
+
+A failed refresh keeps the previous indexed profile: an unchanged revision
+after a refresh is not a success, so compare revisions.

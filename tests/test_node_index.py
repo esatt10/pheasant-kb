@@ -8,6 +8,8 @@ index changes speed and nothing else.
 
 from __future__ import annotations
 
+import contextvars
+
 from pheasant.config.loader import load_config
 from pheasant.graph.simple import SimpleMultiDiGraph
 from pheasant.search.graph_search import search_graph
@@ -260,8 +262,16 @@ def test_a_killed_run_is_noticed_and_its_lost_rows_restored(tmp_path) -> None:
         lost = next(n for n in _source_nodes(engine) if n.startswith("chunk:"))
         engine.node_index.apply([], [lost])  # an upsert that never landed
         run = SyncRun(engine.state, "docs")
-        run.__enter__()  # registered, then the process "died" without __exit__
+        # Registered, then the process "died" without __exit__. Entered in a
+        # context of its own, as a dead process's is: entering here would
+        # leave its stop signal bound in pytest's main thread, and every later
+        # test would read that signal as `cancel_scope.current()`.
+        dead = contextvars.copy_context()
+        dead.run(run.__enter__)
         run._heartbeat.stop()
+        # Its row stays (that is the death); its scope is released where it
+        # was bound, or the abandoned generator resets it from another context.
+        dead.run(run._scope.__exit__, None, None, None)
 
         engine.sync_source("docs", "incremental")
         assert lost in engine.node_index.ids("docs")

@@ -53,6 +53,16 @@ Any client that speaks streamable HTTP takes the same URL and an
 `Authorization: Bearer <token>` header. The tools are listed in
 [MCP tools and resources](mcp_tools.md).
 
+## Fewer tools: `/mcp/agent`
+
+An agent that searches, reads, answers and adds content does not need the
+operator's tools. Point it at `/mcp/agent` instead of `/mcp`
+(`http://127.0.0.1:8765/mcp/agent`, same header): about a third of the tool
+definitions, the same sign-in. An extension's own tools are at
+`/mcp/<extension>` (`/mcp/harness`, `/mcp/gtm`). Over stdio, add
+`--profile agent` to `pheasant client-config`. The full list is
+[Smaller tool lists: profiles](mcp_tools.md#smaller-tool-lists-profiles).
+
 ## stdio, inside the api container
 
 A client that only speaks stdio can run the server inside the api container,

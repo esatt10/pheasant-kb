@@ -1,6 +1,6 @@
 """The harness contribution to Pheasant's versioned extension API."""
 
-from pheasant.extensions import ChatCommand, Command, Extension
+from pheasant.extensions import ChatCommand, Command, Extension, Skill
 from pheasant_harness.permissions import HTTP, MCP
 from pheasant_harness.schema import MIGRATIONS
 
@@ -61,6 +61,18 @@ def extension() -> Extension:
         migrations=MIGRATIONS,
         ui_routes=("/harness",),
         telemetry=telemetry_summary,
+        # What an agent on /mcp/agent needs to start a verified run, follow it
+        # and collect what it made. Everything else is on /mcp/harness.
+        mcp_profiles={
+            "agent": (
+                "harness_contract",
+                "harness_start_run",
+                "harness_run_status",
+                "harness_run_events",
+                "harness_get_artifact",
+            )
+        },
+        skills=(Skill("pheasant-harness", __package__, "skills/pheasant-harness/SKILL.md"),),
         chat_commands=(
             ChatCommand(
                 "harness",

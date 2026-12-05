@@ -1,0 +1,169 @@
+"""What ``tools/list`` costs every client, held under a ceiling per owner.
+
+Every client that connects is sent every tool definition it may call before
+it asks anything, and a budget nothing checks is one that grows back. So the
+definitions are measured here the way a client receives them -- the JSON of
+each listed tool -- and held under a ceiling per *owner*: core, and each
+installed extension on its own line, so an extension that grows fails its
+own ceiling rather than eating core's. Lower a ceiling in the change that
+earns it; raising one is a decision to say out loud in review.
+
+The server is built with a stand-in tool facade: listing never calls a tool,
+so no region is needed, and the numbers are those of the code alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from unittest import mock
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from pheasant import extensions  # noqa: E402
+from pheasant.config.schema import PheasantConfig  # noqa: E402
+from pheasant.mcp_server import profiles, server, skills  # noqa: E402
+from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: E402
+
+#: Bytes of `tools/list` JSON per owner, as an Admin (or stdio) is sent it.
+#: Measured 2026-12-05: core 122,858, harness 20,942, gtm 19,293.
+OWNER_CEILINGS = {"core": 126_000, "harness": 22_000, "gtm": 20_000}
+#: Where an extension not named above starts.
+NEW_EXTENSION_CEILING = 25_000
+#: No one definition may cost more than this (ask_knowledge_base: 7,200).
+TOOL_CEILING = 7_500
+#: `/mcp/agent` with both extensions (53,275) and with none.
+AGENT_CEILING = 56_000
+AGENT_CORE_CEILING = 46_000
+
+
+class _Facade:
+    def __getattr__(self, name):
+        return mock.MagicMock()
+
+
+def build(monkeypatch, *, extensions_installed: bool = True, **kwargs):
+    monkeypatch.setattr(server, "create_mcp_tools", lambda config, vector=None: _Facade())
+    if not extensions_installed:
+        for module in (extensions, server, profiles, skills):
+            monkeypatch.setattr(module, "installed_extensions", lambda: ())
+    return server.create_mcp_server(PheasantConfig(), **kwargs)
+
+
+def listed(mcp, profile: str | None = None) -> list:
+    async def run():
+        with profiles.serving(profile):
+            return await mcp.list_tools()
+
+    return asyncio.run(run())
+
+
+def size(tool) -> int:
+    return len(json.dumps(tool.model_dump(mode="json", exclude_none=True, by_alias=True)))
+
+
+def owners() -> dict[str, str]:
+    return {
+        name: extension.id
+        for extension in extensions.installed_extensions()
+        for name in extension.mcp_permissions
+    }
+
+
+def test_each_owner_stays_under_its_ceiling(monkeypatch):
+    mcp = build(monkeypatch)
+    owner_of = owners()
+    spent: dict[str, int] = {}
+    for tool in listed(mcp):
+        owner = owner_of.get(tool.name, "core")
+        spent[owner] = spent.get(owner, 0) + size(tool)
+    for owner, total in spent.items():
+        ceiling = OWNER_CEILINGS.get(owner, NEW_EXTENSION_CEILING)
+        assert total <= ceiling, f"{owner}'s tools/list share is {total} bytes, over {ceiling}"
+
+
+def test_no_single_definition_outgrows_the_tool_ceiling(monkeypatch):
+    oversized = {
+        tool.name: size(tool) for tool in listed(build(monkeypatch)) if size(tool) > TOOL_CEILING
+    }
+    assert not oversized, f"split these or move their guidance to a skill: {oversized}"
+
+
+def test_no_listed_schema_carries_a_generated_title(monkeypatch):
+    def titles(schema, path=""):
+        if isinstance(schema, dict):
+            for key, value in schema.items():
+                if key == "title" and isinstance(value, str):
+                    yield path
+                elif key not in ("default", "const", "enum", "examples"):
+                    yield from titles(value, f"{path}/{key}")
+        elif isinstance(schema, list):
+            for index, item in enumerate(schema):
+                yield from titles(item, f"{path}/{index}")
+
+    found = {tool.name: list(titles(tool.input_schema)) for tool in listed(build(monkeypatch))}
+    assert not {name: paths for name, paths in found.items() if paths}
+
+
+def test_dropping_titles_keeps_what_is_not_one():
+    schema = {
+        "title": "Request",
+        "type": "object",
+        "properties": {
+            "title": {"title": "Title", "type": "string"},
+            "body": {"title": "Body", "default": {"title": "kept, a value"}},
+            "kind": {"enum": ["title"], "const": "title"},
+        },
+        "$defs": {"Inner": {"title": "Inner", "properties": {"n": {"title": "N"}}}},
+    }
+    assert without_generated_titles(schema) == {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "body": {"default": {"title": "kept, a value"}},
+            "kind": {"enum": ["title"], "const": "title"},
+        },
+        "$defs": {"Inner": {"properties": {"n": {}}}},
+    }
+
+
+def test_registered_schemas_are_untouched(monkeypatch):
+    """Only the listing loses titles: what arguments are checked against is as registered."""
+
+    mcp = build(monkeypatch)
+    registered = {tool.name: tool.parameters for tool in mcp._tool_manager.list_tools()}
+    assert any("title" in json.dumps(schema) for schema in registered.values())
+
+
+def test_the_agent_url_stays_under_its_ceiling(monkeypatch):
+    total = sum(size(tool) for tool in listed(build(monkeypatch), profiles.AGENT))
+    assert total <= AGENT_CEILING, total
+
+
+def test_without_extensions_the_agent_url_is_the_core_list(monkeypatch):
+    extension_tools = set(owners())
+    mcp = build(monkeypatch, extensions_installed=False)
+    tools = listed(mcp, profiles.AGENT)
+    assert {tool.name for tool in tools} == set(profiles.AGENT_CORE_TOOLS)
+    assert sum(size(tool) for tool in tools) <= AGENT_CORE_CEILING
+    assert list(mcp.pheasant_profiles) == [profiles.AGENT], "no extension, no extension URL"
+    assert not extension_tools & {tool.name for tool in listed(mcp)}
+
+
+def test_descriptions_are_listed_dedented(monkeypatch):
+    """A docstring keeps its indentation before Python 3.13; a listing must not.
+
+    Without this the same server sent ~6% more on 3.11/3.12 (the image's
+    interpreter) than on 3.13, and every ceiling above held on one only.
+    """
+
+    import inspect
+
+    indented = {
+        tool.name
+        for tool in listed(build(monkeypatch))
+        if tool.description and tool.description != inspect.cleandoc(tool.description)
+    }
+    assert not indented, sorted(indented)

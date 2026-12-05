@@ -4,6 +4,46 @@ import type { McpInfo } from "../api/types";
 import { CopyLine } from "./CopyLine";
 
 /**
+ * The smaller tool sets the same server serves: `/mcp/agent` for agents that
+ * search, answer and add content, and one URL per installed extension. The
+ * full URL above stays what it was; these are for a client that should not
+ * load every tool definition before its first question.
+ */
+function Profiles({ info }: { info: McpInfo }) {
+  const profiles = info.profiles ?? [];
+  if (!profiles.length) return null;
+  const remote = info.mode === "remote" && info.streamable_http_url;
+  return (
+    <div className="section" data-testid="mcp-profiles">
+      <h3 className="section__title">Fewer tools for agents</h3>
+      <p className="muted small" style={{ margin: "0 0 8px" }}>
+        The same server, the same sign-in, a smaller tool list: an agent loads fewer
+        definitions before it asks anything. Tools outside a list stay on the full URL.
+      </p>
+      {/* Stacked, not a table: a copy line must have the dialog's full width,
+          or a long config path pushes its copy button out of view. */}
+      {profiles.map((profile) => (
+        <div key={profile.name} data-testid={`mcp-profile-${profile.name}`} style={{ marginTop: 10 }}>
+          <div className="small" style={{ marginBottom: 4 }}>
+            <code>{profile.name}</code>{" "}
+            <span className="muted">
+              · {profile.tools} tools · {profile.description}
+            </span>
+          </div>
+          <CopyLine
+            command={
+              remote && profile.url
+                ? profile.url
+                : `pheasant client-config claude-code -c ${info.config_path} --profile ${profile.name} -o .mcp.json`
+            }
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * A region reached from another machine: nothing to install, so every client
  * gets the URL, and the dialog says how that client signs in.
  */
@@ -46,6 +86,8 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
           ) : null}
         </div>
       ) : null}
+
+      <Profiles info={info} />
 
       {configs.vscode ? (
         <div className="section">
@@ -125,6 +167,8 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
                     <pre className="content-block">{info.data.client_configs["claude-code"]}</pre>
                   </div>
                 ) : null}
+
+                <Profiles info={info.data} />
               </>
             )}
 

@@ -20,6 +20,33 @@ not listed is still refused with the permission it needs (`permission
 required: security.manage`), not "unknown tool". A connector signed in as a
 different person sees a different list.
 
+## Smaller tool lists: profiles
+
+Every tool definition a caller may call is sent before it asks anything, and
+with both extensions installed that is about 160 KB. The same server also
+answers on smaller, fixed URLs, with the same token, the same sign-in and the
+same role filtering:
+
+| URL | Tools listed |
+|---|---|
+| `/mcp` | every tool the caller may call (unchanged) |
+| `/mcp/agent` | 26 core tools an agent needs to search, read, answer, add content and follow jobs (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
+| `/mcp/<extension>` | one extension's tools (`/mcp/harness`, `/mcp/gtm`) plus `list_knowledge_bases`, `get_job`, `wait_for_job` and `get_region_status` |
+
+A call to a tool outside the profile is refused with where it is served
+(`grant_access is not served at /mcp/agent; connect /mcp`), never "unknown
+tool". Over stdio, `pheasant mcp --profile agent` pins a profile, and
+`pheasant client-config <client> --profile agent` writes a config that does.
+`GET /mcp/info` lists each profile with its URL and tool count. A profile
+names a tool that is not registered only as a startup refusal, and
+`tests/test_mcp_catalog_budget.py` holds each owner's `tools/list` bytes under
+a ceiling, so a list that grows back fails CI.
+
+`tools/list` is also sent without the `title` Pydantic generates for every
+property and model (arguments are still checked against the schema as
+registered), and on the 2026-07-28 revision it carries `cacheScope: private`
+with a `ttlMs`, because what it lists depends on who asks.
+
 ## Server transports
 
 pheasant exposes MCP through the official Python MCP SDK (`mcp>=2.1,<3`) when the `mcp` extra is installed. The Docker image includes this runtime.
@@ -367,6 +394,14 @@ pheasant://knowledge-bases/{kb_id}/graph-slices/{node_id}
 pheasant://knowledge-bases/{kb_id}/nodes/{node_id}
 pheasant://evaluation/taxonomy
 ```
+
+Skills are resources too: `skill://pheasant/<name>/SKILL.md` for each guide
+under `.agents/skills/` (`pheasant-ingest`, `pheasant-retrieval`,
+`pheasant-compose`, `pheasant-deploy`) and `skill://<extension>/<name>/SKILL.md`
+for an installed extension's (`skill://harness/pheasant-harness/SKILL.md`,
+`skill://gtm/gtm-research/SKILL.md`), served byte for byte to any role that may
+use the knowledge base. A client that understands skills loads one when it needs
+it; any other client sees an ordinary Markdown resource.
 
 ## Prompts
 

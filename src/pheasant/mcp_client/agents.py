@@ -31,6 +31,17 @@ def local_stdio_server(config_path: str = "pheasant.yaml") -> dict[str, Any]:
     }
 
 
+def with_profile(server: dict[str, Any], profile: str | None) -> dict[str, Any]:
+    """Serve a profile's tools only (``pheasant mcp --profile``); None is every tool.
+
+    Every attach mode ends its argument vector with ``pheasant mcp``'s own
+    arguments, so the flag goes last in each.
+    """
+    if profile:
+        server["args"] = [*server["args"], "--profile", profile]
+    return server
+
+
 def agent_mcp_config(
     mode: str = "local",
     *,
@@ -38,11 +49,13 @@ def agent_mcp_config(
     config_path: str = "pheasant.yaml",
     container_name: str = "pheasant",
     image: str | None = None,
+    profile: str | None = None,
 ) -> dict[str, Any]:
     """Build the ``mcpServers`` document for a coding agent.
 
     ``mode`` is ``local`` (pip-installed binary), ``docker-exec`` (attach to
     a running container), or ``docker-run`` (start one per session).
+    ``profile`` (``agent``, an extension id) serves that subset of the tools.
     """
     if mode == "local":
         server = local_stdio_server(config_path)
@@ -53,7 +66,7 @@ def agent_mcp_config(
     else:
         raise ValueError(f"unknown mode: {mode!r} (expected local|docker-exec|docker-run)")
     server.pop("type", None)  # Claude Code/Cursor infer stdio from `command`
-    return {"mcpServers": {server_name: server}}
+    return {"mcpServers": {server_name: with_profile(server, profile)}}
 
 
 def render_agent_mcp_json(config: dict[str, Any]) -> str:
