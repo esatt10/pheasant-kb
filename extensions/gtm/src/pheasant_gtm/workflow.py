@@ -45,6 +45,7 @@ from pheasant_gtm.evidence import (
 )
 from pheasant_gtm.naics import classification
 from pheasant_gtm.naics import titles as naics_titles
+from pheasant_gtm.render import renderer as configured_renderer
 from pheasant_gtm.runtime import parse_in_sandbox
 from pheasant_gtm.sources import (
     Document,
@@ -504,7 +505,14 @@ def _embedded_jobs(run: dict, doc: Document, request: Request) -> None:
         _put(run, job)
 
 
-def _page(run: dict, task: dict, request: Request, reader: Callable, now: float) -> None:
+def _page(
+    run: dict,
+    task: dict,
+    request: Request,
+    reader: Callable,
+    now: float,
+    renderer: Callable | None = None,
+) -> None:
     started = time.monotonic()
     task["attempts"] += 1
     target, role = task["url"], task["role"]
@@ -565,48 +573,21 @@ def _page(run: dict, task: dict, request: Request, reader: Callable, now: float)
             return
         if doc.script_shell:
             task["outcome"] = "javascript shell"
-        # Keep identity candidates available independently of successful attribution.
-        if role in IDENTITY_ROLES:
-            _put(run, doc)
-            _identity(run, doc, task)
-            if role == "identity_fallback" and any(
-                row.get("fallback_url") == task["url"] for row in run["identity"]["candidates"]
-            ):
-                task["outcome"] = "identity fallback selected"
-            return
-        _attribution(run, doc, role)
-        if same and policy.embedded_data and doc.embedded_jobs:
-            _embedded_jobs(run, doc, request)
-            task["outcome"] = "embedded jobs"
-        if "json" in content_type and not (doc.text or doc.records):
-            if same:
-                _expand(run, doc, policy)
-            return
-        if doc.kind == "jobs" and not any("JobPosting" in node_types(node) for node in doc.records):
-            if same:
-                _expand(run, doc, policy)
-            elif board(doc.url) and role == "seed":
-                _error(
-                    run,
-                    "attribution",
-                    target,
-                    "job board requires a link from the official site or an attributed posting",
-                )
-            if not doc.embedded_jobs and not doc.script_shell:
-                task["outcome"] = "job index"
-            return
-        if (
-            doc.kind == "jobs"
-            and sum(
-                item["kind"] == "jobs" and item["attributed"] for item in run["documents"].values()
-            )
-            >= request.job_limit
-        ):
-            task["outcome"] = "job budget reached"
-            return
-        _put(run, doc)
-        if doc.attributed:
-            _expand(run, doc, policy)
+            if role not in IDENTITY_ROLES and same and policy.embedded_data and doc.data_links:
+                # Deterministic first: the shell names its own data. Read that,
+                # and render the shell only if it recovered nothing (_deferred_shell).
+                if renderer is not None:
+                    task["render_after"] = {"links": list(doc.data_links), "kind": kind}
+            else:
+                rendered = _render(run, target, kind, policy, renderer)
+                if rendered is not None:
+                    doc = rendered
+                    if doc.quarantined:
+                        task["outcome"] = "quarantined"
+                        _put(run, doc)
+                        return
+                    task["outcome"] = "javascript shell" if doc.script_shell else "rendered"
+        _settle(run, task, request, doc, target, content_type, same)
     except ResponseTooLarge as exc:
         if role == "verified_board" and urlsplit(target).hostname == "boards-api.greenhouse.io":
             _queue(run, target.split("?", 1)[0], "board_summary", 95, operator_board=operator_board)
@@ -629,6 +610,137 @@ def _page(run: dict, task: dict, request: Request, reader: Callable, now: float)
             task["available_at"] = now + delay
         task["outcome"] = "skipped" if task["done"] else "retry"
         _error(run, "fetch", target, str(exc), retrying=not task["done"], retry_after=hint)
+
+
+def _settle(
+    run: dict,
+    task: dict,
+    request: Request,
+    doc: Document,
+    target: str,
+    content_type: str,
+    same: bool,
+) -> None:
+    """What a parsed page contributes: identity, attribution, jobs, links."""
+    role, policy = task["role"], request.acquisition
+    # Keep identity candidates available independently of successful attribution.
+    if role in IDENTITY_ROLES:
+        _put(run, doc)
+        _identity(run, doc, task)
+        if role == "identity_fallback" and any(
+            row.get("fallback_url") == task["url"] for row in run["identity"]["candidates"]
+        ):
+            task["outcome"] = "identity fallback selected"
+        return
+    _attribution(run, doc, role)
+    if same and policy.embedded_data and doc.embedded_jobs:
+        _embedded_jobs(run, doc, request)
+        task["outcome"] = "embedded jobs"
+    if "json" in content_type and not (doc.text or doc.records):
+        if same:
+            _expand(run, doc, policy)
+        return
+    if doc.kind == "jobs" and not any("JobPosting" in node_types(node) for node in doc.records):
+        if same:
+            _expand(run, doc, policy)
+        elif board(doc.url) and role == "seed":
+            _error(
+                run,
+                "attribution",
+                target,
+                "job board requires a link from the official site or an attributed posting",
+            )
+        if not doc.embedded_jobs and not doc.script_shell:
+            task["outcome"] = "job index"
+        return
+    if (
+        doc.kind == "jobs"
+        and sum(item["kind"] == "jobs" and item["attributed"] for item in run["documents"].values())
+        >= request.job_limit
+    ):
+        task["outcome"] = "job budget reached"
+        return
+    _put(run, doc)
+    if doc.attributed:
+        _expand(run, doc, policy)
+
+
+def _deferred_shell(run: dict) -> dict | None:
+    """A shell whose own data links recovered nothing, asked when a phase has no
+    page left to read: a link still unread then (the page budget ran out, or
+    the phase does not read that role) has failed as surely as one that 404'd."""
+    for task in run["tasks"]:
+        deferred = task.get("render_after")
+        if not deferred:
+            continue
+        links = set(deferred["links"])
+        recovered = any(
+            (doc["url"] in links or doc.get("acquired_from") in links)
+            and (doc["text"] or doc["records"] or doc["kind"] == "jobs")
+            for doc in run["documents"].values()
+        )
+        if recovered:
+            task.pop("render_after")
+            task["outcome"] = "publisher data"
+            continue
+        return task
+    return None
+
+
+def _render_deferred(run: dict, task: dict, request: Request, renderer: Callable) -> None:
+    """Render a shell the deterministic path could not recover, then settle it."""
+    deferred = task.pop("render_after")
+    target = task["url"]
+    rendered = _render(run, target, deferred["kind"], request.acquisition, renderer)
+    if rendered is None:
+        return
+    if rendered.quarantined:
+        task["outcome"] = "quarantined"
+        _put(run, rendered)
+        return
+    task["outcome"] = "javascript shell" if rendered.script_shell else "rendered"
+    try:
+        _settle(run, task, request, rendered, rendered.url, "text/html", True)
+    except (FetchError, ValueError, RecursionError) as exc:
+        _error(run, "render", target, str(exc))
+
+
+def _render(
+    run: dict, target: str, kind: str, policy: Any, renderer: Callable | None
+) -> Document | None:
+    """Read a script-built page through the renderer, within the run's budget.
+
+    The rendered HTML goes through the same isolated parser and quarantine as a
+    fetched page. Any failure leaves the fetched shell standing and is recorded
+    as a ``render`` issue; a missing sandbox still stops the step, as it does
+    for a fetched page.
+    """
+    # The renderer reaches https only (renderer.egress); a plain-http shell
+    # stays a coverage gap without spending the budget.
+    if renderer is None or urlsplit(target).scheme != "https":
+        return None
+    if run.get("rendered_pages", 0) >= policy.rendered_pages:
+        return None
+    run["rendered_pages"] = run.get("rendered_pages", 0) + 1
+    try:
+        final, content_type, body = renderer(target, run["robots"])
+        doc = Document.from_parser(
+            parse_in_sandbox(
+                "page",
+                target=final,
+                content_type=content_type,
+                body=body,
+                kind=kind,
+                embedded=policy.embedded_data,
+            ),
+            target=final,
+        )
+    except (FetchError, ValueError, RecursionError) as exc:
+        _error(run, "render", target, str(exc))
+        return None
+    doc.acquisition = "rendered"
+    doc.acquired_from = target if final != target else None
+    return doc
 
 
 def _pending_pages(run: dict, request: Request) -> list[dict]:
@@ -1048,7 +1160,9 @@ def start_offerings(run: dict, request: Request, *, archive_only: bool = False) 
     return True
 
 
-def _offering_step(run: dict, request: Request, reader: Callable, now: float) -> None:
+def _offering_step(
+    run: dict, request: Request, reader: Callable, now: float, renderer: Callable | None
+) -> None:
     research = run["offering_research"]
     if request.acquisition.follow_links:
         visited = {doc["url"] for doc in run["documents"].values() if doc["text"]}
@@ -1075,9 +1189,12 @@ def _offering_step(run: dict, request: Request, reader: Callable, now: float) ->
     available = _available(run, remaining, now) if attempts < research["budget"] else []
     if available:
         task = min(available, key=lambda t: (-t["priority"], t["url"]))
-        _page(run, task, request, reader, now)
+        _page(run, task, request, reader, now, renderer)
         return
     if run.get("next_step_at") and attempts < research["budget"]:
+        return
+    if renderer is not None and (shell := _deferred_shell(run)):
+        _render_deferred(run, shell, request, renderer)
         return
     after, _ = offerings.inventory(docs(run), run["website"], run["company"])
     research.update(
@@ -1139,10 +1256,14 @@ def _available(run: dict, tasks: list[dict], now: float) -> list[dict]:
     return ready
 
 
+_CONFIGURED = object()  # advance(): the renderer this region runs, if any
+
+
 def advance(
     run: dict,
     *,
     reader: Callable = fetch,
+    renderer: Callable | None | object = _CONFIGURED,
     env: dict | None = None,
     now: float | None = None,
     llm: LLM | None = None,
@@ -1152,6 +1273,8 @@ def advance(
     if run.get("paused"):
         return run
     now = time.time() if now is None else now
+    if renderer is _CONFIGURED:
+        renderer = configured_renderer()
     run.pop("next_step_at", None)
     request = Request.model_validate(run["request"])
     fields = [FieldSpec.model_validate(data) for data in run["catalog"]]
@@ -1167,15 +1290,15 @@ def advance(
         anchors = [t for t in identity if t["role"] == "anchor"]
         queries = [q for q in run["queries"] if q["kind"] == "identity" and not q.get("done")]
         if anchors:
-            _page(run, anchors[0], request, reader, now)
+            _page(run, anchors[0], request, reader, now, renderer)
         elif any(c["rank"] == 3 for c in run["identity"]["candidates"]):
             _choose_identity(run, request)
         elif queries and search_key:
             _search(run, queries[0], search_key)
         elif identity:
-            _page(run, max(identity, key=lambda t: t["priority"]), request, reader, now)
+            _page(run, max(identity, key=lambda t: t["priority"]), request, reader, now, renderer)
         elif fallback := _next_identity_fallback(run, request, now):
-            _page(run, fallback, request, reader, now)
+            _page(run, fallback, request, reader, now, renderer)
         elif run.get("next_step_at"):
             return run
         else:
@@ -1198,9 +1321,11 @@ def advance(
         if queries and search_key and fetched < limit:
             _search(run, queries[0], search_key)
         elif pages and fetched < limit:
-            _page(run, pages[0], request, reader, now)
+            _page(run, pages[0], request, reader, now, renderer)
         elif run.get("next_step_at"):
             return run
+        elif renderer is not None and (shell := _deferred_shell(run)):
+            _render_deferred(run, shell, request, renderer)
         else:
             if planned and fetched >= request.page_limit:
                 _error(run, "collect", "", "page budget reached", remaining=len(planned))
@@ -1224,7 +1349,7 @@ def advance(
             if not start_offerings(run, request):
                 _schedule_review(run, fields, llm)
     elif phase == "offerings":
-        _offering_step(run, request, reader, now)
+        _offering_step(run, request, reader, now, renderer)
     elif phase == "review":
         if llm is None:
             _error(run, "review", "", "Pheasant's shared chat model is unavailable")

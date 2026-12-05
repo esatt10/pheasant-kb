@@ -150,9 +150,22 @@ Set `BRAVE_SEARCH_API_KEY` in the CLI or API process for unattended name discove
 ## Isolation and evidence handling
 
 - **Parser.** The fetcher checks public destinations and robots rules. A separate process reads HTML, XML, search responses and job board payloads through bounded pipes. It gets an empty environment on Linux and seccomp denies filesystem opens, sockets and process creation. The runtime limits CPU, memory and elapsed time. The non-Linux launcher also runs the worker in a network-disabled, read-only container with no host mounts or supplied credentials. [Linux seccomp](https://docs.kernel.org/userspace-api/seccomp_filter.html).
+- **Renderer (optional).** Some pages build their content with script, so the fetched HTML is a shell. When the region runs GTM's renderer, a run reads such an https page in headless Chromium and hands the serialized DOM to the same parser, quarantine and robots rules as any page. The renderer is the one GTM component that runs publisher code, so it is a separate container holding only its own bearer token, and its browser reaches the internet only through a proxy that admits TLS tunnels to public addresses, connecting to the address it checked (so DNS rebinding cannot redirect it inward). Images, media, fonts, service workers and downloads are refused. A rendered page that lands on another host, or on a path robots.txt excludes, is discarded and the shell stands. See [Rendering script-built pages](#rendering-script-built-pages).
 - **Publisher data.** The parser removes hidden markup and quarantines documents with recognizable prompt-injection patterns in visible or structured data. Quarantine keeps only metadata and blocks extraction, link discovery, indexing and model review from that document. Treat admitted publisher text as untrusted when retrieving it. Identical document hashes and substantial copied quotations count as one origin for corroboration.
 - **Tool use and trust.** Standalone model and IDE observations stay proposals. Managed description enrichment uses tool-free calls over selected public passages and publishes only source-checked prose with references. Model descriptions cannot satisfy dependencies, schedule work, or promote values into CRM properties. Single-origin company facts beyond the core identity fields go to the HubSpot review section.
 - **Human review.** Full evidence is an explicit export containing publisher-controlled text and URLs. Keep it out of tool-enabled agent context. These controls constrain the effects of an injection or poisoned source. A publisher can still make a plausible false claim, so high-impact fields require corroboration and human review. [OWASP prompt-injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html).
+
+### Rendering script-built pages
+
+Run the renderer beside the GTM overlay:
+
+```sh
+docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml   -f deploy/compose/docker-compose.gtm-render.yml up -d --build
+```
+
+The overlay builds `extensions/gtm/Dockerfile.renderer`, generates a token the api and indexer sign with (`PHEASANT_GTM_RENDERER_TOKEN`, kept in the secrets volume; an `.env` value replaces it), and puts the renderer on a network of its own. Elsewhere, run the image with `PHEASANT_GTM_RENDERER_TOKEN` (or `_FILE`) and give the api and indexer `PHEASANT_GTM_RENDERER_URL` and the same token. Without `PHEASANT_GTM_RENDERER_URL` nothing is rendered and runs behave as before.
+
+The renderer reads one page at a time per replica and answers a second request with 429, which a run treats as a transient render failure: the shell is kept and the issue is recorded under the `render` stage. `pheasant_gtm_renders_total{outcome}` counts `rendered`, `failed` and `refused`. Rendered content can differ between runs (advertising, experiments, timing), so a field that rests on one rendered page carries that page's `acquisition` in its evidence.
 
 ## Research and evidence policy
 
@@ -188,7 +201,7 @@ Sources for the research method and adapters. [Organization markup](https://deve
 
 ## Adjust collection while a run is active
 
-The crawl reads public HTML, follows relevant same-site links, and checks sitemaps and feeds. The sandbox also reads structured job records from inert JSON embedded in a page and from publisher-linked JSON endpoints. It follows same-site pagination and public frames associated with careers pages. Recognized ATS adapters use publisher-linked public boards and can step from a large board summary to selected job details. A JavaScript shell without usable data is recorded as a coverage gap. The parser never executes publisher scripts.
+The crawl reads public HTML, follows relevant same-site links, and checks sitemaps and feeds. The sandbox also reads structured job records from inert JSON embedded in a page and from publisher-linked JSON endpoints. It follows same-site pagination and public frames associated with careers pages. Recognized ATS adapters use publisher-linked public boards and can step from a large board summary to selected job details. A JavaScript shell without usable data is recorded as a coverage gap, unless the region runs the renderer (below), which reads it in a browser first. The parser never executes publisher scripts.
 
 The `acquisition` object accepts the following settings on an individual run or the `target` of a managed source.
 
@@ -201,6 +214,7 @@ The `acquisition` object accepts the following settings on an individual run or 
 | `identity_fallback_urls` | `[]` | Try up to five operator-confirmed official URLs in order after the primary site cannot establish identity. Requires the company name and primary website. Each alternative follows the same public URL, robots, redirect and parser checks, and the first verified source establishes the profile's domain. Add these in the GTM registration form or send them under `acquisition`. |
 | `max_attempts` | `2` | Bound attempts per transiently failing URL to one through four. |
 | `retry_delay_seconds` | `0` | Add a minimum delay between transient retries. Publisher `Retry-After` takes precedence if it is longer. |
+| `rendered_pages` | `12` | Read up to this many script-built https pages per run through the region's renderer, when it runs one (0 to 40; `0` turns it off for the run). Each render is recorded on the document as `acquisition: rendered`. |
 | `allow_partial` | `false` | Let a managed sync publish partial coverage after a transient failure if it verified the company. The default retains the last published revision. Individual runs always expose their partial results. |
 
 Post to `/gtm/runs/{run_id}/control`, call `control_gtm_run`, or run `pheasant gtm control RUN_ID update.yaml`. A control update can set `paused`, patch `acquisition`, adjust `page_limit` or the deep run's `excerpt_limit`, add `add_urls`, or requeue `retry_urls` with transient failures and attempts remaining. Apply acquisition changes before collection finishes. A pause takes effect between checkpoints. When `next_step_at` is present, use that Unix timestamp to schedule the next step. The run can use other hosts while one is cooling down. Cooldowns longer than two minutes leave a recorded coverage gap instead of holding a worker. Access restrictions and robots rules continue to apply to every requested URL.

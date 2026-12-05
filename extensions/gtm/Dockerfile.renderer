@@ -1,0 +1,32 @@
+# GTM's optional page renderer: Chromium (Playwright's headless shell) for
+# pages whose content is built by script, reaching the internet only through
+# its own egress proxy, which admits TLS tunnels to public hosts and nothing
+# else (pheasant_gtm/renderer). It holds no credential but its bearer token.
+# Build with the repository root as context.
+#
+# Licenses (read from this image, 2026-12-05): Playwright for Python 1.65.3 is
+# Apache-2.0 (greenlet 3.5.6: MIT AND PSF-2.0; driver notices in
+# playwright/driver/package/). The browser is Chromium's headless shell
+# (build 1255, BSD-3-Clause) whose LICENSE.headless_shell lists 309 bundled
+# components: permissive or MPL-2.0, except LGPL-2.1 code compiled in (FFmpeg,
+# WebKit-derived Blink), as in every Chromium. Hosted use is not distribution;
+# shipping this image to someone else carries the LGPL notice and source
+# offer (the Chromium source at this revision is public). Playwright's own
+# FFmpeg (video recording, LGPL-2.1) is not needed and is removed below.
+FROM python:3.12-slim
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PYTHONDONTWRITEBYTECODE=1
+# Playwright's bundled Node needs libatomic; `install --with-deps` adds the
+# browser's own libraries.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install --no-cache-dir playwright==1.65.3 \
+    && python -m playwright install --with-deps --only-shell chromium \
+    && rm -rf /opt/ms-playwright/ffmpeg-* /var/lib/apt/lists/* /root/.cache
+COPY src/pheasant/__init__.py src/pheasant/version.py /usr/local/lib/python3.12/site-packages/pheasant/
+COPY src/pheasant/security/__init__.py src/pheasant/security/url_policy.py /usr/local/lib/python3.12/site-packages/pheasant/security/
+COPY extensions/gtm/src/pheasant_gtm/__init__.py /usr/local/lib/python3.12/site-packages/pheasant_gtm/
+COPY extensions/gtm/src/pheasant_gtm/renderer /usr/local/lib/python3.12/site-packages/pheasant_gtm/renderer
+RUN useradd --uid 10001 --create-home renderer
+USER 10001:10001
+EXPOSE 8780
+ENTRYPOINT ["python", "-I", "-B", "-m", "pheasant_gtm.renderer"]

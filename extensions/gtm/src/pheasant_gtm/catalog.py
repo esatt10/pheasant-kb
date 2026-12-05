@@ -49,6 +49,9 @@ class Acquisition(Model):
     allow_partial: bool = False
     max_attempts: int = Field(default=2, ge=1, le=4)
     retry_delay_seconds: int = Field(default=0, ge=0, le=60)
+    # Pages whose content is built by script, read through the region's
+    # renderer when it runs one (pheasant_gtm.render). 0 turns it off for a run.
+    rendered_pages: int = Field(default=12, ge=0, le=40)
 
 
 class RunControl(Model):

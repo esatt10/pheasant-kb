@@ -37,9 +37,28 @@ def test_compose_manifests_live_under_the_deployment_directory() -> None:
     assert not list(REPO_ROOT.glob("docker-compose*.yml"))
     assert {path.name for path in COMPOSE_CONFIG.glob("docker-compose*.yml")} == {
         "docker-compose.gtm.yml",
+        "docker-compose.gtm-render.yml",
         "docker-compose.harness.yml",
         "docker-compose.scale.yml",
     }
+
+
+def test_the_gtm_renderer_holds_only_its_token_on_a_network_of_its_own() -> None:
+    """The one GTM component that runs publisher code reaches no region service."""
+
+    overlay = yaml.safe_load(
+        (COMPOSE_CONFIG / "docker-compose.gtm-render.yml").read_text(encoding="utf-8")
+    )
+    renderer = overlay["services"]["gtm-renderer"]
+    assert renderer["networks"] == ["gtm-render"]
+    assert renderer["volumes"] == ["gtm-renderer-secret:/run/pheasant-gtm-renderer:ro"]
+    assert set(renderer["environment"]) == {"PHEASANT_GTM_RENDERER_TOKEN_FILE"}
+    assert renderer["read_only"] and renderer["cap_drop"] == ["ALL"]
+    for tier in ("api", "indexer"):
+        assert overlay["services"][tier]["networks"] == ["default", "gtm-render"]
+        assert overlay["services"][tier]["environment"]["PHEASANT_GTM_RENDERER_URL"] == (
+            "http://gtm-renderer:8780"
+        )
 
 
 def test_the_compose_fleet_has_the_high_throughput_topology() -> None:
