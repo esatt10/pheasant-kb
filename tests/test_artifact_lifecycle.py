@@ -59,7 +59,8 @@ def test_keeping_is_opt_in_and_the_switch_reaches_every_surface(
     asked = client.post(
         "/assistant/chat",
         json={"question": "@compose c", "save": True, "conversation_id": "conv-7"},
-        headers={"X-Pheasant-Modality": "ui"},
+        # What a browser sends: a `ui` claim alone is an API caller.
+        headers={"X-Pheasant-Modality": "ui", "Sec-Fetch-Mode": "cors"},
     ).json()
     kept = artifacts.get(_context(app), asked["artifact"]["id"])
     assert kept["channel"] == "ui" and kept["conversation_id"] == "conv-7"

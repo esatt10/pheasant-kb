@@ -249,10 +249,41 @@ the passages it drew from, the model and tokens that drew it, and what came
 out (a diagram and its shape, the graph's edges when the model's drawing
 could not be used, or why nothing was drawn).
 
-The drill-down reads **Questions** by default: the questions and searches the
-totals count. On a live region nearly every ledger row is the interface
-polling for jobs and status, so **Every call** (`calls=all`) is there for
-chasing a fault rather than for reading.
+The drill-down reads **Questions** by default: the calls the meter counted as
+a question or a search (`attributes.counted_as`), so a surface's questions in
+the totals are the rows it lists. **Actions** (`calls=actions`) are the writes
+(a sync started, a setting changed, an artifact saved), each with a summary of
+what it touched and never a value; **Jobs** (`calls=jobs`) are the work that
+outlived its call; **Every call** (`calls=all`) is there for chasing a fault
+rather than for reading, and folds the polling and admin reads under one line.
+
+**Usage by surface.** The totals are split by the surface a call arrived on:
+the web app (`ui`), the HTTP API (`api`), MCP (`mcp`), the command line
+(`cli`), the tiers' own calls (`internal`), an extension (`harness`, `gtm`) and
+indexing (`indexing`). Each row of **By surface** opens the drill-down for
+that surface (`modality=` on both surfaces). Before this release `api` held
+the web app's traffic and the HTTP API's alike; rows written then keep it.
+A total in `unattributed` means something metered outside any surface, and
+`pheasant_usage_unattributed_total` counts it.
+
+**Jobs and streams have rows of their own.** A compose, a deep research
+answer, a sync, an export or an upload a call started is a child row in that
+call's trace: its question, its answer or summary, the models, tokens and cost
+it spent, the artifact it saved, and the error and steps it got through if it
+failed. A streamed answer is a child row too, so an answer whose reader left
+is still there (`client_disconnected`). `job=<id>` narrows any level to one
+job's rows and the call that started it, and `GET /usage/jobs/{job_id}` reads
+them directly.
+
+**Every call says what it cost.** A row carries the models it called, their
+tokens and its cost (priced as the totals are), its kind, the client that
+made it (`X-Pheasant-Client`, or the MCP client's name), and the token or
+sign-in behind it. Filters: `modality`, `operation`, `client`, `token`,
+`kind`, `job`, beside `person`, `organization`, `model` and `match`.
+
+**Paging.** The sessions list and a session's calls are pages: each answer
+carries `next_cursor`, passed back as `before` (sessions, newest first) or
+`after` (a session's calls, in order).
 
 **Search** narrows either level with a simple wildcard pattern over each
 call's question, answer, operation and session: `*` is any run of

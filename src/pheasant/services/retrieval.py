@@ -582,9 +582,18 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     # A repeated query is asked once and answered for every position it holds.
     answered: dict[str, dict[str, Any]] = {}
     searches: list[dict[str, Any]] = []
+    from pheasant.telemetry import usage as metering
+
     for query in queries:
         if query not in answered:
-            answered[query] = _search(context, replace(criteria, query=query), kb_id, snapshot)
+            # Each search a batch runs is a search, as `search` meters one:
+            # a batch used to count nothing at all toward the usage totals.
+            began, found = time.perf_counter(), False
+            try:
+                answered[query] = _search(context, replace(criteria, query=query), kb_id, snapshot)
+                found = True
+            finally:
+                metering.METER.operation(metering.SEARCH, time.perf_counter() - began, ok=found)
         searches.append(answered[query])
 
     merged = _merge_batch(searches)

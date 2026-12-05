@@ -63,9 +63,22 @@ class SelectionBody(BaseModel):
 
 
 def channel(request: Request) -> str:
-    from pheasant.services.artifact_trace import channel_of
+    """The surface this request arrived on, as its ledger row records it.
 
-    return channel_of(request.headers.get("x-pheasant-modality"), default="api")
+    Read off the observed row when there is one, else resolved the same way
+    (``telemetry.surface.resolve_http``): a ``ui`` header from a script is
+    ``api``, never the web app.
+    """
+
+    from pheasant.api.app import observed
+    from pheasant.telemetry.surface import resolve_http
+
+    event = observed(request)
+    if event is not None:
+        return str(event.modality)
+    identity = getattr(request.state, "identity", None)
+    surface, _ = resolve_http(request.url.path, request.headers, getattr(identity, "method", None))
+    return surface.value
 
 
 def _send(rendered: artifact_service.Rendered, *, attachment: bool) -> Response:

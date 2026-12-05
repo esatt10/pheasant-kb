@@ -220,12 +220,51 @@ function signalApiAuthRequired(): void {
   }
 }
 
-export function requestHeaders(initial?: HeadersInit, json = true): Headers {
+/** The conversation under way, sent as `x-pheasant-session` with every
+ * request but a background poll (`state/session.tsx` keeps it current). */
+let activeConversation: string | null = null;
+
+export function setActiveConversation(id: string | null): void {
+  activeConversation = id || null;
+}
+
+/** Reads the app repeats on a timer. Marked `x-pheasant-poll` so the ledger
+ * samples them rather than recording each one, and never given the
+ * conversation: a poll is not something the person asked. */
+const POLLED_PATHS = new Set([
+  "/jobs",
+  "/queue",
+  "/overview",
+  "/knowledge-base/overview",
+  "/region/status",
+  "/ready",
+  "/health",
+  "/sources",
+  "/sync/status",
+  "/sync/pipelines",
+  "/ingest/status",
+  "/evaluation/status",
+  "/tuning/status",
+  "/assistant/status",
+]);
+
+export function isPoll(path: string, method?: string): boolean {
+  if (method && method.toUpperCase() !== "GET") return false;
+  const bare = path.split("?")[0].replace(/^\/api(?=\/)/, "");
+  return POLLED_PATHS.has(bare) || /^\/jobs\/[^/]+$/.test(bare);
+}
+
+export function requestHeaders(initial?: HeadersInit, json = true, poll = false): Headers {
   const headers = new Headers(initial);
   if (json && !headers.has("accept")) headers.set("accept", "application/json");
   if (json && !headers.has("content-type")) headers.set("content-type", "application/json");
   // Kept artifacts and the ledger record the channel: this is the web UI.
   if (!headers.has("x-pheasant-modality")) headers.set("x-pheasant-modality", "ui");
+  if (poll) {
+    headers.set("x-pheasant-poll", "1");
+  } else if (activeConversation && !headers.has("x-pheasant-session")) {
+    headers.set("x-pheasant-session", activeConversation);
+  }
   const parent = browserTraceparent();
   if (parent && !headers.has("traceparent")) headers.set("traceparent", parent);
   const token = getApiToken();
@@ -374,7 +413,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const { headers: initialHeaders, ...requestInit } = init ?? {};
   const fetchInit = {
     ...requestInit,
-    headers: requestHeaders(initialHeaders),
+    headers: requestHeaders(initialHeaders, true, isPoll(path, requestInit.method)),
   };
   let requestPath = `${API_BASE}${path}`;
   let response = await fetch(requestPath, fetchInit);
@@ -499,7 +538,7 @@ export const api = {
    * reads it whatever the status, rather than throwing it away as an error.
    */
   ready: async (): Promise<ReadyStatus> => {
-    const response = await fetch(`${API_BASE}/ready`, { headers: requestHeaders() });
+    const response = await fetch(`${API_BASE}/ready`, { headers: requestHeaders(undefined, true, true) });
     try {
       return (await response.json()) as ReadyStatus;
     } catch {
@@ -512,7 +551,9 @@ export const api = {
    * api's own calls with a 503 whose body carries the same status.
    */
   regionStatus: async (): Promise<RegionStatus | null> => {
-    const response = await fetch(`${API_BASE}/region/status`, { headers: requestHeaders() });
+    const response = await fetch(`${API_BASE}/region/status`, {
+      headers: requestHeaders(undefined, true, true),
+    });
     if (response.status === 404) return null; // a server that predates it
     // Anything else that is not a status -- the platform's own 503 in the
     // seconds between the wake gate exiting and the server listening -- is an

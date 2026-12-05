@@ -19,6 +19,7 @@ import threading
 from typing import Any
 
 from pheasant.security.authorization import background_target
+from pheasant.telemetry.job_rows import job_target
 
 
 def research_payload(result: dict) -> dict:
@@ -131,8 +132,15 @@ class ResearchTools:
                 result=payload,
             )
 
+        target = job_target(
+            run,
+            "research_knowledge_base:job",
+            jobs=self.jobs,
+            job_id=job.id,
+            query_text=question,
+        )
         threading.Thread(
-            target=background_target(run), name=f"pheasant-mcp-research-{job.id}", daemon=True
+            target=background_target(target), name=f"pheasant-mcp-research-{job.id}", daemon=True
         ).start()
         return {
             **job.as_dict(),

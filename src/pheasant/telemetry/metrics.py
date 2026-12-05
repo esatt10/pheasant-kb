@@ -721,6 +721,27 @@ def register_default_metrics(version: str) -> None:
         "(nowhere writable and no spool configured), or 'error'.",
         ("reason",),
     )
+    # Traceability (`telemetry/surface.py`): each counts a thing that used to
+    # be silent. Labels are a route template, a status code and a meter kind.
+    REGISTRY.counter(
+        "pheasant_interaction_polls_total",
+        "Reads a page repeats on a timer, by route and status: every one is "
+        "counted here, and only a change or one per poll_sample_seconds per "
+        "caller becomes a ledger row (observability.interactions.polls).",
+        ("route", "status"),
+    )
+    REGISTRY.counter(
+        "pheasant_interaction_late_annotation_total",
+        "Writes refused because their row was already handed to the buffer: "
+        "work that outlived its call without a row of its own. Should stay 0.",
+    )
+    REGISTRY.counter(
+        "pheasant_usage_unattributed_total",
+        "Metered operations and model calls with no surface named (channel "
+        "'unattributed'), by kind: a thread started without its caller's "
+        "context. Should stay 0.",
+        ("kind",),
+    )
     REGISTRY.gauge(
         "pheasant_interaction_rows",
         "Interaction rows currently in the hot store (/state).",

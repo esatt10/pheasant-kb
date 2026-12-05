@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from pydantic import BaseModel
 
 from pheasant.services import models
@@ -18,6 +18,21 @@ from pheasant.services import models
 
 class EmbeddingSelection(BaseModel):
     embedding: str
+
+
+#: The usage drill-down's filters, read off the query string by name
+#: (``services/usage_traces.selection``), beside ``person`` and ``organization``.
+TRACE_FILTERS = (
+    "model",
+    "calls",
+    "match",
+    "modality",
+    "operation",
+    "client",
+    "token",
+    "kind",
+    "job",
+)
 
 
 def register_model_routes(app: FastAPI, *, services: Any) -> None:
@@ -55,66 +70,68 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
 
         return models.set_defaults(services, body)
 
+    def _filters(request: Request) -> dict[str, Any]:
+        """The drill-down's filters from the query string (``person`` is the
+        principal: a parameter named ``principal`` would be the caller's)."""
+
+        query = request.query_params
+        chosen: dict[str, Any] = {
+            name: query.get(name) for name in TRACE_FILTERS if query.get(name) not in (None, "")
+        }
+        if query.get("person"):
+            chosen["principal"] = query.get("person")
+        if "organization" in query:
+            chosen["organization"] = query.get("organization")
+        return chosen
+
     @app.get("/usage/sessions")
-    def usage_sessions(
-        days: int = 7,
-        person: str | None = None,
-        organization: str | None = None,
-        model: str | None = None,
-        calls: str = "questions",
-        match: str | None = None,
-    ) -> dict:
+    def usage_sessions(request: Request, days: int = 7, before: str | None = None) -> dict:
         """The sessions a person, organization or model took part in (Admin),
-        newest first, read from the interaction ledger when asked. ``match`` is
-        a wildcard search (``*`` any characters, ``?`` one) over each call's
-        question, answer, operation and session."""
+        newest first, read from the interaction ledger when asked.
+
+        Filters: ``person``, ``organization``, ``model``, ``calls``
+        (questions | actions | jobs | all), ``match`` (a wildcard search,
+        ``*`` any characters and ``?`` one, over each call's question, answer,
+        operation and session), ``modality``, ``operation`` (a wildcard),
+        ``client``, ``token``, ``kind`` and ``job``. ``before`` is the previous
+        page's ``next_cursor``."""
 
         from pheasant.services import usage_traces
 
-        return usage_traces.sessions(
-            services,
-            days=days,
-            principal=person,
-            organization=organization,
-            model=model,
-            calls=calls,
-            match=match,
-        )
+        return usage_traces.sessions(services, days=days, before=before, **_filters(request))
 
     @app.get("/usage/sessions/{session_key:path}/export")
-    def export_usage_session(
-        session_key: str, days: int = 7, calls: str = "questions", match: str | None = None
-    ):
-        return _export(days=days, session_key=session_key, calls=calls, match=match)
+    def export_usage_session(session_key: str, request: Request, days: int = 7):
+        return _export(days=days, session_key=session_key, **_filters(request))
 
     @app.get("/usage/sessions/{session_key:path}")
     def usage_session(
-        session_key: str, days: int = 7, calls: str = "questions", match: str | None = None
+        session_key: str, request: Request, days: int = 7, after: str | None = None
     ) -> dict:
-        """One session's calls, each answer's steps and models, and a KQL query
-        for its spans in Log Analytics (Admin); with ``match``, the calls it finds."""
+        """One session's calls, parent first with their depth, each answer's
+        steps and models, and a KQL query for its spans in Log Analytics
+        (Admin). Filters as ``/usage/sessions``; ``after`` is the previous
+        page's ``next_cursor``."""
 
         from pheasant.services import usage_traces
 
-        return usage_traces.session(services, session_key, days=days, calls=calls, match=match)
+        return usage_traces.session(
+            services, session_key, days=days, after=after, **_filters(request)
+        )
+
+    @app.get("/usage/jobs/{job_id}")
+    def usage_job(job_id: str, request: Request, days: int = 7) -> dict:
+        """Every ledger row of one job (Admin): the call that started it, the
+        job's own row, the polls that waited on it and what it saved."""
+
+        from pheasant.services import usage_traces
+
+        filters = {**_filters(request), "job": job_id}
+        return usage_traces.session(services, None, days=days, **filters)
 
     @app.get("/usage/traces/export")
-    def export_usage_traces(
-        days: int = 7,
-        person: str | None = None,
-        organization: str | None = None,
-        model: str | None = None,
-        calls: str = "questions",
-        match: str | None = None,
-    ):
-        return _export(
-            days=days,
-            principal=person,
-            organization=organization,
-            model=model,
-            calls=calls,
-            match=match,
-        )
+    def export_usage_traces(request: Request, days: int = 7):
+        return _export(days=days, **_filters(request))
 
     def _export(**selection: Any):
         """The selected ledger rows as JSON lines. HTTP only, like a raw

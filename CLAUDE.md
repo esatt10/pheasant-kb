@@ -274,7 +274,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 249 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 250 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1798,7 +1798,15 @@ operator provisions, the users decide.
   `GET /usage`, MCP `get_usage`). Every reported model call is counted at the
   one place its wire reads the provider's `usage` (`providers._record_usage`,
   the embedding client), an answer or search with its duration in a fixed
-  histogram, each attributed to the verified caller. In memory, flushed as one
+  histogram, each attributed to the verified caller and to a surface
+  (`telemetry/surface.py`: ui, api, mcp, cli, a2a, internal, harness, gtm,
+  indexing -- one vocabulary for the ledger's `modality` and the meter's
+  channel). `observe()` sets the channel for the call it records (and
+  `telemetry/job_rows` for a job's or a stream's child row, with a fresh span);
+  the HTTP middleware and the MCP wrapper set it even with the ledger off; and
+  every background entry point sets its own (the sync engine and scheduler
+  `indexing`, `keep_warm` `internal`, `cli.main` `cli`). Anything metered with
+  none is `unattributed` and counted. In memory, flushed as one
   additive upsert at most every 30 s (and on shutdown and before a read): no
   write on a request, and two replicas flushing one key both land. Stored
   input is always the part *not* served from cache, because OpenAI's figure

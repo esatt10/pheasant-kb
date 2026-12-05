@@ -9,6 +9,7 @@ import type {
   ModelRoutingPolicy,
   VisualResponse,
 } from "../api/types";
+import { setActiveConversation } from "../api/client";
 import { NOISY_NODE_TYPES } from "../graph/graphStyles";
 import { browseFile, browseFolder } from "./browserNavigation";
 import type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
@@ -847,6 +848,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       /* storage unavailable or over quota — in-memory state still works */
     }
   }, [state]);
+
+  // Every request made while a conversation is under way names it, so the
+  // usage drill-down shows a conversation and the work it caused as one
+  // session; a new chat (no turns yet) names none.
+  const hasTurns = state.turns.length > 0;
+  useEffect(() => {
+    setActiveConversation(hasTurns ? state.conversationId : null);
+  }, [state.conversationId, hasTurns]);
 
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

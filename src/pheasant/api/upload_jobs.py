@@ -109,9 +109,17 @@ def start_upload_job(
             shutil.rmtree(scratch, ignore_errors=True)
 
     from pheasant.security.authorization import background_target
+    from pheasant.telemetry.job_rows import job_target
 
+    target = job_target(
+        run,
+        "upload:job",
+        jobs=jobs,
+        job_id=job.id,
+        attributes={"action": {"source_name": source_name, "file_count": len(names)}},
+    )
     threading.Thread(
-        target=background_target(run), name=f"pheasant-upload-{job.id}", daemon=True
+        target=background_target(target), name=f"pheasant-upload-{job.id}", daemon=True
     ).start()
     return {**_accepted(job.as_dict(), source_name, names), "reused": None}
 

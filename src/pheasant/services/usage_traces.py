@@ -35,15 +35,22 @@ people asked.
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, ServiceError
+from pheasant.services.usage_annotations import (  # noqa: F401 - re-exported
+    MAX_STEP_DETAIL,
+    MAX_STEPS,
+    VisualTrace,
+    annotate_answer,
+    annotate_visual,
+    visual_trace,
+)
 
 MAX_DAYS = 366
 MAX_SESSIONS = 200
@@ -51,9 +58,6 @@ MAX_SESSION_CALLS = 500
 MAX_EXPORT_ROWS = 50_000
 #: Trace ids a KQL query names inline; past this it filters by time and model.
 MAX_KQL_TRACES = 200
-#: Steps kept per answer on its ledger row, and characters per step detail.
-MAX_STEPS = 40
-MAX_STEP_DETAIL = 280
 #: The App Insights tables a region's spans and logs land in (workspace-based).
 SPAN_TABLES = ("AppRequests", "AppDependencies", "AppTraces", "AppExceptions")
 
@@ -78,206 +82,6 @@ class SessionNotFound(ServiceError):
         super().__init__(f"No calls{searched} for session {key} in the selected window")
 
 
-# --------------------------------------------------------------------- writing
-
-
-def annotate_answer(request: Any, payload: dict[str, Any], *, event: Any = None) -> None:
-    """Put an answer's shape on the ledger row its call is filling in.
-
-    What the drill-down shows and filters on: the models that ran, the routing
-    outcome, the route, tokens and the steps. Never content beyond what the
-    row already holds (``query_text`` and ``answer_text``, governed by
-    ``redact_text``). Best-effort: observation never fails an answer.
-
-    ``event`` names the row explicitly: a streamed answer's own child row,
-    written after the request's row was handed over. Without it, the row the
-    call is filling in -- unless that was already handed to the buffer, when
-    writing to it would race the flush (``interactions.child_event``).
-    """
-
-    from pheasant.telemetry.interactions import current_event
-
-    if event is None:
-        event = current_event()
-        if event is None or getattr(event, "handed_over", False):
-            return
-    try:
-        if not event.session_id and getattr(request, "conversation_id", None):
-            # The web UI sends its conversation in the body, not a header.
-            event.session_id = str(request.conversation_id)[:200]
-        chosen = payload.get("models") or {}
-        routing = payload.get("model_routing") or {}
-        route = payload.get("route") or {}
-        steps = []
-        totals = {"input_tokens": 0, "output_tokens": 0}
-        for step in (payload.get("steps") or [])[:MAX_STEPS]:
-            row = step if isinstance(step, dict) else getattr(step, "__dict__", {})
-            detail = str(row.get("detail") or "")
-            steps.append(
-                {
-                    "name": row.get("name"),
-                    "detail": detail[:MAX_STEP_DETAIL],
-                    "model": row.get("model"),
-                    "passages": row.get("passages"),
-                    "duration_seconds": row.get("duration_seconds"),
-                    "input_tokens": row.get("input_tokens"),
-                    "output_tokens": row.get("output_tokens"),
-                }
-            )
-            for key in totals:
-                totals[key] += int(row.get(key) or 0)
-        if chosen.get("chat"):
-            event.attributes["chat_model"] = chosen["chat"]
-        if chosen.get("decision"):
-            event.attributes["decision_model"] = chosen["decision"]
-        event.attributes["answer"] = {
-            "models": {"chat": chosen.get("chat"), "decision": chosen.get("decision")},
-            "routing": {
-                key: routing.get(key)
-                for key in ("mode", "outcome", "selected", "decision_model")
-                if routing
-            }
-            or None,
-            "route": {key: route.get(key) for key in ("intent", "depth", "visual")} or None,
-            "workflow": payload.get("workflow"),
-            "mode": payload.get("mode"),
-            "status": payload.get("status"),
-            "degraded": bool(payload.get("degraded")),
-            "citations": len(payload.get("citations") or []),
-            "tokens": totals,
-            "server_ms": payload.get("server_processing_ms"),
-            "steps": steps,
-        }
-    except Exception:  # noqa: BLE001 - observation must never fail an answer
-        return
-
-
-class VisualTrace:
-    """What :func:`visual_trace` measured of one diagram request."""
-
-    def __init__(self, request: Any) -> None:
-        self.request = request
-        self.started = time.perf_counter()
-        self.drawing_started: float | None = None
-        self.searched_seconds: float | None = None
-        self.usage: Any = None
-
-    def finish(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Put the diagram's request and shape on the ledger row; return ``payload``."""
-
-        annotate_visual(self.request, payload, self)
-        return payload
-
-
-@contextmanager
-def visual_trace(request: Any) -> Iterator[VisualTrace]:
-    """Measure a diagram request's drawing: the time it took and the tokens the
-    model reported (``providers.collect_token_usage``), for :func:`annotate_visual`."""
-
-    from pheasant.assistant.providers import collect_token_usage
-
-    trace = VisualTrace(request)
-    trace.drawing_started = time.perf_counter()
-    trace.searched_seconds = trace.drawing_started - trace.started
-    with collect_token_usage() as usage:
-        trace.usage = usage
-        yield trace
-
-
-def annotate_visual(request: Any, payload: dict[str, Any], trace: Any = None) -> None:
-    """Put a diagram request on the ledger row its call is filling in.
-
-    A diagram asked for after an answer (the chat's "Draw a diagram", a
-    redraw in another shape, MCP ``create_visual``) is a call of its own, and
-    without this its row carried no question: the drill-down's Questions view
-    hid it and nothing said what was drawn. The request becomes the row's
-    ``query_text``, a one-line outcome its ``answer_text``, and the trace the
-    same shape an answer's has (models, route, tokens, steps), so the Usage
-    drill-down shows it beside the conversation's answers. Best-effort.
-    """
-
-    from pheasant.telemetry.interactions import current_event
-
-    event = current_event()
-    if event is None or getattr(event, "handed_over", False):
-        return
-    try:
-        text = str(getattr(request, "request", "") or "")
-        if not event.query_text:
-            event.query_text = text
-        if not event.session_id and getattr(request, "conversation_id", None):
-            event.session_id = str(request.conversation_id)[:200]
-        visual = payload.get("visual") or {}
-        diagram = visual.get("diagram") or {}
-        status = str(visual.get("status") or "none")
-        drawn = diagram.get("kind") or ("images" if visual.get("type") == "images" else None)
-        grounding = visual.get("grounding") or {}
-        if status == "ok" and drawn == "images":
-            outcome = f"Showed {len(visual.get('figures') or [])} image(s)"
-        elif status == "ok":
-            outcome = (
-                f"Drew a {drawn} diagram, {diagram.get('title') or 'untitled'}: "
-                f"{grounding.get('cited', 0)} cited and {grounding.get('inferred', 0)} "
-                "inferred element(s)"
-            )
-        else:
-            outcome = f"No diagram: {visual.get('reason') or 'nothing to draw from'}"
-        if visual.get("fallback_from"):
-            outcome += f" (drawn from the graph; the {visual['fallback_from']} could not)"
-        if not event.answer_text:
-            event.answer_text = outcome
-        usage = getattr(trace, "usage", None)
-        model = getattr(usage, "model", None) if usage is not None else None
-        tokens = {
-            "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-            "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-        }
-        drawing = (
-            time.perf_counter() - trace.drawing_started
-            if trace is not None and trace.drawing_started is not None
-            else None
-        )
-        named = len(getattr(request, "node_ids", None) or [])
-        steps = [
-            {
-                "name": "passages",
-                "detail": (f"{named} named passage(s)" if named else "searched for the request")
-                + f"; {len(payload.get('citations') or [])} to draw from",
-                "passages": len(payload.get("citations") or []),
-                "duration_seconds": getattr(trace, "searched_seconds", None),
-            },
-            {
-                "name": "draw",
-                "detail": outcome[:MAX_STEP_DETAIL],
-                "model": model,
-                "duration_seconds": drawing,
-                **tokens,
-            },
-        ]
-        if model:
-            event.attributes["chat_model"] = model.split(", ")[0]
-        event.attributes["visual"] = {
-            "requested_kind": getattr(request, "kind", None),
-            "kind": drawn,
-            "status": status,
-            "reason": visual.get("reason"),
-            "fallback_from": visual.get("fallback_from"),
-            "grounding": grounding or None,
-            "named_passages": named,
-        }
-        event.attributes["answer"] = {
-            "models": {"chat": model, "decision": None},
-            "route": {"intent": "visual", "depth": None, "visual": drawn or "none"},
-            "workflow": "visual",
-            "status": status,
-            "citations": len(payload.get("citations") or []),
-            "tokens": tokens,
-            "steps": steps,
-        }
-    except Exception:  # noqa: BLE001 - observation must never fail a drawing
-        return
-
-
 # --------------------------------------------------------------------- reading
 
 
@@ -300,67 +104,52 @@ def _window(days: Any) -> tuple[int, str]:
     return days, since.isoformat()
 
 
+#: Which calls a drill-down reads. The ledger observes every request, and on a
+#: live region about 98% of them were the UI's polling (``/jobs``, ``/queue``,
+#: ``/overview``) and the tiers' own ``/internal`` traffic: measured on
+#: production, 179 questions among 11,645 rows in a week.
+#:
+#: * ``questions`` -- what the usage totals count: a row the meter counted a
+#:   question or a search on (``counted_as``), or, for a row written before
+#:   that existed, one carrying a question -- never a poll or an admin read;
+#: * ``actions`` -- writes: a source registered, a sync started, a setting
+#:   changed, a job a tool handed its work to;
+#: * ``jobs`` -- every row a job touched: the call that started it, its own
+#:   row, the polls that waited on it;
+#: * ``all`` -- every row, for chasing a fault.
+CALLS = ("questions", "actions", "jobs", "all")
+
+#: The longest search pattern a drill-down takes, and the longest exact value.
+MAX_MATCH = 200
+#: What a search reads: what the call said, and where it was made.
+MATCHED_COLUMNS = ("query_text", "answer_text", "operation", "session_id")
+
+
 def _attribute(state: Any, key: str) -> str:
     """One top-level key of ``attributes_json``."""
 
     return f"(NULLIF(attributes_json, '')::jsonb ->> '{key}')"
 
 
-def _where(
-    context: ServiceContext,
-    since: str,
-    *,
-    principal: str | None,
-    organization: str | None,
-    model: str | None,
-    calls: str = "questions",
-    match: str | None = None,
-) -> tuple[str, list[Any]]:
-    state = context.state
-    clauses = ["kb_id = ?", "started_at >= ?"]
-    params: list[Any] = [context.config.pheasant.name, since]
-    if calls == "questions":
-        clauses.append(QUESTIONS)
-    if match:
-        clause, values = _match_clause(match)
-        clauses.append(clause)
-        params += values
-    if principal:
-        clauses.append("principal = ?")
-        params.append(principal)
-    if organization is not None:
-        # "" is the region's own indexing and shared credentials, as in usage.
-        clauses.append(f"COALESCE({_attribute(state, 'tenant_id')}, '') = ?")
-        params.append(organization)
-    if model:
-        clauses.append(
-            f"({_attribute(state, 'chat_model')} = ? OR {_attribute(state, 'decision_model')} = ?)"
-        )
-        params += [model, model]
-    return " AND ".join(clauses), params
+def _kind_column(state: Any) -> str:
+    """What a row was: measured (``counted_as``), else declared (``kind``)."""
+
+    return f"COALESCE({_attribute(state, 'counted_as')}, {_attribute(state, 'kind')}, '')"
 
 
-#: Which calls a drill-down reads. The ledger observes every request, and on a
-#: live region about 98% of them are the UI's polling (``/jobs``, ``/queue``,
-#: ``/overview``) and the tiers' own ``/internal`` traffic: measured on
-#: production, 179 questions among 11,645 rows in a week. The usage totals
-#: count questions and searches, so the traces behind them are the calls that
-#: carry one; ``all`` is every request, for chasing a fault.
-CALLS = ("questions", "all")
-QUESTIONS = "COALESCE(query_text, '') <> ''"
+def _questions(state: Any) -> str:
+    kind = _kind_column(state)
+    return (
+        f"({kind} IN ('question', 'search') OR (COALESCE(query_text, '') <> '' "
+        f"AND {kind} NOT IN ('poll', 'admin_read', 'action')))"
+    )
 
 
 def _calls(value: Any) -> str:
     value = str(value or "questions").strip().lower()
     if value not in CALLS:
-        raise InvalidRequest("calls must be questions or all")
+        raise InvalidRequest("calls must be one of " + ", ".join(CALLS))
     return value
-
-
-#: The longest search pattern a drill-down takes.
-MAX_MATCH = 200
-#: What a search reads: what the call said, and where it was made.
-MATCHED_COLUMNS = ("query_text", "answer_text", "operation", "session_id")
 
 
 def _match(value: Any) -> str | None:
@@ -371,6 +160,15 @@ def _match(value: Any) -> str | None:
         return None  # "" and "*" match everything: no search at all
     if len(value) > MAX_MATCH:
         raise InvalidRequest(f"match must be at most {MAX_MATCH} characters")
+    return value
+
+
+def _exact(name: str, value: Any) -> str | None:
+    value = str(value or "").strip()
+    if not value:
+        return None
+    if len(value) > MAX_MATCH:
+        raise InvalidRequest(f"{name} must be at most {MAX_MATCH} characters")
     return value
 
 
@@ -394,12 +192,148 @@ def _like_pattern(match: str) -> str:
     return "%" + "".join(out) + "%"
 
 
+def _like(column: str) -> str:
+    # LOWER on both sides: a search reads the same whatever the column's case.
+    return f"LOWER(COALESCE({column}, '')) LIKE ? ESCAPE '\\'"
+
+
 def _match_clause(match: str) -> tuple[str, list[Any]]:
-    # LOWER on both sides: SQLite's LIKE ignores ASCII case and Postgres's
-    # does not, and a search should read the same on both.
     pattern = _like_pattern(match)
-    branches = [f"LOWER(COALESCE({column}, '')) LIKE ? ESCAPE '\\'" for column in MATCHED_COLUMNS]
+    branches = [_like(column) for column in MATCHED_COLUMNS]
     return "(" + " OR ".join(branches) + ")", [pattern] * len(MATCHED_COLUMNS)
+
+
+@dataclass(frozen=True)
+class Selection:
+    """What a drill-down reads: the window's rows that pass every filter."""
+
+    principal: str | None = None
+    organization: str | None = None
+    model: str | None = None
+    calls: str = "questions"
+    match: str | None = None
+    #: The surface (``telemetry/surface.py``), exactly.
+    modality: str | None = None
+    #: A wildcard over the operation (an HTTP route template or a tool name).
+    operation: str | None = None
+    client: str | None = None
+    token: str | None = None
+    #: ``question | search | action | read | poll | admin_read | internal``.
+    kind: str | None = None
+    #: Every row of one job: the call that started it, its own, its polls.
+    job: str | None = None
+
+    def described(self) -> dict[str, Any]:
+        """The filters in force: the original five always, the rest when set."""
+
+        always = ("principal", "organization", "model", "calls", "match")
+        return {
+            key: value for key, value in asdict(self).items() if key in always or value is not None
+        }
+
+
+def selection(
+    *,
+    principal: str | None = None,
+    organization: str | None = None,
+    model: str | None = None,
+    calls: str = "questions",
+    match: str | None = None,
+    modality: str | None = None,
+    operation: str | None = None,
+    client: str | None = None,
+    token: str | None = None,
+    kind: str | None = None,
+    job: str | None = None,
+) -> Selection:
+    """A validated :class:`Selection`; a refusal names the filter it cannot read."""
+
+    from pheasant.telemetry.row_settle import KINDS
+    from pheasant.telemetry.surface import SURFACES
+
+    modality = _exact("modality", modality)
+    if modality is not None:
+        modality = modality.lower()
+        if modality not in SURFACES:
+            raise InvalidRequest("modality must be one of " + ", ".join(SURFACES))
+    kind = _exact("kind", kind)
+    if kind is not None:
+        kind = kind.lower()
+        if kind not in KINDS:
+            raise InvalidRequest("kind must be one of " + ", ".join(KINDS))
+    return Selection(
+        principal=principal or None,
+        organization=organization,
+        model=model or None,
+        calls=_calls(calls),
+        match=_match(match),
+        modality=modality,
+        operation=_match(operation),
+        client=_exact("client", client),
+        token=_exact("token", token),
+        kind=kind,
+        job=_exact("job", job),
+    )
+
+
+def _clauses(state: Any, chosen: Selection, kb_id: str) -> tuple[list[str], list[Any]]:
+    """Every filter but the window and the session, as SQL."""
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    job_id = _attribute(state, "job_id")
+    if chosen.calls == "questions":
+        clauses.append(_questions(state))
+    elif chosen.calls == "actions":
+        clauses.append(f"{_kind_column(state)} = 'action'")
+    elif chosen.calls == "jobs":
+        clauses.append(f"{job_id} IS NOT NULL")
+    if chosen.match:
+        clause, values = _match_clause(chosen.match)
+        clauses.append(clause)
+        params += values
+    if chosen.principal:
+        clauses.append("principal = ?")
+        params.append(chosen.principal)
+    if chosen.organization is not None:
+        # "" is the region's own indexing and shared credentials, as in usage.
+        clauses.append(f"COALESCE({_attribute(state, 'tenant_id')}, '') = ?")
+        params.append(chosen.organization)
+    if chosen.model:
+        clauses.append(
+            f"({_attribute(state, 'chat_model')} = ? OR {_attribute(state, 'decision_model')} = ?)"
+        )
+        params += [chosen.model, chosen.model]
+    if chosen.modality:
+        clauses.append("modality = ?")
+        params.append(chosen.modality)
+    if chosen.operation:
+        clauses.append(_like("operation"))
+        params.append(_like_pattern(chosen.operation))
+    if chosen.client:
+        clauses.append("client_id = ?")
+        params.append(chosen.client)
+    if chosen.token:
+        clauses.append(f"{_attribute(state, 'token_id')} = ?")
+        params.append(chosen.token)
+    if chosen.kind:
+        clauses.append(f"{_kind_column(state)} = ?")
+        params.append(chosen.kind)
+    if chosen.job:
+        # The job's own rows, and every row of a trace one of them is in: the
+        # call that started it carries the id, and so does its save.
+        clauses.append(
+            f"({job_id} = ? OR trace_id IN (SELECT trace_id FROM interaction_events "
+            f"WHERE kb_id = ? AND {job_id} = ?))"
+        )
+        params += [chosen.job, kb_id, chosen.job]
+    return clauses, params
+
+
+def _where(context: ServiceContext, since: str, chosen: Selection) -> tuple[str, list[Any]]:
+    kb_id = context.config.pheasant.name
+    clauses, params = _clauses(context.state, chosen, kb_id)
+    return " AND ".join(["kb_id = ?", "started_at >= ?", *clauses]), [kb_id, since, *params]
 
 
 def _retention(settings: Any, days: int) -> dict[str, Any]:
@@ -413,6 +347,17 @@ def _retention(settings: Any, days: int) -> dict[str, Any]:
     }
 
 
+def _cursor(value: Any, name: str) -> str | None:
+    value = str(value or "").strip()
+    if not value:
+        return None
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise InvalidRequest(f"{name} must be a timestamp a previous page returned") from exc
+    return value
+
+
 def _session_key(row: dict[str, Any]) -> str:
     return str(row.get("session_id") or f"trace:{row['trace_id']}")
 
@@ -421,33 +366,25 @@ def sessions(
     context: ServiceContext,
     *,
     days: int = 7,
-    principal: str | None = None,
-    organization: str | None = None,
-    model: str | None = None,
-    calls: str = "questions",
-    match: str | None = None,
+    before: str | None = None,
+    **filters: Any,
 ) -> dict[str, Any]:
     """The sessions a person, organization or model took part in, newest first.
 
-    ``calls`` is ``questions`` (the default: the questions and searches the
-    usage totals count) or ``all`` (every request the ledger observed).
-    ``match`` keeps the sessions with a call it finds, counting those calls.
+    ``calls`` is ``questions`` (the default: what the usage totals count),
+    ``actions``, ``jobs`` or ``all``; ``match`` keeps the sessions with a call
+    it finds, counting those calls; ``modality``, ``operation``, ``client``,
+    ``token``, ``kind`` and ``job`` narrow further (:class:`Selection`).
+    ``before`` is the previous page's ``next_cursor``.
     """
 
     settings = _settings(context)
     days, since = _window(days)
-    calls = _calls(calls)
-    match = _match(match)
-    where, params = _where(
-        context,
-        since,
-        principal=principal,
-        organization=organization,
-        model=model,
-        calls=calls,
-        match=match,
-    )
+    chosen = selection(**filters)
+    before = _cursor(before, "before")
+    where, params = _where(context, since, chosen)
     key = "COALESCE(session_id, 'trace:' || trace_id)"
+    having, having_params = ("HAVING MAX(started_at) < ? ", [before]) if before else ("", [])
     rows = context.state.rows(
         f"SELECT {key} AS session_key, MIN(started_at) AS first_at, MAX(started_at) AS last_at, "
         # A streamed answer is two rows of one trace (the request and its
@@ -455,10 +392,13 @@ def sessions(
         "COUNT(DISTINCT trace_id) AS calls, "
         "SUM(CASE WHEN status <> 'ok' THEN 1 ELSE 0 END) AS errors, "
         "SUM(COALESCE(duration_ms, 0)) AS duration_ms, MIN(principal) AS principal, "
-        "MIN(modality) AS modality "
-        f"FROM interaction_events WHERE {where} GROUP BY {key} "
+        # The surface of the calls that began the session's traces, not the
+        # alphabetically first of every row (`internal` beat `ui`).
+        "COALESCE(MIN(CASE WHEN parent_span_id IS NULL THEN modality END), MIN(modality)) "
+        "AS modality, MIN(client_id) AS client "
+        f"FROM interaction_events WHERE {where} GROUP BY {key} {having}"
         "ORDER BY MAX(started_at) DESC LIMIT ?",
-        (*params, MAX_SESSIONS + 1),
+        (*params, *having_params, MAX_SESSIONS + 1),
     )
     listed = [
         {
@@ -470,9 +410,11 @@ def sessions(
             "duration_ms": round(float(row["duration_ms"] or 0), 1),
             "principal": row["principal"],
             "modality": row["modality"],
+            "client": row["client"],
         }
         for row in rows[:MAX_SESSIONS]
     ]
+    truncated = len(rows) > MAX_SESSIONS
     # The spans behind this selection. Spans carry no principal (by design,
     # `interactions._annotate_span`), so a person's or an organization's are
     # named by their trace ids; past MAX_KQL_TRACES the query filters by time
@@ -486,17 +428,14 @@ def sessions(
         )
     ]
     named = traces if len(traces) <= MAX_KQL_TRACES else None
+    model = chosen.model
     return {
         "window": {"days": days, "from": since},
-        "filter": {
-            "principal": principal,
-            "organization": organization,
-            "model": model,
-            "calls": calls,
-            "match": match,
-        },
+        "filter": {**chosen.described(), **({"before": before} if before else {})},
         "sessions": listed,
-        "truncated": len(rows) > MAX_SESSIONS,
+        "truncated": truncated,
+        # The next page: sessions whose last call is older than this one's.
+        "next_cursor": listed[-1]["last_at"] if truncated and listed else None,
         "retention": _retention(settings, days),
         "kql": kql(days=days, trace_ids=named, model=None if named else model) if traces else None,
         "kql_note": None
@@ -507,18 +446,46 @@ def sessions(
     }
 
 
-def _call(row: Any) -> dict[str, Any]:
-    row = dict(row)  # sqlite3.Row has no .get()
+#: What a call shows of its row's attributes, beside the columns.
+_SHOWN_ATTRIBUTES = (
+    "route",
+    "method",
+    "channel",
+    "counted_as",
+    "job_id",
+    "action",
+    "models",
+    "usage",
+    "cost",
+    "error",
+    "stream",
+    "client_disconnected",
+    "declared_modality",
+    "internal_hops",
+    "query_count",
+    "auth_method",
+    "user_agent_class",
+    "resumed_answer_id",
+)
+
+
+def _call(row: Any, depth: int = 0) -> dict[str, Any]:
+    row = dict(row)  # a driver's row may have no .get()
     try:
         attributes = json.loads(row.get("attributes_json") or "{}")
     except ValueError:
         attributes = {}
-    return {
+    call = {
         "trace_id": row["trace_id"],
         "span_id": row["span_id"],
+        "parent_span_id": row.get("parent_span_id"),
+        "depth": depth,
         "operation": row["operation"],
         "modality": row["modality"],
+        "kind": attributes.get("counted_as") or attributes.get("kind"),
         "principal": row["principal"],
+        "client": row.get("client_id"),
+        "token_id": attributes.get("token_id"),
         "organization": attributes.get("tenant_id"),
         "started_at": row["started_at"],
         "duration_ms": row["duration_ms"],
@@ -529,6 +496,10 @@ def _call(row: Any) -> dict[str, Any]:
         "answer_trace": attributes.get("answer"),
         "http_status": attributes.get("http_status"),
     }
+    for key in _SHOWN_ATTRIBUTES:
+        if attributes.get(key) not in (None, "", {}, []):
+            call[key] = attributes[key]
+    return call
 
 
 _COLUMNS = (
@@ -540,69 +511,151 @@ _COLUMNS = (
 
 def _session_rows(
     context: ServiceContext,
-    key: str,
+    key: str | None,
     since: str,
-    calls: str = "questions",
-    match: str | None = None,
+    chosen: Selection,
+    *,
+    after: str | None = None,
+    limit: int = MAX_SESSION_CALLS,
 ) -> list[dict[str, Any]]:
-    if key.startswith("trace:"):
-        clause, params = "trace_id = ? AND session_id IS NULL", [key[len("trace:") :]]
-    else:
-        clause, params = "session_id = ?", [key]
-    if calls == "questions":
-        clause += f" AND {QUESTIONS}"
-    if match:
-        searched, values = _match_clause(match)
-        clause += f" AND {searched}"
-        params += values
-    return context.state.rows(
-        f"SELECT {_COLUMNS} FROM interaction_events WHERE kb_id = ? AND started_at >= ? "
-        f"AND {clause} ORDER BY started_at LIMIT ?",
-        (context.config.pheasant.name, since, *params, MAX_SESSION_CALLS),
-    )
+    where, params = _where(context, since, chosen)
+    if key and key.startswith("trace:"):
+        where += " AND trace_id = ? AND session_id IS NULL"
+        params.append(key[len("trace:") :])
+    elif key:
+        where += " AND session_id = ?"
+        params.append(key)
+    if after:
+        where += " AND started_at > ?"
+        params.append(after)
+    return [
+        dict(row)
+        for row in context.state.rows(
+            f"SELECT {_COLUMNS} FROM interaction_events WHERE {where} "
+            "ORDER BY started_at, parent_span_id IS NOT NULL LIMIT ?",
+            (*params, limit),
+        )
+    ]
+
+
+def _family(operation: Any) -> str:
+    """``/assistant`` for ``/assistant/chat/stream`` and ``compose_artifact`` for
+    ``compose_artifact:job``: rows written before routes were templates name
+    the first path segment only."""
+
+    name = str(operation or "").split(":", 1)[0]
+    if name.startswith("/"):
+        return "/" + name[1:].split("/", 1)[0]
+    return name
+
+
+def _shown(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The calls a session shows, parent first, each with its depth.
+
+    A request whose only work is a child row of the same operation (a job's
+    start call, a stream's request) and that asked nothing itself says
+    nothing the child does not, so it is folded into the child. Never an MCP
+    or CLI call (an agent's own call is what an operator looks for), never a
+    call that started a job (the start is the thing to see), and never a
+    failed child's parent.
+    """
+
+    by_span = {row["span_id"]: row for row in rows}
+    children: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        parent = row.get("parent_span_id")
+        if parent in by_span:
+            children.setdefault(parent, []).append(row)
+
+    def attrs(row: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return json.loads(row.get("attributes_json") or "{}")
+        except ValueError:
+            return {}
+
+    hidden: set[str] = set()
+    for span, kids in children.items():
+        row = by_span[span]
+        if row.get("query_text") or row.get("modality") in ("mcp", "cli"):
+            continue
+        if attrs(row).get("job_id") or any(kid.get("status") != "ok" for kid in kids):
+            continue
+        if any(_family(kid["operation"]) == _family(row["operation"]) for kid in kids):
+            hidden.add(span)
+
+    def depth(row: dict[str, Any], seen: int = 0) -> int:
+        parent = row.get("parent_span_id")
+        if parent not in by_span or seen > 16:
+            return 0
+        above = by_span[parent]
+        return depth(above, seen + 1) + (0 if parent in hidden else 1)
+
+    ordered: list[dict[str, Any]] = []
+    placed: set[str] = set()
+
+    def place(row: dict[str, Any]) -> None:
+        if row["span_id"] in placed:
+            return
+        placed.add(row["span_id"])
+        if row["span_id"] not in hidden:
+            ordered.append(_call(row, depth(row)))
+        for kid in children.get(row["span_id"], []):
+            place(kid)
+
+    for row in rows:
+        if row.get("parent_span_id") not in by_span:
+            place(row)
+    for row in rows:  # a cycle nothing roots: shown, not lost
+        place(row)
+    return ordered
 
 
 def session(
     context: ServiceContext,
-    key: str,
+    key: str | None = None,
     *,
     days: int = 7,
-    calls: str = "questions",
-    match: str | None = None,
+    after: str | None = None,
+    **filters: Any,
 ) -> dict[str, Any]:
-    """One session's calls in order, with each answer's steps and a KQL query.
+    """One session's calls in order, each with its depth, steps and a KQL query.
 
-    With ``match``, only the calls it finds; none is ``SESSION_NOT_FOUND``.
+    Filters as :func:`sessions`. With ``job`` and no session, every row of the
+    job wherever it was made: the call that started it, the job's own row,
+    the polls that waited on it and what it saved. ``after`` is the previous
+    page's ``next_cursor``. Nothing found is ``SESSION_NOT_FOUND``.
     """
 
     settings = _settings(context)
     days, since = _window(days)
-    which = _calls(calls)
-    match = _match(match)
-    key = str(key or "").strip()
-    if not key:
+    chosen = selection(**filters)
+    after = _cursor(after, "after")
+    key = str(key or "").strip() or None
+    if key is None and not chosen.job:
         raise InvalidRequest("session is required")
-    rows = _session_rows(context, key, since, which, match)
+    if key is None and chosen.calls == "questions":
+        # A job's rows are what was asked for, whatever they counted as.
+        chosen = replace(chosen, calls="all")
+    rows = _session_rows(context, key, since, chosen, after=after)
     if not rows:
-        raise SessionNotFound(key, match)
-    # A request whose work is a child row of the same trace (a stream's answer)
-    # says nothing its child does not: show the child, keep both in exports.
-    parents = {row["parent_span_id"] for row in rows if row["parent_span_id"]}
-    found = [_call(row) for row in rows if row["span_id"] not in parents]
+        raise SessionNotFound(key or f"job:{chosen.job}", chosen.match)
+    found = _shown(rows)
     trace_ids = list(dict.fromkeys(call["trace_id"] for call in found))
+    truncated = len(rows) >= MAX_SESSION_CALLS
     return {
-        "session": key,
+        "session": key or f"job:{chosen.job}",
         "window": {"days": days, "from": since},
-        "filter": {"calls": which, "match": match},
-        "first_at": found[0]["started_at"],
-        "last_at": found[-1]["started_at"],
+        "filter": {**chosen.described(), **({"after": after} if after else {})},
+        "first_at": found[0]["started_at"] if found else rows[0]["started_at"],
+        "last_at": found[-1]["started_at"] if found else rows[-1]["started_at"],
         "calls": found,
-        "truncated": len(rows) >= MAX_SESSION_CALLS,
+        "truncated": truncated,
+        "next_cursor": rows[-1]["started_at"] if truncated else None,
         "retention": _retention(settings, days),
         "kql": kql(
             trace_ids=trace_ids,
-            start=found[0]["started_at"],
-            end=found[-1]["started_at"],
+            start=rows[0]["started_at"],
+            end=rows[-1]["started_at"],
         ),
     }
 
@@ -611,35 +664,15 @@ def export_lines(
     context: ServiceContext,
     *,
     days: int = 7,
-    principal: str | None = None,
-    organization: str | None = None,
-    model: str | None = None,
     session_key: str | None = None,
-    calls: str = "questions",
-    match: str | None = None,
+    **filters: Any,
 ) -> Iterator[str]:
     """The selected ledger rows as JSON lines, oldest first, for a download."""
 
     _settings(context)
     days, since = _window(days)
-    calls = _calls(calls)
-    match = _match(match)
-    if session_key:
-        rows = _session_rows(context, session_key, since, calls, match)
-    else:
-        where, params = _where(
-            context,
-            since,
-            principal=principal,
-            organization=organization,
-            model=model,
-            calls=calls,
-            match=match,
-        )
-        rows = context.state.rows(
-            f"SELECT {_COLUMNS} FROM interaction_events WHERE {where} ORDER BY started_at LIMIT ?",
-            (*params, MAX_EXPORT_ROWS),
-        )
+    chosen = selection(**filters)
+    rows = _session_rows(context, session_key or None, since, chosen, limit=MAX_EXPORT_ROWS)
     for row in rows:
         record = dict(row)
         try:

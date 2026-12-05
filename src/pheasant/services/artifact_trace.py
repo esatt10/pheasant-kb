@@ -26,18 +26,33 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.services.errors import InvalidRequest
+from pheasant.telemetry.surface import SURFACES, UNATTRIBUTED, parse
+from pheasant.telemetry.usage import current_channel
 
 #: Steps kept per answer, and characters per step detail.
 MAX_STEPS = 60
 MAX_DETAIL = 300
 #: Turns one thread artifact holds.
 MAX_TURNS = 100
-CHANNELS = ("ui", "api", "mcp", "cli", "a2a")
+CHANNELS = SURFACES
 
 
-def channel_of(value: Any, default: str = "api") -> str:
-    channel = str(value or "").strip().lower()
-    return channel if channel in CHANNELS else default
+def channel_of(value: Any, default: str | None = None) -> str:
+    """The surface an artifact was kept from, in the one vocabulary
+    (``telemetry/surface.py``).
+
+    Unknown or missing is not quietly ``api`` any more: it is ``default`` when
+    the caller names one, else the surface the meter is attributing the call
+    to, else ``unattributed``.
+    """
+
+    surface = parse(value)
+    if surface is not None:
+        return surface.value
+    if default is not None:
+        return default
+    ambient = parse(current_channel())
+    return ambient.value if ambient is not None else UNATTRIBUTED
 
 
 def _confidence(result: dict[str, Any]) -> dict[str, Any]:

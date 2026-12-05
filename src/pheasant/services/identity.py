@@ -291,6 +291,7 @@ class IdentityService(DelegatedAccess):
                 subject=str(record.get("subject") or ""),
                 roles=tuple(record.get("roles") or ()),
                 token_id=record["id"],
+                client_name=str(record.get("name") or "") if record["kind"] == "personal" else "",
                 tenant_id=str(record["data"].get("tenant_id") or self.settings.tenant_id),
                 permissions=tuple(record["data"]["permissions"])
                 if "permissions" in record["data"]

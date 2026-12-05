@@ -967,7 +967,12 @@ def _anticipated_failures(surface: str) -> Any:
             from pheasant.telemetry.interactions import TRACING
 
             if buffer is None and not TRACING.enabled:
-                return run()
+                # Nothing records a row, but the meter still names the
+                # surface: a tool's searches and model calls are `mcp`.
+                from pheasant.telemetry.usage import channel
+
+                with channel("mcp"):
+                    return run()
             return _observed(buffer, operation, kwargs, run)
 
         return wrapper
@@ -1026,8 +1031,13 @@ def _observed(buffer: Any, operation: str, kwargs: dict[str, Any], run: Any) -> 
             event.attributes["auth_method"] = identity.method
             event.attributes["roles"] = list(identity.roles)
             event.attributes["token_id"] = identity.token_id
-        query = kwargs.get("query")
-        event.query_text = str(query) if isinstance(query, str) else None
+            if identity.client_name and not event.client_id:
+                event.client_id = identity.client_name
+        # What was asked (whatever the tool calls its question) or done, and
+        # what kind of call it is, as the HTTP route table says it.
+        from pheasant.mcp_server.observation import describe
+
+        describe(event, operation, kwargs)
         event.criteria = {
             key: value
             for key, value in kwargs.items()

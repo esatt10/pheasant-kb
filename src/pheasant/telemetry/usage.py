@@ -74,6 +74,120 @@ def leave_channel(token: Any) -> None:
     _CHANNEL.reset(token)
 
 
+def current_channel() -> str:
+    """The surface what happens now is attributed to; ``""`` when none was set."""
+
+    return _CHANNEL.get()
+
+
+class RowUsage:
+    """What the call one ledger row describes did, as the meter counted it.
+
+    Opened by ``telemetry.interactions.observe`` (and its job and stream
+    children) for exactly the length of the row's call, so the row can carry
+    the answers and searches the meter counted, the models it called and what
+    they cost -- priced by the same arithmetic as the totals, so the sum of a
+    window's rows is the Usage tab's total for the calls that had a row.
+
+    One per row, never nested: a job started by a tool call gets its own, so
+    a model call is counted on exactly one row and a sum over rows counts it
+    once. Counts even while the meter is unbound (cost is then unknown), so a
+    row says it answered a question whether or not usage is metered.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.answers = 0
+        self.searches = 0
+        self.calls = 0
+        self.micros = 0
+        self.unpriced: set[str] = set()
+        self.models: dict[str, list[str]] = {}
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cached_input_tokens = 0
+        self.embedding_tokens = 0
+
+    def add_call(
+        self,
+        kind: str,
+        model: str | None,
+        micros: int | None,
+        fresh: int,
+        written: int,
+        cached: int,
+    ) -> None:
+        name = str(model or "unknown")
+        with self._lock:
+            self.calls += 1
+            seen = self.models.setdefault(kind, [])
+            if name not in seen:
+                seen.append(name)
+            if kind == EMBEDDING:
+                self.embedding_tokens += fresh
+            else:
+                self.input_tokens += fresh
+                self.output_tokens += written
+                self.cached_input_tokens += cached
+            if micros is None:
+                self.unpriced.add(name)
+            else:
+                self.micros += int(micros)
+
+    def add_operation(self, name: str) -> None:
+        with self._lock:
+            if name == ANSWER:
+                self.answers += 1
+            elif name == SEARCH:
+                self.searches += 1
+
+    def summary(self) -> dict[str, Any]:
+        """``{models, tokens, cost}`` for a row's attributes; empty when nothing was called."""
+
+        with self._lock:
+            if not self.calls:
+                return {}
+            return {
+                "models": {kind: list(names) for kind, names in self.models.items()},
+                "tokens": {
+                    "input_tokens": self.input_tokens,
+                    "output_tokens": self.output_tokens,
+                    "cached_input_tokens": self.cached_input_tokens,
+                    "embedding_tokens": self.embedding_tokens,
+                    "model_calls": self.calls,
+                },
+                "cost": {
+                    "micros": self.micros,
+                    "amount": round(self.micros / 1_000_000, 6),
+                    # Named, so a row's cost is never read as complete when a
+                    # model it called has no price.
+                    "unpriced_models": sorted(self.unpriced),
+                },
+            }
+
+
+_ROW: ContextVar[RowUsage | None] = ContextVar("pheasant_row_usage", default=None)
+
+
+@contextmanager
+def row_usage(name: str | None = None):
+    """Count what the block does onto one ledger row (:class:`RowUsage`).
+
+    With ``name``, the meter channel is set for the block too: a row's
+    channel and its surface are set in one place, so they cannot disagree.
+    """
+
+    counting = RowUsage()
+    token = _ROW.set(counting)
+    surface = _CHANNEL.set(str(name)) if name else None
+    try:
+        yield counting
+    finally:
+        if surface is not None:
+            _CHANNEL.reset(surface)
+        _ROW.reset(token)
+
+
 @dataclass
 class Totals:
     requests: int = 0
@@ -156,6 +270,26 @@ def _int(value: Any) -> int:
     return int(value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _channel_for(kind: str) -> str:
+    """The channel a row is keyed by; ``unattributed`` (counted) when none was set.
+
+    Every surface that opens a ledger row sets the channel there
+    (``interactions.observe``), and every background worker sets its own. A
+    call that reaches the meter with none is a thread started without its
+    caller's context: keyed apart and counted, so it is visible rather than
+    folded into whichever surface a reader guesses.
+    """
+
+    name = _CHANNEL.get()
+    if name:
+        return name
+    from pheasant.telemetry.metrics import REGISTRY
+    from pheasant.telemetry.surface import UNATTRIBUTED
+
+    REGISTRY.inc("pheasant_usage_unattributed_total", kind=kind)
+    return UNATTRIBUTED
+
+
 class Meter:
     """One per process. Thread-safe; cheap when nothing is bound."""
 
@@ -227,7 +361,7 @@ class Meter:
             model,
             (identity.tenant_id if person else "") or "",
             (identity.principal if identity is not None else "") or "",
-            _CHANNEL.get(),
+            _channel_for(kind),
         )
 
     def model_call(  # noqa: PLR0913 - one argument per reported figure
@@ -248,11 +382,14 @@ class Meter:
         that was *not* served from cache, so one price applies to it.
         """
 
-        if self._target is None:
-            return
         cached = _int(cached_input_tokens)
         fresh = max(0, _int(input_tokens) - (cached if cached_included else 0))
         written = _int(output_tokens)
+        row = _ROW.get()
+        if self._target is None:
+            if row is not None:
+                row.add_call(kind, model, None, fresh, written, cached)
+            return
         from pheasant.telemetry.spend import GUARD
 
         # Priced now, with the price in force now: a price changed later
@@ -263,6 +400,8 @@ class Meter:
         answer_spend.record(spent, model)  # a deep answer's own limit, if one is open
         for counting in _TALLIES.get():  # a harness run's or GTM step's own cost
             counting.add(model, spent, fresh, written)
+        if row is not None:  # the ledger row this call belongs to
+            row.add_call(kind, model, spent, fresh, written, cached)
         with self._lock:
             row = self._rows.setdefault(self._key(kind, str(model or "")), Totals())
             row.requests += 1
@@ -297,6 +436,11 @@ class Meter:
     def operation(self, name: str, seconds: float, *, ok: bool = True) -> None:
         """Count one answer or search and where its duration falls."""
 
+        row = _ROW.get()
+        if row is not None:
+            # The same event the totals count, on the row it happened in: one
+            # definition of "a question" for the meter and the ledger.
+            row.add_operation(name)
         if self._target is None:
             return
         milliseconds = max(0.0, float(seconds) * 1000.0)

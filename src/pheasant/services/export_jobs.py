@@ -123,9 +123,17 @@ def start_export(
     _sweep(context, jobs, keep=key)
 
     from pheasant.security.authorization import background_target
+    from pheasant.telemetry.job_rows import job_target
 
+    target = job_target(
+        lambda: _run(context, jobs, job.id, request, key, folder),
+        "export:job",
+        jobs=jobs,
+        job_id=job.id,
+        attributes={"action": {"source_name": selection.source, "format": selection.fmt}},
+    )
     threading.Thread(
-        target=background_target(lambda: _run(context, jobs, job.id, request, key, folder)),
+        target=background_target(target),
         name=f"pheasant-export-{job.id}",
         daemon=True,
     ).start()

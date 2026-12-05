@@ -39,13 +39,20 @@ const duration = (ms: number | null) =>
  * Cost appears only for whoever operates the region; an Admin a customer
  * granted sees the same activity and tokens without the operator's rates.
  */
-/** Usage channels by name (`telemetry/usage.channel`); an unknown one shows as stored. */
+/** Usage surfaces by name (`telemetry/surface.py`, the one vocabulary the
+ * ledger and the meter share); an unknown one shows as stored. Before that
+ * vocabulary, `api` held the web app's traffic and the HTTP API's both. */
 const CHANNELS: Record<string, string> = {
-  api: "Web app and HTTP API",
+  ui: "Web app",
+  api: "HTTP API",
   mcp: "Agents (MCP)",
   cli: "Command line",
-  harness: "Harness runs",
-  gtm: "GTM research",
+  a2a: "Agent to agent",
+  internal: "Internal",
+  harness: "Agentic harness",
+  gtm: "GTM extension",
+  indexing: "Indexing",
+  unattributed: "Unattributed",
 };
 
 export function UsagePanel() {
@@ -242,11 +249,18 @@ export function UsagePanel() {
       <section className="section">
         <h2 className="section__title">By surface</h2>
         <p className="muted small">
-          Where the work came from: the web app and HTTP API, agents over MCP, and each
-          extension's own work (harness runs, GTM research) wherever it was started.
+          Where the work came from: the web app, the HTTP API, agents over MCP, the command
+          line, indexing, and each extension's own work wherever it was started. Open one for
+          its calls.
         </p>
         <Table
           head={["Surface", "Questions", "Searches", "Model calls", "Tokens", ...(data.cost_visible ? ["Cost"] : [])]}
+          onOpen={(index) => {
+            const row = data.by_channel[index];
+            const label = CHANNELS[row.channel] ?? row.channel;
+            setTarget({ kind: "surface", label, selection: { modality: row.channel } });
+          }}
+          openable={(index) => data.by_channel[index].channel !== "unattributed"}
           rows={data.by_channel.map((row) => [
             CHANNELS[row.channel] ?? row.channel,
             compact(row.questions),

@@ -426,7 +426,13 @@ def test_a_stream_is_one_call_of_its_session(context, admin):
     listed = usage_traces.sessions(context, days=1)
     assert next(s for s in listed["sessions"] if s["session"] == "conv-t")["calls"] == 1
     found = usage_traces.session(context, "conv-t", days=1)
-    assert [c["operation"] for c in found["calls"]] == ["/assistant/chat/stream"]
+    # The request asked the question, so it is shown, with its answer under it.
+    assert [(c["operation"], c["depth"]) for c in found["calls"]][-1] == (
+        "/assistant/chat/stream",
+        1,
+    )
+    assert found["calls"][0]["depth"] == 0
+    assert found["calls"][1]["parent_span_id"] == found["calls"][0]["span_id"]
     assert len(list(usage_traces.export_lines(context, days=1, session_key="conv-t"))) == 2
 
 
@@ -574,7 +580,7 @@ def test_the_drill_down_reads_questions_unless_asked_for_every_call(context, adm
     )
     from pheasant.services.errors import InvalidRequest
 
-    with pytest.raises(InvalidRequest, match="calls must be questions or all"):
+    with pytest.raises(InvalidRequest, match="calls must be one of questions, actions, jobs, all"):
         usage_traces.sessions(context, days=1, calls="some")
 
 
@@ -699,7 +705,10 @@ def _check_search(context):
 
     found = usage_traces.session(context, "conv-deploy", days=1, match="graph arm")
     assert [c["question"] for c in found["calls"]] == ["What is the graph arm?"]
-    assert found["filter"] == {"calls": "questions", "match": "graph arm"}
+    assert {k: found["filter"][k] for k in ("calls", "match")} == {
+        "calls": "questions",
+        "match": "graph arm",
+    }
     whole = usage_traces.session(context, "conv-deploy", days=1)
     assert len(whole["calls"]) == 2 and whole["filter"]["match"] is None
     with pytest.raises(usage_traces.SessionNotFound, match="matching 'colour'"):

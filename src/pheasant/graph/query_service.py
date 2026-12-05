@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from pheasant.security.service_auth import outbound_token
-from pheasant.telemetry.interactions import inject_traceparent
+from pheasant.telemetry.interactions import inject_traceparent, note_internal_hop
 from pheasant.telemetry.spans import instrument
 
 
@@ -227,6 +227,11 @@ class GraphQueryClient:
             # seconds" and cannot see that most of it was this one call. A
             # no-op outside a traced request, which is every sync.
             inject_traceparent(headers)
+            # The tier that answers records no row of its own for an ordinary
+            # hop (`internal_hops: summarize`); this side keeps the summary.
+            headers["X-Pheasant-Modality"] = "internal"
+            ticked = time.perf_counter()
+            status = None
             try:
                 status, reason, data = self._post(target, body, headers, timeout)
                 if status >= 400:
@@ -254,6 +259,10 @@ class GraphQueryClient:
                 if remaining is not None and remaining <= 0:
                     raise DeadlineExceeded("assistant request deadline exceeded") from exc
                 last = exc
+            finally:
+                note_internal_hop(
+                    f"graph:{operation}", status, (time.perf_counter() - ticked) * 1000.0
+                )
             if attempt < retry_count:
                 delay = 0.05 * (attempt + 1)
                 remaining = remaining_seconds()

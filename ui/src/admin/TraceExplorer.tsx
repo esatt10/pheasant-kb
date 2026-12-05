@@ -5,7 +5,7 @@ import type { TraceCalls, UsageCall, UsageSelection, UsageSessionSummary } from 
 
 /** What a drill-down follows: a usage row, named the way the reader saw it. */
 export interface TraceTarget {
-  kind: "person" | "organization" | "model";
+  kind: "person" | "organization" | "model" | "surface";
   label: string;
   selection: UsageSelection;
 }
@@ -80,6 +80,8 @@ export function TraceExplorer({
           {(
             [
               ["questions", "Questions", "The questions and searches the totals count"],
+              ["actions", "Actions", "Writes: sources, syncs, settings, a job a tool started"],
+              ["jobs", "Jobs", "Every call a job touched: its start, its own row, its polls"],
               ["all", "Every call", "Every request, the interface's own polling included"],
             ] as const
           ).map(([value, label, title]) => (
@@ -198,6 +200,7 @@ function SessionList({
                 <th>Time</th>
                 <th>Person</th>
                 <th>Surface</th>
+                <th>Client</th>
               </tr>
             </thead>
             <tbody>
@@ -216,6 +219,7 @@ function SessionList({
                   <td>{seconds(row.duration_ms)}</td>
                   <td>{row.principal ?? "—"}</td>
                   <td>{row.modality ?? "—"}</td>
+                  <td>{row.client ?? "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -304,15 +308,35 @@ function SessionView({
       <Retention note={data.retention.note} />
       {exported.isError ? <TraceError error={exported.error as Error} /> : null}
       <ol className="trace-calls">
-        {data.calls.map((call) => (
+        {data.calls.filter((call) => !isBackground(call)).map((call) => (
           <CallCard key={call.span_id} call={call} />
         ))}
       </ol>
+      <BackgroundCalls calls={data.calls.filter(isBackground)} />
       <KqlBlock
         kql={data.kql}
         note="This session's spans and logs, over its own time span plus a few minutes."
       />
     </>
+  );
+}
+
+/** Polls and admin reads: what the interface did on its own, folded away. */
+const isBackground = (call: UsageCall) => call.kind === "poll" || call.kind === "admin_read";
+
+function BackgroundCalls({ calls }: { calls: UsageCall[] }) {
+  if (!calls.length) return null;
+  return (
+    <details className="trace-call__answer">
+      <summary>
+        {calls.length} background call{calls.length === 1 ? "" : "s"}
+      </summary>
+      <ol className="trace-calls">
+        {calls.map((call) => (
+          <CallCard key={call.span_id} call={call} />
+        ))}
+      </ol>
+    </details>
   );
 }
 
@@ -327,11 +351,38 @@ function CallCard({ call }: { call: UsageCall }) {
   const trace = call.answer_trace;
   const tokens = trace?.tokens;
   return (
-    <li className={`trace-call${call.status !== "ok" ? " trace-call--failed" : ""}`}>
+    <li
+      className={`trace-call${call.status !== "ok" ? " trace-call--failed" : ""}`}
+      // A job's or a stream's own row sits under the call that started it.
+      style={call.depth ? { marginLeft: `${Math.min(call.depth, 4) * 1.5}rem` } : undefined}
+    >
       <div className="trace-call__head">
         <span className="trace-call__time">{when(call.started_at)}</span>
         <span className="pill">{call.modality}</span>
-        <span className="pill">{call.operation}</span>
+        <span className="pill">
+          {call.method ? `${call.method} ` : ""}
+          {call.operation}
+        </span>
+        {call.kind ? (
+          <span className="pill" title="What this call counted as">
+            {call.kind.replace(/_/g, " ")}
+          </span>
+        ) : null}
+        {call.client ? (
+          <span className="pill" title="The client or API key that made it">
+            {call.client}
+          </span>
+        ) : null}
+        {call.job_id ? (
+          <span className="pill" title="The job this call started, ran or waited on">
+            job {call.job_id.slice(0, 12)}
+          </span>
+        ) : null}
+        {call.client_disconnected ? (
+          <span className="pill pill--warn" title="The reader left before the answer finished">
+            reader left
+          </span>
+        ) : null}
         {trace?.models?.chat ? (
           <span className="pill pill--accent" title="Answering model">
             {trace.models.chat}
@@ -360,6 +411,14 @@ function CallCard({ call }: { call: UsageCall }) {
         </span>
       </div>
       {call.question ? <p className="trace-call__question">{call.question}</p> : null}
+      {call.error ? <p className="trace-call__question muted small">{call.error}</p> : null}
+      {call.action && Object.keys(call.action).length ? (
+        <p className="muted small">
+          {Object.entries(call.action)
+            .map(([key, value]) => `${key.replace(/_/g, " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+            .join(" · ")}
+        </p>
+      ) : null}
       {call.answer ? (
         <details className="trace-call__answer">
           <summary>Answer</summary>

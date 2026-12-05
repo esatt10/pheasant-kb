@@ -51,12 +51,16 @@ from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from enum import StrEnum
 from hashlib import blake2b
 from pathlib import Path
 from typing import Any, Protocol
 
+from pheasant.telemetry import usage as _metering
 from pheasant.telemetry.metrics import REGISTRY
+from pheasant.telemetry.row_settle import settle
+from pheasant.telemetry.surface import Surface
+from pheasant.telemetry.surface import declared as _declared
+from pheasant.telemetry.surface import parse as _parse_surface
 from pheasant.telemetry.tracing import Tracing as _Tracing
 from pheasant.telemetry.tracing import parse_headers as _parse_headers  # noqa: F401
 
@@ -110,12 +114,9 @@ INSERT_SQL = (
 
 #: What a caller may claim it is talking to us over. Bounded on purpose: this
 #: becomes a Prometheus label, and it is the ``access modality`` dimension the
-#: formation rules slice on.
-class Modality(StrEnum):
-    UI = "ui"
-    MCP = "mcp"
-    A2A = "a2a"
-    CLI = "cli"
+#: formation rules slice on. One vocabulary with the usage meter's channel:
+#: ``telemetry/surface.py``.
+Modality = Surface
 
 
 #: How a call ended. ``shed`` is distinct from ``error`` because a 429 under
@@ -212,10 +213,30 @@ def annotate_current(key: str, value: Any) -> bool:
     event = _CURRENT_EVENT.get()
     if event is None:
         return False
+    if late_annotation(event):
+        return False
     try:
         event.attributes[key] = value
     except Exception:  # noqa: BLE001 - annotation must never fail a call
         return False
+    return True
+
+
+def late_annotation(event: Any) -> bool:
+    """``True`` (and counted) when ``event`` was already handed to the buffer.
+
+    A thread that copied a request's context (a job, a streamed answer) still
+    sees the request's event after the request returned. Writing to it then
+    races the flusher, and whatever lost the race vanished without a word:
+    a composed answer's question, models and tokens did, on every MCP compose.
+    Such work gets its own row (:func:`child_event`, :func:`observing`); a
+    write that still arrives late is refused here and counted, so the class of
+    bug is a metric rather than a silence.
+    """
+
+    if event is None or not getattr(event, "handed_over", False):
+        return False
+    REGISTRY.inc("pheasant_interaction_late_annotation_total")
     return True
 
 
@@ -365,6 +386,10 @@ class InteractionContext:
     span_id: str = ""
     parent_span_id: str | None = None
     trace_flags: int = 1
+    #: What the caller claimed when it is not what was recorded (an unknown
+    #: name, or ``ui`` from a script): kept beside the surface, never instead
+    #: of it, so a claim is neither trusted nor lost.
+    declared_modality: str | None = None
 
     @classmethod
     def create(
@@ -375,15 +400,18 @@ class InteractionContext:
         session_id: str | None = None,
         client_id: str | None = None,
         traceparent: str | None = None,
+        declared_modality: str | None = None,
     ) -> InteractionContext:
         inbound = parse_traceparent(traceparent)
         trace_id, parent = inbound if inbound else (new_trace_id(), None)
-        try:
-            resolved = Modality(str(modality))
-        except ValueError:
+        resolved = _parse_surface(modality)
+        if resolved is None:
             # An unknown surface name is data, not a crash: this is reached
-            # from a request header on an unauthenticated API.
-            resolved = Modality.UI
+            # from a request header on an unauthenticated API. Recorded as a
+            # direct API call with the claim kept beside it, never coerced to
+            # the web app.
+            declared_modality = declared_modality or _declared(modality)
+            resolved = Surface.API
         return cls(
             modality=resolved,
             principal=principal or None,
@@ -393,6 +421,7 @@ class InteractionContext:
             span_id=new_span_id(),
             parent_span_id=parent,
             trace_flags=int(traceparent.strip()[-2:], 16) if inbound else 1,
+            declared_modality=declared_modality or None,
         )
 
 
@@ -751,8 +780,15 @@ class InteractionBuffer:
         capacity: int = 10_000,
         batch_size: int = 500,
         interval_seconds: float = 5.0,
+        max_answer_chars: int | None = None,
+        redact_text: bool = False,
     ) -> None:
         self._sink = sink
+        #: The privacy guards, applied to every row as it is handed over so no
+        #: surface can forget them: the HTTP middleware applied them and the
+        #: MCP wrapper did not. ``None`` leaves an answer uncapped.
+        self.max_answer_chars = max_answer_chars
+        self.redact_text = bool(redact_text)
         self._capacity = max(1, int(capacity))
         self._batch_size = max(1, int(batch_size))
         self._interval = max(0.1, float(interval_seconds))
@@ -773,6 +809,9 @@ class InteractionBuffer:
         """
 
         try:
+            if self.max_answer_chars is not None:
+                cap_answer(event, max_chars=int(self.max_answer_chars))
+            redact(event, enabled=self.redact_text)
             with self._lock:
                 overflow = len(self._events) >= self._capacity
                 if overflow:
@@ -959,10 +998,18 @@ def observe(
         parent_span_id=context.parent_span_id,
         started_at=_iso(started),
     )
+    if context.declared_modality:
+        event.attributes["declared_modality"] = context.declared_modality
     token = _CURRENT_TRACE.set((event.trace_id, event.span_id))
     flags_token = _CURRENT_FLAGS.set(context.trace_flags)
     event_token = _CURRENT_EVENT.set(event)
     route_token = _CURRENT_ROUTE.set(None)
+    # The meter's channel is set where the row is opened, so every surface that
+    # observes meters correctly by construction: what the totals call `mcp` is
+    # what these rows call `mcp`. And what the call did, as the meter counted
+    # it, rides on this row (`settle`).
+    usage_cm = _metering.row_usage(event.modality)
+    row_usage = usage_cm.__enter__()
     span_cm = None
     if TRACING.enabled and TRACING.tracer is not None:
         from opentelemetry.trace import SpanKind
@@ -998,6 +1045,8 @@ def observe(
         if event.result_count is None and event.result_ids:
             event.result_count = len(event.result_ids)
         _annotate_organization(event)
+        usage_cm.__exit__(None, None, None)
+        settle(event, row_usage)
         if span_cm is not None:
             try:
                 _annotate_span(event)
@@ -1011,8 +1060,40 @@ def observe(
         # Handed to the buffer from here on: a worker thread that copied this
         # context (a streamed answer) must not mutate it -- see `child_event`.
         event.handed_over = True
-        if buffer is not None:
+        # `discard` is the transport's decision that this call is not a row
+        # (a sampled-out poll, a summarized internal hop): timed and counted,
+        # never buffered.
+        if buffer is not None and not getattr(event, "discard", False):
             buffer.record(event)
+
+
+def note_internal_hop(operation: str, status: int | None, duration_ms: float) -> None:
+    """Fold one call to another tier into the row of the call that made it.
+
+    With ``internal_hops: summarize`` the tier that answers records no row
+    for an ordinary hop (only a failed one, status 500 or more), so its
+    caller keeps ``{count, errors, total_ms, max_ms, status_codes}`` per
+    operation on its own row instead. In memory, on a live row only.
+    """
+
+    event = _CURRENT_EVENT.get()
+    if event is None or getattr(event, "handed_over", False):
+        return
+    try:
+        hops = event.attributes.setdefault("internal_hops", {})
+        entry = hops.setdefault(
+            str(operation)[:80],
+            {"count": 0, "errors": 0, "total_ms": 0.0, "max_ms": 0.0, "status_codes": {}},
+        )
+        entry["count"] += 1
+        code = str(status) if status is not None else "none"
+        entry["status_codes"][code] = entry["status_codes"].get(code, 0) + 1
+        if status is None or status >= 500:
+            entry["errors"] += 1
+        entry["total_ms"] = round(entry["total_ms"] + float(duration_ms), 3)
+        entry["max_ms"] = round(max(entry["max_ms"], float(duration_ms)), 3)
+    except Exception:  # noqa: BLE001 - observation must never fail a call
+        return
 
 
 def _annotate_organization(event: InteractionEvent) -> None:

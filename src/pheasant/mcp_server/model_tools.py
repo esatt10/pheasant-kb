@@ -78,6 +78,7 @@ class ModelTools:
         calls: str = "questions",
         match: str | None = None,
         offset: int = 0,
+        **filters: Any,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import usage_export
@@ -92,6 +93,7 @@ class ModelTools:
             calls=calls,
             match=match,
             offset=offset,
+            **{key: value for key, value in filters.items() if value not in (None, "")},
         )
 
     def set_default_models(
@@ -116,6 +118,13 @@ class ModelTools:
         model: str | None = None,
         calls: str = "questions",
         match: str | None = None,
+        modality: str | None = None,
+        operation: str | None = None,
+        client: str | None = None,
+        token: str | None = None,
+        kind: str | None = None,
+        job: str | None = None,
+        before: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import usage_traces
@@ -123,25 +132,52 @@ class ModelTools:
         return usage_traces.sessions(
             self.services,
             days=days,
+            before=before,
             principal=person,
             organization=organization,
             model=model,
             calls=calls,
             match=match,
+            modality=modality,
+            operation=operation,
+            client=client,
+            token=token,
+            kind=kind,
+            job=job,
         )
 
     def get_usage_session(
         self,
         knowledge_base: str,
-        session: str,
+        session: str | None = None,
         days: int = 7,
         calls: str = "questions",
         match: str | None = None,
+        modality: str | None = None,
+        operation: str | None = None,
+        client: str | None = None,
+        token: str | None = None,
+        kind: str | None = None,
+        job: str | None = None,
+        after: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
         from pheasant.services import usage_traces
 
-        return usage_traces.session(self.services, session, days=days, calls=calls, match=match)
+        return usage_traces.session(
+            self.services,
+            session,
+            days=days,
+            after=after,
+            calls=calls,
+            match=match,
+            modality=modality,
+            operation=operation,
+            client=client,
+            token=token,
+            kind=kind,
+            job=job,
+        )
 
 
 def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
@@ -266,11 +302,18 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         calls: str = "questions",
         match: str | None = None,
         offset: int = 0,
+        modality: str | None = None,
+        operation: str | None = None,
+        client: str | None = None,
+        token: str | None = None,
+        kind: str | None = None,
+        job: str | None = None,
     ) -> dict:
         """The interaction ledger's rows behind the usage totals, as JSON lines (Admin only).
 
         Filter as list_usage_sessions does (``person``, ``organization``,
-        ``model``, ``calls``, ``match``) or name one ``session``. Returns
+        ``model``, ``calls``, ``match``, ``modality``, ``operation``,
+        ``client``, ``token``, ``kind``, ``job``) or name one ``session``. Returns
         ``filename``, ``content`` (one JSON object per line, oldest first,
         attributes included: models, route, steps, tokens), ``rows`` and
         ``has_more``: while it is true call again with ``offset=next_offset``
@@ -278,7 +321,21 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         GET /usage/sessions/{session}/export."""
 
         return tools.export_usage_traces(
-            knowledge_base, days, person, organization, model, session, calls, match, offset
+            knowledge_base,
+            days,
+            person,
+            organization,
+            model,
+            session,
+            calls,
+            match,
+            offset,
+            modality=modality,
+            operation=operation,
+            client=client,
+            token=token,
+            kind=kind,
+            job=job,
         )
 
     @mcp.tool()
@@ -304,6 +361,13 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         model: str | None = None,
         calls: str = "questions",
         match: str | None = None,
+        modality: str | None = None,
+        operation: str | None = None,
+        client: str | None = None,
+        token: str | None = None,
+        kind: str | None = None,
+        job: str | None = None,
+        before: str | None = None,
     ) -> dict:
         """The sessions behind the usage totals (Admin only), newest first.
 
@@ -315,7 +379,15 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         session is a conversation; a call made outside one is keyed
         ``trace:<id>``. Pass a session to get_usage_session for its calls.
         ``calls`` is ``questions`` (default: the questions and searches the
-        totals count) or ``all`` (every request, the UI's polling included).
+        totals count), ``actions`` (writes: sources, syncs, settings, a job a
+        tool started), ``jobs`` (every row a job touched) or ``all`` (every
+        request, polls and admin reads included). ``modality`` is a surface
+        (ui, api, mcp, cli, a2a, internal, harness, gtm, indexing);
+        ``operation`` a wildcard over the route or tool; ``client`` a client
+        id or API key name; ``token`` a token id; ``kind`` what a call counted
+        as (question, search, action, read, poll, admin_read, internal);
+        ``job`` a job id. While ``truncated`` is true, pass ``next_cursor`` as
+        ``before`` for the next page.
         ``match`` is a wildcard search over each call's question, answer,
         operation and session: ``*`` any characters, ``?`` one, case ignored,
         matched anywhere ("deploy*worker"); it keeps the sessions with a call it
@@ -323,23 +395,61 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         TRACES_NOT_KEPT means the region keeps no interaction ledger."""
 
         return tools.list_usage_sessions(
-            knowledge_base, days, person, organization, model, calls, match
+            knowledge_base,
+            days,
+            person,
+            organization,
+            model,
+            calls,
+            match,
+            modality,
+            operation,
+            client,
+            token,
+            kind,
+            job,
+            before,
         )
 
     @mcp.tool()
     @anticipated
     def get_usage_session(
         knowledge_base: str,
-        session: str,
+        session: str | None = None,
         days: int = 7,
         calls: str = "questions",
         match: str | None = None,
+        modality: str | None = None,
+        operation: str | None = None,
+        client: str | None = None,
+        token: str | None = None,
+        kind: str | None = None,
+        job: str | None = None,
+        after: str | None = None,
     ) -> dict:
         """One session's calls in order (Admin only): each question and answer,
         the models that ran, the steps the answer took with their tokens and
         timings, and ``kql``, a Log Analytics query for the session's spans
         (paste it into the workspace's Logs). The JSON-lines export is HTTP
-        only: GET /usage/sessions/{session}/export. ``calls`` and ``match`` as
-        in list_usage_sessions; with ``match``, only the calls it finds."""
+        only: GET /usage/sessions/{session}/export. Filters as in
+        list_usage_sessions; with ``match``, only the calls it finds. Each call
+        has ``depth`` and ``parent_span_id`` (a job's or a stream's own row is
+        a child of the call that started it), ``kind`` and, where recorded,
+        ``route``, ``client``, ``job_id``, ``action``, ``models`` and ``cost``.
+        With ``job`` and no session: every row of that job, wherever made.
+        While ``truncated`` is true, pass ``next_cursor`` as ``after``."""
 
-        return tools.get_usage_session(knowledge_base, session, days, calls, match)
+        return tools.get_usage_session(
+            knowledge_base,
+            session,
+            days,
+            calls,
+            match,
+            modality,
+            operation,
+            client,
+            token,
+            kind,
+            job,
+            after,
+        )

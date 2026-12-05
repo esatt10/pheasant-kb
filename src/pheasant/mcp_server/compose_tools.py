@@ -26,6 +26,7 @@ from pheasant.assistant.artifact_files import (  # noqa: F401
 )
 from pheasant.mcp_server.artifact_tools import ArtifactTools
 from pheasant.security.authorization import background_target
+from pheasant.telemetry.job_rows import job_child, observed_job
 
 
 class ComposeTools(ArtifactTools):
@@ -140,8 +141,20 @@ class ComposeTools(ArtifactTools):
                 result=payload,
             )
 
+        # The composition's own row, in this call's trace: what it asked, what it
+        # answered, its models, tokens and cost (`telemetry/job_rows.py`).
+        child = job_child(
+            "compose_artifact:job",
+            job_id=job.id,
+            query_text=request,
+            attributes={
+                "previous_job": previous_job,
+                "source_names": list(source_names or ([source_name] if source_name else [])),
+            },
+        )
+        target = observed_job(run, child, jobs=self.jobs, job_id=job.id)
         threading.Thread(
-            target=background_target(run), name=f"pheasant-mcp-compose-{job.id}", daemon=True
+            target=background_target(target), name=f"pheasant-mcp-compose-{job.id}", daemon=True
         ).start()
         return {
             **job.as_dict(),
