@@ -12,7 +12,7 @@ One service layer (`service.py`) backs three surfaces:
 | Surface | Where | What |
 | --- | --- | --- |
 | HTTP | `http.py`, `/harness/*` | registrations, grep/read/discover, runs, events (JSON + SSE), artifacts, effects, sandboxes |
-| MCP | `mcp.py`, 29 `harness_*` tools | the same operations, same refusal text and codes |
+| MCP | `mcp.py`, 33 `harness_*` tools | the same operations, same refusal text and codes |
 | UI | `ui/`, route `/harness` | run list, composer, lifecycle, budget, fences, delivery receipt, deliverable with clickable `[E…]` citations, verification matrix per candidate digest, evidence, steps/attempts, per-run connection audit, journal, sandboxes; the Connections view (policies, audit) and the approval card for a write through a connection |
 | CLI | `pheasant harness worker\|reap\|status\|contract\|isolation` | a coordinator process of its own, the reaper |
 

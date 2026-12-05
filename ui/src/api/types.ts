@@ -931,6 +931,17 @@ export interface McpToolSummary {
   description: string;
 }
 
+/** A smaller tool set the same server serves beside `/mcp` (`/mcp/agent`, `/mcp/<extension>`). */
+export interface McpProfile {
+  name: string;
+  url: string | null;
+  /** Tools in the profile before role filtering. */
+  tools: number;
+  description: string;
+  /** What `pheasant mcp` takes to serve it over stdio. */
+  stdio_args: string[];
+}
+
 export interface McpInfo {
   enabled: boolean;
   transports: Record<string, boolean>;
@@ -944,6 +955,7 @@ export interface McpInfo {
   config_path: string;
   tools: McpToolSummary[];
   client_configs: Record<string, string>;
+  profiles?: McpProfile[];
 }
 
 export interface QuickAddResponse {

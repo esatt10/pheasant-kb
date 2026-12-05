@@ -118,9 +118,24 @@ def connection_info(
     else:
         local = render_agent_mcp_json(agent_mcp_config("local", config_path=config_path))
         clients = {"claude-code": local, "cursor": local}
+    from pheasant.mcp_server.profiles import profiles as mcp_profiles
+
     return {
         "enabled": config.server.mcp.enabled,
         "transports": transports,
+        # The smaller tool sets the same server serves beside `/mcp`: an agent
+        # that needs a few dozen tools connects one of these instead of
+        # loading every definition (`mcp_server/profiles.py`).
+        "profiles": [
+            {
+                "name": profile.name,
+                "url": f"{http_url}/{profile.name}" if http_url else None,
+                "tools": len(profile.tools),
+                "description": profile.description,
+                "stdio_args": ["--profile", profile.name],
+            }
+            for profile in mcp_profiles().values()
+        ],
         "mode": "remote" if remote and http_url else "local",
         "server_name": name,
         "streamable_http_url": http_url,

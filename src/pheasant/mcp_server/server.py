@@ -41,8 +41,16 @@ def create_mcp_tools(config: PheasantConfig, vector: Any = None) -> PheasantTool
     return PheasantTools(config, vector=vector)
 
 
-def create_mcp_server(config: PheasantConfig, vector: Any = None) -> Any:
-    """Create the official MCP SDK server around the pheasant tool facade."""
+def create_mcp_server(
+    config: PheasantConfig, vector: Any = None, *, profile: str | None = None
+) -> Any:
+    """Create the official MCP SDK server around the pheasant tool facade.
+
+    One server serves every URL: ``/mcp`` lists every tool, and each profile
+    (``/mcp/agent``, ``/mcp/<extension id>``; ``mcp_server/profiles.py``) a
+    fixed subset of the same tools. ``profile`` pins one for a server that
+    has no URL to choose it (stdio).
+    """
 
     server_class = _mcp_server_class()
     # `ToolError` and `ResourceError` are siblings, and each surface only
@@ -72,12 +80,16 @@ def create_mcp_server(config: PheasantConfig, vector: Any = None) -> Any:
             "with what you added: health.percent is the share that reads (status "
             "'degraded' when at most half does) and last_sync.unreadable names what "
             "could not be read, so tell the user what is missing. An error "
-            "saying to retry the call is temporary; retry it."
+            "saying to retry the call is temporary; retry it. How-to guides are "
+            "skill:// resources (pheasant-ingest, pheasant-retrieval, pheasant-compose). "
+            "/mcp/agent and /mcp/<extension> serve a subset of the tools; /mcp serves "
+            "them all."
         ),
         # An unversioned SDK 2.x server reports an empty `serverInfo.version`
         # (1.x reported the SDK's own version, which was never pheasant's).
         # An agent logging which region answered it should see the release.
         version=__version__,
+        **_cache_hints(server_class),
     )
 
     @mcp.tool()
@@ -858,9 +870,34 @@ def create_mcp_server(config: PheasantConfig, vector: Any = None) -> Any:
             extension.register_mcp(mcp, tools, anticipated)
 
     from pheasant.mcp_server.authorization import list_only_callable_tools
+    from pheasant.mcp_server.profiles import serve_profiles
+    from pheasant.mcp_server.schema_titles import list_without_generated_titles
+    from pheasant.mcp_server.skills import register_skills
 
+    register_skills(mcp, anticipated_resource)
     list_only_callable_tools(mcp)
+    list_without_generated_titles(mcp)
+    mcp.pheasant_profiles = serve_profiles(mcp, default=profile)
     return mcp
+
+
+#: How long a client may reuse a ``tools/list`` it was sent. The list changes
+#: with a deployment or a change to the caller's role, never per request, and
+#: it is per caller (role filtering), so it is ``private``: a cache shared
+#: across credentials would show one role's list to another.
+TOOLS_LIST_TTL_MS = 60_000
+
+
+def _cache_hints(server_class: Any) -> dict[str, Any]:
+    """``cache_hints`` for an SDK that supports the 2026-07-28 revision, else none."""
+
+    import inspect
+
+    if "cache_hints" not in inspect.signature(server_class).parameters:
+        return {}
+    from mcp.server.caching import CacheHint
+
+    return {"cache_hints": {"tools/list": CacheHint(ttl_ms=TOOLS_LIST_TTL_MS, scope="private")}}
 
 
 # The SDK's own allow-list for a server bound to loopback. Kept as the floor
@@ -1173,17 +1210,28 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
         # so its internal path has to be "/" — leaving it at "/mcp" while
         # mounting at "/mcp" would serve "/mcp/mcp". Mounting the app at "/"
         # instead would put an ASGI catch-all ahead of the UI's static files.
-        return mcp.streamable_http_app(
+        app = mcp.streamable_http_app(
             streamable_http_path="/",
             **_streamable_http_options(config),
         )
+        from pheasant.mcp_server.profiles import mount_profiles
+
+        # `/mcp/agent`, `/mcp/<extension id>`: the same handler and session
+        # manager as `/mcp/`, with a profile in force (profiles.py).
+        mount_profiles(app, mcp.pheasant_profiles)
+        return app
     except Exception:  # pragma: no cover - depends on the installed mcp version
         logger.warning("MCP streamable-http app unavailable; /mcp not mounted", exc_info=True)
         return None
 
 
-def run_mcp_server(config: PheasantConfig, transport: str = "stdio") -> None:
+def run_mcp_server(
+    config: PheasantConfig, transport: str = "stdio", profile: str | None = None
+) -> None:
     """Run the MCP server with the selected transport.
+
+    ``profile`` (``agent``, an extension id) serves that subset of the tools,
+    for stdio clients that have no URL to choose one with.
 
     Every transport parameter is passed here rather than to the constructor:
     SDK 2.x takes them on ``run()``, per transport, and raises ``TypeError``
@@ -1193,7 +1241,9 @@ def run_mcp_server(config: PheasantConfig, transport: str = "stdio") -> None:
     from pheasant.telemetry.interactions import configure_tracing
 
     configure_tracing(config.observability)
-    mcp = create_mcp_server(config)
+    # Only a pinned profile is passed, so every caller of the old signature
+    # (and a stand-in for it) sees exactly the call it always did.
+    mcp = create_mcp_server(config, profile=profile) if profile else create_mcp_server(config)
     if transport == "stdio":
         mcp.run(transport="stdio")
         return

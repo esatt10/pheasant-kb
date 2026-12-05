@@ -1,6 +1,13 @@
 """The GTM contribution to Pheasant's versioned extension API."""
 
-from pheasant.extensions import Command, Extension, Provenance, SourceContribution, source_settings
+from pheasant.extensions import (
+    Command,
+    Extension,
+    Provenance,
+    Skill,
+    SourceContribution,
+    source_settings,
+)
 from pheasant_gtm.permissions import HTTP, MCP
 from pheasant_gtm.schema import MIGRATIONS
 
@@ -83,4 +90,8 @@ def extension() -> Extension:
         migrations=MIGRATIONS,
         ui_routes=("/gtm",),
         telemetry=telemetry_summary,
+        # The read side of research on /mcp/agent; registering and running
+        # research stays on /mcp/gtm and /mcp.
+        mcp_profiles={"agent": ("query_gtm_catalog", "get_gtm_company", "get_gtm_report")},
+        skills=(Skill("gtm-research", __package__, "skills/gtm-research/SKILL.md"),),
     )

@@ -338,6 +338,7 @@ MCP_PERMISSIONS = {
     "source_history_resource": "knowledge.use",
     "source_manifest_resource": "knowledge.use",
     "source_repo_map_resource": "knowledge.use",
+    "skill_resource": "knowledge.use",
     "sources_resource": "knowledge.use",
     "start_evaluation": "evaluation.manage",
     "start_retrieval_tuning": "tuning.manage",

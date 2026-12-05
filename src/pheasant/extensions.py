@@ -89,6 +89,33 @@ class ChatCommandRequest:
 
 
 @dataclass(frozen=True)
+class Skill:
+    """A how-to guide an extension serves to MCP clients as a resource.
+
+    ``resource`` is a path inside ``package`` (read with
+    :mod:`importlib.resources`), so the guide ships in the extension's own
+    wheel. It is served as ``skill://<extension id>/<name>/SKILL.md``, and
+    its frontmatter ``description`` is what a client lists, as for the
+    repository's own skills (``.agents/skills``).
+    """
+
+    name: str
+    package: str
+    resource: str
+
+    def read(self) -> str:
+        from importlib.resources import files
+
+        return files(self.package).joinpath(self.resource).read_text(encoding="utf-8")
+
+
+#: The MCP profiles an extension may add its tools to. Core owns the names:
+#: ``agent`` is ``/mcp/agent``; an extension's own URL, ``/mcp/<id>``, is
+#: derived from its id and needs no entry.
+MCP_PROFILES = frozenset({"agent"})
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -111,6 +138,13 @@ class Extension:
     #: loggers) and ``queries`` (``[{"label", "kql"}]``). Optional; a failure is
     #: shown on that extension's row and never fails the tab.
     telemetry: Callable[[Any, float], Mapping[str, Any]] | None = None
+    #: Which of its own MCP tools join a core profile (``{"agent": (...)}``):
+    #: the tools an agent connecting ``/mcp/agent`` gets from this extension.
+    #: Every installed extension with MCP tools is also served at
+    #: ``/mcp/<id>`` without an entry here (``mcp_server/profiles.py``).
+    mcp_profiles: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    #: How-to guides served as ``skill://<id>/<name>/SKILL.md`` resources.
+    skills: tuple[Skill, ...] = ()
 
 
 @cache
@@ -135,6 +169,20 @@ def installed_extensions() -> tuple[Extension, ...]:
             for name in (command.name, *command.aliases)
         ):
             raise RuntimeError(f"Invalid chat keyword declared by extension {extension.id}")
+        for profile, names in extension.mcp_profiles.items():
+            if profile not in MCP_PROFILES:
+                raise RuntimeError(f"Unknown MCP profile {profile!r} declared by {extension.id}")
+            foreign = sorted(set(names) - set(extension.mcp_permissions))
+            if foreign:
+                # A profile lists the extension's own tools only: anything
+                # else would let one extension reshape core's or another's.
+                raise RuntimeError(
+                    f"MCP profile {profile!r} of {extension.id} names tools it does not "
+                    f"declare: {foreign}"
+                )
+        if any(not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", skill.name) for skill in extension.skills):
+            raise RuntimeError(f"Invalid skill name declared by extension {extension.id}")
+        _unique((skill.name for skill in extension.skills), f"skill of {extension.id}")
         found.append(extension)
     _unique((extension.id for extension in found), "ID")
     _unique((source.type for extension in found for source in extension.sources), "source type")
