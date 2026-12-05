@@ -222,7 +222,8 @@ def test_the_whole_loop_from_a_search_to_a_memory_a_search_finds(region: Any) ->
             assert row["trace_id"] and row["span_id"] and row["started_at"]
             assert row["duration_ms"] is not None
             assert row["principal"] == "user:ada"
-            assert row["modality"] == "ui"
+            # No surface named and no browser: an HTTP caller is `api`.
+            assert row["modality"] == "api"
         # The caller's trace was adopted rather than replaced.
         assert {row["trace_id"] for row in rows} == set(traces.values())
         assert all(row["parent_span_id"] for row in rows)

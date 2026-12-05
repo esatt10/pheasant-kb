@@ -288,13 +288,8 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     snapshot = _require_snapshot(context, request.snapshot_id)
     from pheasant.telemetry import usage as metering
 
-    began, found = time.perf_counter(), False
-    try:
-        result = _search(context, request, kb_id, snapshot)
-        found = True
-        return result
-    finally:
-        metering.METER.operation(metering.SEARCH, time.perf_counter() - began, ok=found)
+    with metering.METER.timed(metering.SEARCH):
+        return _search(context, request, kb_id, snapshot)
 
 
 def _scoped(request: SearchRequest, state: Any = None) -> SearchRequest:
@@ -585,15 +580,9 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     from pheasant.telemetry import usage as metering
 
     for query in queries:
-        if query not in answered:
-            # Each search a batch runs is a search, as `search` meters one:
-            # a batch used to count nothing at all toward the usage totals.
-            began, found = time.perf_counter(), False
-            try:
+        if query not in answered:  # each a search, metered as `search` meters one
+            with metering.METER.timed(metering.SEARCH):
                 answered[query] = _search(context, replace(criteria, query=query), kb_id, snapshot)
-                found = True
-            finally:
-                metering.METER.operation(metering.SEARCH, time.perf_counter() - began, ok=found)
         searches.append(answered[query])
 
     merged = _merge_batch(searches)

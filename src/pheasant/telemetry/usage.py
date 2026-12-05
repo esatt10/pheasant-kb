@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -432,6 +433,16 @@ class Meter:
             for key, totals in held
             if key[1] in MODEL_KINDS and key[0] >= since_day
         ]
+
+    @contextmanager
+    def timed(self, name: str) -> Iterator[None]:
+        """Count the block as one `name` operation, failed if it raises."""
+        began, ok = time.perf_counter(), False
+        try:
+            yield
+            ok = True
+        finally:
+            self.operation(name, time.perf_counter() - began, ok=ok)
 
     def operation(self, name: str, seconds: float, *, ok: bool = True) -> None:
         """Count one answer or search and where its duration falls."""

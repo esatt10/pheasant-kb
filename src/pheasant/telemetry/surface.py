@@ -186,3 +186,35 @@ def user_agent_class(user_agent: Any) -> str:
     ):
         return "sdk"
     return "other"
+
+
+#: Traceability's own counters, registered by `metrics.register_default_metrics`:
+#: each counts something that used to be silent.
+COUNTERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "pheasant_interaction_polls_total",
+        "Reads a page repeats on a timer, by route and status: every one is "
+        "counted, and only a change or one per poll_sample_seconds per caller "
+        "becomes a ledger row (observability.interactions.polls).",
+        ("route", "status"),
+    ),
+    (
+        "pheasant_interaction_late_annotation_total",
+        "Writes refused because their row was already handed to the buffer: "
+        "work that outlived its call without a row of its own. Should stay 0.",
+        (),
+    ),
+    (
+        "pheasant_usage_unattributed_total",
+        "Metered operations and model calls with no surface named (channel "
+        "'unattributed'), by kind: a thread started without its caller's "
+        "context. Should stay 0.",
+        ("kind",),
+    ),
+)
+
+
+def register_counters(registry: Any) -> None:
+    """Register `COUNTERS` (`metrics.register_default_metrics` calls this)."""
+    for name, text, labels in COUNTERS:
+        registry.counter(name, text, labels)
