@@ -31,6 +31,7 @@ from pheasant_gtm import (
 from pheasant_gtm.catalog import Request, ordered_fields
 from pheasant_gtm.context import curated, field_results, markdown
 from pheasant_gtm.plugin import SOURCE_TYPE
+from pheasant_gtm.render import renderer as configured_renderer
 from pheasant_gtm.runtime import IsolationUnavailable, reuse_parsed
 from pheasant_gtm.sources import FetchError, fetch
 
@@ -381,11 +382,22 @@ class GTMConnector(SourceConnector):
             responses[final_url] = (response_type, body)
             return result
 
+        # A rendered page replaces its shell in the archive, so the snapshot a
+        # reader opens is the HTML the parser read.
+        configured = configured_renderer()
+
+        def renderer(url: str, robots: dict) -> tuple[str, str, str]:
+            assert configured is not None
+            result = configured(url, robots)
+            final_url, response_type, body = result
+            responses[final_url] = (response_type, body)
+            return result
+
         while run["phase"] != "complete":
             cancel_scope.check()
             with reuse_parsed(old_parsed, parsed):
                 try:
-                    workflow.advance(run, reader=reader)
+                    workflow.advance(run, reader=reader, renderer=renderer if configured else None)
                 except IsolationUnavailable as exc:
                     raise ConnectorUnavailable(str(exc)) from exc
             for url, (response_type, body) in responses.items():

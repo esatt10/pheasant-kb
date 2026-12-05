@@ -1,0 +1,68 @@
+# Optional: GTM's page renderer, on top of the GTM overlay.
+#
+#   docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml \
+#     -f deploy/compose/docker-compose.gtm-render.yml up -d --build
+#
+# A research run reads a page whose content is built by script (a "javascript
+# shell") through this Chromium instead of recording it as a coverage gap; the
+# rendered HTML then goes through the same networkless parser as any page
+# (docs/how-to/gtm-research.md, Rendering script-built pages). The renderer is
+# the one GTM component that runs publisher code, so it holds only its own
+# token, sits on a network of its own (it cannot address Postgres, NATS or the
+# graph service), and its browser reaches the internet only through a proxy
+# that admits TLS to public addresses.
+services:
+  gtm-renderer:
+    image: ${PHEASANT_GTM_RENDERER_IMAGE:-pheasant-gtm-renderer:local}
+    build:
+      context: .
+      dockerfile: extensions/gtm/Dockerfile.renderer
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/renderer
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 256
+    environment:
+      PHEASANT_GTM_RENDERER_TOKEN_FILE: /run/pheasant-gtm-renderer/token
+    volumes:
+      - gtm-renderer-secret:/run/pheasant-gtm-renderer:ro
+    networks: [gtm-render]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8780/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  secrets-init:
+    environment:
+      GTM_RENDERER_SECRET_DIR: /gtm-renderer-secret
+      PHEASANT_GTM_RENDERER_TOKEN: ${PHEASANT_GTM_RENDERER_TOKEN:-}
+    volumes:
+      - gtm-renderer-secret:/gtm-renderer-secret
+
+  api:
+    environment:
+      PHEASANT_GTM_RENDERER_URL: http://gtm-renderer:8780
+      PHEASANT_GTM_RENDERER_TOKEN_FILE: /run/pheasant/secrets/gtm-renderer-token
+    networks: [default, gtm-render]
+
+  indexer:
+    environment:
+      PHEASANT_GTM_RENDERER_URL: http://gtm-renderer:8780
+      PHEASANT_GTM_RENDERER_TOKEN_FILE: /run/pheasant/secrets/gtm-renderer-token
+    networks: [default, gtm-render]
+
+networks:
+  gtm-render:
+
+volumes:
+  gtm-renderer-secret:

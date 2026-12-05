@@ -64,10 +64,33 @@ done
 
 write_secret "$WORKER_SECRET_DIR/worker-token" "$(cat "$SECRETS_DIR/worker-token")"
 
+# GTM's page renderer (deploy/compose/docker-compose.gtm.yml sets
+# GTM_RENDERER_SECRET_DIR): the api and indexer sign requests with this token,
+# and the renderer holds a copy of it and nothing else, like the worker.
+RENDERER_DIRS=""
+if [ -n "${GTM_RENDERER_SECRET_DIR:-}" ]; then
+    mkdir -p "$GTM_RENDERER_SECRET_DIR"
+    file="$SECRETS_DIR/gtm-renderer-token"
+    if [ -n "${PHEASANT_GTM_RENDERER_TOKEN:-}" ]; then
+        write_secret "$file" "$PHEASANT_GTM_RENDERER_TOKEN"
+        echo "pheasant-kb: PHEASANT_GTM_RENDERER_TOKEN taken from the environment."
+    elif [ -s "$file" ]; then
+        echo "pheasant-kb: PHEASANT_GTM_RENDERER_TOKEN kept from an earlier boot."
+    else
+        write_secret "$file" "$(random_token)"
+        echo "pheasant-kb: PHEASANT_GTM_RENDERER_TOKEN generated."
+    fi
+    write_secret "$GTM_RENDERER_SECRET_DIR/token" "$(cat "$file")"
+    RENDERER_DIRS="$GTM_RENDERER_SECRET_DIR"
+fi
+
 # The tiers run as the image's unprivileged user; this container runs as root
 # only because Docker creates named-volume roots root-owned.
 if [ "$(id -u)" = 0 ]; then
-    chown -R "$OWNER" "$SECRETS_DIR" "$WORKER_SECRET_DIR"
+    chown -R "$OWNER" "$SECRETS_DIR" "$WORKER_SECRET_DIR" $RENDERER_DIRS
 fi
-chmod 0700 "$SECRETS_DIR" "$WORKER_SECRET_DIR"
+chmod 0700 "$SECRETS_DIR" "$WORKER_SECRET_DIR" $RENDERER_DIRS
 chmod 0400 "$SECRETS_DIR"/* "$WORKER_SECRET_DIR"/*
+if [ -n "$RENDERER_DIRS" ]; then
+    chmod 0400 "$GTM_RENDERER_SECRET_DIR"/*
+fi

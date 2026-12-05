@@ -59,6 +59,11 @@ _METRICS: dict[str, tuple] = {
         ("where",),
     ),
     "pheasant_gtm_errors_total": ("counter", "Issues GTM research recorded", ("stage",)),
+    "pheasant_gtm_renders_total": (
+        "counter",
+        "Script-built pages GTM asked the renderer for",
+        ("outcome",),
+    ),
     "pheasant_gtm_refreshes_total": (
         "counter",
         "GTM company refreshes and descriptions inside syncs",
@@ -253,6 +258,12 @@ def step(run_id: str, run: dict | None):
 
 def run_started() -> None:
     _metric("inc", "pheasant_gtm_runs_started_total")
+
+
+def render_outcome(outcome: str) -> None:
+    """One renderer call: ``rendered``, ``failed`` (unreachable, busy, refused
+    by the renderer) or ``refused`` (GTM would not accept what came back)."""
+    _metric("inc", "pheasant_gtm_renders_total", outcome=outcome)
 
 
 def refresh(kind: str):
@@ -567,7 +578,8 @@ def summary(services: Any, window_hours: float) -> dict:
                 "kind": "metrics",
                 "name": "pheasant_gtm_* on /metrics",
                 "detail": "Steps by phase and outcome, step time, pages, issues by stage, "
-                "refreshes; runs by phase and catalog companies by state.",
+                "refreshes, script-built pages rendered; runs by phase and catalog "
+                "companies by state.",
             },
             {
                 "kind": "logs",
