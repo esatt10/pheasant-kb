@@ -614,6 +614,15 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
                     for key in ("name", "legalName", "alternateName")
                     if isinstance(value := organization.get(key), str)
                 )
+        # A verified jobs sitemap and its own attributed landing page can
+        # establish the employer's recruiting brand separately from its legal name.
+        if doc.url in run.get("job_inventory", {}) and same_site(doc.url, run["website"]):
+            landing = run["documents"].get(root(doc.url))
+            if landing and landing["attributed"] and not landing["quarantined"]:
+                for part in title_segments(landing["title"]):
+                    label = name_key(part)
+                    if label not in {"", "home", "careers", "jobs", "search jobs", "job search"}:
+                        aliases.add(label)
         if aliases and name_key(doc.employer) not in aliases:
             return
     if same_site(doc.url, run["website"]):
@@ -2167,6 +2176,15 @@ def profile(run: dict) -> dict:
             "job_urls_discovered": len(run.get("job_inventory", {})),
             "job_urls_by_sitemap": dict(Counter(run.get("job_inventory", {}).values())),
             "postings_verified": _job_count(run),
+            "posting_outcomes": dict(
+                Counter(
+                    task["outcome"]
+                    for task in run["tasks"]
+                    if task["attempts"]
+                    and crawl.scope(task)[1] in {"posting", "posting_data"}
+                    and "outcome" in task
+                )
+            ),
             "collection_budget_used": collection_attempts(run),
             "render_attempts": run.get("collection_render_attempts", 0),
             "attempts_by_type": dict(

@@ -5,9 +5,9 @@ records independently of the GTM predictions. They complement the controlled
 HTML and jobs replay tests. The set is too small to fit technology sense or
 relation confidence thresholds.
 
-- MISO's legal name comes from GLEIF. The IRS return verifies the tax status
-  and address for tax year 2022. The 2024 revenue comparison requires the
-  corresponding IRS return.
+- The Indiana IRS master file confirms MISO's tax status, filing address,
+  and 2024 Form 990 revenue. GLEIF independently supplies its legal name.
+  [Indiana IRS extract](https://www.irs.gov/pub/irs-soi/eo_in.csv).
 - Republic's employee figure applies to the public holding company as of
   December 31, 2025. Its 10-K reports approximately 8,400 employees.
 - Microsoft's revenue applies to the year ended June 30, 2026. The issuer

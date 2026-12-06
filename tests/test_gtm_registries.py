@@ -225,6 +225,53 @@ def test_ambiguous_wikidata_entities_do_not_send_conflicting_identifiers(run_reg
     assert result["fields"]["legal_name"]["status"] == "missing"
 
 
+def test_care_of_lei_address_remains_registry_evidence_without_becoming_headquarters():
+    run = workflow.initialize(Request(website=SITE))
+    run["registry"] = {"records": []}
+    target = f"https://api.gleif.org/api/v1/lei-records/{LEI}"
+    packet = {
+        "data": {
+            "attributes": {
+                "lei": LEI,
+                "entity": {
+                    "legalName": {"name": "Example Power, Inc."},
+                    "headquartersAddress": {
+                        "addressLines": ["C/O Registered Agent", "Example Street"],
+                        "city": "Wilmington",
+                        "region": "US-DE",
+                        "postalCode": "19801",
+                    },
+                },
+                "registration": {"status": "LAPSED"},
+            }
+        },
+    }
+    record = registries.parse(json.dumps(packet), "gleif", LEI, "2026-12-06")
+    registries._record(run, "gleif", target, record)
+    assert record["headquarters_address_basis"] == "care_of"
+    assert any(fact["value"] == "Wilmington" for fact in record["facts"])
+    assert {item["field"] for item in registries.candidates(run)} == {"legal_name"}
+
+
+def test_irs_master_file_supplies_address_and_dated_return_revenue(tmp_path):
+    snapshot = tmp_path / "eo.csv"
+    snapshot.write_text(
+        "EIN,NAME,SUBSECTION,STREET,CITY,STATE,ZIP,TAX_PERIOD,REVENUE_AMT\n"
+        f"{EIN},Example Power,04,One Main Street,Portland,OR,97035,202412,8000000\n",
+        encoding="utf-8",
+    )
+    current = registries._irs_file(snapshot, EIN, "2026-12-06")
+    facts = {fact["field"]: fact for fact in current["facts"]}
+    assert facts["city"]["value"] == "Portland"
+    assert facts["tax_status"]["value"] == "501(c)(4)"
+    assert facts["annual_revenue"]["value"] == 8_000_000
+    assert facts["annual_revenue"]["path"] == "REVENUE_AMT"
+    assert facts["annual_revenue"]["period_end"] == "2024-12-31"
+    assert facts["revenue_fiscal_year"]["value"] == 2024
+    earlier = registries._irs_file(snapshot, EIN, "2024-12-01")
+    assert not any(fact["field"] == "annual_revenue" for fact in earlier["facts"])
+
+
 def test_irs_990_requires_the_same_ein_and_a_complete_fiscal_year():
     xml = f"""
     <Return xmlns="http://www.irs.gov/efile">

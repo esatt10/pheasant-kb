@@ -22,6 +22,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
@@ -106,13 +107,15 @@ class PlaywrightBrowser:
             def guard(route) -> None:
                 nonlocal rate_limited
                 if rate_limited:
-                    route.abort("blockedbyclient")
+                    with suppress(PlaywrightError):
+                        route.abort("blockedbyclient")
                     return
                 try:
                     if _guard(route, authority, robots):
                         rate_limited = True
                 except PlaywrightError:
-                    route.abort("blockedbyclient")
+                    with suppress(PlaywrightError):
+                        route.abort("blockedbyclient")
 
             context.route_web_socket("**/*", lambda socket: socket.close())
             context.route("**/*", guard)

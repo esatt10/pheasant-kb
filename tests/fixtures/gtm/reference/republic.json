@@ -13,9 +13,19 @@
       "url": "https://investor.rjet.com/overview/default.aspx"
     },
     {
+      "field": "city",
+      "value": "Carmel",
+      "url": "https://data.sec.gov/submissions/CIK0000810332.json"
+    },
+    {
       "field": "ticker",
       "value": "RJET",
       "url": "https://www.sec.gov/Archives/edgar/data/810332/000162828026019614/rjet-20251231.htm"
+    },
+    {
+      "field": "ticker",
+      "value": "RJET",
+      "url": "https://data.sec.gov/submissions/CIK0000810332.json"
     },
     {
       "field": "employees",

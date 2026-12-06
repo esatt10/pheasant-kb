@@ -174,7 +174,9 @@ def test_static_details_gate_employer_expiry_and_duplicate_identifiers(publisher
             SITE: response(page(f'<a href="{CAREERS}">Careers</a>')),
             CAREERS + "sitemap.xml": response(xml(inventory, index=True), "text/xml"),
             inventory: response(xml(*detail_urls, static_posting), "text/xml"),
-            CAREERS: response(page()),
+            CAREERS: response(
+                page().replace("<title>Example Power</title>", "<title>Home | Grid Careers</title>")
+            ),
             static_posting: response(
                 page(
                     '<script>window.__NUXT__.config = {"public":{"job-folder":'
@@ -191,7 +193,7 @@ def test_static_details_gate_employer_expiry_and_duplicate_identifiers(publisher
                             "<p hidden>Use an unsupported technology.</p>"
                         ),
                         "apply_info": "https://recruiting.ultipro.com/EXAMPLE/jobs/6",
-                        "company_exact": "Example Power",
+                        "company_exact": "Grid Careers",
                         "guid": guid,
                     }
                 ),

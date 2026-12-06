@@ -10,6 +10,7 @@ import math
 import os
 import re
 import time
+from calendar import monthrange
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -223,6 +224,10 @@ def _gleif(packet: dict, expected: str) -> dict:
     entity = record.get("entity") or {}
     address = entity.get("headquartersAddress") or {}
     lines = address.get("addressLines") or []
+    care_of_address = any(
+        isinstance(line, str) and re.match(r"\s*(?:c\s*/\s*o|care of)\b", line, re.I)
+        for line in lines
+    )
     fields = {
         "legal_name": (entity.get("legalName", {}).get("name"), "/entity/legalName/name"),
         "address": (lines[0] if lines else None, "/entity/headquartersAddress/addressLines/0"),
@@ -237,6 +242,7 @@ def _gleif(packet: dict, expected: str) -> dict:
             basis="third_party_stated",
         ),
         "registration_status": status or None,
+        **({"headquarters_address_basis": "care_of"} if care_of_address else {}),
         "former_names": [
             row["name"][:200]
             for row in entity.get("otherNames", [])[:15]
@@ -337,7 +343,7 @@ def parse(body: str, source: str, expected: str, as_of: str) -> dict:
     raise ValueError("unknown registry")
 
 
-def _irs_file(path: Path, expected: str) -> dict:
+def _irs_file(path: Path, expected: str, as_of: str) -> dict:
     if not path.is_file() or path.stat().st_size > 128_000_000:
         raise ValueError("IRS snapshot unavailable or exceeds the size limit")
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -351,15 +357,38 @@ def _irs_file(path: Path, expected: str) -> dict:
                 if re.fullmatch(r"[0-9]{1,2}", subsection) and 1 <= int(subsection) <= 29
                 else None
             )
+            facts = _facts(
+                {
+                    "legal_name": (row.get("NAME"), "NAME"),
+                    "tax_status": (tax_status, "SUBSECTION"),
+                    "ntee_code": (row.get("NTEE_CD"), "NTEE_CD"),
+                    "address": (row.get("STREET"), "STREET"),
+                    "city": (row.get("CITY"), "CITY"),
+                    "region": (row.get("STATE"), "STATE"),
+                    "postal_code": (row.get("ZIP"), "ZIP"),
+                },
+                basis="third_party_stated",
+            )
+            period = row.get("TAX_PERIOD") or ""
+            amount = row.get("REVENUE_AMT") or ""
+            if re.fullmatch(r"[12][0-9]{3}(0[1-9]|1[0-2])", period) and re.fullmatch(
+                r"-?[0-9]{1,14}", amount
+            ):
+                year, month = int(period[:4]), int(period[4:])
+                end = date(year, month, monthrange(year, month)[1]).isoformat()
+                if end <= as_of and int(amount):
+                    revenue = _facts(
+                        {
+                            "annual_revenue": (int(amount), "REVENUE_AMT"),
+                            "revenue_fiscal_year": (year, "TAX_PERIOD"),
+                        },
+                        basis="third_party_stated",
+                    )
+                    for fact in revenue:
+                        fact.update(period_end=end, currency="USD")
+                    facts.extend(revenue)
             return {
-                "facts": _facts(
-                    {
-                        "legal_name": (row.get("NAME"), "NAME"),
-                        "tax_status": (tax_status, "SUBSECTION"),
-                        "ntee_code": (row.get("NTEE_CD"), "NTEE_CD"),
-                    },
-                    basis="third_party_stated",
-                ),
+                "facts": facts,
                 "identifiers": {"ein": expected},
                 "registration_status": sources.clean(row.get("STATUS"), 12) or None,
             }
@@ -556,7 +585,7 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
             snapshot = os.getenv(_IRS_BMF)
             if not snapshot:
                 raise ValueError(f"{_IRS_BMF} snapshot is required")
-            packet = _irs_file(Path(snapshot), expected)
+            packet = _irs_file(Path(snapshot), expected, run["as_of"])
         elif source == "irs_990":
             directory = os.getenv(_IRS_990)
             if not directory:
@@ -667,6 +696,8 @@ def candidates(run: dict) -> list[dict]:
                 "region",
                 "postal_code",
             }:
+                if record.get("headquarters_address_basis") == "care_of":
+                    continue
                 weight = 4
             if record.get("registration_status") == "LAPSED":
                 weight -= 2

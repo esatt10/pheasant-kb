@@ -240,6 +240,7 @@ status and former names, and disagreements in the field alternatives.
 - GLEIF resolves exact LEIs and reports registration status, including lapsed records. [GLEIF API](https://www.gleif.org/en/lei-data/gleif-api/).
 - Set `PHEASANT_GTM_COMPANIES_HOUSE_API_KEY` on the process performing Companies House lookups. [Companies House API](https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference/company-profile/company-profile).
 - Set `PHEASANT_GTM_IRS_EO_BMF` to a local IRS CSV extract and `PHEASANT_GTM_IRS_990_DIRECTORY` to a directory of public full Form 990 XML files named by their nine-digit EIN, such as `123456789.xml`. GTM verifies the return's EIN and fiscal period before using its figures. [IRS EO BMF extracts](https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf) and [Form 990 series downloads](https://www.irs.gov/charities-non-profits/form-990-series-downloads).
+- The IRS master file supplies the filing address and can supply the dated Form 990 or 990-EZ revenue amount. A full return takes precedence. [IRS master file field definitions](https://www.irs.gov/pub/foia/ig/tege/eo-info.pdf#page=6).
 
 The evidence report can also include a shortlist of broad 2022 NAICS codes.
 With review and decisions enabled, the region's selected Decisions model can
