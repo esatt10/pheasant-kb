@@ -9,7 +9,8 @@ relation confidence thresholds.
   and 2024 Form 990 revenue. GLEIF independently supplies its legal name.
   [Indiana IRS extract](https://www.irs.gov/pub/irs-soi/eo_in.csv).
 - Republic's employee figure applies to the public holding company as of
-  December 31, 2025. Its 10-K reports approximately 8,400 employees.
+  December 31, 2025. Its 10-K reports approximately 8,400 employees, so the
+  reference uses the 5,001–10,000 employee band.
 - Microsoft's revenue applies to the year ended June 30, 2026. The issuer
   presents amounts in millions of dollars, while the SEC XBRL endpoint uses
   dollars.

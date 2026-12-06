@@ -28,8 +28,8 @@
       "url": "https://data.sec.gov/submissions/CIK0000810332.json"
     },
     {
-      "field": "employees",
-      "value": 8400,
+      "field": "employee_range",
+      "value": "5,001–10,000",
       "url": "https://www.sec.gov/Archives/edgar/data/810332/000162828026019614/rjet-20251231.htm"
     }
   ]
