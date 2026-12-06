@@ -248,6 +248,7 @@ def evidence(
         "source_links": links,
         **({"registry": saved["registry"]} if "registry" in saved else {}),
         **({"naics_review": saved["naics_review"]} if "naics_review" in saved else {}),
+        **({"regulatory": saved["regulatory"]} if "regulatory" in saved else {}),
     }
     if field is None:
         return result

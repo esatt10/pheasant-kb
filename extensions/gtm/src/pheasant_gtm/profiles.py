@@ -9,7 +9,7 @@ from datetime import date
 
 from pheasant_gtm import crawl
 from pheasant_gtm.catalog import ResearchPlaybook, SellerProfile, SlotRule, words
-from pheasant_gtm.evidence import _fresh, candidate, passages, subject
+from pheasant_gtm.evidence import _fresh, candidate, name_key, passages, subject
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.sources import Document, same_site
 
@@ -179,6 +179,20 @@ def lead(proof: dict, company: str | None) -> str:
     return text.rstrip(".") + "."
 
 
+def regulatory_activity(records: list[dict], names: list[str]) -> list[dict]:
+    accepted = {name_key(name) for name in names}
+    for record in records:
+        citation = record["evidence"]
+        quote = citation["quote"]
+        match = _ACTIVITY.match(quote)
+        if not match or _DECLINED.search(quote) or _GOVERNANCE.search(quote):
+            continue
+        actor = re.sub(r"\s+\([A-Z][A-Z0-9-]{1,15}\)$", "", match["actor"])
+        if name_key(actor).removeprefix("the ") in accepted:
+            return [citation]
+    return []
+
+
 def seller_matches(
     seller: SellerProfile | None,
     documents: list[Document],
@@ -248,7 +262,7 @@ def coverage(profile: dict) -> dict:
     available = {
         row["kind"]
         for row in profile["source_outcomes"]
-        if row["attributed"] and not row["quarantined"]
+        if row["attributed"] and not row["quarantined"] and row.get("acquisition") != "regulatory"
     }
     observed = {"observed", "derived", "inferred"}
     result = {}
@@ -293,6 +307,16 @@ def coverage(profile: dict) -> dict:
         "status": "not_available_from_public_sources",
         "source_types": [],
     }
+    if plan := profile.get("regulatory"):
+        searched = any(source["search_outcome"] == "searched" for source in plan["sources"])
+        result["regulatory"] = {
+            "status": "found"
+            if plan["records"]
+            else "searched_and_not_found"
+            if searched
+            else "not_searched",
+            "source_types": ["regulator"] if searched else [],
+        }
     return result
 
 

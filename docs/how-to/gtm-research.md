@@ -60,6 +60,35 @@ The source publishes `acme/company-context.md`. Use the same source name and a d
 
 GTM shows the NAICS sector as **Industry** and the selected more specific classification as **Sub-industry**. The code and titles come from the offline 2022 U.S. Census structure. Set `target.naics_code` when registering an account. Otherwise Pheasant uses a valid code explicitly reported by an attributable source. Accounts remain unclassified when evidence is missing or conflicting. An operator-assigned code represents a sales classification. Multi-industry companies can be classified at sector level until the account scope warrants more precision. Existing API clients can still query their legacy `segment` labels. [U.S. Census Bureau NAICS reference](https://www.census.gov/naics/)
 
+### Regulatory evidence by NAICS
+
+GTM maps a supported U.S. NAICS industry to agency publications. A more specific
+code opens narrower sources, such as bank records for commercial banking or
+carrier filings for air transportation. If the company has no confirmed code,
+a Decisions proposal or a common industry from first-party operating
+descriptions can guide discovery. The report records that basis, and the
+published company classification still follows the evidence rules above.
+
+| Industry | Public sources | Record scope |
+| --- | --- | --- |
+| Electric power, natural gas distribution and pipelines | [FERC](https://data.ferc.gov/) and [EIA](https://www.eia.gov/electricity/data/eia861/) | Dockets, market operators and reporting utilities |
+| Airlines and motor carriers | [DOT aviation licensing](https://www.transportation.gov/policy/aviation-policy/licensing/US-carriers), [BTS](https://www.bts.gov/airline-data-downloads) and [FMCSA](https://www.fmcsa.dot.gov/registration/fmcsa-data-dissemination-program) | Licensed or reporting carriers |
+| Banks and credit unions | [FDIC BankFind](https://banks.data.fdic.gov/bankfind-suite/banksearch) and [NCUA](https://ncua.gov/analysis/credit-union-corporate-call-report-data) | Named institutions and charters |
+| Manufacturing, mining, health care and education | [EPA ECHO](https://echo.epa.gov/tools/data-downloads), [MSHA](https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp), [FDA](https://open.fda.gov/apis/), [CMS](https://data.cms.gov/provider-data/about) and [NCES](https://nces.ed.gov/ipeds/help/look-up-an-institution) | Facilities, products, providers and campuses |
+| Telecom and selected food or agricultural operations | [FCC ULS](https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf), [USDA FSIS](https://ask.fsis.usda.gov/article/Where-can-I-find-information-about-a-USDA-inspected-establishment) and [USDA AMS](https://www.ams.usda.gov/services/organic-certification/farms-operations) | Licensees, inspected plants and certified operations |
+
+Set `target.search` and configure Brave Search to look for company records
+on the selected agency sites. The planner reads up to two results per agency
+within the existing page budget and follows publisher robots rules. It retains
+exact cited passages when a record identifies the target in its title or links
+to its verified website. A passage that explicitly describes the named
+company's operating activity can fill a missing profile description. The
+`regulatory` section in the run report and the
+authorized catalog evidence response shows the selected sources, attempts,
+record scope and citations. Dataset guides also appear with search disabled.
+These routes read public HTML. Agency bulk data, PDFs and specialized API
+feeds remain available through their source guides.
+
 The catalog sync checks up to 20 due companies per pass and lists every prepared document for the normal indexer. Due companies are checked daily by default. The source can pick up batches every 15 minutes when the scheduler is enabled. A per-company refresh requests an earlier check, and a failed refresh retains the prior indexed profile and graph evidence.
 
 | Operation | HTTP | MCP |

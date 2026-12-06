@@ -208,7 +208,11 @@ class GTMConnector(SourceConnector):
     def _projection(self, target: Request, snapshot: dict) -> tuple[dict, dict, dict]:
         fields = ordered_fields(target)
         report, pages = snapshot["profile"], snapshot["web_pages"]
-        documents = web_archive.research_documents(report, pages, snapshot.get("parsed"))
+        documents = [
+            doc
+            for doc in web_archive.research_documents(report, pages, snapshot.get("parsed"))
+            if doc.acquisition != "regulatory"
+        ]
         previous_passages = report.get("related_passages", {})
         index = runbook.PassageIndex(documents)
         passages = workflow.retrieve_field_passages(
@@ -312,6 +316,21 @@ class GTMConnector(SourceConnector):
             }
         if review := report.get("naics_review"):
             evidence["naics_review"] = review
+        if regulatory := report.get("regulatory"):
+            evidence["regulatory"] = {
+                **regulatory,
+                "records": [
+                    {
+                        **record,
+                        "evidence": {
+                            key: value
+                            for key, value in record["evidence"].items()
+                            if key != "accessed_at"
+                        },
+                    }
+                    for record in regulatory["records"]
+                ],
+            }
         digest = sha256(json.dumps([profile, evidence], sort_keys=True).encode()).hexdigest()
         content = markdown(ordered_fields(target), report, target.company, profile)
         content += f"\n<!-- GTM catalog metadata {digest} -->\n"

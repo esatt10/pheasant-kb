@@ -10,8 +10,17 @@ import pytest
 
 pytest.importorskip("pheasant_gtm")
 
-from pheasant_gtm import crawl, presentation, sources, technology, worker, workflow  # noqa: E402
+from pheasant_gtm import (  # noqa: E402
+    crawl,
+    presentation,
+    regulatory,
+    sources,
+    technology,
+    worker,
+    workflow,
+)
 from pheasant_gtm.catalog import Request  # noqa: E402
+from pheasant_gtm.naics import titles  # noqa: E402
 
 SITE = "https://example-power.test/"
 CAREERS = "https://careers.example-power.test/"
@@ -29,9 +38,9 @@ def xml(*urls, index=False):
     return f'<{outer} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</{outer}>'
 
 
-def drive(run, reader=sources.fetch, renderer=None):
+def drive(run, reader=sources.fetch, renderer=None, *, env=None):
     for _ in range(400):
-        workflow.advance(run, reader=reader, renderer=renderer, env={}, now=100)
+        workflow.advance(run, reader=reader, renderer=renderer, env=env or {}, now=100)
         if run["phase"] == "complete":
             return workflow.profile(run)
         run = json.loads(json.dumps(run))
@@ -61,6 +70,88 @@ def publisher(monkeypatch):
 
 def response(body, content_type="text/html"):
     return 200, {"content-type": content_type}, body
+
+
+def test_regulatory_routes_use_valid_naics_groups():
+    assert all(code in titles() for row in regulatory.sources().values() for code in row["naics"])
+    assert {row["id"] for row in regulatory.routes("221121")} == {"us_ferc", "us_eia"}
+    assert {row["id"] for row in regulatory.routes("481111")} == {"us_bts", "us_dot_air"}
+    assert {row["id"] for row in regulatory.routes("522130")} == {"us_ncua"}
+    assert {row["id"] for row in regulatory.routes("325412")} == {"us_fda", "us_epa"}
+    assert regulatory.routes("48-49") == []
+    assert regulatory.routes("999999") == []
+
+
+@pytest.mark.parametrize("operator_code", [True, False])
+def test_naics_routes_public_records_without_promoting_their_scope(
+    monkeypatch, publisher, operator_code
+):
+    calls, pages = publisher
+    agency = "https://www.ferc.gov/"
+    eia = "https://www.eia.gov/"
+    docket = agency + "dockets/example-power"
+    redirect = agency + "not-a-docket"
+    unrelated = eia + "electricity/other-power"
+    spoof = "https://ferc.gov.example.test/dockets/example-power"
+    quote = "Example Power operates a regional electricity market under a transmission tariff."
+    pages.update(
+        {
+            SITE: response(
+                page(
+                    body="Welcome to Example Power."
+                    if operator_code
+                    else "Example Power lists NAICS code 221121."
+                )
+            ),
+            docket: response(
+                page(body=quote).replace(
+                    "<title>Example Power</title>", "<title>Example Power docket</title>"
+                )
+            ),
+            redirect: (302, {"location": spoof}, ""),
+            unrelated: response(
+                page(body="Other Power filed an unrelated transmission report.").replace(
+                    "<title>Example Power</title>", "<title>Other Power</title>"
+                )
+            ),
+        }
+    )
+    queries = []
+
+    def search(query, _key, **_kwargs):
+        queries.append(query)
+        if query.startswith("site:ferc.gov "):
+            return [spoof, docket, redirect, agency + "file.pdf"]
+        return [unrelated] if query.startswith("site:eia.gov ") else []
+
+    monkeypatch.setattr(workflow, "search", search)
+    request = Request(
+        company="Example Power",
+        website=SITE,
+        naics_code="221121" if operator_code else None,
+        job_limit=0,
+    )
+    result = drive(workflow.initialize(request), env={"search_key": "test"})
+    plan = result["regulatory"]
+    assert result["classification"]["code"] == plan["classification"]["code"] == "221121"
+    assert plan["classification"]["source"] == ("operator" if operator_code else "reported")
+    assert [row["evidence"]["quote"] for row in plan["records"]] == [quote]
+    assert plan["records"][0]["evidence"]["source"] == "regulator"
+    assert plan["records"][0]["evidence"]["url"] == docket
+    assert plan["records"][0]["evidence"]["start"] >= 0
+    assert result["coverage"]["regulatory"]["status"] == "found"
+    assert result["description"] == quote
+    assert result["description_slots"]["activity"][0]["url"] == docket
+    assert result["fields"]["legal_name"]["status"] != "observed"
+    assert sum("site:ferc.gov " in query for query in queries) == 1
+    assert not any(address == spoof or address.endswith(".pdf") for address, _ in calls)
+    assert [row["acquisition"] for row in result["source_outcomes"] if row["url"] == docket] == [
+        "regulatory"
+    ]
+
+    offline = drive(workflow.initialize(request.model_copy(update={"search": False})))
+    assert offline["regulatory"]["sources"]
+    assert offline["coverage"]["regulatory"]["status"] == "not_searched"
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from functools import cache
 from importlib.resources import files
+from os.path import commonprefix
 
 EDITION = 2022
 _RANGES = {
@@ -75,3 +76,20 @@ def shortlist(evidence: str, limit: int = 6) -> list[tuple[str, str]]:
             relevance = sum(1 / frequencies[term] for term in sorted(shared)) / len(tokens) ** 0.5
             matches.append((relevance, code))
     return [(code, titles()[code]) for _, code in sorted(matches, reverse=True)[:limit]]
+
+
+def search_scope(evidence: str) -> str | None:
+    """Use the common valid ancestor of activity matches for discovery."""
+    codes = [code for code, _ in shortlist(evidence)]
+    if not codes:
+        return None
+    if len(codes) == 1:
+        return codes[0]
+    sectors = {_RANGES.get(code[:2], code[:2]) for code in codes}
+    if len(sectors) != 1:
+        return None
+    prefix = commonprefix(codes)
+    return next(
+        (prefix[:size] for size in range(len(prefix), 2, -1) if prefix[:size] in titles()),
+        next(iter(sectors)),
+    )

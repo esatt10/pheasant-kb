@@ -24,6 +24,7 @@ from pheasant_gtm import (
     offerings,
     profiles,
     registries,
+    regulatory,
     research_inputs,
     runbook,
     sales,
@@ -56,6 +57,7 @@ from pheasant_gtm.evidence import (
 )
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import classification
+from pheasant_gtm.naics import search_scope as naics_search_scope
 from pheasant_gtm.naics import shortlist as naics_shortlist
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.render import renderer as configured_renderer
@@ -330,9 +332,27 @@ def _search(run: dict, query: dict, key: str) -> None:
         results = search(query["query"], key, freshness=freshness)
     except (FetchError, ValueError) as exc:
         query["done"] = not (getattr(exc, "retryable", False) and query["attempts"] < 2)
+        if query["kind"] == "regulatory":
+            query["outcome"] = "search unavailable"
         _error(run, "search", query["query"], str(exc), retrying=not query["done"])
         return
     query["done"] = True
+    if query["kind"] == "regulatory":
+        query["outcome"] = "searched"
+        route = next(row for row in run["regulatory"]["routes"] if row["id"] == query["route"])
+        for address in [result for result in results[:6] if regulatory.matches_url(route, result)][
+            :2
+        ]:
+            with contextlib.suppress(ValueError):
+                address = url(address)
+                if stored := run["documents"].get(address):
+                    _regulatory_record(run, route, Document(**stored))
+                    continue
+                _queue(run, address, "regulatory", 80)
+                task = next((row for row in run["tasks"] if row["url"] == address), None)
+                if task and task["role"] == "regulatory":
+                    task.setdefault("route", route["id"])
+        return
     for result in results[:6]:
         if query["kind"] == "identity":
             with contextlib.suppress(ValueError):
@@ -751,13 +771,15 @@ def _page(
         )
         if posting and target == directemployers_job_data(posting):
             allowed_site = target
+        if role == "regulatory":
+            allowed_site = target
         target, content_type, content = _read(
             reader,
             scoped_reader,
             target,
             run["robots"],
             allowed_site=allowed_site,
-            optional=bool(posting),
+            optional=bool(posting) or role == "regulatory",
         )
         if allowed_site and not same_site(target, allowed_site):
             raise FetchError("redirect left the verified company site")
@@ -804,6 +826,14 @@ def _page(
             ),
             target=target,
         )
+        if role == "regulatory":
+            route = next(row for row in run["regulatory"]["routes"] if row["id"] == task["route"])
+            task["outcome"] = (
+                "matched regulatory record"
+                if _regulatory_record(run, route, doc)
+                else "no attributable regulatory record"
+            )
+            return
         if role == "linked_data":
             doc.acquisition = "linked_data"
         if doc.quarantined:
@@ -1162,7 +1192,7 @@ def _pending_pages(run: dict, request: Request) -> list[dict]:
         task
         for task in run["tasks"]
         if not task.get("done")
-        and task["role"] not in IDENTITY_ROLES | {"offering", "sitemap"}
+        and task["role"] not in IDENTITY_ROLES | {"offering", "sitemap", "regulatory"}
         and (not task.get("operator_board") or task["operator_board"] in configured_boards)
     ]
     if not request.acquisition.site_adapters:
@@ -1197,7 +1227,7 @@ def _pending_pages(run: dict, request: Request) -> list[dict]:
 
 
 def _field_matches(spec, doc: Document, as_of: str) -> bool:
-    if not doc.attributed or doc.kind not in spec.sources:
+    if not doc.attributed or doc.kind not in spec.sources or doc.acquisition == "regulatory":
         return False
     if doc.expires and doc.expires < as_of:
         return False
@@ -1476,7 +1506,7 @@ def collection_attempts(run: dict) -> int:
 
 
 def _deep_research(run: dict, request: Request, fields: list[FieldSpec], search_key: str) -> bool:
-    index = runbook.PassageIndex(docs(run))
+    index = runbook.PassageIndex([doc for doc in docs(run) if doc.acquisition != "regulatory"])
     run["candidates"].extend(runbook.company_statements(index, run["company"], run["website"]))
     resolved = resolve(fields, run["candidates"], run["as_of"])
     matches = retrieve_field_passages(
@@ -1677,7 +1707,7 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
     )
 
     def observations(doc: Document) -> list[dict]:
-        if doc.acquisition in {"registry", "dns"}:
+        if doc.acquisition in {"registry", "dns", "regulatory"}:
             return []
         values = extract(
             doc, run["website"], run["company"], run["as_of"], watch=watch
@@ -1690,7 +1720,11 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
     ambiguous = {}
     if watch:
         for doc in documents:
-            if not doc.attributed or doc.quarantined or doc.acquisition in {"registry", "dns"}:
+            if (
+                not doc.attributed
+                or doc.quarantined
+                or doc.acquisition in {"registry", "dns", "regulatory"}
+            ):
                 continue
             for quote in passages(doc):
                 if len(ambiguous) >= 16:
@@ -1912,6 +1946,118 @@ def _review_technology(run: dict, decider: Decider | None) -> None:
             report["abstained"] -= 1
 
 
+def _plan_regulatory(
+    run: dict,
+    request: Request,
+    fields: list[FieldSpec],
+    candidates: list[dict],
+    *,
+    infer: bool = True,
+) -> None:
+    results = resolve(fields, candidates, run["as_of"])
+    names = [run["company"]] if run["company"] else []
+    legal = results.get("legal_name", {})
+    if legal.get("status") == "observed" and isinstance(legal["value"], str):
+        names.append(legal["value"])
+    names = [name for name in names if words(name) and not suspicious(name)]
+    if not names:
+        return
+    reported = results.get("naics_code", {})
+    review = run.get("naics_review", {})
+    if request.naics_code:
+        code, basis = request.naics_code, "operator"
+    elif reported.get("status") == "observed":
+        code, basis = reported["value"], "reported"
+    elif review.get("status") == "proposed":
+        code, basis = review["code"], "proposed"
+    elif infer:
+        activity = profiles.descriptions(docs(run), run["website"], run["company"], None)
+        code = naics_search_scope(" ".join(row["quote"] for row in activity.get("activity", [])))
+        basis = "activity_shortlist"
+    else:
+        return
+    if not isinstance(code, str) or code not in naics_titles():
+        return
+    routes = regulatory.routes(code)
+    run["regulatory"] = {
+        "classification": classification(code, basis),
+        "routes": routes,
+        "target_names": names,
+        "records": {},
+    }
+    if request.search:
+        for route in routes:
+            agency = route["hosts"][0]
+            terms = " OR ".join(f'"{term}"' for term in route["terms"])
+            run["queries"].append(
+                {
+                    "kind": "regulatory",
+                    "route": route["id"],
+                    "query": f'site:{agency} "{words(names[-1])}" ({terms})',
+                    "attempts": 0,
+                }
+            )
+
+
+def _regulatory_record(run: dict, route: dict, doc: Document) -> bool:
+    record = regulatory.evidence(
+        route, doc, run["regulatory"]["target_names"], run["website"], run["as_of"]
+    )
+    if not record:
+        return False
+    run["regulatory"]["records"].setdefault(doc.url, record)
+    doc.attributed, doc.origin, doc.acquisition = True, host(doc.url), "regulatory"
+    _put(run, doc)
+    return True
+
+
+def _regulatory_step(
+    run: dict,
+    request: Request,
+    search_key: str,
+    reader: Callable,
+    scoped_reader: Callable | None,
+    now: float,
+) -> bool:
+    if not search_key or collection_attempts(run) >= request.page_limit:
+        return False
+    pending = [t for t in run["tasks"] if t["role"] == "regulatory" and not t.get("done")]
+    tasks = _available(run, pending, now)
+    if tasks:
+        _page(run, tasks[0], request, reader, now, None, scoped_reader)
+        return True
+    for query in run["queries"]:
+        if query["kind"] == "regulatory" and not query.get("done"):
+            _search(run, query, search_key)
+            return True
+    return any(not task.get("done") for task in pending)
+
+
+def _regulatory_report(run: dict) -> dict:
+    plan = run["regulatory"]
+    rows = []
+    for route in plan["routes"]:
+        query = next((q for q in run["queries"] if q.get("route") == route["id"]), {})
+        rows.append(
+            {key: route[key] for key in ("id", "publisher", "naics", "guide", "scope")}
+            | {
+                "search_attempts": query.get("attempts", 0),
+                "search_outcome": query.get("outcome", "not_searched"),
+                "pages": [
+                    {"url": task["url"], "outcome": task.get("outcome", "not_read")}
+                    for task in run["tasks"]
+                    if task.get("route") == route["id"]
+                ],
+            }
+        )
+    return {
+        "classification": plan["classification"],
+        "jurisdiction": "US",
+        "sources": rows,
+        "records": list(plan["records"].values()),
+    }
+
+
 def _available(run: dict, tasks: list[dict], now: float) -> list[dict]:
     ready = []
     delayed = []
@@ -2009,8 +2155,23 @@ def advance(
                 return run
         if request.dns_signals and dns_evidence.step(run):
             return run
+        if not run.get("regulatory_checked_initial"):
+            run["regulatory_checked_initial"] = True
+            anchor = Document(**run["documents"][run["website"]])
+            _plan_regulatory(
+                run,
+                request,
+                fields,
+                registries.candidates(run)
+                + extract(anchor, run["website"], run["company"], run["as_of"]),
+                infer=False,
+            )
         planned = _pending_pages(run, request)
-        queries = [q for q in run["queries"] if q["kind"] != "identity" and not q.get("done")]
+        queries = [
+            q
+            for q in run["queries"]
+            if q["kind"] not in {"identity", "regulatory"} and not q.get("done")
+        ]
         fetched = collection_attempts(run)
         limit = request.page_limit
         if request.depth == "deep" and not run.get("supplement_started"):
@@ -2035,6 +2196,10 @@ def advance(
             _inventory(
                 run, max(inventory, key=lambda task: task["priority"]), reader, scoped_reader
             )
+        elif "regulatory" in run and _regulatory_step(
+            run, request, search_key, reader, scoped_reader, now
+        ):
+            return run
         elif pages and fetched < limit:
             _page(run, pages[0], request, reader, now, renderer, scoped_reader)
         elif run.get("next_step_at"):
@@ -2054,10 +2219,20 @@ def advance(
                 )
             run["phase"] = "extract"
     elif phase == "extract":
+        if "regulatory" in run and _regulatory_step(
+            run, request, search_key, reader, scoped_reader, now
+        ):
+            return run
         run["candidates"] = _extract_fields(run, fields, deep=request.depth == "deep")
         _review_technology(run, decider)
         if request.acquisition.registries:
             _review_naics(run, fields, decider)
+        if "regulatory" not in run:
+            _plan_regulatory(run, request, fields, run["candidates"])
+            if "regulatory" in run and _regulatory_step(
+                run, request, search_key, reader, scoped_reader, now
+            ):
+                return run
         if request.depth == "deep":
             run["phase"] = "research"
         else:
@@ -2160,6 +2335,12 @@ def profile(run: dict) -> dict:
         if run["website"]
         else {}
     )
+    if "activity" not in description_slots and (plan := run.get("regulatory")):
+        activity = profiles.regulatory_activity(
+            list(plan["records"].values()), plan["target_names"]
+        )
+        if activity:
+            description_slots["activity"] = activity
     packet = {
         "company": run["company"],
         "website": run["website"],
@@ -2262,6 +2443,7 @@ def profile(run: dict) -> dict:
         },
         "exceptions": run["errors"],
         **({"registry": registries.report(run)} if "registry" in run else {}),
+        **({"regulatory": _regulatory_report(run)} if "regulatory" in run else {}),
         **({"naics_review": run["naics_review"]} if "naics_review" in run else {}),
         **({"offering_research": run["offering_research"]} if "offering_research" in run else {}),
         **(
@@ -2275,7 +2457,9 @@ def profile(run: dict) -> dict:
         pages = {
             doc.url: {"url": doc.url, "text": f"{doc.title}\n{doc.text}"}
             for doc in docs(run)
-            if doc.attributed and doc.kind in {"official", "filing", "news", "external"}
+            if doc.attributed
+            and doc.kind in {"official", "filing", "news", "external"}
+            and doc.acquisition != "regulatory"
         }
         _, _, events = sales.archived(packet, pages, recover_offers=False)
         packet["trigger_events"] = [
