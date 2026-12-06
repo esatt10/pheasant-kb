@@ -78,6 +78,29 @@ def test_regulatory_routes_use_valid_naics_groups():
     assert {row["id"] for row in regulatory.routes("481111")} == {"us_bts", "us_dot_air"}
     assert {row["id"] for row in regulatory.routes("522130")} == {"us_ncua"}
     assert {row["id"] for row in regulatory.routes("325412")} == {"us_fda", "us_epa"}
+    computer_manufacturing = {row["id"]: row for row in regulatory.routes("334111")}
+    assert list(computer_manufacturing) == ["us_epa_electronics", "us_epa"]
+    announcement = "https://www.epa.gov/newsreleases/electronics-recycling-award"
+    facility = "https://echo.epa.gov/detailed-facility-report?fid=110012345678"
+    assert regulatory.matches_url(computer_manufacturing["us_epa"], facility)
+    assert not regulatory.matches_url(computer_manufacturing["us_epa"], announcement)
+    assert not regulatory.matches_url(
+        computer_manufacturing["us_epa"], "https://echo.epa.gov/help/facility-search"
+    )
+    assert regulatory.matches_url(computer_manufacturing["us_epa_electronics"], announcement)
+    headline = "EPA recognizes Example Power for recycling electronics"
+    statement = "Example Power received an electronics collection award in 2021."
+    record = sources.parse(
+        announcement,
+        "text/html",
+        f"<html><title>{headline} | US EPA</title><h1>{headline}</h1><p>{statement}</p></html>",
+        "external",
+    )
+    proof = regulatory.evidence(
+        computer_manufacturing["us_epa_electronics"], record, ["Example Power"], SITE, "2026-12-06"
+    )
+    assert proof["evidence"]["quote"] == statement
+    assert proof["publisher"] == "U.S. Environmental Protection Agency"
     assert regulatory.routes("48-49") == []
     assert regulatory.routes("999999") == []
 

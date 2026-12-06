@@ -83,9 +83,24 @@
     "publisher": "U.S. Environmental Protection Agency ECHO and Facility Registry Service",
     "naics": ["31-33", "2213", "562"],
     "guide": "https://echo.epa.gov/tools/data-downloads",
-    "hosts": ["echo.epa.gov", "epa.gov"],
+    "hosts": ["echo.epa.gov", "frs-public.epa.gov"],
+    "paths": {
+      "echo.epa.gov": ["/detailed-facility-report", "/facility-documents", "/enforcement-case-report"],
+      "frs-public.epa.gov": ["/ords/frs_public2/fii_query_dtl.disp_program_facility"]
+    },
     "terms": ["facility", "permit", "enforcement"],
     "scope": "Named facility and permit or registry record"
+  },
+  "us_epa_electronics": {
+    "publisher": "U.S. Environmental Protection Agency",
+    "naics": ["334"],
+    "guide": "https://www.epa.gov/electronics-batteries-management/sustainable-materials-management-smm-electronics-challenge-2",
+    "hosts": ["epa.gov"],
+    "paths": {
+      "epa.gov": ["/newsreleases", "/electronics-batteries-management"]
+    },
+    "terms": ["electronics recycling", "electronics challenge", "materials management"],
+    "scope": "Named organization in an EPA public announcement or electronics program"
   },
   "us_msha": {
     "publisher": "Mine Safety and Health Administration",

@@ -6,7 +6,7 @@ from importlib.resources import files
 from urllib.parse import urlsplit
 
 from pheasant_gtm.catalog import words
-from pheasant_gtm.evidence import candidate, name_key, passages
+from pheasant_gtm.evidence import candidate, name_key, passages, title_segments
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import classification, titles
 from pheasant_gtm.sources import Document, host, same_site
@@ -30,7 +30,8 @@ def routes(code: str) -> list[dict]:
             if prefix == sector or ("-" not in code and code.startswith(prefix))
         ]
         if matches:
-            matched.append((max(map(len, matches)), key, record))
+            specificity = max(2 if "-" in prefix else len(prefix) for prefix in matches)
+            matched.append((specificity, key, record))
     return [
         {"id": key, **record}
         for _, key, record in sorted(matched, key=lambda row: (-row[0], row[1]))
@@ -39,11 +40,18 @@ def routes(code: str) -> list[dict]:
 
 def matches_url(route: dict, address: str) -> bool:
     parts = urlsplit(address)
+    authority = host(address)
+    path = parts.path.casefold().rstrip("/")
+    prefixes = route.get("paths", {}).get(authority)
     return (
         parts.scheme == "https"
-        and host(address) in route["hosts"]
-        and parts.path.strip("/") != ""
-        and not parts.path.casefold().endswith((".pdf", ".zip", ".xls", ".xlsx", ".csv"))
+        and authority in route["hosts"]
+        and bool(path)
+        and not path.endswith((".pdf", ".zip", ".xls", ".xlsx", ".csv"))
+        and (
+            prefixes is None
+            or any(path == prefix or path.startswith(prefix + "/") for prefix in prefixes)
+        )
     )
 
 
@@ -54,6 +62,7 @@ def evidence(route: dict, doc: Document, names: list[str], website: str, as_of: 
         return None
     labels = {name_key(name) for name in names if not suspicious(name)} - {""}
     title = f" {words(doc.title)} "
+    headings = {words(part) for part in title_segments(doc.title)} | {words(doc.title)}
     linked = any(same_site(link, website) for link, _ in doc.links)
     # The agency's title can identify a multi-word organization. Short names
     # and references buried in a record need a link to the verified website.
@@ -63,7 +72,9 @@ def evidence(route: dict, doc: Document, names: list[str], website: str, as_of: 
         if not 24 <= len(quote) <= 380 or suspicious(quote):
             continue
         normalized = f" {words(quote)} "
-        if normalized == title or not any(f" {name} " in normalized for name in candidates):
+        if normalized.strip() in headings or not any(
+            f" {name} " in normalized for name in candidates
+        ):
             continue
         proof = candidate("regulatory_record", doc.title, doc, quote, "pattern")["evidence"]
         if "start" in proof:
