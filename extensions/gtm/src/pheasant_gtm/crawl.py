@@ -190,6 +190,7 @@ def rank(
 ) -> list[dict]:
     hosts: Counter[str] = Counter()
     types: Counter[str] = Counter()
+    templates: Counter[str] = Counter()
     empty_types: Counter[str] = Counter()
     empty_templates: Counter[str] = Counter()
     for task in tasks:
@@ -201,6 +202,7 @@ def rank(
             hosts[authority] += attempts
         if organic(task):
             types[kind] += attempts
+            templates[group] += attempts
             empty = attempts - int(bool(task.get("novel_evidence")))
             empty_types[kind] += empty
             empty_templates[group] += empty
@@ -219,10 +221,12 @@ def rank(
         if types[kind] < TARGETS.get(kind, 0):
             priority += 12
         else:
-            priority -= min(empty_types[kind] * 3, 24)
+            failures = empty_types[kind]
+            priority -= min(failures * 3, 24) * failures // max(1, types[kind])
         if kind == "posting" and authority in confirmed_job_hosts:
             priority += 8
-        priority += host_bonus - min(empty_templates[group] * 4, 24)
+        failures = empty_templates[group]
+        priority += host_bonus - min(failures * 4, 24) * failures // max(1, templates[group])
         eligible.append((-priority, task["url"], task))
     return [
         item[2]

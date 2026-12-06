@@ -357,6 +357,17 @@ def test_planner_prefers_unfilled_types_and_caps_url_templates():
     assert crawl.rank(productive, [next_product], 80) == [next_product]
     assert crawl.rank([*productive, *archive_crawl], [next_archive], 80) == []
 
+    postings = [task(f"jobs/{i}", "posting", 1, novel=int(i < 50)) for i in range(52)]
+    next_posting = task("jobs/52", "posting")
+    next_leader = task("leadership/director", "leadership")
+    completed = [*postings, task("leadership", "leadership", 1, novel=1)]
+    assert crawl.rank(
+        completed,
+        [next_leader, next_posting],
+        100,
+        confirmed_job_hosts=frozenset({"example-power.test"}),
+    ) == [next_posting, next_leader]
+
 
 def test_technology_mcp_abstains_on_market_and_unqualified_acronyms():
     settings = {"kind": "official", "path": "/technology", "first_party": True}
