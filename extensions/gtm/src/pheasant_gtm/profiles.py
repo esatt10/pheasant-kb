@@ -86,7 +86,10 @@ _FIRST_PERSON = {
     "maintain": "maintains",
 }
 _ACTIVITY = re.compile(
-    rf"^(?:we|[\w .,&'’()\-]{{1,100}}?)\s+(?:{'|'.join(_DEFAULT_TERMS['activity'])})\b", re.I
+    rf"^(?P<actor>we|[\w .,&'’()\-]{{1,100}}?)\s+"
+    rf"(?:(?:is|are) (?:an?|the) [\w .,&'’()\-]{{1,90}}? that )?"
+    rf"(?:{'|'.join(_DEFAULT_TERMS['activity'])})\b",
+    re.I,
 )
 
 
@@ -135,7 +138,8 @@ def descriptions(
                     if name == "activity" and (
                         page_type not in {"home", "about", "investors"}
                         and doc.kind != "filing"
-                        or not _ACTIVITY.match(quote)
+                        or not (activity := _ACTIVITY.match(quote))
+                        or not subject(activity["actor"], company)
                     ):
                         continue
                     matches = _hits(normalized, rule.terms)

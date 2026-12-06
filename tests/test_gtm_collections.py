@@ -530,7 +530,29 @@ def test_mcp_registers_the_same_source(loaded_config):
                         "knowledge_base": kb,
                         "request": {
                             "name": SOURCE,
-                            "target": {"website": SITE, "search": False},
+                            "target": {
+                                "website": SITE,
+                                "search": False,
+                                "fields": [
+                                    {"key": "fleet", "definition": "Disclosed operating fleet."}
+                                ],
+                                "playbook": {
+                                    "name": "Transport research",
+                                    "slots": [{"slot": "scale", "terms": ["fleet", "aircraft"]}],
+                                },
+                                "seller_profile": {
+                                    "name": "Transport seller",
+                                    "offering": "Fleet scheduling",
+                                    "criteria": [
+                                        {
+                                            "name": "Scheduling need",
+                                            "terms": ["scheduling"],
+                                            "question": "How is the fleet scheduled?",
+                                        }
+                                    ],
+                                },
+                                "watch_list": [{"name": "Operations Workbench"}],
+                            },
                             "sync_now": False,
                         },
                     },

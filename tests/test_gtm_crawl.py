@@ -107,11 +107,14 @@ def test_coverage_caps_archive_and_reads_nested_jobs_inventory(publisher, page_l
     listing = CAREERS + "careers/"
     sitemap_index = CAREERS + "indices/parent.xml"
     job_map = CAREERS + "indices/sitemap-jobs.xml"
+    repeated = [SITE + f"leadership/bio-{i}/" for i in range(36)] + [
+        CAREERS + f"job-family/department-{i}/jobs/" for i in range(36)
+    ]
     pages.update(
         {
             SITE: response(page(f'<footer><a href="{listing}">Careers</a></footer>')),
             SITE + "sitemap.xml": response(
-                xml(*meetings, SITE + "about", SITE + "pricing"), "text/xml"
+                xml(*meetings, *repeated, SITE + "about", SITE + "pricing"), "text/xml"
             ),
             SITE + "about": response(
                 page(body="Example Power coordinates electric grid operations.")
@@ -126,6 +129,7 @@ def test_coverage_caps_archive_and_reads_nested_jobs_inventory(publisher, page_l
             sitemap_index: response(xml(job_map, sitemap_index, index=True), "text/xml"),
             job_map: response(xml(*jobs), "text/xml"),
             **{address: response(page()) for address in meetings},
+            **{address: response(page(body="Explore this section.")) for address in repeated},
             **{
                 address: response(
                     page(

@@ -13,6 +13,7 @@ pytest.importorskip("pheasant_gtm")
 from pheasant_gtm import (  # noqa: E402
     dns_evidence,
     evaluation,
+    profiles,
     sources,
     technology_sources,
     worker,
@@ -44,6 +45,20 @@ POSTING = (
 def _html(title, body, record=None):
     data = f'<script type="application/ld+json">{json.dumps(record)}</script>' if record else ""
     return f"<html><head><title>{title}</title>{data}</head><main>{body}</main></html>"
+
+
+def test_activity_slot_cites_relative_clause_on_a_named_about_page():
+    about = ROOT + "meet-the-company/about-grid-exchange/"
+    lead = (
+        f"The {NAME} is a regional system operator (RTO) that coordinates grid operations, "
+        "operates wholesale electricity markets, and plans transmission infrastructure."
+    )
+    other = f"Grid Advisors provides recruitment services to the {NAME}."
+    text = "\n".join([GOVERNANCE, other, lead])
+    doc = sources.Document(about, "About the operator", "official", text, attributed=True)
+    activity = profiles.descriptions([doc], ROOT, NAME, playbook=None)["activity"]
+    assert [row["quote"] for row in activity] == [lead]
+    assert text[activity[0]["start"] : activity[0]["end"]] == lead
 
 
 def test_utility_replay_slots_seller_evidence_and_open_catalog(monkeypatch, tmp_path):

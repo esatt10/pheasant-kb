@@ -1177,7 +1177,14 @@ def _pending_pages(run: dict, request: Request) -> list[dict]:
         if task["role"] not in {"jobs", "verified_board", "board_summary", "verified_job"}
         or jobs < request.job_limit
     ]
-    return crawl.rank(run["tasks"], remaining, request.page_limit)
+    return crawl.rank(
+        run["tasks"],
+        remaining,
+        request.page_limit,
+        confirmed_job_hosts=frozenset(
+            urlsplit(origin).netloc for origin in run.get("confirmed_posting_data_origins", {})
+        ),
+    )
 
 
 def _field_matches(spec, doc: Document, as_of: str) -> bool:

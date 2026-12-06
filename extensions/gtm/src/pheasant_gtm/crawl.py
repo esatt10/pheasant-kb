@@ -125,6 +125,8 @@ def page_type(address: str, label: str = "", *, job_sitemap: bool = False) -> st
     for kind, aliases in _SECTIONS.items():
         if aliases.intersection(parts):
             return kind
+    if parts[-1].startswith("about-"):
+        return "about"
     if host_role in {"careers", "jobs"} or anchor in _JOBS:
         return "careers"
     if anchor in _NEWS:
@@ -179,7 +181,13 @@ def organic(task: dict) -> bool:
     }
 
 
-def rank(tasks: list[dict], pending: list[dict], budget: int) -> list[dict]:
+def rank(
+    tasks: list[dict],
+    pending: list[dict],
+    budget: int,
+    *,
+    confirmed_job_hosts: frozenset[str] = frozenset(),
+) -> list[dict]:
     hosts: Counter[str] = Counter()
     types: Counter[str] = Counter()
     empty_types: Counter[str] = Counter()
@@ -208,8 +216,13 @@ def rank(tasks: list[dict], pending: list[dict], budget: int) -> list[dict]:
         if empty_types[kind] >= cap or empty_templates[group] >= cap:
             continue
         host_bonus = 14 if hosts[authority] < 2 and kind != "archive" else 0
-        coverage_bonus = 12 if types[kind] < TARGETS.get(kind, 0) else 0
-        priority += host_bonus + coverage_bonus - min(empty_templates[group] * 4, 24)
+        if types[kind] < TARGETS.get(kind, 0):
+            priority += 12
+        else:
+            priority -= min(empty_types[kind] * 3, 24)
+        if kind == "posting" and authority in confirmed_job_hosts:
+            priority += 8
+        priority += host_bonus - min(empty_templates[group] * 4, 24)
         eligible.append((-priority, task["url"], task))
     return [
         item[2]
