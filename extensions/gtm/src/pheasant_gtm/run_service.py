@@ -209,7 +209,9 @@ def _advance(store: RunStore, run: dict, config: Any) -> None:
     llm = resolve_llm(chosen, env=env)
     decider = (
         resolve_decider(chosen.assistant, llm, env)
-        if llm is not None and request.decisions and run["phase"] == "review"
+        if llm is not None
+        and request.decisions
+        and (run["phase"] == "review" or run["phase"] == "extract")
         else None
     )
     deadline = time.monotonic() + 60.0

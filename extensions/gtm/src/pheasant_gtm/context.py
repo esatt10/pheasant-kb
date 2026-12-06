@@ -6,18 +6,17 @@ from typing import Any
 
 from pheasant_gtm import field_report, sales
 from pheasant_gtm.catalog import DEFAULT_FIELDS, FieldSpec, Scalar, words
-from pheasant_gtm.evidence import _ACTIVITIES, _SERVICE, _THEMES, business_activity_statement
+from pheasant_gtm.evidence import _ACTIVITIES, _THEMES, business_activity_statement
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.sources import date_value, host, root
-from pheasant_gtm.tech_taxonomy import concept_id, technology_labels
-from pheasant_gtm.technology import RELATIONS, TECHNOLOGY_CATEGORY, WEB_TECHNOLOGY
+from pheasant_gtm.tech_taxonomy import canonical_category, technology_labels
+from pheasant_gtm.technology import TECHNOLOGY_CATEGORY, WEB_TECHNOLOGY
 
 _VOCABULARIES = {
     "technology_stack": TECHNOLOGY_CATEGORY,
     "web_technologies": WEB_TECHNOLOGY,
     "business_activities": _ACTIVITIES,
     "capabilities_in_development": frozenset(_THEMES),
-    "service_need_hypotheses": frozenset(_SERVICE.values()),
 }
 _FIRMOGRAPHICS = {"employees", "founded_year", "is_public", "annual_revenue", "revenue_fiscal_year"}
 _HUBSPOT = {
@@ -38,17 +37,12 @@ _MAPPED = {"industry", "industry_group", "employee_range", "annual_revenue", "we
 _DEFAULT_BY_KEY = {spec.key: spec for spec in DEFAULT_FIELDS}
 
 
-def _fact_values(spec: FieldSpec, entry: dict) -> list[Scalar]:
+def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> list[Scalar]:
     raw = entry["value"]
     values = raw if isinstance(raw, list) else [raw]
-    if spec.key in _VOCABULARIES:
-        return sorted(
-            {
-                value
-                for value in values
-                if isinstance(value, str) and value in _VOCABULARIES[spec.key]
-            }
-        )
+    if spec.key in _VOCABULARIES or extras is not None:
+        allowed = set(_VOCABULARIES.get(spec.key, ())) | (extras or set())
+        return sorted({value for value in values if isinstance(value, str) and value in allowed})
     if spec.key == "naics_code":
         return [value for value in values if isinstance(value, str) and value in naics_titles()]
     if spec.key == "country_code":
@@ -94,8 +88,26 @@ def field_results(fields: dict, related: dict | None = None) -> dict:
             },
             "evidence": [
                 {
-                    key: cite.get(key)
-                    for key in ("url", "title", "source", "published", "quote", "context")
+                    **{
+                        key: cite.get(key)
+                        for key in ("url", "title", "source", "published", "quote", "context")
+                    },
+                    **{
+                        key: cite[key]
+                        for key in (
+                            "registry",
+                            "basis",
+                            "path",
+                            "period_end",
+                            "currency",
+                            "relation",
+                            "category",
+                            "catalog_id",
+                            "start",
+                            "end",
+                        )
+                        if cite.get(key) is not None
+                    },
                 }
                 for cite in entry.get("evidence", [])
             ],
@@ -147,10 +159,16 @@ def curated(
     }
     overview = field_report.company_overview(profile, pages or {}, company)
     buyers, recovered, sales_signals = sales.archived(profile, pages or {})
-    offers_by_id = {item["id"]: item for item in inventory or ()}
+    linked = {
+        row["name"]: row
+        for row in profile.get("technology_edges", [])
+        if row["relation"] != "public_website"
+    }
+    seller = profile.get("seller_profile")
+    offers_by_id = {item["id"]: dict(item) for item in inventory or ()}
     for item in recovered:
-        existing = offers_by_id.setdefault(item["id"], item)
-        existing["sources"] = sorted(set(existing["sources"]) | item["sources"])
+        existing = offers_by_id.setdefault(item["id"], dict(item))
+        existing["sources"] = sorted(set(existing["sources"]).union(item["sources"]))
     inventory = list(offers_by_id.values())
     if not overview and recovered:
         overview = field_report.offering_overview(company or profile.get("company"), recovered)
@@ -186,6 +204,8 @@ def curated(
     for signal in sales_signals:
         for address in signal["sources"]:
             reference(address)
+    for match in (seller or {}).get("matches", []):
+        reference(match["evidence"]["url"])
     offer_rows = []
     for item in inventory or ():
         if not (urls := set(item["sources"]) & sources.keys()):
@@ -216,7 +236,14 @@ def curated(
     for spec in specs:
         entry = profile["fields"][spec.key]
         ready = entry["status"] in {"observed", "derived", "inferred"}
-        values = _fact_values(spec, entry) if ready else []
+        extras = (
+            set(linked)
+            if spec.key == "technology_stack"
+            else {match["criterion"] for match in (seller or {}).get("matches", [])}
+            if spec.key == "service_need_hypotheses"
+            else None
+        )
+        values = _fact_values(spec, entry, extras) if ready else []
         status = entry["status"]
         if spec.key == "business_activities" and values:
             supported = {
@@ -345,25 +372,41 @@ def curated(
     for key in ("technology_stack", "web_technologies"):
         for item in profile["fields"].get(key, {}).get("items", []):
             name = item["value"]
-            if name not in _VOCABULARIES[key] or name not in (fields[key]["value"] or []):
+            if name not in (fields[key]["value"] or []):
                 continue
-            relations: dict[str, set[str]] = {}
+            relations: dict[tuple[str, str], set[str]] = {}
             for cite in item["evidence"]:
-                relation = cite.get("context")
-                if relation in RELATIONS and cite["url"] in sources:
-                    relations.setdefault(relation, set()).add(_reference(cite["url"]))
+                relation = cite.get("relation") or cite.get("context")
+                if relation and cite["url"] in sources:
+                    relationship = cite.get("context") or relation
+                    relations.setdefault((relationship, relation), set()).add(
+                        _reference(cite["url"])
+                    )
             if relations:
                 category = (
-                    TECHNOLOGY_CATEGORY[name] if key == "technology_stack" else "Public website"
+                    (
+                        linked.get(name, {}).get("category")
+                        or TECHNOLOGY_CATEGORY.get(name, "Technology")
+                    )
+                    if key == "technology_stack"
+                    else "Public website"
                 )
                 technology.append(
                     {
                         "name": name,
                         "category": category,
-                        "category_id": concept_id(category),
+                        **(
+                            {"category_id": category_id}
+                            if (category_id := canonical_category(category))
+                            else {}
+                        ),
                         "signals": [
-                            {"relationship": relation, "evidence_ids": sorted(ids)}
-                            for relation, ids in sorted(relations.items())
+                            {
+                                "relationship": relationship,
+                                "relation": relation,
+                                "evidence_ids": sorted(ids),
+                            }
+                            for (relationship, relation), ids in sorted(relations.items())
                         ],
                     }
                 )
@@ -398,7 +441,8 @@ def curated(
         ),
         "hubspot": hubspot,
         "signal_coverage": {kind: len(items) for kind, items in profile["signals"].items()},
-        "sales_brief": sales.briefing(fields, offer_rows, sales_signals),
+        "sales_brief": sales.briefing(fields, offer_rows, sales_signals, seller),
+        **({"coverage": profile["coverage"]} if "coverage" in profile else {}),
         **({"research": profile["research"]} if "research" in profile else {}),
         "fields": fields,
         "evidence": [evidence[key] for key in sorted(evidence)],

@@ -1,0 +1,375 @@
+"""Offline lifecycle and acquisition regressions for the GTM planner."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("pheasant_gtm")
+
+from pheasant_gtm import crawl, presentation, sources, technology, worker, workflow  # noqa: E402
+from pheasant_gtm.catalog import Request  # noqa: E402
+
+SITE = "https://example-power.test/"
+CAREERS = "https://careers.example-power.test/"
+SNAPSHOTS = Path(__file__).parent / "fixtures" / "gtm" / "careers"
+
+
+def page(links="", *, record=None, body="Example Power operates an electricity market."):
+    markup = f'<script type="application/ld+json">{json.dumps(record)}</script>' if record else ""
+    return f"<html><title>Example Power</title>{markup}<main><p>{body}</p>{links}</main></html>"
+
+
+def xml(*urls, index=False):
+    outer, inner = ("sitemapindex", "sitemap") if index else ("urlset", "url")
+    items = "".join(f"<{inner}><loc>{address}</loc></{inner}>" for address in urls)
+    return f'<{outer} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</{outer}>'
+
+
+def drive(run, reader=sources.fetch, renderer=None):
+    for _ in range(400):
+        workflow.advance(run, reader=reader, renderer=renderer, env={}, now=100)
+        if run["phase"] == "complete":
+            return workflow.profile(run)
+        run = json.loads(json.dumps(run))
+    pytest.fail("offline crawl did not finish")
+
+
+@pytest.fixture
+def publisher(monkeypatch):
+    """Replay the bounded HTTP and parser interfaces without external services."""
+    calls = []
+    pages = {}
+
+    def request(address, _deadline, headers=None):
+        calls.append((address, headers))
+        response = pages.get(address, (404, {}, ""))
+        if callable(response):
+            response = response(headers)
+        status, metadata, body = response
+        return status, metadata, body.encode()
+
+    monkeypatch.setattr(sources, "_request", request)
+    monkeypatch.setattr(
+        workflow, "parse_in_sandbox", lambda op, **data: worker._dispatch({"operation": op, **data})
+    )
+    return calls, pages
+
+
+def response(body, content_type="text/html"):
+    return 200, {"content-type": content_type}, body
+
+
+@pytest.mark.parametrize(
+    ("company", "origin", "index", "jobs", "count"),
+    [
+        (
+            "miso",
+            "https://careers.misoenergy.org/",
+            "sitemaps/index.xml",
+            "sitemaps/jobs_1.xml",
+            96,
+        ),
+        ("republic", "https://careers.rjet.com/", "sitemap.xml", "jobs/sitemap.xml", 48),
+    ],
+)
+def test_recorded_job_inventory(company, origin, index, jobs, count):
+    robots = (SNAPSHOTS / f"{company}-robots.txt").read_text(encoding="utf-8")
+    assert origin + index in sources.sitemap_directives(robots, origin)
+    children = sources.sitemap(
+        origin + index, (SNAPSHOTS / f"{company}-index.xml").read_text(encoding="utf-8")
+    )
+    assert children["kind"] == "sitemapindex" and origin + jobs in children["urls"]
+    postings = sources.sitemap(
+        origin + jobs, (SNAPSHOTS / f"{company}-jobs.xml").read_text(encoding="utf-8")
+    )
+    assert postings["kind"] == "urlset" and not postings["truncated"]
+    assert len(postings["urls"]) == count
+    assert all(crawl.page_type(address) == "posting" for address in postings["urls"])
+
+
+def test_recorded_microsoft_robots_allows_careers_without_a_sitemap():
+    origin = "https://apply.careers.microsoft.com/"
+    robots = (SNAPSHOTS / "microsoft-robots.txt").read_text(encoding="utf-8")
+    assert not sources.sitemap_directives(robots, origin)
+    assert sources._allowed(robots, origin + "careers")
+    assert not sources._allowed(robots, origin + "private")
+
+
+@pytest.mark.parametrize(("page_limit", "minimum_jobs"), [(80, 61), (100, 80)])
+def test_coverage_caps_archive_and_reads_nested_jobs_inventory(publisher, page_limit, minimum_jobs):
+    calls, pages = publisher
+    meetings = [SITE + f"news/2023/technical-study-task-force/topic-{i}/" for i in range(85)]
+    jobs = [CAREERS + f"opaque-posting-{i}/" for i in range(96)]
+    listing = CAREERS + "careers/"
+    sitemap_index = CAREERS + "indices/parent.xml"
+    job_map = CAREERS + "indices/sitemap-jobs.xml"
+    pages.update(
+        {
+            SITE: response(page(f'<footer><a href="{listing}">Careers</a></footer>')),
+            SITE + "sitemap.xml": response(
+                xml(*meetings, SITE + "about", SITE + "pricing"), "text/xml"
+            ),
+            SITE + "about": response(
+                page(body="Example Power coordinates electric grid operations.")
+            ),
+            SITE + "pricing": response(page(body="Our products include network planning tools.")),
+            CAREERS + "robots.txt": response(
+                f"User-agent: *\nDisallow: /private\nSitemap: {sitemap_index}\n"
+                "Sitemap: https://unrelated.example/jobs.xml\n",
+                "text/plain",
+            ),
+            listing: response(page(body="Search roles at Example Power.")),
+            sitemap_index: response(xml(job_map, sitemap_index, index=True), "text/xml"),
+            job_map: response(xml(*jobs), "text/xml"),
+            **{address: response(page()) for address in meetings},
+            **{
+                address: response(
+                    page(
+                        record={
+                            "@type": "JobPosting",
+                            "identifier": {"value": f"REQ-{i}"},
+                            "title": "Systems Engineer",
+                            "hiringOrganization": {"name": "Example Power"},
+                            "description": "<p>Maintain the energy management system.</p>",
+                            "applyUrl": f"https://recruiting.ultipro.com/EXAMPLE/jobs/{i}",
+                        }
+                    )
+                )
+                for i, address in enumerate(jobs)
+            },
+        }
+    )
+    result = drive(
+        workflow.initialize(
+            Request(website=SITE, depth="deep", search=False, page_limit=page_limit)
+        )
+    )
+    counts = Counter(address for address, _ in calls)
+    coverage = result["crawl_coverage"]
+    assert coverage["job_urls_by_sitemap"] == {job_map: 96}
+    assert coverage["attempts_by_type"].get("archive", 0) <= 12
+    assert coverage["attempts_by_type"]["posting"] >= minimum_jobs
+    assert coverage["collection_budget_used"] <= page_limit
+    assert counts[sitemap_index] == counts[job_map] == counts[CAREERS + "robots.txt"] == 1
+    assert not any("unrelated.example" in address for address, _ in calls)
+    assert result["research"]["collection_attempts"] == sum(coverage["attempts_by_type"].values())
+    assert counts[SITE + "about"] == counts[SITE + "pricing"] == 1
+    assert len(result["signals"]["jobs"]) == coverage["attempts_by_type"]["posting"]
+    assert all(row["ats"] == "UKG Pro" and row["identifier"] for row in result["signals"]["jobs"])
+
+
+def test_static_details_gate_employer_expiry_and_duplicate_identifiers(publisher):
+    _, pages = publisher
+    inventory = CAREERS + "jobs/sitemap.xml"
+    detail_urls = [CAREERS + f"jobs/{name}" for name in ("a", "b", "c", "d", "e")]
+    guid = "11111111AAAA4444BBBB222222222222"
+    static_posting = f"{CAREERS}city/title/{guid}/job/"
+    static_json = f"https://microsites.dejobs.org/careers-example-power-test/data/{guid}.json"
+    pages.update(
+        {
+            SITE: response(page(f'<a href="{CAREERS}">Careers</a>')),
+            CAREERS + "sitemap.xml": response(xml(inventory, index=True), "text/xml"),
+            inventory: response(xml(*detail_urls, static_posting), "text/xml"),
+            CAREERS: response(page()),
+            static_posting: response(
+                page(
+                    '<script>window.__NUXT__.config = {"public":{"job-folder":'
+                    '"careers-example-power-test"}}</script><script src="/app.js"></script>',
+                    body="",
+                )
+            ),
+            static_json: response(
+                json.dumps(
+                    {
+                        "title_exact": "Dispatcher",
+                        "html_description": (
+                            "<p>Operate the regional transmission network.</p>"
+                            "<p hidden>Use an unsupported technology.</p>"
+                        ),
+                        "apply_info": "https://recruiting.ultipro.com/EXAMPLE/jobs/6",
+                        "company_exact": "Example Power",
+                        "guid": guid,
+                    }
+                ),
+                "application/json",
+            ),
+        }
+    )
+    for i, address in enumerate(detail_urls):
+        pages[address] = (
+            response(
+                page(
+                    record={
+                        "@type": "JobPosting",
+                        "identifier": {"value": "duplicate"},
+                        "title": "Engineer",
+                        "hiringOrganization": {
+                            "name": "Other Employer" if i == 0 else "Example Power"
+                        },
+                        "description": "<p>Maintain regional transmission infrastructure.</p>",
+                        **({"validThrough": "2020-01-01"} if i == 1 else {}),
+                    }
+                )
+            )
+            if i < 4
+            else (410, {}, "")
+        )
+    result = drive(workflow.initialize(Request(website=SITE, page_limit=80, search=False)))
+    assert {row["identifier"] for row in result["signals"]["jobs"]} == {"duplicate", guid}
+    assert any(row["acquired_from"] == static_json for row in result["source_outcomes"])
+    assert any(
+        row["identifier"] == guid and row["ats"] == "UKG Pro" for row in result["signals"]["jobs"]
+    )
+    assert all("unsupported technology" not in row["excerpt"] for row in result["signals"]["jobs"])
+    assert any(issue.get("status") == 410 for issue in result["exceptions"])
+
+
+def test_one_listing_render_and_429_refuses_other_requests_on_host(publisher):
+    calls, pages = publisher
+    listing = CAREERS + "careers"
+    other_listing = CAREERS + "careers/search"
+    denied = CAREERS + "careers/job/100"
+    other_job = CAREERS + "careers/job/200"
+    pages.update(
+        {
+            SITE: response(page(f'<a href="{listing}">Careers</a>')),
+            SITE + "sitemap.xml": response(xml(), "application/xml"),
+            CAREERS + "sitemap.xml": response(xml(), "application/xml"),
+            CAREERS + "robots.txt": response("User-agent: *\nAllow: /careers\n", "text/plain"),
+            listing: response(page("<script src='/app.js'></script>", body="")),
+            other_listing: response(page("<script src='/app.js'></script>", body="")),
+            denied: (429, {"retry-after": "3"}, ""),
+        }
+    )
+    renders = []
+
+    def render(address, _robots):
+        renders.append(address)
+        return (
+            address,
+            "text/html",
+            page(
+                f'<a href="{denied}">Engineer</a><a href="{other_job}">Engineer</a>'
+                f'<a href="{other_listing}">Search</a>'
+            ),
+        )
+
+    result = drive(
+        workflow.initialize(Request(website=SITE, depth="deep", search=False)),
+        renderer=render,
+    )
+    coverage = result["crawl_coverage"]
+    assert renders == [listing]
+    counts = Counter(address for address, _ in calls)
+    assert counts[denied] == 1 and not counts[other_job]
+    assert coverage["rate_limited_hosts"] == {"careers.example-power.test": denied}
+    assert result["research"]["collection_attempts"] == 5
+    assert not result["signals"]["jobs"]
+    assert denied not in json.dumps(presentation.summary(result))
+
+
+def test_planner_prefers_unfilled_types_and_caps_url_templates():
+    def task(address, kind, attempts=0, novel=0):
+        return {
+            "url": SITE + address,
+            "role": "official",
+            "page_type": kind,
+            "priority": 70,
+            "attempts": attempts,
+            "novel_evidence": novel,
+        }
+
+    archive_crawl = [task(f"news/2023/meeting-{i}", "archive", 1) for i in range(12)]
+    products = [task(f"products/platform-{i}", "products", 1) for i in range(3)]
+    about = task("about", "about")
+    next_product = task("products/platform-4", "products")
+    next_archive = task("meetings/old-agenda", "archive")
+    assert crawl.rank([*archive_crawl, *products], [next_archive, next_product, about], 80) == [
+        about,
+        next_product,
+    ]
+    assert crawl.page_type(SITE + "news/technically-superior") == "release"
+    assert crawl.page_type(SITE + "careering") == "other"
+    productive = [task(f"products/platform-{i}", "products", 1, novel=1) for i in range(30)]
+    assert crawl.rank(productive, [next_product], 80) == [next_product]
+    assert crawl.rank([*productive, *archive_crawl], [next_archive], 80) == []
+
+
+def test_technology_mcp_abstains_on_market_and_unqualified_acronyms():
+    settings = {"kind": "official", "path": "/technology", "first_party": True}
+    assert not technology.technologies("We calculate the Spin MCP payment.", **settings)
+    assert not technology.technologies("We use MCP.", **settings)
+    assert not technology.technologies(
+        "We validate the settlement against the MCP.",
+        document="The Market Clearing Price (MCP) is the clearing price for reserves.",
+        **settings,
+    )
+    assert technology.technologies("We deploy MCP servers in production.", **settings) == {
+        "Model Context Protocol": "internal_use",
+    }
+
+
+def test_public_workable_board_and_negotiated_posting(publisher):
+    calls, pages = publisher
+    board = "https://www.workable.com/api/accounts/example?details=true"
+    posting = CAREERS + "jobs/123"
+    pages.update(
+        {
+            SITE: response(
+                page(
+                    '<a href="https://apply.workable.com/example/">Open positions</a>'
+                    f'<a href="{posting}">Engineer</a>'
+                )
+            ),
+            SITE + "sitemap.xml": response(xml(), "application/xml"),
+            CAREERS + "sitemap.xml": response(xml(), "application/xml"),
+            board: response(
+                json.dumps(
+                    {
+                        "jobs": [
+                            {
+                                "id": "workable-12",
+                                "title": "Technician",
+                                "url": "https://apply.workable.com/j/123/",
+                                "application_url": "https://apply.workable.com/j/123/apply/",
+                                "description": "Maintain the onsite meter network.",
+                            }
+                        ]
+                    }
+                ),
+                "application/json",
+            ),
+            posting: lambda headers: (
+                response(
+                    json.dumps(
+                        {
+                            "jobPostingInfo": {
+                                "title": "Grid Engineer",
+                                "jobDescription": "Maintain the power system model.",
+                                "jobReqId": "grid-1",
+                            }
+                        }
+                    ),
+                    "application/json",
+                )
+                if headers and headers.get("Accept") == "application/json"
+                else response(page("<script src='/app.js'></script>", body=""))
+            ),
+        }
+    )
+    result = drive(
+        workflow.initialize(Request(website=SITE, search=False)),
+        renderer=lambda *_: pytest.fail("structured posting data must be used before render"),
+    )
+    assert {(row["title"], row["ats"]) for row in result["signals"]["jobs"]} == {
+        ("Technician", "Workable"),
+        ("Grid Engineer", None),
+    }
+    assert [headers for address, headers in calls if address == posting] == [
+        None,
+        {"Accept": "application/json"},
+    ]

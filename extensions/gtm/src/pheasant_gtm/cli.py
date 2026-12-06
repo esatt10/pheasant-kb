@@ -25,6 +25,9 @@ def register(parser: argparse.ArgumentParser) -> None:
     start.add_argument("--url", action="append", default=[], dest="urls")
     start.add_argument("--fields", type=Path, help="YAML or JSON list of custom field definitions")
     start.add_argument("--acquisition", type=Path, help="YAML or JSON acquisition settings")
+    start.add_argument(
+        "--research-inputs", type=Path, help="YAML or JSON playbook, seller profile, and watch list"
+    )
     start.add_argument("--depth", choices=("standard", "deep"), default="standard")
     start.add_argument("--page-limit", type=int)
     start.add_argument(
@@ -41,6 +44,18 @@ def register(parser: argparse.ArgumentParser) -> None:
     start.add_argument(
         "--run", action="store_true", help="Continue to completion and print the profile"
     )
+    evaluate = actions.add_parser(
+        "evaluate", help="Score an evidence export against labeled snapshot facts"
+    )
+    evaluate.add_argument("report", type=Path)
+    evaluate.add_argument("labels", type=Path)
+    evaluate.add_argument(
+        "--model-cost", type=float, help="Measured model spend in the region's currency"
+    )
+    candidates = actions.add_parser(
+        "catalog-candidates", help="List repeated unresolved aliases for catalog review"
+    )
+    candidates.add_argument("reports", nargs="+", type=Path)
     for name, description in (
         ("status", "Inspect progress"),
         ("step", "Advance one checkpoint"),
@@ -79,6 +94,26 @@ def _drive(store: RunStore, run_id: str, *, config) -> dict:
 
 
 def run(args: argparse.Namespace) -> int:
+    if args.gtm_command in {"evaluate", "catalog-candidates"}:
+        from pheasant_gtm import evaluation
+
+        try:
+            if args.gtm_command == "evaluate":
+                report = json.loads(args.report.read_text(encoding="utf-8-sig"))
+                labels = evaluation.Labels.model_validate_json(
+                    args.labels.read_text(encoding="utf-8-sig")
+                )
+                result = evaluation.score(report, labels, model_cost=args.model_cost)
+            else:
+                result = evaluation.review_candidates(
+                    [json.loads(report.read_text(encoding="utf-8-sig")) for report in args.reports]
+                )
+            print(json.dumps(result, indent=2, ensure_ascii=True))
+            return 0
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(str(error), file=sys.stderr)
+            return 1
+
     from pheasant.config.loader import load_config
     from pheasant.connections import resolve as connections
     from pheasant.persistence.state_store import StateStore
@@ -109,6 +144,22 @@ def run(args: argparse.Namespace) -> int:
                     if args.acquisition
                     else {}
                 )
+                inputs = (
+                    yaml.safe_load(args.research_inputs.read_text(encoding="utf-8-sig"))
+                    if args.research_inputs
+                    else {}
+                )
+                if not isinstance(inputs, dict) or inputs.keys() - {
+                    "playbook",
+                    "industry_pack",
+                    "seller_profile",
+                    "watch_list",
+                    "dns_signals",
+                }:
+                    raise ValueError(
+                        "research inputs must contain only playbook, industry_pack, "
+                        "seller_profile, watch_list, or dns_signals"
+                    )
                 result = gtm.start(
                     store,
                     Request.model_validate(
@@ -134,6 +185,7 @@ def run(args: argparse.Namespace) -> int:
                         }
                         | {"fields": fields}
                         | policy
+                        | inputs
                     ),
                     config=config,
                 )

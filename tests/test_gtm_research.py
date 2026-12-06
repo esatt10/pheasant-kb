@@ -141,7 +141,7 @@ def test_deep_run_indexes_company_passages_and_reserves_a_supplement():
         return address, "text/xml" if address.endswith(".xml") else "text/html", body
 
     limits = Request(company="Acme Systems", depth="deep")
-    assert (limits.page_limit, limits.job_limit) == (80, 36)
+    assert (limits.page_limit, limits.job_limit) == (80, 80)
     run = workflow.initialize(
         Request(
             company="Acme Systems",
@@ -158,7 +158,8 @@ def test_deep_run_indexes_company_passages_and_reserves_a_supplement():
         workflow.advance(run, reader=read, env={"search_key": ""})
     result = workflow.profile(run)
     assert phases.count("research") == 2
-    assert run["supplement_started"] and len(calls) == 9
+    assert run["supplement_started"] and len(calls) == 10
+    assert workflow.collection_attempts(run) == 8
     assert result["fields"]["description"]["value"] == mission
     assert result["fields"]["about"]["value"] == overview
     assert result["research"]["documents"] >= 7
@@ -204,11 +205,13 @@ def test_large_deep_run_honors_page_and_unique_excerpt_budgets_after_resume():
             break
     assert run["phase"] == "complete"
     report = workflow.profile(run)
-    assert report["research"]["collection_attempts"] == report["research"]["page_limit"] == 250
-    assert len(calls) == 251 and len(set(calls) & set(pages)) == 249
+    assert report["research"]["page_limit"] == 250
+    # One page added evidence. The other 37 used the template's low-yield allowance.
+    assert report["research"]["collection_attempts"] == 38
+    assert len(calls) == 40 and len(set(calls) & set(pages)) == 38
     selected = report["related_passages"]
     ids = [row["id"] for rows in selected.values() for row in rows]
-    assert len(ids) == len(set(ids)) == report["research"]["excerpts"] == 250
+    assert len(ids) == len(set(ids)) == report["research"]["excerpts"] <= 250
     assert {"description", "support_services"} <= selected.keys()
     assert report == workflow.profile(json.loads(json.dumps(run)))
 
@@ -530,7 +533,7 @@ def test_careers_shell_chains_to_publisher_data_and_preserves_provenance():
         if run["phase"] == "complete":
             break
     assert run["phase"] == "complete"
-    assert calls[:3] == [SITE, shell, feed]
+    assert calls[:4] == [SITE, SITE + "sitemap.xml", shell, feed]
     assert "https://unrelated.example/jobs" not in calls
     assert workflow.profile(run)["signals"]["jobs"][0]["url"] == job
     assert run["documents"][job]["acquired_from"] == feed
@@ -594,7 +597,7 @@ def test_publisher_retry_window_is_checkpointed_and_can_be_paused():
     def read(address, _robots):
         calls.append(address)
         if address == ABOUT and calls.count(ABOUT) == 1:
-            raise sources.FetchError("HTTP 429", retryable=True, retry_after=20)
+            raise sources.FetchError("HTTP 503", retryable=True, retry_after=20, status=503)
         return address, "text/html", html("<p>Acme Systems.</p>")
 
     for _ in range(4):
@@ -632,7 +635,7 @@ def test_operator_can_add_a_verified_public_board_after_identity():
     )
     workflow.advance(run, reader=read)
     assert calls == [SITE, BOARD]
-    assert presentation.acquisition(run)["document_methods"]["operator_site_adapter"] == 2
+    assert presentation.acquisition(run)["document_methods"]["operator_site_adapter"] == 1
     assert run["request"]["acquisition"]["follow_links"] is False
 
 
@@ -679,6 +682,17 @@ def test_end_to_end_api_checkpoint_and_review(monkeypatch, loaded_config):
                     "website": SITE,
                     "urls": [NEWS],
                     "search": False,
+                    "seller_profile": {
+                        "name": "Infrastructure integrator",
+                        "offering": "Cloud migration support",
+                        "criteria": [
+                            {
+                                "name": "Cloud migration support",
+                                "terms": ["cloud migration", "kubernetes"],
+                                "question": "Which workloads are candidates for migration support?",
+                            }
+                        ],
+                    },
                     "fields": [
                         {
                             "key": "support_tier",

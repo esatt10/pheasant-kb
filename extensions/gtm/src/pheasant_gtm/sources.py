@@ -23,6 +23,7 @@ from xml.etree import ElementTree
 from bs4 import BeautifulSoup
 
 from pheasant.security.url_policy import _addresses, _is_public
+from pheasant_gtm import crawl
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Kind, now_iso
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.runtime import parse_in_sandbox
@@ -39,20 +40,32 @@ _ATS = {
     "jobs.lever.co": "lever",
     "jobs.eu.lever.co": "lever_eu",
     "jobs.ashbyhq.com": "ashby",
+    "apply.workable.com": "workable",
 }
 _ATS_API = {
     "boards-api.greenhouse.io": "greenhouse",
     "api.lever.co": "lever",
     "api.eu.lever.co": "lever_eu",
     "api.ashbyhq.com": "ashby",
+    "www.workable.com": "workable",
 }
 
 
 class FetchError(RuntimeError):
-    def __init__(self, message: str, *, retryable: bool = False, retry_after: float | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool = False,
+        retry_after: float | None = None,
+        status: int | None = None,
+        publisher_url: str | None = None,
+    ):
         super().__init__(message)
         self.retryable = retryable
         self.retry_after = retry_after
+        self.status = status
+        self.publisher_url = publisher_url
 
 
 class ResponseTooLarge(FetchError):
@@ -251,9 +264,17 @@ def _allowed(robots: str, target: str) -> bool:
     return best[1]
 
 
-def fetch(target: str, robots_cache: dict[str, str]) -> tuple[str, str, str]:
+def fetch(
+    target: str,
+    robots_cache: dict[str, str],
+    *,
+    allowed_site: str | None = None,
+    accept: str | None = None,
+) -> tuple[str, str, str]:
     deadline = time.monotonic() + 14
     for _ in range(5):
+        if allowed_site is not None and not same_site(target, allowed_site):
+            raise FetchError("redirect left the verified company site")
         base = root(target)
         if base not in robots_cache:
             robots_url = url("/robots.txt", base)
@@ -272,16 +293,25 @@ def fetch(target: str, robots_cache: dict[str, str]) -> tuple[str, str, str]:
             elif code in {401, 403}:
                 robots_cache[base] = "User-agent: *\nDisallow: /"
             else:
-                raise _http_error(code, headers, message="robots.txt unavailable")
+                raise _http_error(
+                    code, headers, message="robots.txt unavailable", publisher_url=robots_url
+                )
         if not _allowed(robots_cache[base], target):
             raise FetchError("robots.txt disallows this page")
-        code, headers, body = _request(target, deadline)
+        code, headers, body = (
+            _request(target, deadline, {"Accept": accept}) if accept else _request(target, deadline)
+        )
         if code in _REDIRECTS and headers.get("location"):
             target = url(headers["location"], target)
             continue
         if code != 200:
-            raise _http_error(code, headers)
+            raise _http_error(code, headers, publisher_url=target)
         content = headers.get("content-type", "").lower()
+        if urlsplit(target).path.casefold().endswith(".xml.gz"):
+            if body.startswith(b"\x1f\x8b"):
+                body = _decode_content(body, "gzip")
+            if body.lstrip().startswith(b"<"):
+                content = "application/xml"
         if content and not any(
             x in content for x in ("html", "xml", "json", "text/plain", "rss", "atom")
         ):
@@ -298,7 +328,9 @@ def fetch(target: str, robots_cache: dict[str, str]) -> tuple[str, str, str]:
     raise FetchError("redirect limit exceeded")
 
 
-def _http_error(code: int, headers: dict, *, message: str | None = None) -> FetchError:
+def _http_error(
+    code: int, headers: dict, *, message: str | None = None, publisher_url: str | None = None
+) -> FetchError:
     retry_after = None
     if value := headers.get("retry-after"):
         with contextlib.suppress(ValueError, TypeError, OverflowError, IndexError):
@@ -307,10 +339,16 @@ def _http_error(code: int, headers: dict, *, message: str | None = None) -> Fetc
                 if value.isascii() and value.isdecimal()
                 else (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
             )
-    retryable = code in {408, 425, 429} or code >= 500
+    retryable = code in {408, 425} or code >= 500
     if code == 429 and retry_after is None:
         retry_after = 10.0
-    return FetchError(message or f"HTTP {code}", retryable=retryable, retry_after=retry_after)
+    return FetchError(
+        message or f"HTTP {code}",
+        retryable=retryable,
+        retry_after=retry_after,
+        status=code,
+        publisher_url=publisher_url,
+    )
 
 
 def clean(text: object, limit: int = 12000) -> str:
@@ -353,6 +391,11 @@ class Document:
     acquired_from: str | None = None
     script_shell: bool = False
     web_technologies: list[str] = field(default_factory=list)
+    job_id: str | None = None
+    apply_url: str | None = None
+    ats: str | None = None
+    employer: str | None = None
+    posting_data_url: str | None = None
 
     def dump(self) -> dict:
         return asdict(self)
@@ -375,6 +418,10 @@ class Document:
             json.dumps(self.links, ensure_ascii=False),
             json.dumps(self.embedded_jobs, ensure_ascii=False),
             json.dumps(self.data_links, ensure_ascii=False),
+            self.job_id or "",
+            self.apply_url or "",
+            self.employer or "",
+            self.posting_data_url or "",
         )
         if any(suspicious(value) for value in values):
             return Document(
@@ -511,18 +558,15 @@ def _job_records(payload: object, target: str, limit: int) -> list[dict]:
                     with contextlib.suppress(ValueError):
                         address = url(address, target)
                         if same_site(address, target):
-                            snippet = BeautifulSoup(description[:9000], "html.parser")
-                            for tag in snippet.find_all(_hidden):
-                                if tag.attrs is not None:
-                                    tag.decompose()
                             rows.setdefault(
                                 address,
                                 {
                                     "url": address,
                                     "title": clean(title, 220),
-                                    "text": clean(snippet.get_text(" "), 2600),
+                                    "text": _job_text(description[:9000], 2600),
                                     "published": date_value(node.get("datePosted")),
                                     "expires": date_value(node.get("validThrough")),
+                                    **job_metadata(node, target),
                                 },
                             )
             pending.extend(
@@ -537,6 +581,135 @@ def _job_records(payload: object, target: str, limit: int) -> list[dict]:
                 if isinstance(value, (list, dict))
             )
     return list(rows.values())
+
+
+def _job_text(markup: str, limit: int = 12000) -> str:
+    snippet = BeautifulSoup(markup[:18000], "html.parser")
+    for tag in snippet.find_all(lambda node: node.name in {"script", "style"} or _hidden(node)):
+        if tag.attrs is not None:
+            tag.decompose()
+    return clean(snippet.get_text(" "), limit)
+
+
+def ats_platform(address: str | None) -> str | None:
+    if not address:
+        return None
+    name = urlsplit(address).hostname or ""
+    for domain, provider in (
+        ("ultipro.com", "UKG Pro"),
+        ("myworkdayjobs.com", "Workday"),
+        ("oraclecloud.com", "Oracle Recruiting"),
+        ("successfactors.com", "SAP SuccessFactors"),
+        ("successfactors.eu", "SAP SuccessFactors"),
+        ("eightfold.ai", "Eightfold"),
+        ("greenhouse.io", "Greenhouse"),
+        ("lever.co", "Lever"),
+        ("ashbyhq.com", "Ashby"),
+        ("workable.com", "Workable"),
+        ("smartrecruiters.com", "SmartRecruiters"),
+    ):
+        if name == domain or name.endswith("." + domain):
+            return provider
+    return None
+
+
+def job_metadata(node: dict, target: str, apply_link: str | None = None) -> dict:
+    identity = (
+        node.get("identifier")
+        or node.get("reqId")
+        or node.get("reqid")
+        or node.get("jobReqId")
+        or node.get("id")
+        or node.get("guid")
+    )
+    if isinstance(identity, dict):
+        identity = identity.get("value")
+    employer = node.get("hiringOrganization") or node.get("company_exact") or node.get("company")
+    if isinstance(employer, dict):
+        employer = employer.get("name")
+    apply = node.get("apply_info")
+    if isinstance(apply, dict):
+        apply = apply.get("url") or apply.get("apply_url")
+    if not isinstance(apply, str) or not apply.startswith(("http://", "https://")):
+        apply = None
+    apply_links: dict[str, str] = {}
+    _link(
+        apply_links,
+        node.get("applyUrl")
+        or node.get("apply_url")
+        or node.get("application_url")
+        or apply
+        or apply_link
+        or (node.get("link") if "company_exact" in node else None),
+        "",
+        target,
+    )
+    apply = next(iter(apply_links), None)
+    return {
+        "job_id": clean(identity, 220) if type(identity) in {int, str} else None,
+        "employer": clean(employer, 220) if isinstance(employer, str) else None,
+        "apply_url": apply,
+        "ats": ats_platform(apply) or ats_platform(target),
+    }
+
+
+def microsite_job_data(address: str) -> str | None:
+    """A public detail URL of the form /location/title/GUID/job/."""
+    if identifier := crawl.microsite_job_id(address):
+        return url(f"/data/{identifier}.json", address)
+    return None
+
+
+def directemployers_job_data(address: str) -> str | None:
+    """The publisher's public job asset is scoped to the requesting job host."""
+    if identifier := crawl.microsite_job_id(address):
+        folder = (urlsplit(address).hostname or "").replace(".", "-")
+        return f"https://microsites.dejobs.org/{folder}/data/{identifier.upper()}.json"
+    return None
+
+
+def posting_data(target: str, body: str) -> dict | None:
+    packet = json.loads(body)
+    for node in (packet, *_json_nodes(packet)):
+        if not isinstance(node, dict):
+            continue
+        for record in (node, node.get("jobPostingInfo"), node.get("job")):
+            if not isinstance(record, dict):
+                continue
+            raw = (
+                record.get("html_description")
+                or record.get("description")
+                or record.get("jobDescription")
+                or record.get("jobdescription")
+                or record.get("content")
+            )
+            title = (
+                record.get("title_exact")
+                or record.get("title")
+                or record.get("jobTitle")
+                or record.get("jobtitle")
+            )
+            if isinstance(raw, str) and isinstance(title, str) and raw.strip() and title.strip():
+                return (
+                    Document(
+                        target,
+                        clean(title, 220),
+                        "jobs",
+                        _job_text(raw),
+                        date_value(
+                            record.get("datePosted")
+                            or record.get("datePublished")
+                            or record.get("date_added")
+                        ),
+                        expires=date_value(record.get("validThrough")),
+                        content_sha256=hashlib.sha256(body.encode()).hexdigest(),
+                        acquisition="posting_json",
+                        **job_metadata(record, target),
+                    )
+                    .screened()
+                    .dump()
+                )
+    return None
 
 
 def parse(
@@ -577,6 +750,7 @@ def parse(
     record_bytes = 0
     acquisition = "page"
     links: dict[str, str] = {}
+    posting_data_url = None
     for script in soup.find_all("script", type="application/ld+json", limit=24):
         try:
             packet = json.loads(script.string or script.get_text())
@@ -597,6 +771,19 @@ def parse(
             records.append(posting)
             acquisition = "html_microdata"
     if embedded:
+        if kind == "jobs" and (endpoint := directemployers_job_data(target)):
+            folder = urlsplit(endpoint).path.split("/")[1]
+            for script in soup.find_all("script", src=False, limit=16):
+                state = script.string or ""
+                if (
+                    len(state) < 32000
+                    and "window.__NUXT__" in state
+                    and re.search(
+                        r'["\']job-folder["\']\s*:\s*["\']' + re.escape(folder) + r'["\']', state
+                    )
+                ):
+                    posting_data_url = endpoint
+                    break
         for script in soup.find_all("script", type="application/json", limit=8):
             data = script.string or ""
             if not data or len(data) > 1_500_000 or len(embedded_jobs) >= 30:
@@ -606,10 +793,12 @@ def parse(
                     _job_records(json.loads(data), target, 30 - len(embedded_jobs))
                 )
     published = expires = None
+    posting = None
     for node in records:
         types = node_types(node)
         if "JobPosting" in types:
             kind = "jobs"
+            posting = node
             published = date_value(node.get("datePosted"))
             expires = date_value(node.get("validThrough"))
             break
@@ -625,6 +814,7 @@ def parse(
     if marked_date and kind == "news":
         published = published or date_value(marked_date.get("datetime"))
     data_links: dict[str, str] = {}
+    apply_link = None
     markers = website_markers(
         [
             value
@@ -640,6 +830,10 @@ def parse(
     )
     for tag in soup.find_all(["a", "iframe", "link"], limit=1000):
         label = tag.get_text(" ", strip=True)
+        if posting is not None and tag.name == "a" and apply_link is None:
+            href = tag.get("href")
+            if isinstance(href, str) and re.match(r"^apply(?:\b|$)", label, re.I):
+                apply_link = href
         if (
             embedded
             and (
@@ -674,6 +868,13 @@ def parse(
     ]
     text = "\n".join(dict.fromkeys(part for part in paragraphs if part)).strip()
     text = text or clean(main.get_text(" ", strip=True))
+    if posting is not None:
+        description = posting.get("description")
+        if isinstance(description, str):
+            text = _job_text(description) or text
+        title = clean(posting.get("title"), 220) or title
+        if acquisition == "page":
+            acquisition = "jobposting_jsonld"
     summary = next((meta[k] for k in ("description", "og:description") if meta.get(k)), "")
     if summary or meta.get("og:site_name"):
         records.append(
@@ -694,6 +895,7 @@ def parse(
             [k, v]
             for k, v in links.items()
             if topic(k, v)
+            or (same_site(k, target) and crawl.page_type(k, v) != "other")
             or board(k)
             or k == root(k)
             or host(k) in {"linkedin.com", "facebook.com", "x.com", "twitter.com"}
@@ -703,8 +905,10 @@ def parse(
         embedded_jobs=embedded_jobs,
         acquisition=acquisition,
         data_links=[link for link in data_links if same_site(link, target)],
-        script_shell=has_script and len(text) < 160 and not embedded_jobs,
+        script_shell=has_script and len(text) < 160 and not embedded_jobs and posting is None,
         web_technologies=markers,
+        posting_data_url=posting_data_url,
+        **(job_metadata(posting, target, apply_link) if posting is not None else {}),
     ).screened()
 
 
@@ -746,11 +950,56 @@ def _feed(target: str, body: str, kind: Kind) -> Document:
     return Document(target, "Site feed or sitemap", kind, "", links=relevant[:_LINK_LIMIT])
 
 
+def sitemap(target: str, body: str) -> dict:
+    """Read sitemap inventory without applying page-text relevance filters."""
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", body, re.I):
+        raise FetchError("unsupported XML declaration")
+    try:
+        tree = ElementTree.fromstring(body)
+    except ElementTree.ParseError as exc:
+        raise FetchError("malformed sitemap") from exc
+    kind = tree.tag.rsplit("}", 1)[-1]
+    if kind not in {"sitemapindex", "urlset"}:
+        raise FetchError("not a sitemap")
+    entries: dict[str, str] = {}
+    size = 0
+    truncated = False
+    for entry in tree:
+        if entry.tag.rsplit("}", 1)[-1] != ("sitemap" if kind == "sitemapindex" else "url"):
+            continue
+        loc = next((child.text for child in entry if child.tag.rsplit("}", 1)[-1] == "loc"), None)
+        if isinstance(loc, str) and not suspicious(loc):
+            try:
+                address = url(loc, target)
+            except ValueError:
+                continue
+            if address not in entries:
+                size += len(address) + 4  # Normalized ASCII URL and JSON delimiters.
+                if size > 1_500_000 or len(entries) >= (48 if kind == "sitemapindex" else 4000):
+                    truncated = True
+                    break
+                entries[address] = ""
+    return {"kind": kind, "urls": list(entries), "truncated": truncated}
+
+
+def sitemap_directives(robots: str, origin: str) -> list[str]:
+    addresses: dict[str, str] = {}
+    for line in robots.splitlines():
+        key, _, value = line.split("#", 1)[0].partition(":")
+        if key.strip().casefold() == "sitemap":
+            _link(addresses, value, "", origin)
+        if len(addresses) >= 12:
+            break
+    return list(addresses)
+
+
 def board(target: str) -> str | None:
     parts = urlsplit(target)
     provider = _ATS.get(parts.hostname)
     path = parts.path.strip("/").split("/")
     if not provider or not path or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", path[0]):
+        return None
+    if provider == "workable" and path[0] in {"j", "view", "jobs"}:
         return None
     slug = path[0]
     endpoints = {
@@ -758,6 +1007,7 @@ def board(target: str) -> str | None:
         "lever": f"https://api.lever.co/v0/postings/{slug}?mode=json&limit=60",
         "lever_eu": f"https://api.eu.lever.co/v0/postings/{slug}?mode=json&limit=60",
         "ashby": f"https://api.ashbyhq.com/posting-api/job-board/{slug}",
+        "workable": f"https://www.workable.com/api/accounts/{slug}?details=true",
     }
     return endpoints[provider]
 
@@ -766,6 +1016,10 @@ def board_documents(target: str, body: str, limit: int) -> list[Document]:
     provider = _ATS_API.get(urlsplit(target).hostname)
     if not provider:
         raise FetchError("job board endpoint redirected outside a supported provider")
+    if provider == "workable" and not re.fullmatch(
+        r"/api/accounts/[a-zA-Z0-9_-]{1,100}", urlsplit(target).path
+    ):
+        raise FetchError("Workable response redirected outside the public jobs endpoint")
     try:
         payload = json.loads(body)
     except (ValueError, RecursionError) as exc:
@@ -812,7 +1066,12 @@ def _board_entries(provider: str, jobs: list, limit: int) -> list[Document]:
         if provider == "greenhouse" and item.get("internal_job_id", True) is None:
             continue
         title = clean(item.get("title") or item.get("text"), 220)
-        public_url = item.get("absolute_url") or item.get("hostedUrl") or item.get("jobUrl")
+        public_url = (
+            item.get("absolute_url")
+            or item.get("hostedUrl")
+            or item.get("jobUrl")
+            or item.get("url")
+        )
         if not title or not isinstance(public_url, str):
             continue
         try:
@@ -850,6 +1109,7 @@ def _board_entries(provider: str, jobs: list, limit: int) -> list[Document]:
                 active_board=True,
                 expires=date_value(item.get("application_deadline")),
                 content_sha256=hashlib.sha256((title + "\n" + text).encode()).hexdigest(),
+                **job_metadata(item, public_url, item.get("applyUrl")),
             ).screened()
         )
     return sorted(docs, key=lambda doc: (doc.published or "", doc.url), reverse=True)[:limit]

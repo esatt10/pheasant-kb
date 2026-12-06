@@ -9,9 +9,8 @@ from urllib.parse import SplitResult, unquote, urlsplit
 
 from pheasant_gtm.catalog import words
 from pheasant_gtm.evidence import name_key, subject
-from pheasant_gtm.field_report import _PRODUCTS
 from pheasant_gtm.guard import suspicious
-from pheasant_gtm.sources import Document, host, node_types, same_site
+from pheasant_gtm.sources import Document, node_types, same_site
 
 _ROOTS = {
     "app": "product",
@@ -84,6 +83,10 @@ _OFFER = re.compile(
     r"product|service)|offers?|provides?|powered by|platform|software|"
     r"apps?|applications?|services?)\b",
     re.I,
+)
+_NAMED_OFFER = re.compile(
+    r"(?:products?|tools?|platform|software|application) (?:called|named|like) "
+    r"([A-Z][\w-]+(?: [A-Z][\w-]+){0,3})\b"
 )
 _PARTNER = re.compile(r"\b(?:we help|we provide|we deliver|our (?:services|expertise))\b", re.I)
 _NEGATED = re.compile(
@@ -267,11 +270,11 @@ def _candidate_names(doc: Document, vendor: str, lines: list[str]):
             if match := _OWNED_SERVICE.search(line):
                 yield match[1].title() + " services", "service", "provider", line
                 break
-    for name, pattern in _PRODUCTS.get(host(doc.url), {}).items():
-        for line in lines:
-            if subject(line, vendor) and re.search(pattern, line, re.I):
-                yield name, "product", "provider", line
-                break
+    for line in lines:
+        if not subject(line, vendor) or not _OFFER.search(line):
+            continue
+        if match := _NAMED_OFFER.search(line):
+            yield match[1].strip(), "product", "provider", line
     if not entry:
         return
     if kind == "support":

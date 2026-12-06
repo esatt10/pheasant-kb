@@ -1,416 +1,21 @@
 """Named technologies, usage evidence, and passive website fingerprints."""
 
+import json
 import re
+from collections import defaultdict
+from importlib.resources import files
+
+from pheasant_gtm.catalog import TechnologyWatch, words
 
 # The first spelling is the display name. Later spellings normalize common aliases.
-_FAMILIES = {
-    "Cloud & infrastructure": (
-        "AWS|Amazon Web Services",
-        "Azure|Microsoft Azure",
-        "Google Cloud|Google Cloud Platform|GCP",
-        "Oracle Cloud Infrastructure|OCI",
-        "IBM Cloud",
-        "Cloudflare",
-        "VMware vSphere|vSphere",
-        "OpenStack",
-        "Terraform",
-        "Pulumi",
-        "Ansible",
-        "AWS CloudFormation|CloudFormation",
-        "Microsoft Bicep|Azure Bicep",
-        "HashiCorp Packer|Packer",
-        "NVIDIA CUDA|CUDA",
-    ),
-    "Containers & delivery": (
-        "Kubernetes|K8s",
-        "OpenShift",
-        "Docker",
-        "Helm",
-        "Argo CD|ArgoCD",
-        "Flux CD|FluxCD",
-        "Istio",
-        "Linkerd",
-        "Amazon EKS|EKS",
-        "Azure Kubernetes Service|AKS",
-        "Google Kubernetes Engine|GKE",
-        "GitHub Actions",
-        "GitLab",
-        "Jenkins",
-        "CircleCI",
-        "Azure DevOps",
-        "Tekton",
-        "Buildkite",
-        "Bazel",
-        "Nix",
-    ),
-    "Data & analytics": (
-        "Snowflake",
-        "Databricks",
-        "BigQuery|Google BigQuery",
-        "Amazon Redshift|Redshift",
-        "Microsoft Fabric",
-        "Azure Synapse Analytics|Azure Synapse",
-        "Apache Spark|PySpark",
-        "Kafka|Apache Kafka",
-        "Apache Flink|Flink",
-        "Airflow|Apache Airflow",
-        "dbt",
-        "Fivetran",
-        "Airbyte",
-        "Dagster",
-        "Apache Iceberg|Iceberg",
-        "Delta Lake",
-        "Power BI",
-        "Tableau",
-        "Looker",
-        "Qlik Sense",
-    ),
-    "Databases & search": (
-        "PostgreSQL|Postgres",
-        "MySQL",
-        "MariaDB",
-        "SQL Server|MSSQL",
-        "Oracle Database",
-        "MongoDB",
-        "Redis",
-        "Amazon DynamoDB|DynamoDB",
-        "Azure Cosmos DB|Cosmos DB",
-        "Elasticsearch",
-        "OpenSearch",
-        "Apache Cassandra|Cassandra",
-        "ClickHouse",
-        "Pinecone",
-        "Weaviate",
-        "pgvector",
-        "Qdrant",
-    ),
-    "AI & machine learning": (
-        "PyTorch",
-        "TensorFlow",
-        "JAX",
-        "Hugging Face Transformers",
-        "vLLM",
-        "TensorRT",
-        "NVIDIA Triton|Triton Inference Server",
-        "Ray Serve",
-        "KubeFlow|Kubeflow",
-        "MLflow",
-        "Weights & Biases|W&B",
-        "OpenAI",
-        "Azure OpenAI",
-        "Microsoft Foundry|Azure AI Foundry",
-        "Amazon Bedrock|AWS Bedrock",
-        "Vertex AI",
-        "Amazon SageMaker|SageMaker",
-        "LangChain",
-        "LlamaIndex",
-        "Anthropic Claude|Claude API",
-        "Model Context Protocol|MCP",
-        "scikit-learn|scikit learn",
-        "XGBoost",
-        "LightGBM",
-        "CatBoost",
-        "ONNX Runtime",
-        "KServe",
-        "NVIDIA NeMo|NeMo Framework",
-        "Hugging Face Diffusers",
-        "Ollama",
-    ),
-    "Optimization & operations research": (
-        "Google OR-Tools|Google OR Tools|OR-Tools",
-        "Gurobi Optimizer|Gurobi",
-        "IBM ILOG CPLEX|ILOG CPLEX|CPLEX",
-        "FICO Xpress Optimization|FICO Xpress",
-        "Timefold Solver",
-        "OptaPlanner",
-        "Pyomo",
-        "SCIP Optimization Suite",
-        "HiGHS Solver",
-        "Julia JuMP|JuMP.jl",
-        "COIN-OR PuLP",
-    ),
-    "Business process & workflow automation": (
-        "UiPath",
-        "Automation Anywhere",
-        "SS&C Blue Prism|Blue Prism",
-        "Microsoft Power Automate|Power Automate",
-        "Camunda",
-        "Temporal Workflow|Temporal.io",
-        "n8n",
-        "Workato",
-        "Zapier",
-        "Pega Platform",
-        "Appian Platform",
-        "IBM Business Automation Workflow",
-    ),
-    "CRM & business operations": (
-        "Salesforce",
-        "HubSpot",
-        "Microsoft Dynamics 365|Dynamics 365",
-        "SAP",
-        "SAP Business Technology Platform|SAP BTP",
-        "ServiceNow",
-        "Zendesk",
-        "Intercom",
-        "Marketo",
-        "Jira",
-        "Confluence",
-        "Microsoft Power Platform|Power Platform",
-        "MuleSoft",
-        "Boomi",
-    ),
-    "Enterprise resource planning (ERP)": (
-        "SAP S/4HANA|S/4HANA|SAP S4HANA",
-        "SAP ECC|SAP ERP Central Component",
-        "SAP Business One",
-        "SAP Business ByDesign",
-        "NetSuite|Oracle NetSuite",
-        "Oracle Fusion Cloud ERP|Oracle Fusion ERP",
-        "Oracle E-Business Suite|Oracle EBS",
-        "Oracle JD Edwards EnterpriseOne|JD Edwards EnterpriseOne|JD Edwards",
-        "Oracle PeopleSoft|PeopleSoft",
-        "Microsoft Dynamics 365 Finance|Dynamics 365 Finance",
-        "Microsoft Dynamics 365 Business Central|Dynamics 365 Business Central",
-        "Microsoft Dynamics AX|Dynamics AX",
-        "Microsoft Dynamics NAV|Dynamics NAV",
-        "Infor CloudSuite Industrial|Infor SyteLine",
-        "Infor LN",
-        "Infor M3",
-        "Epicor Kinetic",
-        "Epicor Prophet 21",
-        "IFS Cloud",
-        "Sage X3",
-        "Sage Intacct",
-        "Workday Financial Management",
-        "QAD Adaptive ERP",
-        "Unit4 ERP",
-        "Deltek Costpoint",
-        "Odoo|Odoo ERP",
-        "Acumatica|Acumatica Cloud ERP",
-    ),
-    "HR & workforce systems": (
-        "Workday",
-        "SAP SuccessFactors|SuccessFactors",
-        "Oracle Fusion Cloud HCM|Oracle Cloud HCM",
-        "UKG Pro",
-        "ADP Workforce Now",
-    ),
-    "Warehouse management (WMS)": (
-        "SAP Extended Warehouse Management|SAP EWM|SAP S/4HANA for Extended Warehouse Management",
-        "SAP Warehouse Management|SAP WM|SAP LE-WM",
-        "Oracle Fusion Cloud Warehouse Management|Oracle Warehouse Management Cloud"
-        "|Oracle WMS Cloud",
-        "Manhattan Active Warehouse Management|Manhattan Active WM|Manhattan Active WMS",
-        "Manhattan SCALE",
-        "Blue Yonder Warehouse Management|Blue Yonder WMS|JDA Warehouse Management|JDA WMS",
-        "Infor WMS|Infor Warehouse Management",
-        "Körber Warehouse Management|Körber WMS|Koerber WMS|HighJump WMS",
-        "Tecsys Elite WMS",
-        "Softeon WMS",
-        "Deposco Bright Warehouse",
-        "Made4net WarehouseExpert|WarehouseExpert",
-        "Extensiv 3PL Warehouse Manager",
-        "Odoo Inventory|Odoo Warehouse Management",
-    ),
-    "Warehouse execution (WES)": ("Honeywell Momentum WES|Momentum Warehouse Execution System",),
-    "Warehouse controls & automation": (
-        "Swisslog SynQ|SynQ",
-        "Dematic iQ",
-        "AutoStore",
-    ),
-    "Transportation & freight (TMS)": (
-        "SAP Transportation Management|SAP TM",
-        "Oracle Transportation Management|Oracle OTM",
-        "Manhattan Active Transportation Management|Manhattan Active TM|Manhattan Active TMS",
-        "Blue Yonder Transportation Management|Blue Yonder TMS|JDA Transportation Management",
-        "Descartes Transportation Management|Descartes TMS",
-        "MercuryGate TMS|MercuryGate",
-        "Trimble TMW.Suite|TMW.Suite",
-        "Transporeon",
-    ),
-    "Freight visibility & forwarding": (
-        "project44",
-        "FourKites",
-        "CargoWise",
-    ),
-    "Supply chain planning & procurement": (
-        "Blue Yonder",
-        "Manhattan Active",
-        "Microsoft Dynamics 365 Supply Chain Management|Dynamics 365 Supply Chain Management",
-        "SAP Integrated Business Planning|SAP IBP",
-        "SAP Ariba|Ariba",
-        "Kinaxis Maestro",
-        "Kinaxis RapidResponse|RapidResponse",
-        "o9 Digital Brain",
-        "Blue Yonder Demand Planning",
-    ),
-    "Order management (OMS)": (
-        "Manhattan Active Order Management|Manhattan Active OM",
-        "IBM Sterling Order Management",
-        "Salesforce Order Management",
-        "Fluent Order Management",
-    ),
-    "Manufacturing execution (MES)": (
-        "Siemens Opcenter|Opcenter Execution|Opcenter",
-        "Rockwell FactoryTalk ProductionCentre|FactoryTalk ProductionCentre",
-        "Plex MES|Rockwell Plex",
-        "SAP Digital Manufacturing",
-        "DELMIA Apriso",
-        "AVEVA Manufacturing Execution System|AVEVA MES",
-        "GE Vernova Proficy Plant Applications|Proficy Plant Applications",
-        "MasterControl Manufacturing Excellence",
-    ),
-    "Quality management (QMS)": (
-        "ETQ Reliance",
-        "TrackWise Digital",
-    ),
-    "Industrial automation & SCADA": (
-        "Siemens TIA Portal|TIA Portal",
-        "Siemens SIMATIC|SIMATIC",
-        "Rockwell FactoryTalk|FactoryTalk",
-        "Allen-Bradley ControlLogix|ControlLogix",
-        "Ignition SCADA",
-        "AVEVA PI System|OSIsoft PI",
-        "AVEVA System Platform|Wonderware System Platform",
-        "Schneider Electric EcoStruxure|EcoStruxure",
-        "Emerson DeltaV|DeltaV",
-        "Honeywell Experion PKS|Experion PKS",
-        "GE Vernova iFIX|Proficy iFIX",
-        "OPC UA",
-        "MQTT",
-        "PROFINET",
-        "EtherNet/IP",
-    ),
-    "Product lifecycle management (PLM)": (
-        "Siemens Teamcenter|Teamcenter",
-        "Siemens NX",
-        "PTC Windchill|Windchill",
-        "Dassault Systèmes ENOVIA|ENOVIA",
-        "Dassault Systèmes 3DEXPERIENCE|3DEXPERIENCE",
-        "Autodesk Vault",
-    ),
-    "Engineering design (CAD)": (
-        "SolidWorks",
-        "Autodesk AutoCAD|AutoCAD",
-    ),
-    "Healthcare & clinical systems": (
-        "Epic EHR|Epic EMR",
-        "Oracle Health Millennium|Cerner Millennium",
-        "MEDITECH Expanse",
-        "athenaOne",
-        "eClinicalWorks",
-        "HL7 FHIR|FHIR",
-        "LabWare LIMS",
-        "LabVantage LIMS",
-    ),
-    "Banking, payments & insurance systems": (
-        "Guidewire InsuranceSuite",
-        "Guidewire PolicyCenter",
-        "Guidewire ClaimCenter",
-        "Guidewire BillingCenter",
-        "Duck Creek Policy",
-        "Temenos Transact|Temenos T24",
-        "Finastra Fusion Essence",
-        "nCino Bank Operating System",
-        "Mambu",
-        "Fiserv DNA",
-        "ISO 20022",
-    ),
-    "Retail, commerce & POS": (
-        "Oracle Retail Xstore|Xstore POS",
-        "SAP Commerce Cloud|SAP Hybris",
-        "Adobe Commerce|Magento Commerce",
-        "Shopify POS",
-        "Lightspeed Retail",
-        "Toast POS",
-        "Cegid Retail",
-        "LS Central",
-    ),
-    "Construction & project delivery": (
-        "Autodesk Construction Cloud",
-        "Procore",
-        "Oracle Primavera P6|Primavera P6",
-        "Bentley ProjectWise|ProjectWise",
-    ),
-    "Enterprise asset management (EAM)": (
-        "IBM Maximo",
-        "HxGN EAM|Infor EAM",
-        "SAP Asset Performance Management",
-    ),
-    "Field service management": (
-        "Salesforce Field Service",
-        "Microsoft Dynamics 365 Field Service|Dynamics 365 Field Service",
-        "ServiceTitan",
-    ),
-    "Security & observability": (
-        "Okta",
-        "CrowdStrike",
-        "Microsoft Entra ID|Azure Active Directory|Azure AD",
-        "Ping Identity",
-        "Zscaler",
-        "Splunk",
-        "Microsoft Sentinel|Azure Sentinel",
-        "HashiCorp Vault",
-        "Snyk",
-        "Wiz Cloud|Wiz Security",
-        "Datadog",
-        "New Relic",
-        "Grafana",
-        "Prometheus",
-        "OpenTelemetry|OTel",
-        "PagerDuty",
-        "Sentry",
-        "Dynatrace",
-    ),
-    "Application development": (
-        "Python",
-        "TypeScript",
-        "JavaScript",
-        "React",
-        "Next.js|NextJS",
-        "Angular",
-        "Vue.js|VueJS",
-        "Node.js|NodeJS",
-        "Java",
-        "Kotlin",
-        ".NET|ASP.NET",
-        "C#",
-        "C++",
-        "Golang|Go language",
-        "Rust",
-        "Ruby on Rails|Rails",
-        "Django",
-        "FastAPI",
-        "Spring Boot",
-        "GraphQL",
-        "gRPC",
-        "WebAssembly|Wasm",
-    ),
-}
+_CATALOG = json.loads(
+    files("pheasant_gtm").joinpath("technology_catalog.json").read_text(encoding="utf-8")
+)
+_FAMILIES = _CATALOG["families"]
 TECHNOLOGY_CATEGORY = {
     item.split("|")[0]: family for family, items in _FAMILIES.items() for item in items
 }
-_CASE_SENSITIVE = {
-    "SAP",
-    "AWS",
-    "GCP",
-    "OCI",
-    "AKS",
-    "GKE",
-    "EKS",
-    "JAX",
-    "MCP",
-    "React",
-    "Java",
-    "dbt",
-    "Sentry",
-    "Ariba",
-    "Rails",
-    "Intercom",
-    "Workday",
-    "Ignition SCADA",
-    "Iceberg",
-}
+_CASE_SENSITIVE = frozenset(_CATALOG["case_sensitive"])
 _ALIASES = sorted(
     (
         (alias, names.split("|")[0])
@@ -474,24 +79,154 @@ RELATIONS = {
     "public_website",
 }
 
+_MCP_PROTOCOL = re.compile(
+    r"(?:model context protocol\s*\(\s*MCP\b|\bMCP\s*\(\s*model context protocol)", re.I
+)
+_MCP_MARKET = re.compile(
+    r"(?:market clearing pric(?:e|es)\s*\(\s*MCP\b|\bMCP\s*\(\s*market clearing pric(?:e|es))", re.I
+)
+_MCP_MARKET_CONTEXT = re.compile(
+    r"\b(?:spin MCP|MCP payments?|LMP|day.ahead market|market clearing|ancillary services)\b"
+    r"|\$/MWh",
+    re.I,
+)
+_MCP_PROTOCOL_CONTEXT = re.compile(
+    r"\b(?:MCP (?:servers?|clients?|tools?|connectors?)|agent tool calling"
+    r"|Model Context Protocol)\b",
+    re.I,
+)
+_NEGATED = re.compile(r"\b(?:do(?:es)? not use|no longer use|replaced|not required)\b", re.I)
+_AMBIGUOUS = {"go", "spark", "snowflake", "teams", "amos", "cdf", "workday"}
+_SCIENCE = re.compile(r"\b(?:snowflake|snowflakes) (?:patterns?|crystals?)\b", re.I)
+_SPECIAL_RELATIONS = (
+    ("competitor_mention", r"\b(?:competitor|competes with|alternative to)\b"),
+    ("partners_with", r"\b(?:partnered with|partnership with|we partner with)\b"),
+    ("sells_or_resells", r"\b(?:resell\w*|we sell|we distribute|authorized reseller)\b"),
+    ("integrates_with", r"\b(?:integrates with|integration with|connector for|compatible with)\b"),
+)
 
-def technologies(passage: str, *, kind: str, path: str, first_party: bool) -> dict[str, str]:
-    matches = {}
-    for match in _MATCH.finditer(passage):
-        name = _ALIASES[int(match.lastgroup[1:])][1]
-        window = passage[max(0, match.start() - 120) : match.end() + 65]
-        if kind == "jobs":
-            relation = "hiring" if _HIRING.search(window) else "mentioned"
-        elif first_party and _CHANGE.search(window) and re.search(r"\b(?:we|our)\b", window, re.I):
-            relation = "change_in_progress"
-        elif first_party and _INTERNAL.search(window):
-            relation = "internal_use"
-        elif first_party and (_INTEGRATION.search(window) or _PRODUCT.search(path)):
-            relation = "product_or_integration"
-        else:
-            relation = "mentioned"
-        matches.setdefault(name, relation)
+
+def relationship(window: str, *, kind: str, path: str, first_party: bool) -> tuple[str, str]:
+    if _NEGATED.search(window):
+        return "mentioned", "mentioned"
+    if kind == "jobs":
+        return ("hiring", "hiring_for") if _HIRING.search(window) else ("mentioned", "mentioned")
+    if first_party:
+        if _CHANGE.search(window) and re.search(r"\b(?:we|our)\b", window, re.I):
+            return "change_in_progress", "evaluating_or_migrating"
+        for code, pattern in _SPECIAL_RELATIONS:
+            if re.search(pattern, window, re.I):
+                return "product_or_integration", code
+        if re.search(
+            r"\b(?:we develop|we build|we maintain the open.source project)\b", window, re.I
+        ):
+            return "product_or_integration", "builds"
+        if _INTERNAL.search(window):
+            return "internal_use", "uses"
+        if _INTEGRATION.search(window) or _PRODUCT.search(path):
+            return "product_or_integration", "mentioned"
+    return "mentioned", "mentioned"
+
+
+def watch_index(entries: list[TechnologyWatch]) -> dict:
+    index = defaultdict(list)
+    for entry in entries:
+        for label in {entry.name, *entry.aliases}:
+            tokens = tuple(words(label).split())
+            if tokens:
+                index[tokens[0]].append((tokens, entry))
+    return index
+
+
+def _watch_mentions(passage: str, index: dict) -> dict:
+    return {
+        entry.name: entry
+        for choices in watch_matches(passage, index).values()
+        if len(choices) == 1
+        for entry in choices.values()
+    }
+
+
+def watch_matches(passage: str, index: dict) -> dict:
+    tokens = words(passage).split()
+    statement = f" {' '.join(tokens)} "
+    matches = defaultdict(dict)
+    for start, term in enumerate(tokens):
+        for alias, entry in index.get(term, ()):
+            if tuple(tokens[start : start + len(alias)]) != alias:
+                continue
+            label = " ".join(alias)
+            if any(f" {words(hint)} " in statement for hint in entry.negative_context):
+                continue
+            requires_context = len(label) <= 3 or label in _AMBIGUOUS or label != words(entry.name)
+            if requires_context and not any(
+                words(hint) != label and f" {words(hint)} " in statement for hint in entry.context
+            ):
+                # A longer unambiguous alias such as an official product spelling
+                # can link on its own. Short and generic aliases need context.
+                if len(alias) < 2 or label in _AMBIGUOUS or entry.context:
+                    continue
+            matches[alias][entry.catalog_id or entry.name] = entry
     return matches
+
+
+def linked_technologies(
+    passage: str,
+    *,
+    kind: str,
+    path: str,
+    first_party: bool,
+    document: str | None = None,
+    watch: dict | None = None,
+) -> dict[str, dict]:
+    result = {}
+    for match in _MATCH.finditer(passage):
+        alias, name = _ALIASES[int(match.lastgroup[1:])]
+        window = passage[max(0, match.start() - 120) : match.end() + 65]
+        if alias == "MCP":
+            full = document or passage
+            market = _MCP_MARKET.search(full)
+            protocol = _MCP_PROTOCOL.search(full)
+            if market or (
+                not protocol
+                and (_MCP_MARKET_CONTEXT.search(window) or not _MCP_PROTOCOL_CONTEXT.search(window))
+            ):
+                continue
+        if alias.casefold() == "snowflake" and _SCIENCE.search(window):
+            continue
+        legacy, relation = relationship(window, kind=kind, path=path, first_party=first_party)
+        result.setdefault(
+            name,
+            {
+                "legacy": legacy,
+                "relation": relation,
+                "category": TECHNOLOGY_CATEGORY[name],
+                "catalog_id": words(name).replace(" ", "-"),
+            },
+        )
+    if watch:
+        for name, entry in _watch_mentions(passage, watch).items():
+            if name in result:
+                continue
+            legacy, relation = relationship(passage, kind=kind, path=path, first_party=first_party)
+            result[name] = {
+                "legacy": legacy,
+                "relation": relation,
+                "category": entry.category,
+                "catalog_id": entry.catalog_id or words(name).replace(" ", "-"),
+            }
+    return result
+
+
+def technologies(
+    passage: str, *, kind: str, path: str, first_party: bool, document: str | None = None
+) -> dict[str, str]:
+    return {
+        name: item["legacy"]
+        for name, item in linked_technologies(
+            passage, kind=kind, path=path, first_party=first_party, document=document
+        ).items()
+    }
 
 
 def technical_link(path: str, label: str) -> bool:

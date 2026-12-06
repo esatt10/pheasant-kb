@@ -108,7 +108,12 @@ def _call(address: str, token: str, target: str) -> tuple[str, str]:
     if response.status == 429:
         raise RenderError("renderer busy", retryable=True)
     if response.status != 200:
-        raise RenderError(f"renderer refused the page (HTTP {response.status}): {_reason(payload)}")
+        details = _error_details(payload)
+        reason = str(details.get("error", ""))[:200]
+        raise RenderError(
+            f"renderer refused the page (HTTP {response.status}): {reason}",
+            status=429 if details.get("publisher_status") == 429 else None,
+        )
     try:
         reply = json.loads(payload)
         final, html = reply["url"], reply["html"]
@@ -119,8 +124,9 @@ def _call(address: str, token: str, target: str) -> tuple[str, str]:
     return final, html
 
 
-def _reason(payload: bytes) -> str:
+def _error_details(payload: bytes) -> dict:
     try:
-        return str(json.loads(payload).get("error", ""))[:200]
-    except (ValueError, AttributeError):
-        return ""
+        details = json.loads(payload)
+        return details if isinstance(details, dict) else {}
+    except ValueError:
+        return {}

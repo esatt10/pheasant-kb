@@ -38,6 +38,7 @@ def summary(profile: dict[str, Any]) -> dict[str, Any]:
             "proposal_count": len(result.get("proposals", [])),
             "source_ids": [_source_id(evidence["url"]) for evidence in result["evidence"]],
         }
+    coverage = profile.get("crawl_coverage", {})
     return {
         "as_of": profile["as_of"],
         "identity": {
@@ -48,6 +49,20 @@ def summary(profile: dict[str, Any]) -> dict[str, Any]:
         "field_status_counts": profile["field_status_counts"],
         "research": profile.get("research"),
         "signal_counts": {kind: len(entries) for kind, entries in profile["signals"].items()},
+        "coverage": {
+            section: entry["status"] for section, entry in profile.get("coverage", {}).items()
+        },
+        "crawl_coverage": {
+            "origins": len(coverage.get("origins", {})),
+            "sitemaps_read": sum(
+                item["outcome"] == "inventoried" for item in coverage.get("sitemaps", [])
+            ),
+            "job_urls_discovered": coverage.get("job_urls_discovered", 0),
+            "postings_verified": coverage.get("postings_verified", 0),
+            "collection_budget_used": coverage.get("collection_budget_used", 0),
+            "render_attempts": coverage.get("render_attempts", 0),
+            "rate_limited_hosts": len(coverage.get("rate_limited_hosts", {})),
+        },
         "quarantined": sum(source["quarantined"] for source in profile["source_outcomes"]),
         "hubspot": {kind: len(mapping) for kind, mapping in profile["hubspot"].items()},
     }

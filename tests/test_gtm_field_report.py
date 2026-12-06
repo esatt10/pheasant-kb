@@ -68,26 +68,25 @@ def test_company_overview_is_normalized_and_cites_each_supported_clause():
     }
     public = curated(specs, private, "Anthropic", archive)
     field = public["fields"]["about"]
-    assert field["value"] == (
-        "Anthropic researches and develops frontier AI systems, builds products such as Claude, "
-        "and studies how to make AI systems safer and more reliable."
+    assert field["value"] == "Anthropic builds frontier AI systems to serve people and businesses."
+    assert field["detail"]["statements"][0]["text"] == (
+        "We build frontier AI systems to serve people and businesses."
     )
-    assert len(field["detail"]["statements"]) == 3
     assert all(
         row["evidence_ids"] == [field_report.evidence_id(company)]
         for row in field["detail"]["statements"]
     )
-    assert public["fields"]["products_services"]["value"] == ["Claude"]
     relation = public["fields"]["technology_stack"]["detail"]["items"][0]
     assert relation["text"] == "A hiring source mentions this technology."
     assert relation["evidence_ids"] == [field_report.evidence_id(job)]
     assert field["value"] in markdown(specs, private, "Anthropic", public)
 
     archive["official"]["text"] = archive["official"]["text"].replace(
-        "We conduct frontier AI research to improve model quality.\n", ""
+        "We build frontier AI systems to serve people and businesses.\n",
+        "Our board of directors provides guidance to the executive team.\n",
     )
     revised = curated(specs, private, "Anthropic", archive)
-    assert "researches and develops frontier AI" not in revised["fields"]["about"]["value"]
+    assert "board of directors" not in (revised["fields"]["about"]["value"] or "")
 
 
 def test_content_encoding_is_decoded_with_a_hard_output_cap(monkeypatch):

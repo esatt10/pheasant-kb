@@ -1,5 +1,7 @@
 """Offline lookup for the U.S. Census Bureau's 2022 NAICS structure."""
 
+import re
+from collections import Counter
 from functools import cache
 from importlib.resources import files
 
@@ -38,3 +40,38 @@ def classification(code: str, source: str) -> dict:
 
 def catalog() -> dict:
     return {"edition": EDITION, "codes": [classification(code, "reference") for code in titles()]}
+
+
+def _terms(text: str) -> set[str]:
+    return set(re.findall(r"[a-z]{3,}", text.casefold())) - {
+        "and",
+        "the",
+        "for",
+        "other",
+        "all",
+        "general",
+        "miscellaneous",
+        "company",
+        "services",
+    }
+
+
+@cache
+def _indexed_titles() -> tuple[dict[str, set[str]], Counter]:
+    groups = {
+        code: _terms(label) for code, label in titles().items() if len(code) <= 4 or "-" in code
+    }
+    return groups, Counter(term for tokens in groups.values() for term in tokens)
+
+
+def shortlist(evidence: str, limit: int = 6) -> list[tuple[str, str]]:
+    """Retrieve valid broad codes from activity wording before any decision call."""
+    query = _terms(evidence)
+    groups, frequencies = _indexed_titles()
+    matches = []
+    for code, tokens in groups.items():
+        shared = query & tokens
+        if len(shared) >= 2:
+            relevance = sum(1 / frequencies[term] for term in sorted(shared)) / len(tokens) ** 0.5
+            matches.append((relevance, code))
+    return [(code, titles()[code]) for _, code in sorted(matches, reverse=True)[:limit]]

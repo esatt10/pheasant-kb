@@ -50,7 +50,7 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
             connector.listing_progress = lambda *args: research_updates.append(args)
         return list_items(connector)
 
-    def fetch(target, _robots):
+    def fetch(target, _robots, **_options):
         calls.append(target)
         if target == bravo_primary:
             raise FetchError("network read failed", retryable=True)
@@ -203,7 +203,9 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert acme["fields"]["naics_code"]["value"] == "513210"
         technologies = {row["name"]: row for row in acme["technology"]}
         assert technologies["PostgreSQL"]["signals"][0]["relationship"] == "internal_use"
+        assert technologies["PostgreSQL"]["signals"][0]["relation"] == "uses"
         assert technologies["Azure"]["signals"][0]["relationship"] == "change_in_progress"
+        assert technologies["Azure"]["signals"][0]["relation"] == "evaluating_or_migrating"
         assert technologies["Google Tag Manager"]["signals"][0]["relationship"] == "public_website"
         assert {row["property"] for row in acme["hubspot"]} >= {
             "Industry",
@@ -246,7 +248,9 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert "attachment" in downloaded.headers["content-disposition"]
         assert NEWS in downloaded.json()["source_links"].values()
         assert acme["fields"]["about"]["status"] == "observed"
-        assert acme["fields"]["about"]["value"] is None and acme["fields"]["about"]["withheld"]
+        assert acme["fields"]["about"]["value"] == "Acme provides analytics."
+        assert not acme["fields"]["about"]["withheld"]
+        assert acme["fields"]["about"]["detail"]["statements"][0]["evidence_ids"]
         assert ABOUT not in json.dumps(acme)
         about_response = client.get(
             prefix + "/companies/acme/evidence",
@@ -398,7 +402,7 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
     parsed = parser_calls(monkeypatch)
     today = datetime.now(UTC).date().isoformat()
 
-    def fetch(target, _robots):
+    def fetch(target, _robots, **_options):
         fetched.append(target)
         if target == SITE:
             body = (

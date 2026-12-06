@@ -40,10 +40,20 @@ class ReviewRequest(Model):
     observations: list[Observation] = Field(max_length=120)
 
 
+class RegistryIds(Model):
+    wikidata: Annotated[str, StringConstraints(pattern=r"^Q[1-9][0-9]{0,11}$")] | None = None
+    lei: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{18}[0-9]{2}$")] | None = None
+    cik: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,10}$")] | None = None
+    ein: Annotated[str, StringConstraints(pattern=r"^[0-9]{2}-?[0-9]{7}$")] | None = None
+    companies_house: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{8}$")] | None = None
+
+
 class Acquisition(Model):
     follow_links: bool = True
     embedded_data: bool = True
     site_adapters: bool = True
+    registries: bool = False
+    registry_ids: RegistryIds = Field(default_factory=RegistryIds)
     job_board_urls: list[Seed] = Field(default_factory=list, max_length=5)
     identity_fallback_urls: list[Seed] = Field(default_factory=list, max_length=5)
     allow_partial: bool = False
@@ -58,6 +68,7 @@ class RunControl(Model):
     paused: bool | None = None
     acquisition: Acquisition | None = None
     page_limit: PageLimit | None = None
+    job_limit: int | None = Field(default=None, ge=0, le=MAX_RESEARCH_LIMIT)
     excerpt_limit: ExcerptLimit | None = None
     add_urls: list[Seed] = Field(default_factory=list, max_length=20)
     retry_urls: list[Seed] = Field(default_factory=list, max_length=20)
@@ -120,6 +131,53 @@ class FieldSpec(Model):
         return self
 
 
+class SlotRule(Model):
+    slot: Literal["activity", "markets", "scale", "ownership", "business_model", "developments"]
+    terms: list[Term] = Field(min_length=1, max_length=24)
+    sources: list[Kind] = Field(default_factory=lambda: ["official", "filing"], min_length=1)
+
+
+class ResearchPlaybook(Model):
+    name: Term
+    version: Term = "1"
+    fields: list[FieldSpec] = Field(default_factory=list, max_length=40)
+    slots: list[SlotRule] = Field(default_factory=list, max_length=6)
+    source_guides: list[Seed] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def unique_fields(self) -> ResearchPlaybook:
+        if len({field.key for field in self.fields}) != len(self.fields):
+            raise ValueError("playbook field keys must be unique")
+        if len({rule.slot for rule in self.slots}) != len(self.slots):
+            raise ValueError("playbook slot names must be unique")
+        return self
+
+
+class SellerCriterion(Model):
+    name: Term
+    terms: list[Term] = Field(min_length=1, max_length=12)
+    question: Term
+    purpose: Literal["need", "fit", "disqualifier"] = "need"
+    buyer_role: Term | None = None
+
+
+class SellerProfile(Model):
+    name: Term
+    version: Term = "1"
+    offering: Term
+    criteria: list[SellerCriterion] = Field(min_length=1, max_length=16)
+
+
+class TechnologyWatch(Model):
+    name: Term
+    aliases: list[Term] = Field(default_factory=list, max_length=12)
+    context: list[Term] = Field(default_factory=list, max_length=12)
+    negative_context: list[Term] = Field(default_factory=list, max_length=12)
+    category: Term = "Watch list"
+    description: Term | None = None
+    catalog_id: Term | None = None
+
+
 class Request(Model):
     company: str | None = Field(default=None, min_length=1, max_length=200)
     website: Seed | None = None
@@ -128,10 +186,15 @@ class Request(Model):
         Annotated[str, StringConstraints(pattern=r"^(?:[0-9]{2,6}|[0-9]{2}-[0-9]{2})$")] | None
     ) = None
     fields: list[FieldSpec] = Field(default_factory=list, max_length=40)
+    playbook: ResearchPlaybook | None = None
+    seller_profile: SellerProfile | None = None
+    watch_list: list[TechnologyWatch] = Field(default_factory=list, max_length=100)
+    industry_pack: Literal["utilities", "aviation", "public_company"] | None = None
+    dns_signals: bool = False
     depth: Literal["standard", "deep"] = "standard"
     page_limit: PageLimit = 36
     excerpt_limit: ExcerptLimit | None = None
-    job_limit: int = Field(default=24, ge=0, le=60)
+    job_limit: int = Field(default=36, ge=0, le=MAX_RESEARCH_LIMIT)
     product_page_limit: ProductPageLimit = 0
     product_urls: list[Seed] = Field(default_factory=list, max_length=20)
     signal_days: int = Field(default=365, ge=1, le=3650)
@@ -148,10 +211,12 @@ class Request(Model):
         if self.depth == "deep":
             if "page_limit" not in self.model_fields_set:
                 self.page_limit = 80
-            if "job_limit" not in self.model_fields_set:
-                self.job_limit = 36
+            if "rendered_pages" not in self.acquisition.model_fields_set:
+                self.acquisition.rendered_pages = 3
         elif self.excerpt_limit is not None:
             raise ValueError("excerpt_limit requires deep research")
+        if "job_limit" not in self.model_fields_set:
+            self.job_limit = self.page_limit
         if self.naics_code is not None:
             from pheasant_gtm.naics import titles
 
@@ -201,6 +266,28 @@ DEFAULT_FIELDS = (
         "name", "Official operating name of the target business.", hubspot="name", sources=_OFFICIAL
     ),
     _fact("legal_name", "Registered legal name of the target entity.", sources=_OFFICIAL),
+    _fact(
+        "leadership",
+        "Named executives and roles the company identifies.",
+        multiple=True,
+        sources=_OFFICIAL,
+    ),
+    _fact(
+        "competitors",
+        "Competitors explicitly identified by the company.",
+        multiple=True,
+        sources=_OFFICIAL,
+    ),
+    _fact(
+        "tax_status",
+        "Tax-exempt subsection recorded by the applicable registry.",
+        sources=_OFFICIAL,
+    ),
+    _fact(
+        "ntee_code",
+        "Nonprofit classification code from the U.S. exempt organization registry.",
+        sources=_OFFICIAL,
+    ),
     _fact("domain", "Primary website hostname of the matched company.", hubspot="domain"),
     _fact("website", "Canonical homepage of the matched company.", "url", "website"),
     _fact(
@@ -454,7 +541,8 @@ DEFAULT_FIELDS = (
 
 
 def ordered_fields(request: Request) -> list[FieldSpec]:
-    fields = {field.key: field for field in (*DEFAULT_FIELDS, *request.fields)}
+    playbook_fields = request.playbook.fields if request.playbook else []
+    fields = {field.key: field for field in (*DEFAULT_FIELDS, *playbook_fields, *request.fields)}
     ordered: list[FieldSpec] = []
     pending: set[str] = set()
     visited: set[str] = set()

@@ -339,6 +339,16 @@ def test_client_refuses_what_gtm_would_not_have_fetched(fake_renderer, reply, ro
         render.render_page(SITE, robots, address=server.address, token="t" * 40)
 
 
+def test_renderer_distinguishes_publisher_rate_limit_from_its_own_capacity(fake_renderer):
+    refusal = fake_renderer(
+        (422, {"error": "the publisher rate limited rendering", "publisher_status": 429})
+    )
+    with pytest.raises(RenderError) as caught:
+        render.render_page(SITE, {SITE: ""}, address=refusal.address, token="t" * 40)
+    assert caught.value.status == 429
+    assert not caught.value.retryable
+
+
 def test_client_refuses_to_call_without_a_token(monkeypatch):
     monkeypatch.delenv(render.RENDERER_TOKEN, raising=False)
     with pytest.raises(RenderError, match="not set"):

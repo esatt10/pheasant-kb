@@ -56,6 +56,10 @@ CHROMIUM_ARGS = (
 class RenderRefused(Exception):
     """This page cannot be rendered (not https, not public, not a 200, too large)."""
 
+    def __init__(self, reason: str, *, publisher_status: int | None = None):
+        super().__init__(reason)
+        self.publisher_status = publisher_status
+
 
 class Browser(Protocol):
     def render(self, target: str) -> tuple[str, str]: ...
@@ -94,23 +98,50 @@ class PlaywrightBrowser:
             locale="en-US",
         )
         try:
-            context.route("**/*", _guard)
+            rate_limited = False
+            authority = urlsplit(target).netloc
+
+            def observe(response) -> None:
+                nonlocal rate_limited
+                if response.status == 429 and urlsplit(response.url).netloc == authority:
+                    rate_limited = True
+
+            def guard(route) -> None:
+                if rate_limited:
+                    route.abort("blockedbyclient")
+                else:
+                    _guard(route)
+
+            context.on("response", observe)
+            context.route("**/*", guard)
             page = context.new_page()
             try:
                 response = page.goto(
                     target, wait_until="domcontentloaded", timeout=NAVIGATION_SECONDS * 1000
                 )
             except PlaywrightTimeout as exc:
+                if rate_limited:
+                    raise RenderRefused(
+                        "the publisher rate limited rendering", publisher_status=429
+                    ) from exc
                 raise RenderRefused("the page did not load in time") from exc
             except PlaywrightError as exc:
+                if rate_limited:
+                    raise RenderRefused(
+                        "the publisher rate limited rendering", publisher_status=429
+                    ) from exc
                 raise RenderRefused(_first_line(str(exc))) from exc
             if response is None or response.status != 200:
                 status = response.status if response is not None else "no response"
-                raise RenderRefused(f"the page answered {status}")
+                raise RenderRefused(
+                    f"the page answered {status}", publisher_status=429 if rate_limited else None
+                )
             try:
                 page.wait_for_load_state("networkidle", timeout=SETTLE_SECONDS * 1000)
             except PlaywrightTimeout:
                 pass  # a page that never goes quiet is read as it stands
+            if rate_limited:
+                raise RenderRefused("the publisher rate limited rendering", publisher_status=429)
             html = page.content()
             if len(html) > MAX_HTML:
                 raise RenderRefused("the rendered page exceeded the size limit")
@@ -180,7 +211,7 @@ class RenderService:
             except FutureTimeout:
                 return 504, {"error": "the page did not finish rendering in time"}
             except RenderRefused as exc:
-                return 422, {"error": str(exc)}
+                return 422, {"error": str(exc), "publisher_status": exc.publisher_status}
             except Exception as exc:  # noqa: BLE001 - reported, never a traceback to the caller
                 return 502, {"error": f"the browser failed: {type(exc).__name__}"}
             return 200, {"url": final, "html": html}
