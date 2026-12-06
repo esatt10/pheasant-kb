@@ -580,7 +580,7 @@ def passages(doc: Document) -> list[str]:
 
 
 def _fresh(evidence: dict, days: int | None, as_of: str) -> bool:
-    stamp = date_value(evidence.get("published"))
+    stamp = date_value(evidence.get("published")) or date_value(evidence.get("period_end"))
     if stamp and stamp > as_of:
         return False
     if days is None:
@@ -743,7 +743,7 @@ def _groups(
             }
             return (
                 evidence.get("authority", _AUTHORITY[evidence["source"]]),
-                evidence["published"] or "",
+                evidence["published"] or evidence.get("period_end") or "",
                 weight[item["method"]],
             )
 

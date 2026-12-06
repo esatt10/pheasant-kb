@@ -268,6 +268,16 @@ def test_irs_master_file_supplies_address_and_dated_return_revenue(tmp_path):
     assert facts["annual_revenue"]["path"] == "REVENUE_AMT"
     assert facts["annual_revenue"]["period_end"] == "2024-12-31"
     assert facts["revenue_fiscal_year"]["value"] == 2024
+    run = workflow.initialize(Request(website=SITE))
+    run["registry"] = {"records": []}
+    target = "https://irs.example/eo.csv"
+    registries._record(run, "irs_eo_bmf", target, current)
+    report = workflow.resolve(
+        ordered_fields(Request(website=SITE)), registries.candidates(run), "2026-12-06"
+    )
+    assert report["annual_revenue"]["value"] == 8_000_000
+    assert report["annual_revenue"]["evidence"][0]["published"] is None
+    assert report["annual_revenue"]["evidence"][0]["period_end"] == "2024-12-31"
     earlier = registries._irs_file(snapshot, EIN, "2024-12-01")
     assert not any(fact["field"] == "annual_revenue" for fact in earlier["facts"])
 

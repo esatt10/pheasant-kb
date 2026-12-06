@@ -230,6 +230,59 @@ def test_static_details_gate_employer_expiry_and_duplicate_identifiers(publisher
     assert any(issue.get("status") == 410 for issue in result["exceptions"])
 
 
+def test_reuses_a_verified_job_asset_layout_and_falls_back_to_the_detail_page(publisher):
+    calls, pages = publisher
+    sitemap = CAREERS + "jobs/sitemap.xml"
+    jobs = [f"{CAREERS}city/role-{index}/{index:032x}/job/" for index in range(1, 4)]
+    assets = [sources.directemployers_job_data(job) for job in jobs]
+    records = [
+        {
+            "title_exact": f"Dispatcher {index}",
+            "company_exact": "Example Power",
+            "html_description": "<p>Operate the regional transmission network.</p>",
+            "guid": f"dispatch-{index}",
+        }
+        for index in range(1, 4)
+    ]
+    pages.update(
+        {
+            SITE: response(page(f'<a href="{CAREERS}">Careers</a>')),
+            CAREERS: response(page()),
+            CAREERS + "sitemap.xml": response(xml(sitemap, index=True), "text/xml"),
+            sitemap: response(xml(*jobs), "text/xml"),
+            jobs[0]: response(
+                page(
+                    '<script>window.__NUXT__.config = {"public":{"job-folder":'
+                    '"careers-example-power-test"}}</script><script src="/app.js"></script>',
+                    body="",
+                )
+            ),
+            assets[0]: response(json.dumps(records[0]), "application/json"),
+            assets[1]: response(json.dumps(records[1]), "application/json"),
+            assets[2]: (404, {}, ""),
+            jobs[2]: response(
+                page(
+                    record={
+                        "@type": "JobPosting",
+                        "title": records[2]["title_exact"],
+                        "identifier": {"value": records[2]["guid"]},
+                        "hiringOrganization": {"name": records[2]["company_exact"]},
+                        "description": records[2]["html_description"],
+                    }
+                )
+            ),
+        }
+    )
+    result = drive(workflow.initialize(Request(website=SITE, urls=[jobs[0]], search=False)))
+    requests = [address for address, _ in calls]
+    assert requests.count(jobs[0]) == requests.count(assets[0]) == 1
+    assert requests.count(assets[1]) == 1 and jobs[1] not in requests
+    assert requests.index(assets[2]) < requests.index(jobs[2])
+    assert {row["identifier"] for row in result["signals"]["jobs"]} == {
+        record["guid"] for record in records
+    }
+
+
 def test_one_listing_render_and_429_refuses_other_requests_on_host(publisher):
     calls, pages = publisher
     listing = CAREERS + "careers"

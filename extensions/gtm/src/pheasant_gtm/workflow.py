@@ -731,6 +731,16 @@ def _page(
     policy = request.acquisition
     operator_board = task.get("operator_board")
     posting = task.get("posting_url")
+    if (
+        policy.embedded_data
+        and target in run.get("job_inventory", {})
+        and root(target) in run.get("confirmed_posting_data_origins", {})
+        and not task.get("checked_posting_data")
+    ):
+        data_url = directemployers_job_data(target)
+        if data_url and host(data_url) not in run.get("rate_limited_hosts", {}):
+            _read_confirmed_posting_data(run, task, request, reader, scoped_reader, data_url)
+            return
     try:
         allowed_site = (
             run["website"]
@@ -997,7 +1007,44 @@ def _structured_posting(run: dict, request: Request, posting: str, source: str, 
     parent = next((task for task in run["tasks"] if task["url"] == posting), None)
     if parent is not None:
         parent["novel_evidence"] = 1
+    if posting in run.get("job_inventory", {}) and source == directemployers_job_data(posting):
+        run.setdefault("confirmed_posting_data_origins", {})[root(posting)] = True
     return True
+
+
+def _read_confirmed_posting_data(
+    run: dict,
+    task: dict,
+    request: Request,
+    reader: Callable,
+    scoped_reader: Callable | None,
+    data_url: str,
+) -> None:
+    """Reuse a verified public asset layout on the same careers origin."""
+    task["checked_posting_data"] = True
+    try:
+        final, media, body = _read(
+            reader,
+            scoped_reader,
+            data_url,
+            run["robots"],
+            allowed_site=data_url,
+            accept="application/json",
+            optional=True,
+        )
+        if (
+            final == data_url
+            and "json" in media
+            and _structured_posting(run, request, task["url"], final, body)
+        ):
+            task["outcome"] = "posting data"
+            return
+    except (FetchError, ValueError, RecursionError) as error:
+        _rate_limited(run, data_url, error)
+        _error(run, "posting data", data_url, str(error), status=getattr(error, "status", None))
+    # A missing or refused data view leaves the already-discovered detail URL
+    # available in a later checkpoint, charged as its own collection attempt.
+    task.update(done=False, outcome="posting data unavailable")
 
 
 def _posting_json_step(

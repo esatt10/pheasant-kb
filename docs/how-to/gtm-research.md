@@ -207,7 +207,7 @@ Sources for the research method and adapters. [Organization markup](https://deve
 
 ## Adjust collection while a run is active
 
-The crawl reads public HTML, follows relevant same-site links, and checks sitemaps and feeds. The sandbox also reads structured job records from inert JSON embedded in a page and from publisher-linked JSON endpoints. It follows same-site pagination and public frames associated with careers pages. Recognized ATS adapters use publisher-linked public boards and can step from a large board summary to selected job details. A JavaScript shell without usable data is recorded as a coverage gap, unless the region runs the renderer (below), which reads it in a browser first. The parser never executes publisher scripts.
+The crawl reads public HTML, follows relevant same-site links, and checks sitemaps and feeds. The sandbox also reads structured job records from inert JSON embedded in a page and from publisher-linked JSON endpoints. Once a job verifies a supported static data layout, the crawl can use it directly for other sitemap-listed jobs on that careers origin. A missing data file leaves the detail page available. The crawl follows same-site pagination and public frames associated with careers pages. Recognized ATS adapters use publisher-linked public boards and can step from a large board summary to selected job details. A JavaScript shell without usable data is recorded as a coverage gap, unless the region runs the renderer (below), which reads it in a browser first. The parser never executes publisher scripts.
 
 The `acquisition` object accepts the following settings on an individual run or the `target` of a managed source.
 
