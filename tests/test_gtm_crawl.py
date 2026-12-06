@@ -237,7 +237,7 @@ def test_static_details_gate_employer_expiry_and_duplicate_identifiers(publisher
 def test_reuses_a_verified_job_asset_layout_and_falls_back_to_the_detail_page(publisher):
     calls, pages = publisher
     sitemap = CAREERS + "jobs/sitemap.xml"
-    jobs = [f"{CAREERS}city/role-{index}/{index:032x}/job/" for index in range(1, 4)]
+    jobs = [f"{CAREERS}city/role-{index}/{index:032x}/job/" for index in range(1, 5)]
     assets = [sources.directemployers_job_data(job) for job in jobs]
     records = [
         {
@@ -264,6 +264,7 @@ def test_reuses_a_verified_job_asset_layout_and_falls_back_to_the_detail_page(pu
             assets[0]: response(json.dumps(records[0]), "application/json"),
             assets[1]: response(json.dumps(records[1]), "application/json"),
             assets[2]: (404, {}, ""),
+            assets[3]: response(json.dumps(records[1]), "application/json"),
             jobs[2]: response(
                 page(
                     record={
@@ -282,6 +283,8 @@ def test_reuses_a_verified_job_asset_layout_and_falls_back_to_the_detail_page(pu
     assert requests.count(jobs[0]) == requests.count(assets[0]) == 1
     assert requests.count(assets[1]) == 1 and jobs[1] not in requests
     assert requests.index(assets[2]) < requests.index(jobs[2])
+    assert requests.count(assets[3]) == 1 and jobs[3] not in requests
+    assert result["crawl_coverage"]["posting_outcomes"]["duplicate posting"] == 1
     assert {row["identifier"] for row in result["signals"]["jobs"]} == {
         record["guid"] for record in records
     }

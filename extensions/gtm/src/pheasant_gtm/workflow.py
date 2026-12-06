@@ -9,7 +9,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from pheasant import cancel_scope
@@ -674,12 +674,14 @@ def _job_count(run: dict) -> int:
     )
 
 
-def _put_job(run: dict, doc: Document, role: str, limit: int) -> bool:
+def _put_job(
+    run: dict, doc: Document, role: str, limit: int
+) -> Literal["added", "duplicate", "excluded"]:
     _attribution(run, doc, role)
     if not doc.attributed or doc.quarantined:
-        return False
+        return "excluded"
     if doc.expires and doc.expires < run["as_of"]:
-        return False
+        return "excluded"
     for row in run["documents"].values():
         if (
             doc.job_id
@@ -688,11 +690,11 @@ def _put_job(run: dict, doc: Document, role: str, limit: int) -> bool:
             and row.get("job_id") == doc.job_id
             and urlsplit(row["url"]).netloc == urlsplit(doc.url).netloc
         ):
-            return False
+            return "duplicate"
     if doc.url not in run["documents"] and _job_count(run) >= limit:
-        return False
+        return "excluded"
     _put(run, doc)
-    return True
+    return "added"
 
 
 def _embedded_jobs(run: dict, doc: Document, request: Request) -> None:
@@ -780,11 +782,9 @@ def _page(
             task["outcome"] = "site adapter"
             return
         if role == "linked_data" and posting:
-            if _structured_posting(run, request, posting, target, content):
-                task["outcome"] = "posting data"
-                task["novel_evidence"] = 1
-            else:
-                task["outcome"] = "no posting data"
+            outcome = _structured_posting(run, request, posting, target, content)
+            task["outcome"] = outcome or "no posting data"
+            task["novel_evidence"] = int(outcome == "posting data")
             return
         same = bool(run["website"] and same_site(target, run["website"]))
         detected = topic(target) if role in {"seed", "external", "technical"} else role
@@ -816,10 +816,9 @@ def _page(
             and policy.embedded_data
             and "json" in content_type
             and not doc.embedded_jobs
-            and _structured_posting(run, request, target, target, content)
+            and (outcome := _structured_posting(run, request, target, target, content))
         ):
-            task["outcome"] = "posting data"
-            task["novel_evidence"] = 1
+            task["outcome"] = outcome
             return
         if (
             detail
@@ -936,7 +935,11 @@ def _settle(
         return
     if doc.kind == "jobs":
         previously_read = doc.url in run["documents"]
-        if not _put_job(run, doc, role, request.job_limit):
+        outcome = _put_job(run, doc, role, request.job_limit)
+        if outcome == "duplicate":
+            task["outcome"] = "duplicate posting"
+            return
+        if outcome == "excluded":
             task["outcome"] = (
                 "posting expired"
                 if doc.expires and doc.expires < run["as_of"]
@@ -989,27 +992,31 @@ def _deferred_shell(run: dict) -> dict | None:
     return None
 
 
-def _structured_posting(run: dict, request: Request, posting: str, source: str, body: str) -> bool:
+def _structured_posting(
+    run: dict, request: Request, posting: str, source: str, body: str
+) -> Literal["posting data", "duplicate posting"] | None:
     packet = parse_in_sandbox("posting_data", target=posting, body=body)
     if packet is None:
-        return False
+        return None
     doc = Document.from_parser(packet, target=posting)
     if not same_site(source, run["website"]) and not doc.employer:
-        return False
+        return None
     doc.acquired_from = source
-    if (
-        not doc.text
-        or posting in run["documents"]
-        or not _put_job(run, doc, "jobs", request.job_limit)
-    ):
-        return False
-    # A shell and the public data it points to jointly produced a new posting.
+    if not doc.text or posting in run["documents"]:
+        return None
+    outcome = _put_job(run, doc, "jobs", request.job_limit)
+    if outcome == "excluded":
+        return None
+    # A verified duplicate requires no further reads and does not count as new evidence.
+    summary = "posting data" if outcome == "added" else "duplicate posting"
     parent = next((task for task in run["tasks"] if task["url"] == posting), None)
     if parent is not None:
-        parent["novel_evidence"] = 1
+        parent.pop("json_after", None)
+        parent.pop("render_after", None)
+        parent.update(outcome=summary, novel_evidence=int(outcome == "added"))
     if posting in run.get("job_inventory", {}) and source == directemployers_job_data(posting):
         run.setdefault("confirmed_posting_data_origins", {})[root(posting)] = True
-    return True
+    return summary
 
 
 def _read_confirmed_posting_data(
@@ -1035,9 +1042,9 @@ def _read_confirmed_posting_data(
         if (
             final == data_url
             and "json" in media
-            and _structured_posting(run, request, task["url"], final, body)
+            and (outcome := _structured_posting(run, request, task["url"], final, body))
         ):
-            task["outcome"] = "posting data"
+            task["outcome"] = outcome
             return
     except (FetchError, ValueError, RecursionError) as error:
         _rate_limited(run, data_url, error)
@@ -1069,8 +1076,10 @@ def _posting_json_step(
             accept="application/json",
             optional=True,
         )
-        if "json" in content_type and _structured_posting(run, request, address, final, body):
-            task["outcome"] = "posting JSON view"
+        if "json" in content_type and (
+            outcome := _structured_posting(run, request, address, final, body)
+        ):
+            task["outcome"] = "posting JSON view" if outcome == "posting data" else outcome
     except (FetchError, ValueError, RecursionError) as exc:
         if _rate_limited(run, address, exc):
             task.pop("render_after", None)
