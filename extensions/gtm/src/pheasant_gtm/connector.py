@@ -52,6 +52,11 @@ def _target_key(target: Request, *, broad_only: bool = False) -> str:
                 "enrichment": True,
                 "excerpt_limit": True,
                 "fields": {"__all__": {"rich_text"}},
+                **(
+                    {"acquisition": {"registries", "registry_ids"}}
+                    if not target.acquisition.registries
+                    else {}
+                ),
             }
         ).encode()
     ).hexdigest()
@@ -203,7 +208,11 @@ class GTMConnector(SourceConnector):
     def _projection(self, target: Request, snapshot: dict) -> tuple[dict, dict, dict]:
         fields = ordered_fields(target)
         report, pages = snapshot["profile"], snapshot["web_pages"]
-        documents = web_archive.research_documents(report, pages, snapshot.get("parsed"))
+        documents = [
+            doc
+            for doc in web_archive.research_documents(report, pages, snapshot.get("parsed"))
+            if doc.acquisition != "regulatory"
+        ]
         previous_passages = report.get("related_passages", {})
         index = runbook.PassageIndex(documents)
         passages = workflow.retrieve_field_passages(
@@ -297,6 +306,31 @@ class GTMConnector(SourceConnector):
             "offering_traces": offering_traces,
             "enrichment_traces": snapshot["enrichment_cache"]["fields"],
         }
+        if registry := report.get("registry"):
+            evidence["registry"] = {
+                **registry,
+                "records": [
+                    {key: value for key, value in record.items() if key != "observed_at"}
+                    for record in registry["records"]
+                ],
+            }
+        if review := report.get("naics_review"):
+            evidence["naics_review"] = review
+        if regulatory := report.get("regulatory"):
+            evidence["regulatory"] = {
+                **regulatory,
+                "records": [
+                    {
+                        **record,
+                        "evidence": {
+                            key: value
+                            for key, value in record["evidence"].items()
+                            if key != "accessed_at"
+                        },
+                    }
+                    for record in regulatory["records"]
+                ],
+            }
         digest = sha256(json.dumps([profile, evidence], sort_keys=True).encode()).hexdigest()
         content = markdown(ordered_fields(target), report, target.company, profile)
         content += f"\n<!-- GTM catalog metadata {digest} -->\n"
@@ -370,11 +404,13 @@ class GTMConnector(SourceConnector):
         old_parsed = previous.get("parsed", {}) if mode == "incremental" else {}
         failed_reads = set(pending["failed_reads"])
 
-        def reader(url: str, robots: dict) -> tuple[str, str, str]:
+        def reader(
+            url: str, robots: dict, *, optional: bool = False, **options
+        ) -> tuple[str, str, str]:
             try:
-                result = fetch(url, robots)
+                result = fetch(url, robots, **options)
             except FetchError as exc:
-                if exc.retryable:
+                if exc.retryable and not optional:
                     failed_reads.add(url)
                 raise
             failed_reads.discard(url)
@@ -397,7 +433,9 @@ class GTMConnector(SourceConnector):
             cancel_scope.check()
             with reuse_parsed(old_parsed, parsed):
                 try:
-                    workflow.advance(run, reader=reader, renderer=renderer if configured else None)
+                    workflow.advance(
+                        run, scoped_reader=reader, renderer=renderer if configured else None
+                    )
                 except IsolationUnavailable as exc:
                     raise ConnectorUnavailable(str(exc)) from exc
             for url, (response_type, body) in responses.items():

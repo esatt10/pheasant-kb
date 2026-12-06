@@ -80,6 +80,12 @@ def research_documents(profile: dict, pages: dict, parsed: dict | None = None) -
                 records=packet.get("records", []),
                 links=packet.get("links", []),
                 script_shell=packet.get("script_shell", False),
+                acquisition=row.get("acquisition", "page"),
+                acquired_from=row.get("acquired_from"),
+                job_id=row.get("job_id"),
+                employer=row.get("employer"),
+                apply_url=row.get("apply_url"),
+                ats=row.get("ats"),
             )
         )
     return documents

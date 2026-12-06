@@ -114,13 +114,15 @@ def request_refresh(
         args = (product_page_limit,)
     elif deep:
         target = "(settings_json::jsonb->'target')"
+        promoted = (
+            f"(CASE WHEN {target}->>'job_limit' IN ('24', {target}->>'page_limit') "
+            f"THEN {target} - 'job_limit' ELSE {target} END)"
+        )
         settings = (
             f"(CASE WHEN {target}->>'depth'='deep' THEN {settings} ELSE "
-            f"jsonb_set({settings},'{{target}}',{target} || "
+            f"jsonb_set({settings},'{{target}}',{promoted} || "
             f"jsonb_build_object('depth','deep','page_limit',"
-            f"GREATEST(CAST({target}->>'page_limit' AS integer),80),'job_limit',"
-            f"CASE WHEN {target}->>'job_limit'='0' THEN 0 "
-            f"ELSE GREATEST(CAST({target}->>'job_limit' AS integer),36) END)) END "
+            f"GREATEST(CAST({target}->>'page_limit' AS integer),80))) END "
             ")"
         )
     for key, value in (("page_limit", page_limit), ("excerpt_limit", excerpt_limit)):

@@ -43,9 +43,8 @@ def test_issuer_archive_recovers_audience_and_offer_after_same_domain_fallback()
                 "external",
                 "FedEx provides customers and businesses worldwide with a broad portfolio "
                 "of transportation, ecommerce, and business services.\n"
-                "Federal Express provides expedited and standard offerings for business and "
-                "residential package shipping.\nFedEx Logistics provides customers with "
-                "configurable global freight forwarding and customs brokerage.",
+                "We provide expedited services for business and residential package shippers.\n"
+                "We offer a product called Freight Connect to simplify customs brokerage.",
             ),
             (
                 "https://vendor.example/company",
@@ -60,14 +59,11 @@ def test_issuer_archive_recovers_audience_and_offer_after_same_domain_fallback()
         ],
     )
     buyers, offers, _ = sales.archived(report, pages)
-    assert buyers == {"business and residential shippers": {issuer}}
-    assert {row["name"] for row in offers} == {
-        "Express package shipping",
-        "Global freight forwarding",
-        "Customs brokerage",
-    }
+    assert buyers == {"business and residential package shippers": {issuer}}
+    assert {row["name"] for row in offers} == {"Freight Connect"}
     assert field_report.company_overview(report, pages, "FedEx")["summary"] == (
-        "FedEx provides transportation, e-commerce, and business services."
+        "FedEx provides customers and businesses worldwide with a broad portfolio "
+        "of transportation, ecommerce, and business services."
     )
 
 
@@ -103,8 +99,11 @@ def test_sales_brief_separates_dated_trigger_from_discovery_question():
             "text": "SAP S/4HANA transition announced",
             "date": "2026-01-09",
             "kind": "company publication",
+            "event_type": "technology_transition",
+            "event_date": None,
+            "published_date": None,
             "evidence_ids": refs,
         }
     ]
-    assert display["questions"][0]["text"].startswith("Has the announced transition completed")
+    assert display["questions"][0]["text"].startswith("Has the announced change completed")
     assert display["questions"][0]["evidence_ids"] == refs

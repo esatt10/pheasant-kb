@@ -9,6 +9,24 @@ const RELATIONSHIPS: Record<string, string> = {
   product_or_integration: "Product or integration",
   public_website: "Public website",
   mentioned: "Mention",
+  uses: "Company use",
+  hiring_for: "Hiring evidence",
+  evaluating_or_migrating: "Evaluation or migration",
+  integrates_with: "Integration",
+  sells_or_resells: "Sales or resale",
+  partners_with: "Partnership",
+  builds: "Builds",
+  competitor_mention: "Competitor mention",
+  dns_routing: "DNS routing",
+  dns_verification: "DNS verification",
+};
+
+const COVERAGE_LABELS: Record<string, string> = {
+  found: "Found",
+  partly_found: "Partly found",
+  searched_and_not_found: "Searched and not found",
+  not_searched: "Not searched",
+  not_available_from_public_sources: "Unavailable from public sources",
 };
 
 export function formatGtmValue(value: unknown): string {
@@ -29,7 +47,13 @@ export function GtmAccountBrief({ profile, openGraph }: {
 }) {
   const [relationship, setRelationship] = useState("");
   const evidence = new Map(profile.evidence.map((item) => [item.id, item]));
-  const technologies = profile.technology ?? [];
+  const technologies = (profile.technology ?? []).map((item) => ({
+    ...item,
+    signals: item.signals.map((signal) => ({
+      ...signal,
+      relationship: signal.relation ?? signal.relationship,
+    })),
+  }));
   const usedRelations = new Set(technologies.flatMap((item) => item.signals.map((signal) => signal.relationship)));
   const groups = new Map<string, typeof technologies>();
   for (const item of technologies) {
@@ -127,16 +151,22 @@ export function GtmAccountBrief({ profile, openGraph }: {
 
     <section className="gtm-brief-section" aria-label="Sales briefing">
       <h3>Sales briefing</h3>
+      {salesBrief?.fit ? <><h4>Seller fit</h4>
+        <p>{salesBrief.fit.status === "fit_signal" ? "Fit signal found" :
+          salesBrief.fit.status === "disqualification_signal" ? "Disqualification signal found" : "Insufficient evidence"}</p>
+        <div className="gtm-evidence-list">{sourceButtons(salesBrief.fit.evidence_ids)}</div>
+      </> : null}
       <h4>Who they serve</h4>
       {buyers ?? (audiences.length ? <ul>{audiences.map((item, i) => <li key={i}>
         {formatGtmValue(item.value)}<div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
       </li>)}</ul> : <p className="muted small">Buyer segments are unverified for this account.</p>)}
       {salesBrief?.signals.length ? <><h4>What changed</h4><ul>{salesBrief.signals.map((item) => <li key={`${item.date}-${item.text}`}>
-        <time dateTime={item.date}>{item.date}</time> · {item.text}
+        <time dateTime={item.event_date ?? item.date}>{item.event_date ?? item.date}</time> · {item.text}
         <div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
       </li>)}</ul></> : null}
       {salesBrief?.questions.length ? <><h4>First-call questions</h4><ul>{salesBrief.questions.map((item) => <li key={item.text}>
-        {item.text}<div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
+        {item.text}{item.buyer_role ? <div className="muted small">Likely buyer role · {item.buyer_role}</div> : null}
+        <div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
       </li>)}</ul></> : null}
     </section>
 
@@ -206,6 +236,17 @@ export function GtmAccountBrief({ profile, openGraph }: {
       </div></GtmScrollArea>
     </section>
 
+    {profile.coverage ? <details className="gtm-brief-section">
+      <summary><strong>Evidence coverage</strong></summary>
+      <dl className="gtm-firmographics">
+        {Object.entries(profile.coverage).map(([section, item]) => <div key={section}>
+          <dt>{section.replaceAll("_", " ")}</dt>
+          <dd>{COVERAGE_LABELS[item.status] ?? item.status}
+            {item.source_types.length ? <div className="muted small">{item.source_types.join(", ")}</div> : null}
+          </dd>
+        </div>)}
+      </dl>
+    </details> : null}
     {profile.hubspot?.length ? <details className="gtm-brief-section">
       <summary><strong>HubSpot property review</strong></summary>
       <GtmScrollArea label="HubSpot company properties" className="table-scroll"><table className="data-table">

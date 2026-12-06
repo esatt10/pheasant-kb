@@ -117,7 +117,7 @@ def test_catalog_targeted_refresh_reuses_archive_and_keeps_its_own_budget(
     pages.update({url: "<title>Acme company</title><p>We offer advice.</p>" for url in seeds})
     fetched = []
 
-    def fetch(url, _robots):
+    def fetch(url, _robots, **_options):
         fetched.append(url)
         if url not in pages:
             raise FetchError("HTTP 404")
@@ -147,7 +147,7 @@ def test_catalog_targeted_refresh_reuses_archive_and_keeps_its_own_budget(
         assert response.status_code == 200, response.text
         SourceRegistry(loaded_config, tools.state).adopt(source)
         tools.engine.sync_source(source, "incremental")
-        assert fetched == [SITE, *seeds]
+        assert fetched == [SITE, *seeds, SITE + "sitemap.xml"]
 
         fetched.clear()
         assert catalog_store.request_refresh(tools.state, source, "acme", product_page_limit=3)

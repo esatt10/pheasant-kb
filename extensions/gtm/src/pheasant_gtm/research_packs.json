@@ -1,0 +1,39 @@
+{
+  "utilities": {
+    "name": "Utilities and grid operators",
+    "version": "1",
+    "source_guides": ["https://www.ferc.gov/industries-data/electric", "https://www.in.gov/iurc/energy-division/electricity-industry/integrated-resource-plans/"],
+    "slots": [
+      {"slot": "activity", "terms": ["wholesale electricity market", "grid operations", "grid reliability", "transmission planning", "coordinates", "operates"]},
+      {"slot": "developments", "terms": ["rate case", "integrated resource plan", "transmission expansion", "capacity auction"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": [
+      {"name": "Cognite Data Fusion", "aliases": ["CDF", "Cognite"], "context": ["data fusion", "cognite", "industrial data", "dataops"], "category": "Grid and industrial systems", "catalog_id": "cognite-data-fusion"},
+      {"name": "GE Vernova GridOS", "aliases": ["GridOS", "GridOS AEMS", "GridOS ADMS"], "category": "Grid and industrial systems", "catalog_id": "ge-vernova-gridos"}
+    ]
+  },
+  "aviation": {
+    "name": "Airlines",
+    "version": "1",
+    "source_guides": ["https://www.bts.gov/topics/airlines-and-airports/airline-information-download"],
+    "slots": [
+      {"slot": "activity", "terms": ["operates", "regional airline", "passenger flights", "air service"]},
+      {"slot": "scale", "terms": ["fleet", "aircraft", "embraer", "associates", "employees", "crew bases"]}
+    ],
+    "technologies": [
+      {"name": "SabreSonic", "aliases": ["Sabre Sonic"], "category": "Airline operational systems", "catalog_id": "sabre-sonic"},
+      {"name": "Radixx", "aliases": ["Radixx Res"], "category": "Airline operational systems", "catalog_id": "sabre-radixx"},
+      {"name": "AMOS", "context": ["maintenance", "aircraft", "mro", "swiss aviationsoftware"], "category": "Airline operational systems", "catalog_id": "swiss-as-amos"}
+    ]
+  },
+  "public_company": {
+    "name": "Public companies",
+    "version": "1",
+    "source_guides": ["https://www.sec.gov/search-filings/edgar-application-programming-interfaces"],
+    "slots": [
+      {"slot": "business_model", "terms": ["reportable segments", "net sales", "subscription revenue", "revenue is generated"], "sources": ["filing", "official"]},
+      {"slot": "developments", "terms": ["completed the acquisition", "announced", "restructuring", "expansion"], "sources": ["official", "news", "filing"]}
+    ],
+    "technologies": []
+  }
+}

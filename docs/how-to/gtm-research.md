@@ -60,6 +60,35 @@ The source publishes `acme/company-context.md`. Use the same source name and a d
 
 GTM shows the NAICS sector as **Industry** and the selected more specific classification as **Sub-industry**. The code and titles come from the offline 2022 U.S. Census structure. Set `target.naics_code` when registering an account. Otherwise Pheasant uses a valid code explicitly reported by an attributable source. Accounts remain unclassified when evidence is missing or conflicting. An operator-assigned code represents a sales classification. Multi-industry companies can be classified at sector level until the account scope warrants more precision. Existing API clients can still query their legacy `segment` labels. [U.S. Census Bureau NAICS reference](https://www.census.gov/naics/)
 
+### Regulatory evidence by NAICS
+
+GTM maps a supported U.S. NAICS industry to agency publications. A more specific
+code opens narrower sources, such as bank records for commercial banking or
+carrier filings for air transportation. If the company has no confirmed code,
+a Decisions proposal or a common industry from first-party operating
+descriptions can guide discovery. The report records that basis, and the
+published company classification still follows the evidence rules above.
+
+| Industry | Public sources | Record scope |
+| --- | --- | --- |
+| Electric power, natural gas distribution and pipelines | [FERC](https://data.ferc.gov/) and [EIA](https://www.eia.gov/electricity/data/eia861/) | Dockets, market operators and reporting utilities |
+| Airlines and motor carriers | [DOT aviation licensing](https://www.transportation.gov/policy/aviation-policy/licensing/US-carriers), [BTS](https://www.bts.gov/airline-data-downloads) and [FMCSA](https://www.fmcsa.dot.gov/registration/fmcsa-data-dissemination-program) | Licensed or reporting carriers |
+| Banks and credit unions | [FDIC BankFind](https://banks.data.fdic.gov/bankfind-suite/banksearch) and [NCUA](https://ncua.gov/analysis/credit-union-corporate-call-report-data) | Named institutions and charters |
+| Manufacturing, mining, health care and education | [EPA ECHO](https://echo.epa.gov/tools/data-downloads), [MSHA](https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp), [FDA](https://open.fda.gov/apis/), [CMS](https://data.cms.gov/provider-data/about) and [NCES](https://nces.ed.gov/ipeds/help/look-up-an-institution) | Facilities, products, providers and campuses |
+| Telecom and selected food or agricultural operations | [FCC ULS](https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf), [USDA FSIS](https://ask.fsis.usda.gov/article/Where-can-I-find-information-about-a-USDA-inspected-establishment) and [USDA AMS](https://www.ams.usda.gov/services/organic-certification/farms-operations) | Licensees, inspected plants and certified operations |
+
+Set `target.search` and configure Brave Search to look for company records
+on the selected agency sites. The planner reads up to two results per agency
+within the existing page budget and follows publisher robots rules. It retains
+exact cited passages when a record identifies the target in its title or links
+to its verified website. A passage that explicitly describes the named
+company's operating activity can fill a missing profile description. The
+`regulatory` section in the run report and the
+authorized catalog evidence response shows the selected sources, attempts,
+record scope and citations. Dataset guides also appear with search disabled.
+These routes read public HTML. Agency bulk data, PDFs and specialized API
+feeds remain available through their source guides.
+
 The catalog sync checks up to 20 due companies per pass and lists every prepared document for the normal indexer. Due companies are checked daily by default. The source can pick up batches every 15 minutes when the scheduler is enabled. A per-company refresh requests an earlier check, and a failed refresh retains the prior indexed profile and graph evidence.
 
 | Operation | HTTP | MCP |
@@ -165,13 +194,19 @@ docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml   -f dep
 
 The overlay builds `extensions/gtm/Dockerfile.renderer`, generates a token the api and indexer sign with (`PHEASANT_GTM_RENDERER_TOKEN`, kept in the secrets volume; an `.env` value replaces it), and puts the renderer on a network of its own. Elsewhere, run the image with `PHEASANT_GTM_RENDERER_TOKEN` (or `_FILE`) and give the api and indexer `PHEASANT_GTM_RENDERER_URL` and the same token. Without `PHEASANT_GTM_RENDERER_URL` nothing is rendered and runs behave as before.
 
-The renderer reads one page at a time per replica and answers a second request with 429, which a run treats as a transient render failure: the shell is kept and the issue is recorded under the `render` stage. `pheasant_gtm_renders_total{outcome}` counts `rendered`, `failed` and `refused`. Rendered content can differ between runs (advertising, experiments, timing), so a field that rests on one rendered page carries that page's `acquisition` in its evidence.
+The renderer reads one page at a time per replica. It applies the verified
+origin's robots rules to every HTTPS request, including scripts and data
+requests. It reads same-origin GET and HEAD requests and stops the render if
+the publisher returns 429. Redirects and WebSockets are refused. Install the
+app and renderer updates together to use this policy. The shell stands when
+rendering is refused, and the report records the gap.
+`pheasant_gtm_renders_total{outcome}` counts `rendered`, `failed` and `refused`.
 
 ## Research and evidence policy
 
 ### Deep company research
 
-Choose **Deep research** when registering a source or **Enable deep research and refresh** on an existing company brief. Deep mode defaults to 80 general page attempts and 36 job postings. Set `page_limit` from 4 through 250 and optionally set `excerpt_limit` from 1 through 250. General attempts include sitemaps, other discovery requests to company websites, failed reads, and retries. Identity checks and targeted offering attempts have their own limits.
+Choose **Deep research** when registering a source or **Enable deep research and refresh** on an existing company brief. Deep mode defaults to 80 general page attempts. Set `page_limit` from 4 through 250 and optionally set `excerpt_limit` from 1 through 250. General attempts include failed page reads, retries, and weighted rendering. Sitemap inventory, identity checks, and targeted offering attempts have their own limits.
 
 Set these limits in registration, in **Research limits** on a company brief, in a catalog refresh with `?deep=true&page_limit=250&excerpt_limit=250`, or through `sync_gtm_company`. An excerpt-only change can reuse the company's saved pages. For an individual run, set the two values on the HTTP or MCP request, or use `pheasant gtm start --depth deep --page-limit 250 --excerpt-limit 250`.
 
@@ -195,13 +230,13 @@ For an individual run, add `--review` or `review: true` to use Pheasant's config
 | Interpret signals | Keep the hiring or published context with technologies and initiatives. Report potential services needs as hypotheses with triggering evidence. |
 | Prepare CRM preview | Suggest supported company properties. HubSpot enum values, currency-bearing figures, and agent proposals need mapping or review before use. Account-specific lifecycle, owner, deal and activity data comes from HubSpot. |
 
-By default a run budgets 36 collection page attempts and 24 job documents, plus identity checks and up to six grouped searches. It tracks page failures, transient retries, progress, attribution and skipped sources in PostgreSQL. Adjust `--page-limit`, `--job-limit` and `--signal-days` for scope. The reader respects robots.txt, public address checks, redirect limits and response size limits. It reads rendered server HTML, structured JSON and XML feeds. Client-rendered, paywalled, and PDF-only sources may need another accessible publisher URL. SEC discovery is limited to accessible filing pages, so financial fields can remain missing on companies with little machine-readable disclosure.
+Standard runs budget 36 collection page attempts and deep runs budget 80, plus identity checks and grouped searches. The default job limit follows the page budget. Productive page types and URL templates can keep using the remaining attempts. A page type or template stops after spending roughly 15% of the budget on attempts with no new evidence. Adjust `--page-limit`, `--job-limit` and `--signal-days` for scope.
 
 Sources for the research method and adapters. [Organization markup](https://developers.google.com/search/docs/appearance/structured-data/organization), [job posting markup](https://developers.google.com/search/docs/appearance/structured-data/job-posting), [Greenhouse](https://docs.greenhouse.io/job-board.html), [Lever](https://github.com/lever/postings-api), [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api), [Brave Search](https://api-dashboard.search.brave.com/documentation/services/web-search).
 
 ## Adjust collection while a run is active
 
-The crawl reads public HTML, follows relevant same-site links, and checks sitemaps and feeds. The sandbox also reads structured job records from inert JSON embedded in a page and from publisher-linked JSON endpoints. It follows same-site pagination and public frames associated with careers pages. Recognized ATS adapters use publisher-linked public boards and can step from a large board summary to selected job details. A JavaScript shell without usable data is recorded as a coverage gap, unless the region runs the renderer (below), which reads it in a browser first. The parser never executes publisher scripts.
+The crawl reads public HTML, follows relevant same-site links, and checks sitemaps and feeds. The sandbox also reads structured job records from inert JSON embedded in a page and from publisher-linked JSON endpoints. Once a job verifies a supported static data layout, the crawl can use it directly for other sitemap-listed jobs on that careers origin. A missing data file leaves the detail page available. The crawl follows same-site pagination and public frames associated with careers pages. Recognized ATS adapters use publisher-linked public boards and can step from a large board summary to selected job details. A JavaScript shell without usable data is recorded as a coverage gap, unless the region runs the renderer (below), which reads it in a browser first. The parser never executes publisher scripts.
 
 The `acquisition` object accepts the following settings on an individual run or the `target` of a managed source.
 
@@ -210,14 +245,81 @@ The `acquisition` object accepts the following settings on an individual run or 
 | `follow_links` | `true` | Expand related pages, feeds, and sitemaps. Set to `false` for a seed-driven crawl. |
 | `embedded_data` | `true` | Parse inert application JSON and follow supported data links. |
 | `site_adapters` | `true` | Use the recognized ATS board adapters. |
+| `registries` | `false` | Look up the verified company's registry identity before the broad crawl. |
+| `registry_ids` | `{}` | Supply known identifiers under `wikidata`, `lei`, `cik`, `ein`, or `companies_house`. Conflicting identifiers are reported and withheld from follow-up lookups. |
 | `job_board_urls` | `[]` | Prioritize public Greenhouse, Lever, or Ashby boards whose employer attribution the operator has confirmed. The run verifies the company's own website before querying these boards and records the operator-supplied provenance. |
 | `identity_fallback_urls` | `[]` | Try up to five operator-confirmed official URLs in order after the primary site cannot establish identity. Requires the company name and primary website. Each alternative follows the same public URL, robots, redirect and parser checks, and the first verified source establishes the profile's domain. Add these in the GTM registration form or send them under `acquisition`. |
 | `max_attempts` | `2` | Bound attempts per transiently failing URL to one through four. |
 | `retry_delay_seconds` | `0` | Add a minimum delay between transient retries. Publisher `Retry-After` takes precedence if it is longer. |
-| `rendered_pages` | `12` | Read up to this many script-built https pages per run through the region's renderer, when it runs one (0 to 40; `0` turns it off for the run). Each render is recorded on the document as `acquisition: rendered`. |
+| `rendered_pages` | `12` standard, `3` deep | Bound script-built HTTPS pages read through the optional renderer. Set `0` to disable rendering. A collection render consumes three page attempts. |
 | `allow_partial` | `false` | Let a managed sync publish partial coverage after a transient failure if it verified the company. The default retains the last published revision. Individual runs always expose their partial results. |
 
-Post to `/gtm/runs/{run_id}/control`, call `control_gtm_run`, or run `pheasant gtm control RUN_ID update.yaml`. A control update can set `paused`, patch `acquisition`, adjust `page_limit` or the deep run's `excerpt_limit`, add `add_urls`, or requeue `retry_urls` with transient failures and attempts remaining. Apply acquisition changes before collection finishes. A pause takes effect between checkpoints. When `next_step_at` is present, use that Unix timestamp to schedule the next step. The run can use other hosts while one is cooling down. Cooldowns longer than two minutes leave a recorded coverage gap instead of holding a worker. Access restrictions and robots rules continue to apply to every requested URL.
+Post to `/gtm/runs/{run_id}/control`, call `control_gtm_run`, or run `pheasant gtm control RUN_ID update.yaml`. A control update can set `paused`, patch `acquisition`, adjust `page_limit`, `job_limit`, or the deep run's `excerpt_limit`, add `add_urls`, or requeue `retry_urls` with transient failures and attempts remaining. Apply acquisition changes before collection finishes. A pause takes effect between checkpoints. When `next_step_at` is present, use that Unix timestamp to schedule the next step. An HTTP 429 from a publisher ends collection on that host for the run.
+
+## Registry evidence
+
+Set `acquisition.registries` to `true` for a run or managed target. GTM requires a
+Wikidata official-website claim to match the verified company host before using
+its identifiers. Multiple items can be joined through shared registry
+identifiers. Known identifiers from the company or operator can also start
+source-specific lookups. The evidence report shows the sources tried, record
+status and former names, and disagreements in the field alternatives.
+
+- Set `PHEASANT_GTM_SEC_USER_AGENT` to the operator's organization and contact email on the process performing EDGAR requests. [SEC developer guidance](https://www.sec.gov/about/developer-resources).
+- GLEIF resolves exact LEIs and reports registration status, including lapsed records. [GLEIF API](https://www.gleif.org/en/lei-data/gleif-api/).
+- Set `PHEASANT_GTM_COMPANIES_HOUSE_API_KEY` on the process performing Companies House lookups. [Companies House API](https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference/company-profile/company-profile).
+- Set `PHEASANT_GTM_IRS_EO_BMF` to a local IRS CSV extract and `PHEASANT_GTM_IRS_990_DIRECTORY` to a directory of public full Form 990 XML files named by their nine-digit EIN, such as `123456789.xml`. GTM verifies the return's EIN and fiscal period before using its figures. [IRS EO BMF extracts](https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf) and [Form 990 series downloads](https://www.irs.gov/charities-non-profits/form-990-series-downloads).
+- The IRS master file supplies the filing address and can supply the dated Form 990 or 990-EZ revenue amount. A full return takes precedence. [IRS master file field definitions](https://www.irs.gov/pub/foia/ig/tege/eo-info.pdf#page=6).
+
+The evidence report can also include a shortlist of broad 2022 NAICS codes.
+With review and decisions enabled, the region's selected Decisions model can
+propose one of those codes or abstain. Reported and operator-supplied codes
+retain precedence.
+
+## Research playbooks, seller profiles, and technology watch lists
+
+Set these keys on the research target in HTTP or MCP, or provide them as YAML
+or JSON through `pheasant gtm start --research-inputs`. The registration form
+also accepts these inputs as JSON.
+
+| Key | What it controls |
+| --- | --- |
+| `industry_pack` | Select `utilities`, `aviation`, or `public_company`. GTM can select a pack from attributable industry or classification evidence when this key is omitted. |
+| `playbook` | Supply a name, version, optional field definitions, and slot-specific search terms and source requirements. |
+| `seller_profile` | Supply a name, offering, and criteria for needs, ICP fit, or disqualification. Each criterion supplies evidence terms and a discovery question. A buyer role is a hypothesis supplied by the seller profile. |
+| `watch_list` | Supply technology names, aliases, positive and negative context, a category, and optional external catalog IDs. Unresolved aliases can be sent to the region's configured Decisions model when review and decisions are enabled. |
+| `dns_signals` | Check public TXT and SSO CNAME records on the verified domain. DNS routing and verification remain separate from company usage evidence. [DNS resolver API](https://developers.google.com/speed/public-dns/docs/doh). |
+
+Operator-installed catalog snapshots are optional. Set
+`PHEASANT_GTM_ONET_TECHNOLOGIES` to the O*NET Technology Skills or Software Skills
+tab-delimited file, or set `PHEASANT_GTM_WIKIDATA_SOFTWARE` to a Wikidata
+`wbgetentities` JSON snapshot containing software items. Keep the snapshot's
+version and provenance with generated reports. The O*NET data is provided by
+the U.S. Department of Labor under its database license. Wikidata structured
+data is available under CC0. [O*NET database license](https://www.onetcenter.org/license_db.html)
+and [Wikidata licensing](https://www.wikidata.org/wiki/Wikidata:Licensing).
+
+The analyst evidence report includes description slots, relation-typed
+technology edges, and coverage by section. It records the cited passage,
+source class, dates, and passage offsets where the evidence is literal page
+text. Company intent and website visits are unavailable from public sources.
+Changes to an enrichment field's evidence or criteria invalidate that field's
+cached draft.
+
+## Offline quality checks and catalog review
+
+Export a report with `pheasant gtm report RUN_ID --evidence --output report.json`.
+Run `pheasant gtm evaluate report.json labels.json` against a frozen, labeled
+snapshot. Labels name the snapshot, field, value, citation URL, and optional
+literal quote or technology relation. The scorer reports field precision and
+recall, citation precision, and correct values per fetch. It also reports how
+many reference facts had an admitted source and measures extraction recall
+over that subset. Supply measured
+inference spend with `--model-cost` to calculate cost per correct value.
+
+Run `pheasant gtm catalog-candidates report1.json report2.json report3.json` to
+review ambiguous aliases found at three or more distinct companies. A reviewed
+entry can be added to a watch list or an operator-installed catalog.
 
 ## Inspect stored results and token usage
 

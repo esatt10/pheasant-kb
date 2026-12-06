@@ -41,6 +41,13 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [fallbackUrls, setFallbackUrls] = useState(lines(gtmAcquisition.identity_fallback_urls));
   const [inputSource, setInputSource] = useState(String(gtmSettings.input_source ?? ""));
   const [discover, setDiscover] = useState(Boolean(gtmTarget.search ?? false));
+  const [registries, setRegistries] = useState(Boolean(gtmAcquisition.registries));
+  const [dnsSignals, setDnsSignals] = useState(Boolean(gtmTarget.dns_signals));
+  const [pack, setPack] = useState(String(gtmTarget.industry_pack ?? ""));
+  const [researchInputs, setResearchInputs] = useState(() => JSON.stringify({
+    playbook: gtmTarget.playbook, seller_profile: gtmTarget.seller_profile,
+    watch_list: gtmTarget.watch_list,
+  }, null, 2));
   const initialDepth = gtmTarget.depth === "deep" ? "deep" : "standard";
   const [depth, setDepth] = useState<"standard" | "deep">(editing ? initialDepth : "deep");
   const [limits, setLimits] = useState({ page: String(gtmTarget.page_limit ?? ""), excerpt: String(gtmTarget.excerpt_limit ?? "") });
@@ -51,6 +58,17 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
 
   const mutation = useMutation({
     mutationFn: () => {
+    let inputs: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(researchInputs.trim() || "{}");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+        || Object.keys(parsed).some((key) => !["playbook", "seller_profile", "watch_list"].includes(key))) {
+        throw new Error();
+      }
+      inputs = parsed as Record<string, unknown>;
+    } catch {
+      throw new Error("Enter a JSON object with playbook, seller_profile, or watch_list settings.");
+    }
     return gtmApi.registerGtmCollection({
       name: name.trim(),
       company_id: grouped ? folder : undefined,
@@ -65,7 +83,12 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
         company: company.trim() || null,
         website: website.trim() || null,
         naics_code: naicsCode.trim() || null,
-        acquisition: { ...gtmAcquisition, identity_fallback_urls: fallbackUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean) },
+        industry_pack: pack || null,
+        dns_signals: dnsSignals,
+        playbook: inputs.playbook ?? null,
+        seller_profile: inputs.seller_profile ?? null,
+        watch_list: inputs.watch_list ?? [],
+        acquisition: { ...gtmAcquisition, registries, identity_fallback_urls: fallbackUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean) },
         urls: urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean),
         search: discover,
       },
@@ -105,6 +128,30 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
               <span>Company name</span>
               <input className="text-input" value={company} onChange={(e) => setCompany(e.target.value)} />
             </label>
+            <label className="field">
+              <span>Industry playbook</span>
+              <select className="text-input" value={pack} onChange={(event) => setPack(event.target.value)}>
+                <option value="">Automatically select</option>
+                <option value="utilities">Utilities and grid operators</option>
+                <option value="aviation">Airlines</option>
+                <option value="public_company">Public companies</option>
+              </select>
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={registries} onChange={(event) => setRegistries(event.target.checked)} />
+              Check public company registries
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={dnsSignals} onChange={(event) => setDnsSignals(event.target.checked)} />
+              Check public DNS records
+            </label>
+            <details>
+              <summary>Research inputs</summary>
+              <label className="field">
+                <span>Playbook, seller profile, and watch list as JSON</span>
+                <textarea className="text-area" value={researchInputs} onChange={(event) => setResearchInputs(event.target.value)} />
+              </label>
+            </details>
             <label className="field">
               <span>Official website</span>
               <input className="text-input" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://example.com" />

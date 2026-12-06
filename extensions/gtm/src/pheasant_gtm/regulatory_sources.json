@@ -1,0 +1,122 @@
+{
+  "us_ferc": {
+    "publisher": "Federal Energy Regulatory Commission",
+    "naics": ["2211", "2212", "486"],
+    "guide": "https://data.ferc.gov/",
+    "hosts": ["ferc.gov", "elibrary.ferc.gov", "data.ferc.gov"],
+    "terms": ["tariff", "docket", "power market", "filing"],
+    "scope": "Regulated operator, market, or docket participant"
+  },
+  "us_eia": {
+    "publisher": "U.S. Energy Information Administration",
+    "naics": ["2211"],
+    "guide": "https://www.eia.gov/electricity/data/eia861/",
+    "hosts": ["eia.gov"],
+    "terms": ["utility", "electricity", "EIA-861"],
+    "scope": "Reporting electric utility or balancing authority"
+  },
+  "us_bts": {
+    "publisher": "U.S. Bureau of Transportation Statistics",
+    "naics": ["481"],
+    "guide": "https://www.bts.gov/airline-data-downloads",
+    "hosts": ["bts.gov", "transtats.bts.gov"],
+    "terms": ["air carrier", "Form 41", "T-100"],
+    "scope": "Reporting air carrier and reporting period"
+  },
+  "us_dot_air": {
+    "publisher": "U.S. Department of Transportation Aviation Licensing",
+    "naics": ["481"],
+    "guide": "https://www.transportation.gov/policy/aviation-policy/licensing/US-carriers",
+    "hosts": ["transportation.gov"],
+    "terms": ["air carrier", "certificate", "aviation order"],
+    "scope": "Named air carrier or licensing applicant"
+  },
+  "us_fmcsa": {
+    "publisher": "Federal Motor Carrier Safety Administration",
+    "naics": ["484", "485"],
+    "guide": "https://www.fmcsa.dot.gov/registration/fmcsa-data-dissemination-program",
+    "hosts": ["safer.fmcsa.dot.gov", "fmcsa.dot.gov"],
+    "terms": ["company snapshot", "USDOT", "motor carrier"],
+    "scope": "Registered motor carrier identified by USDOT number"
+  },
+  "us_fdic": {
+    "publisher": "Federal Deposit Insurance Corporation BankFind",
+    "naics": ["52211", "52218"],
+    "guide": "https://banks.data.fdic.gov/bankfind-suite/banksearch",
+    "hosts": ["banks.data.fdic.gov", "fdic.gov"],
+    "terms": ["bankfind", "certificate", "institution"],
+    "scope": "Named depository institution or branch, identified by certificate number"
+  },
+  "us_ncua": {
+    "publisher": "National Credit Union Administration",
+    "naics": ["522130"],
+    "guide": "https://ncua.gov/analysis/credit-union-corporate-call-report-data",
+    "hosts": ["ncua.gov", "mapping.ncua.gov"],
+    "terms": ["credit union", "call report", "charter"],
+    "scope": "Named credit union, charter, and reporting quarter"
+  },
+  "us_nces": {
+    "publisher": "National Center for Education Statistics IPEDS",
+    "naics": ["6112", "6113", "6115"],
+    "guide": "https://nces.ed.gov/ipeds/help/look-up-an-institution",
+    "hosts": ["nces.ed.gov"],
+    "terms": ["college navigator", "IPEDS", "UnitID"],
+    "scope": "Reporting postsecondary institution or campus identified by UnitID"
+  },
+  "us_cms": {
+    "publisher": "Centers for Medicare & Medicaid Services",
+    "naics": ["621", "622", "623"],
+    "guide": "https://data.cms.gov/provider-data/about",
+    "hosts": ["data.cms.gov", "cms.gov", "medicare.gov"],
+    "terms": ["provider", "enrollment", "care compare"],
+    "scope": "Named provider or facility, identified by the applicable provider identifier"
+  },
+  "us_fcc": {
+    "publisher": "Federal Communications Commission Universal Licensing System",
+    "naics": ["5161", "517"],
+    "guide": "https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf",
+    "hosts": ["fcc.gov", "wireless.fcc.gov", "wireless2.fcc.gov", "docs.fcc.gov"],
+    "terms": ["license", "call sign", "licensee"],
+    "scope": "Named radio licensee or applicant and its license"
+  },
+  "us_epa": {
+    "publisher": "U.S. Environmental Protection Agency ECHO and Facility Registry Service",
+    "naics": ["31-33", "2213", "562"],
+    "guide": "https://echo.epa.gov/tools/data-downloads",
+    "hosts": ["echo.epa.gov", "epa.gov"],
+    "terms": ["facility", "permit", "enforcement"],
+    "scope": "Named facility and permit or registry record"
+  },
+  "us_msha": {
+    "publisher": "Mine Safety and Health Administration",
+    "naics": ["212", "213113", "213114", "213115"],
+    "guide": "https://arlweb.msha.gov/OpenGovernmentData/OGIMSHA.asp",
+    "hosts": ["msha.gov", "arlweb.msha.gov", "microstrategy.msha.gov"],
+    "terms": ["mine", "operator", "mine ID"],
+    "scope": "Mine site or named operator"
+  },
+  "us_fsis": {
+    "publisher": "USDA Food Safety and Inspection Service",
+    "naics": ["3116", "311999"],
+    "guide": "https://ask.fsis.usda.gov/article/Where-can-I-find-information-about-a-USDA-inspected-establishment",
+    "hosts": ["fsis.usda.gov"],
+    "terms": ["establishment", "inspection", "recall"],
+    "scope": "Inspected plant or named establishment"
+  },
+  "us_ams_organic": {
+    "publisher": "USDA Agricultural Marketing Service National Organic Program",
+    "naics": ["111", "112"],
+    "guide": "https://www.ams.usda.gov/services/organic-certification/farms-operations",
+    "hosts": ["organic.ams.usda.gov", "ams.usda.gov"],
+    "terms": ["organic integrity", "certified operation", "organic certification"],
+    "scope": "Named organic operation and its certification scope"
+  },
+  "us_fda": {
+    "publisher": "U.S. Food and Drug Administration",
+    "naics": ["3254", "334510", "3391"],
+    "guide": "https://open.fda.gov/apis/",
+    "hosts": ["fda.gov", "accessdata.fda.gov", "open.fda.gov"],
+    "terms": ["establishment", "device", "approval", "registration"],
+    "scope": "Specific product, submission, applicant, or registered establishment"
+  }
+}

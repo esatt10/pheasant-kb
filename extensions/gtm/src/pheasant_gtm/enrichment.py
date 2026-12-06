@@ -306,18 +306,43 @@ def enrich(
     model = llm.model_id
     if not packet or suspicious(company):
         return {**result, "status": "no_evidence", "model": model}
-    key = sha256(
-        json.dumps(
-            [_VERSION, policy.model, llm.provider, llm.base_url, model, company, packet],
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()
+    model_key = [_VERSION, policy.model, llm.provider, llm.base_url, model, company]
+    rules = {spec.key: spec.model_dump(mode="json") for spec in specs}
+    playbook = report.get("research_inputs", {}).get("playbook") or {}
+    field_keys = {
+        field: sha256(
+            json.dumps(
+                [
+                    model_key,
+                    rules[field],
+                    content,
+                    playbook.get("slots", []) if field in _OVERVIEW else [],
+                ],
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        for field, content in packet.items()
+    }
+    key = sha256(json.dumps(field_keys, sort_keys=True).encode()).hexdigest()
     if cache.get("key") == key:
         return cache
+    completed = {
+        field: field_key
+        for field, field_key in field_keys.items()
+        if cache.get("field_keys", {}).get(field) == field_key
+    }
+    result["fields"].update(
+        (field, claims) for field, claims in cache.get("fields", {}).items() if field in completed
+    )
     llm, _ = at_effort(llm.with_deadline(time.monotonic() + 110), "low")
-    overview = [key for key in ("description", "about") if key in packet]
-    fields = [key for key in packet if key not in {*overview, "technology_stack"}]
-    technology = ["technology_stack"] if "technology_stack" in packet else []
+    dirty = {field for field in packet if field not in completed}
+    overview = [field for field in ("description", "about") if field in dirty]
+    fields = [
+        field
+        for field in packet
+        if field in dirty and field not in {"about", "description", "technology_stack"}
+    ]
+    technology = ["technology_stack"] if "technology_stack" in dirty else []
     batches = [overview, technology, *(fields[i : i + 6] for i in range(0, len(fields), 6))]
     failed = False
     with collect_token_usage() as usage:
@@ -325,6 +350,7 @@ def enrich(
             batch = {field: packet[field] for field in keys}
             try:
                 result["fields"].update(_batch(llm, company, batch))
+                completed.update((field, field_keys[field]) for field in batch)
             except (DeadlineExceeded, ProviderError, ValueError, TypeError):
                 failed = True
                 break
@@ -344,6 +370,7 @@ def enrich(
             "output_tokens": usage.reported_output,
             "reasoning_tokens": usage.reported_reasoning,
         },
+        "field_keys": completed,
         **({"key": key} if not failed else {}),
     }
 

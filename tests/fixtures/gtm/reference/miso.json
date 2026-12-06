@@ -1,0 +1,54 @@
+{
+  "snapshot": "MISO official registry and return references, checked 2026-12-06",
+  "collection_budget": 100,
+  "facts": [
+    {
+      "field": "legal_name",
+      "value": "Midcontinent Independent System Operator, Inc.",
+      "url": "https://api.gleif.org/api/v1/lei-records/549300QIEIVG0JUPV270"
+    },
+    {
+      "field": "tax_status",
+      "value": "501(c)(4)",
+      "url": "https://apps.irs.gov/pub/epostcard/cor/431827033_202212_990O_2023121222090901.pdf"
+    },
+    {
+      "field": "city",
+      "value": "Carmel",
+      "url": "https://apps.irs.gov/pub/epostcard/cor/431827033_202212_990O_2023121222090901.pdf"
+    },
+    {
+      "field": "legal_name",
+      "value": "Midcontinent Independent System Operator, Inc.",
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+    },
+    {
+      "field": "city",
+      "value": "Carmel",
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+    },
+    {
+      "field": "tax_status",
+      "value": "501(c)(4)",
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+    },
+    {
+      "field": "ntee_code",
+      "value": "W80",
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+    },
+    {
+      "field": "annual_revenue",
+      "value": 616078935,
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+    },
+    {
+      "field": "revenue_fiscal_year",
+      "value": 2024,
+      "url": "https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf"
+    }
+  ],
+  "excluded_technologies": [
+    "Model Context Protocol"
+  ]
+}

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field, WithJsonSchema
 
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
@@ -11,19 +13,58 @@ from pheasant_gtm import telemetry as gtm_telemetry_service
 from pheasant_gtm.catalog import (
     Enrichment,
     ExcerptLimit,
+    FieldSpec,
     PageLimit,
     ProductPageLimit,
     Request,
+    ResearchPlaybook,
     RunControl,
+    SellerProfile,
+    TechnologyWatch,
 )
 from pheasant_gtm.collection_service import CollectionRequest
 from pheasant_gtm.tech_taxonomy import taxonomy
 
 
+class _ResearchRequest(Request):
+    """Keep optional operator inputs discoverable without repeating their full schemas."""
+
+    fields: Annotated[
+        list[FieldSpec],
+        WithJsonSchema(
+            {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"key": {"type": "string"}, "definition": {"type": "string"}},
+                    "required": ["key", "definition"],
+                },
+                "maxItems": 40,
+            }
+        ),
+    ] = Field(default_factory=list, max_length=40)
+    playbook: Annotated[
+        ResearchPlaybook | None,
+        WithJsonSchema({"type": ["object", "null"]}),
+    ] = None
+    seller_profile: Annotated[
+        SellerProfile | None,
+        WithJsonSchema({"type": ["object", "null"]}),
+    ] = None
+    watch_list: Annotated[
+        list[TechnologyWatch],
+        WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 100}),
+    ] = Field(default_factory=list, max_length=100)
+
+
+class _CollectionRequest(CollectionRequest):
+    target: _ResearchRequest
+
+
 def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
-    def register_gtm_collection(knowledge_base: str, request: CollectionRequest) -> dict:
+    def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
         """Register a company as a managed GTM context source.
 
         Provide a source name and target (company, website, URLs or a
@@ -108,7 +149,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
-    def start_gtm_run(knowledge_base: str, request: Request) -> dict:
+    def start_gtm_run(knowledge_base: str, request: _ResearchRequest) -> dict:
         """Create a checkpoint for an individual company research run."""
         return gtm.operation(
             tools.services, knowledge_base, gtm.start, request, config=tools.services.config

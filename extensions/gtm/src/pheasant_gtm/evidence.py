@@ -14,7 +14,7 @@ from pheasant_gtm.catalog import CRM_ONLY, FieldSpec, words
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.sources import Document, clean, date_value, host, node_types, same_site, url
-from pheasant_gtm.technology import WEB_TECHNOLOGY, technologies
+from pheasant_gtm.technology import WEB_TECHNOLOGY, linked_technologies
 
 Candidate = dict[str, Any]
 _AUTHORITY = {"filing": 5, "official": 4, "jobs": 3, "news": 2, "external": 1}
@@ -109,17 +109,6 @@ _ACTIVITIES = {
         "technical support",
     ),
 }
-_SERVICE = {
-    "cloud modernization": "Cloud migration or modernization support",
-    "data platform maturation": "Data engineering or governance support",
-    "AI adoption": "AI platform implementation or evaluation support",
-    "security maturation": "Security engineering or compliance advisory support",
-    "customer support expansion": "Customer support enablement or operations support",
-    "systems integration": "Systems integration or implementation support",
-    "industrial automation": "Industrial integration or operational technology support",
-    "supply chain digitization": "Logistics systems or supply chain integration support",
-    "enterprise applications modernization": "ERP implementation or migration support",
-}
 _MONEY = re.compile(
     r"(?<!\w)(USD|CAD|AUD|EUR|GBP|CHF|JPY|INR|US\$|€|£)\s*"
     r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s+(thousand|million|billion))?\b",
@@ -162,6 +151,8 @@ def site_identity(doc: Document, name: str | None) -> list[dict]:
 
 
 def _citation(doc: Document, quote: str) -> dict:
+    visible = clean(quote, 380)
+    start = doc.text.find(visible) if visible else -1
     return {
         "url": doc.url,
         "title": doc.title,
@@ -171,7 +162,9 @@ def _citation(doc: Document, quote: str) -> dict:
         "accessed_at": doc.fetched_at,
         "active_job_board": doc.active_board,
         "content_sha256": doc.content_sha256,
-        "quote": clean(quote, 380),
+        "quote": visible,
+        **({"start": start, "end": start + len(visible)} if start >= 0 else {}),
+        **({"acquired_from": doc.acquired_from} if doc.acquired_from else {}),
     }
 
 
@@ -187,7 +180,9 @@ def candidate(
     }
 
 
-def extract(doc: Document, website: str, name: str | None, as_of: str) -> list[Candidate]:
+def extract(
+    doc: Document, website: str, name: str | None, as_of: str, *, watch: dict | None = None
+) -> list[Candidate]:
     if not doc.attributed:
         return []
     found: list[Candidate] = []
@@ -241,6 +236,25 @@ def extract(doc: Document, website: str, name: str | None, as_of: str) -> list[C
                     )
                 )
     for node in site_identity(doc, name) if first_party else []:
+        employees = node.get("employee") or []
+        if isinstance(employees, dict):
+            employees = [employees]
+        for person in employees[:20] if isinstance(employees, list) else []:
+            if not isinstance(person, dict):
+                continue
+            executive, role = clean(person.get("name"), 100), clean(person.get("jobTitle"), 100)
+            if (
+                executive
+                and not suspicious(executive + " " + role)
+                and re.fullmatch(
+                    r"(?:chief [\w -]+ officer|ceo|cfo|coo|cto|cio|president"
+                    r"|board chair|executive director)",
+                    role,
+                    re.I,
+                )
+            ):
+                label = f"{executive}, {role}"
+                found.append(candidate("leadership", label, doc, label, "structured"))
         code = str(node.get("naics", "")).strip()
         if code in naics_titles():
             found.append(candidate("naics_code", code, doc, f"NAICS: {code}", "structured"))
@@ -410,19 +424,36 @@ def extract(doc: Document, website: str, name: str | None, as_of: str) -> list[C
         if doc.kind in {"news", "external"} and not same_site(doc.url, website):
             if not subject(passage, name, allow_first_person=False):
                 continue
-        for technology, relation in technologies(
+        for technology, linked in linked_technologies(
             passage,
+            document=doc.text,
             kind=doc.kind,
             path=urlsplit(doc.url).path,
             first_party=same_site(doc.url, website),
+            watch=watch,
         ).items():
+            relation = linked["relation"]
             if (technology, relation) in tech_seen:
                 continue
             tech_seen.add((technology, relation))
-            found.append(
-                candidate("technology_stack", technology, doc, passage, "pattern", relation)
+            item = candidate(
+                "technology_stack", technology, doc, passage, "pattern", linked["legacy"]
             )
+            item["evidence"].update(
+                relation=relation, category=linked["category"], catalog_id=linked["catalog_id"]
+            )
+            found.append(item)
         normalized = f" {words(passage)} "
+        if first_party and (
+            match := re.search(
+                r"\b(?:our (?:primary |main )?competitors include|we compete with) "
+                r"([A-Z][\w.&' -]+?(?:, [A-Z][\w.&' -]+?)*(?: and [A-Z][\w.&' -]+?)?)(?:[.;]|$)",
+                passage,
+            )
+        ):
+            for label in re.split(r",\s*|\s+and\s+", match[1])[:8]:
+                if 2 <= len(label) <= 80 and len(label.split()) <= 7 and not suspicious(label):
+                    found.append(candidate("competitors", label, doc, passage, "pattern"))
         if first_party and business_activity_statement(passage, name):
             for activity, phrases in _ACTIVITIES.items():
                 if any(f" {phrase} " in normalized for phrase in phrases):
@@ -442,17 +473,6 @@ def extract(doc: Document, website: str, name: str | None, as_of: str) -> list[C
                         "capabilities_in_development", theme, doc, passage, "pattern", context
                     )
                 )
-                if theme in _SERVICE:
-                    found.append(
-                        candidate(
-                            "service_need_hypotheses",
-                            _SERVICE[theme],
-                            doc,
-                            passage,
-                            "pattern",
-                            f"Possible need suggested by {theme} ({context})",
-                        )
-                    )
     return found
 
 
@@ -560,7 +580,7 @@ def passages(doc: Document) -> list[str]:
 
 
 def _fresh(evidence: dict, days: int | None, as_of: str) -> bool:
-    stamp = date_value(evidence.get("published"))
+    stamp = date_value(evidence.get("published")) or date_value(evidence.get("period_end"))
     if stamp and stamp > as_of:
         return False
     if days is None:
@@ -714,6 +734,7 @@ def _groups(
             evidence = item["evidence"]
             weight = {
                 "identity": 4,
+                "registry": 5,
                 "structured": 3,
                 "pattern": 2,
                 "ide": 1,
@@ -721,8 +742,8 @@ def _groups(
                 "metadata": 0,
             }
             return (
-                _AUTHORITY[evidence["source"]],
-                evidence["published"] or "",
+                evidence.get("authority", _AUTHORITY[evidence["source"]]),
+                evidence["published"] or evidence.get("period_end") or "",
                 weight[item["method"]],
             )
 
@@ -732,7 +753,11 @@ def _groups(
         fingerprints = set()
         for item in ordered:
             evidence = item["evidence"]
-            relation = evidence.get("context") if spec.key == "technology_stack" else None
+            relation = (
+                (evidence.get("relation") or evidence.get("context"))
+                if spec.key == "technology_stack"
+                else None
+            )
             quotes.setdefault((evidence["origin"], evidence["url"], relation), evidence)
             quote = words(evidence["quote"])
             keys = {
