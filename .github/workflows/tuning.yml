@@ -70,9 +70,6 @@ on:
       - "ui/src/styles.css"
       - "ui/ci-render.mjs"
       - ".github/workflows/tuning.yml"
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read

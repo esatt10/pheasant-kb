@@ -1,15 +1,18 @@
 name: Publish Container Image
 
+# Runs on the merge itself rather than after a second CI run on main. A merge
+# is tested once: if its tree is the tree a green pull-request CI run tested
+# (`ci.yml`'s `tested-tree` artifact), that run is the evidence and nothing is
+# re-run; otherwise -- main moved under the pull request, a direct push, the
+# lookup failed -- CI runs here, on main, before anything is published.
+# `chore: release` commits carry `[skip ci]`, so they start nothing.
 on:
-  workflow_run:
-    workflows:
-      - CI
+  push:
     branches:
       - main
-    types:
-      - completed
 
 permissions:
+  actions: read
   contents: write
   issues: read
   packages: write
@@ -25,23 +28,96 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tested:
+    name: Match the merge to a green pull-request run
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.match.outputs.tested }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Tree equality, not commit equality: a squash merge is a new commit
+      # whatever was tested, and the tree is what the image is built from.
+      # Every successful pull_request run of CI on the merged pull request's
+      # final head is a candidate; any one whose recorded tree matches is
+      # proof. An expired artifact or an unknown pull request is simply no
+      # proof, and CI runs.
+      - name: Look for a run that tested this tree
+        id: match
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "main ${SHA} has tree ${tree}"
+          heads="$(gh api "repos/${REPO}/commits/${SHA}/pulls" \
+            --jq '.[] | select(.merged_at != null) | .head.sha')"
+          for head in $heads; do
+            runs="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&status=success&per_page=100" \
+              --jq '.workflow_runs[].id')"
+            for run in $runs; do
+              artifacts="$(gh api "repos/${REPO}/actions/runs/${run}/artifacts?name=tested-tree" \
+                --jq '.artifacts[] | select(.expired | not) | .id')"
+              for artifact in $artifacts; do
+                recorded="$(gh api "repos/${REPO}/actions/artifacts/${artifact}/zip" \
+                  | python3 -c 'import io, sys, zipfile; print(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read("tested-tree").decode().strip())')"
+                if [ "$recorded" = "$tree" ]; then
+                  echo "CI run ${run} (pull request head ${head}) tested this tree; not re-running CI."
+                  {
+                    echo "### Tested on its pull request"
+                    echo "Tree \`${tree}\` passed CI in run ${run}; CI was not run again on main."
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  echo "tested=true" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              done
+            done
+          done
+          echo "No green pull-request run tested tree ${tree}; CI runs on main first."
+          echo "tested=false" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI on main
+    needs: tested
+    # Also when the lookup itself failed: no proof means test, not skip.
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Publish container image
     runs-on: ubuntu-latest
-    # Deliberately not gated on the CI conclusion: a merge that leaves main
-    # live with no matching image is exactly the event worth seeing, and as a
+    needs:
+      - tested
+      - ci
+    # Deliberately not gated on the outcome: a merge that leaves main live
+    # with no matching image is exactly the event worth seeing, and as a
     # skipped job it was invisible — #52 sat unpublished for four days that way.
     # The first step below turns it into a red run that names the commit.
-    if: github.event.workflow_run.event == 'push'
+    if: ${{ !cancelled() }}
 
     steps:
       - name: Require a green CI run
         shell: bash
         run: |
-          conclusion="${{ github.event.workflow_run.conclusion }}"
-          sha="${{ github.event.workflow_run.head_sha }}"
+          tested="${{ needs.tested.outputs.tested }}"
+          conclusion="${{ needs.ci.result }}"
+          sha="${{ github.sha }}"
+          if [ "$tested" = "true" ]; then
+            echo "This tree passed CI on its pull request; publishing ${sha}."
+            exit 0
+          fi
           if [ "$conclusion" = "success" ]; then
-            echo "CI succeeded for ${sha}; publishing."
+            echo "CI succeeded on main for ${sha}; publishing."
             exit 0
           fi
           {
@@ -74,8 +150,8 @@ jobs:
         shell: bash
         run: |
           current_sha="$(git rev-parse HEAD)"
-          if [ "$current_sha" != "${{ github.event.workflow_run.head_sha }}" ]; then
-            echo "main has moved since this CI run; refusing to publish a superseded build."
+          if [ "$current_sha" != "${{ github.sha }}" ]; then
+            echo "main has moved since this commit was pushed; refusing to publish a superseded build."
             exit 1
           fi
 

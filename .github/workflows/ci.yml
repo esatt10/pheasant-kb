@@ -8,9 +8,13 @@ on:
       - opened
       - synchronize
       - reopened
-  push:
-    branches:
-      - main
+  # No `push` trigger: a merge to main is not tested twice. The tree a green
+  # pull-request run tested is recorded below (`tested-tree`), and
+  # `container.yml` publishes a merge whose tree matches one without running
+  # anything again. A merge whose tree no run tested -- main moved under the
+  # pull request, or a direct push -- is tested by `container.yml` calling
+  # this workflow before it publishes.
+  workflow_call:
 
 permissions:
   contents: read
@@ -321,3 +325,34 @@ jobs:
             -e PHEASANT_DATABASE_URL=postgresql://pheasant:pheasant@127.0.0.1:5432/pheasant_smoke \
             pheasant:ci python -c "from pheasant.api.app import create_app; print(create_app(config_path='/config/pheasant.yaml').title)"
           docker run --rm pheasant:ci grep -q "defaults: standalone" /config/pheasant.yaml
+
+  # What `container.yml` reads to skip re-testing a merge: the tree hash of
+  # the commit this run checked out (for a pull request, GitHub's merge of the
+  # head into main as it stood), written only once every other job passed. A
+  # squash, merge or rebase of the pull request onto that same main has the
+  # same tree, whichever button was pressed; anything else does not match.
+  tested-tree:
+    name: Record the tested tree
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    needs:
+      - python-quality
+      - mcp-app-browser
+      - package-build
+      - architecture-regression
+      - container-build
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Write the tree hash
+        run: git rev-parse 'HEAD^{tree}' > tested-tree
+
+      - name: Upload the tree hash
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree
+          path: tested-tree
+          if-no-files-found: error
+          retention-days: 90

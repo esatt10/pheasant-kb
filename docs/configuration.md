@@ -2575,9 +2575,10 @@ under [Web pages](how-to/sources.md#web-pages).
 
 ## Release/version alignment
 
-Releases are automatic: a green merge to `main` publishes the image and
-rewrites every version reference (`compose.yaml`'s pin, `pheasant.example.yaml`'s
-`deployment.compose.image_tag`). `python scripts/sync_version.py --check`
+Releases are automatic: a merge to `main` whose tree passed CI (on its pull
+request, or on `main` when the tree changed after that run) publishes the
+image and rewrites every version reference (`compose.yaml`'s pin,
+`pheasant.example.yaml`'s `deployment.compose.image_tag`). `python scripts/sync_version.py --check`
 confirms they agree, and `tests/test_version_alignment.py` scans the files
 themselves.
 

@@ -41,9 +41,6 @@ on:
       - "tests/test_evalset.py"
       - "deploy/compose/**"
       - ".github/workflows/memory.yml"
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
