@@ -10,6 +10,8 @@ import json
 import socket
 import threading
 from http.server import ThreadingHTTPServer
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -311,20 +313,25 @@ def fake_renderer():
 
 
 def test_client_signs_the_request_and_returns_a_fetch_shaped_result(fake_renderer):
-    server = fake_renderer((200, {"url": SITE + "home", "html": RENDERED}))
+    server = fake_renderer((200, {"url": SITE + "home", "html": RENDERED, "robots_enforced": True}))
     final, content_type, html = render.render_page(
         SITE, {SITE: ""}, address=server.address, token="t" * 40
     )
     assert (final, content_type, html) == (SITE + "home", "text/html", RENDERED)
-    assert server.seen == [(f"Bearer {'t' * 40}", {"url": SITE})]
+    assert server.seen == [(f"Bearer {'t' * 40}", {"url": SITE, "robots": ""})]
 
 
 @pytest.mark.parametrize(
     ("reply", "robots", "reason"),
     [
-        ((200, {"url": "https://elsewhere.example/", "html": "x"}), {}, "another host"),
         (
-            (200, {"url": SITE + "private/x", "html": "x"}),
+            (200, {"url": "https://elsewhere.example/", "html": "x", "robots_enforced": True}),
+            {SITE: ""},
+            "another host",
+        ),
+        ((200, {"url": SITE, "html": "x"}), {SITE: ""}, "required robots policy"),
+        (
+            (200, {"url": SITE + "private/x", "html": "x", "robots_enforced": True}),
             {SITE: "User-agent: *\nDisallow: /private"},
             "robots",
         ),
@@ -355,6 +362,13 @@ def test_client_refuses_to_call_without_a_token(monkeypatch):
         render.render_page(SITE, {SITE: ""}, address="http://127.0.0.1:9", token="")
 
 
+def test_client_does_not_contact_renderer_without_robots(fake_renderer):
+    server = fake_renderer((200, {}))
+    with pytest.raises(RenderError, match="robots"):
+        render.render_page(SITE, {}, address=server.address, token="t" * 40)
+    assert server.seen == []
+
+
 # -- the service -------------------------------------------------------------------
 
 
@@ -362,8 +376,8 @@ class _Browser:
     def __init__(self, result=None, error=None):
         self.result, self.error, self.calls = result, error, []
 
-    def render(self, target):
-        self.calls.append(target)
+    def render(self, target, robots):
+        self.calls.append((target, robots))
         if self.error:
             raise self.error
         return self.result
@@ -429,6 +443,39 @@ def test_service_will_not_start_open():
 def test_service_checks_the_target_before_the_browser_starts(target, reason):
     with pytest.raises(service.RenderRefused, match=reason):
         service.check_target(target)
+
+
+@pytest.mark.parametrize(
+    ("target", "method", "resource", "status", "fetches", "fulfills", "rate_limited"),
+    [
+        (SITE + "careers/app.js", "GET", "script", 200, True, True, False),
+        (SITE + "careers/private", "GET", "fetch", 200, False, False, False),
+        (SITE + "careers/api", "POST", "fetch", 200, False, False, False),
+        ("https://elsewhere.example/careers/app.js", "GET", "script", 200, False, False, False),
+        (SITE + "careers/api", "GET", "fetch", 302, True, False, False),
+        (SITE + "careers/api", "GET", "fetch", 429, True, False, True),
+    ],
+)
+def test_browser_only_reads_allowed_resources_without_following_redirects(
+    target, method, resource, status, fetches, fulfills, rate_limited
+):
+    robots = "User-agent: *\nDisallow: /\nAllow: /careers\nDisallow: /careers/private"
+    response = Mock(status=status)
+    route = Mock()
+    route.request = SimpleNamespace(url=target, method=method, resource_type=resource)
+    route.fetch.return_value = response
+    assert service._guard(route, "acme.example", robots) is rate_limited
+    if fetches:
+        route.fetch.assert_called_once_with(max_redirects=0, max_retries=0, timeout=10_000)
+        response.dispose.assert_called_once()
+    else:
+        route.fetch.assert_not_called()
+    if fulfills:
+        route.fulfill.assert_called_once_with(response=response)
+        route.abort.assert_not_called()
+    else:
+        route.fulfill.assert_not_called()
+        route.abort.assert_called_once_with("blockedbyclient")
 
 
 # -- the egress proxy --------------------------------------------------------------

@@ -1,0 +1,26 @@
+{
+  "snapshot": "Republic Airways Holdings 2025 Form 10-K, checked 2026-12-06",
+  "collection_budget": 36,
+  "facts": [
+    {
+      "field": "city",
+      "value": "Carmel",
+      "url": "https://www.sec.gov/Archives/edgar/data/810332/000162828026019614/rjet-20251231.htm"
+    },
+    {
+      "field": "city",
+      "value": "Carmel",
+      "url": "https://investor.rjet.com/overview/default.aspx"
+    },
+    {
+      "field": "ticker",
+      "value": "RJET",
+      "url": "https://www.sec.gov/Archives/edgar/data/810332/000162828026019614/rjet-20251231.htm"
+    },
+    {
+      "field": "employees",
+      "value": 8400,
+      "url": "https://www.sec.gov/Archives/edgar/data/810332/000162828026019614/rjet-20251231.htm"
+    }
+  ]
+}

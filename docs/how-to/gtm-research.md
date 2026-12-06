@@ -165,7 +165,13 @@ docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml   -f dep
 
 The overlay builds `extensions/gtm/Dockerfile.renderer`, generates a token the api and indexer sign with (`PHEASANT_GTM_RENDERER_TOKEN`, kept in the secrets volume; an `.env` value replaces it), and puts the renderer on a network of its own. Elsewhere, run the image with `PHEASANT_GTM_RENDERER_TOKEN` (or `_FILE`) and give the api and indexer `PHEASANT_GTM_RENDERER_URL` and the same token. Without `PHEASANT_GTM_RENDERER_URL` nothing is rendered and runs behave as before.
 
-The renderer reads one page at a time per replica and answers a second request with 429, which a run treats as a transient render failure: the shell is kept and the issue is recorded under the `render` stage. `pheasant_gtm_renders_total{outcome}` counts `rendered`, `failed` and `refused`. Rendered content can differ between runs (advertising, experiments, timing), so a field that rests on one rendered page carries that page's `acquisition` in its evidence.
+The renderer reads one page at a time per replica. It applies the verified
+origin's robots rules to every HTTPS request, including scripts and data
+requests. It reads same-origin GET and HEAD requests and stops the render if
+the publisher returns 429. Redirects and WebSockets are refused. Install the
+app and renderer updates together to use this policy. The shell stands when
+rendering is refused, and the report records the gap.
+`pheasant_gtm_renders_total{outcome}` counts `rendered`, `failed` and `refused`.
 
 ## Research and evidence policy
 
@@ -276,7 +282,9 @@ Export a report with `pheasant gtm report RUN_ID --evidence --output report.json
 Run `pheasant gtm evaluate report.json labels.json` against a frozen, labeled
 snapshot. Labels name the snapshot, field, value, citation URL, and optional
 literal quote or technology relation. The scorer reports field precision and
-recall, citation precision, and correct values per fetch. Supply measured
+recall, citation precision, and correct values per fetch. It also reports how
+many reference facts had an admitted source and measures extraction recall
+over that subset. Supply measured
 inference spend with `--model-cost` to calculate cost per correct value.
 
 Run `pheasant gtm catalog-candidates report1.json report2.json report3.json` to

@@ -154,8 +154,33 @@ def test_utility_replay_slots_seller_evidence_and_open_catalog(monkeypatch, tmp_
     assert grades["fields"]["technology_stack"]["recall"] == 1
     assert grades["fields"]["technology_stack"]["precision"] == 1
     assert grades["citation_precision"] == 1
+    assert grades["acquisition_recall"] == 1
+    assert grades["extraction_recall"] == 1
     assert not grades["excluded_technology_hits"]
     assert grades["budget_passed"]
+
+
+def test_quality_score_records_an_unread_source_separately_from_extraction():
+    retrieved = ROOT + "inventory"
+    labels = evaluation.Labels.model_validate(
+        {
+            "snapshot": "scope-check",
+            "facts": [
+                {"field": "name", "value": NAME, "url": retrieved},
+                {"field": "name", "value": "Legal name", "url": ROOT + "register"},
+            ],
+        }
+    )
+    report = {
+        "fields": {"name": {"status": "observed", "value": NAME, "evidence": [{"url": retrieved}]}},
+        "technology_edges": [],
+        "source_outcomes": [{"url": retrieved, "attributed": True, "quarantined": False}],
+        "crawl_coverage": {"collection_budget_used": 1},
+    }
+    grades = evaluation.score(report, labels)
+    assert grades["fields"]["name"]["recall"] == 0.5
+    assert grades["acquisition_recall"] == 0.5
+    assert grades["extraction_recall"] == 1
 
 
 @pytest.mark.parametrize(

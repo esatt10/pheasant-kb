@@ -65,10 +65,21 @@ def score(report: dict, labels: Labels, *, model_cost: float | None = None) -> d
     predictions = _values(report, labels)
     metrics = {}
     good_citations = citations = matched = 0
+    admitted = (
+        {
+            source["url"]
+            for source in report["source_outcomes"]
+            if source["attributed"] and not source["quarantined"]
+        }
+        if "source_outcomes" in report
+        else None
+    )
+    reference_count = acquired_count = extracted_count = 0
     for field, truth in sorted(expected.items()):
         observed = predictions[field]
         hits = truth.keys() & observed.keys()
         matched += len(hits)
+        reference_count += len(truth)
         for key, values in observed.items():
             sources = truth.get(key, set())
             for value in values:
@@ -85,6 +96,18 @@ def score(report: dict, labels: Labels, *, model_cost: float | None = None) -> d
             "precision": _ratio(len(hits), len(observed)),
             "recall": _ratio(len(hits), len(truth)),
         }
+        if admitted is not None:
+            acquired = {
+                key for key, sources in truth.items() if any(url in admitted for url, _ in sources)
+            }
+            extracted = acquired & hits
+            acquired_count += len(acquired)
+            extracted_count += len(extracted)
+            metrics[field].update(
+                admitted_facts=len(acquired),
+                acquisition_recall=_ratio(len(acquired), len(truth)),
+                extraction_recall=_ratio(len(extracted), len(acquired)),
+            )
     forbidden = {words(name) for name in labels.excluded_technologies}
     forbidden_hits = sorted(
         {edge["name"] for edge in report["technology_edges"] if words(edge["name"]) in forbidden}
@@ -95,6 +118,14 @@ def score(report: dict, labels: Labels, *, model_cost: float | None = None) -> d
     return {
         "snapshot": labels.snapshot,
         "fields": metrics,
+        **(
+            {
+                "acquisition_recall": _ratio(acquired_count, reference_count),
+                "extraction_recall": _ratio(extracted_count, acquired_count),
+            }
+            if admitted is not None
+            else {}
+        ),
         "citation_precision": _ratio(good_citations, citations),
         "correct_values_per_fetch": _ratio(matched, attempts),
         "collection_attempts": attempts,

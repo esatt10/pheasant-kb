@@ -26,10 +26,12 @@ from pheasant.security.url_policy import _addresses, _is_public
 from pheasant_gtm import crawl
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Kind, now_iso
 from pheasant_gtm.guard import suspicious
+from pheasant_gtm.robots import AGENT as _AGENT
+from pheasant_gtm.robots import ROBOTS_LIMIT
+from pheasant_gtm.robots import allowed as _allowed
 from pheasant_gtm.runtime import parse_in_sandbox
 from pheasant_gtm.technology import technical_link, website_markers
 
-_AGENT = "PheasantResearch"
 _LIMIT = 3_000_000
 _LINK_LIMIT = MAX_RESEARCH_LIMIT * 2
 _REDIRECTS = {301, 302, 303, 307, 308}
@@ -208,62 +210,6 @@ def _request(target: str, deadline: float, headers: dict | None = None) -> tuple
         connection.close()
 
 
-def _allowed(robots: str, target: str) -> bool:
-    groups: list[tuple[list[str], list[tuple[str, str]]]] = []
-    agents: list[str] = []
-    rules: list[tuple[str, str]] = []
-    for line in robots.splitlines():
-        key, _, value = line.split("#", 1)[0].partition(":")
-        key, value = key.strip().lower(), value.strip()
-        if key == "user-agent":
-            if rules:
-                groups.append((agents, rules))
-                agents, rules = [], []
-            agents.append(value.lower())
-        elif key in {"allow", "disallow"} and agents:
-            rules.append((key, value))
-    groups.append((agents, rules))
-    matching = [r for a, r in groups if _AGENT.lower() in a]
-    if not matching:
-        matching = [r for a, r in groups if "*" in a]
-    parts = urlsplit(target)
-    path = parts.path + ("?" + parts.query if parts.query else "")
-    best = (0, True)
-    for group in matching:
-        for key, pattern in group:
-            if not pattern:
-                continue
-            end = pattern.endswith("$")
-            pieces = pattern.removesuffix("$").split("*")
-            # Bound wildcard matching independently of the publisher's file size.
-            if len(pieces) > 12 or len(pattern) > 2048:
-                if key == "disallow":
-                    return False
-                continue
-            # Match star-separated literals in order. Earliest matches leave the
-            # most room for later literals and avoid regex backtracking.
-            if not path.startswith(pieces[0]):
-                continue
-            offset = len(pieces[0])
-            middle = pieces[1:-1] if end and len(pieces) > 1 else pieces[1:]
-            for piece in middle:
-                found = path.find(piece, offset)
-                if found < 0:
-                    break
-                offset = found + len(piece)
-            else:
-                if not end or (
-                    path.endswith(pieces[-1])
-                    and (
-                        offset <= len(path) - len(pieces[-1])
-                        if len(pieces) > 1
-                        else offset == len(path)
-                    )
-                ):
-                    best = max(best, (sum(map(len, pieces)), key == "allow"))
-    return best[1]
-
-
 def fetch(
     target: str,
     robots_cache: dict[str, str],
@@ -287,7 +233,7 @@ def fetch(
                     break
                 robots_url = destination
             if code == 200:
-                robots_cache[base] = body[:192_000].decode("utf-8-sig", errors="replace")
+                robots_cache[base] = body[:ROBOTS_LIMIT].decode("utf-8-sig", errors="replace")
             elif code in {404, 410}:
                 robots_cache[base] = ""
             elif code in {401, 403}:
