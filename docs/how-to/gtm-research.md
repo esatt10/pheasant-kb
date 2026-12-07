@@ -73,7 +73,7 @@ Set `company_id` when registering a managed target to create or reuse a company 
 
 The source publishes `acme/company-context.md`. Use the same source name and a different company ID to add another directory. Register the same company ID to update its target or field definitions. Single-company sources keep their existing names and paths. A catalog's company targets and checkpoints live in the region's PostgreSQL backup.
 
-GTM shows the NAICS sector as **Industry** and the selected more specific classification as **Sub-industry**. The code and titles come from the offline 2022 U.S. Census structure. Set `target.naics_code` when registering an account. Otherwise Pheasant uses a valid code explicitly reported by an attributable source. Accounts remain unclassified when evidence is missing or conflicting. An operator-assigned code represents a sales classification. Multi-industry companies can be classified at sector level until the account scope warrants more precision. Existing API clients can still query their legacy `segment` labels. [U.S. Census Bureau NAICS reference](https://www.census.gov/naics/)
+GTM shows the NAICS sector as **Industry** and the selected more specific classification as **Sub-industry**. The code and titles come from the offline 2022 U.S. Census structure. Set `target.naics_code` when registering an account. Otherwise Pheasant uses a valid code explicitly reported by an attributable source. Without either, the sector and industry are **inferred** from what the company says it does on its own home, about, product and service pages and filings. Customer-story and industry pages are excluded because they name the customers' industries. A confident Decisions proposal is used when review is enabled; otherwise deterministic activity rules apply ("ERP implementation" points to 541512, "supply chain advisory" to 541614). The `classification` object carries `source` (`operator`, `reported`, `proposed` or `inferred`), a `confidence` from 0 to 1 for the sector, industry group and industry, a `confidence_label`, the matched phrases and their pages in `basis`, and the other codes that fit in `alternatives`. The Industry, Industry group and NAICS fields of an inferred classification have the status `inferred` and carry the confidence of their own level. An account stays unclassified only when it describes no activity at all. An operator-assigned code represents a sales classification. Multi-industry companies can be classified at sector level until the account scope warrants more precision. Existing API clients can still query their legacy `segment` labels. [U.S. Census Bureau NAICS reference](https://www.census.gov/naics/)
 
 ### Regulatory evidence by NAICS
 
@@ -129,6 +129,16 @@ Open **About us and field evidence** in the company brief to see how a field was
 The **Products and services** section builds an inventory from attributed first-party archives. It distinguishes company offerings from implementation partner services and attaches citations to each supported capability, buyer segment, delivery model, and support term. Product and support values also appear in the corresponding typed fields. An authorized analyst can read the literal supporting passages through the field evidence endpoint. A publisher's product mention, a recruiting page, or a keyword in an article title cannot establish that the company sells an offering.
 
 Choose **Research offerings** on an existing company to start from its verified archive and reserve 48 additional fetch attempts for offering pages. The crawler prioritizes product and service catalogs, offering descriptions, documentation, pricing, and support pages that it has discovered on the verified site. Marketplace listings remain archived when the wider crawl finds them. They can establish a company offering when they explicitly identify its provider or manufacturer. The crawl uses the same parser isolation, fetch rules, and checkpoints as the rest of GTM. The report records the starting and ending offering counts, attempted pages, and whether the frontier or budget ran out.
+
+### Small and thinly documented companies
+
+A company with little public coverage is described mostly by its own site, so GTM reads that site as a page builder lays it out:
+
+- **Text in any block.** Headings `h1`-`h6`, list items, and `div` or `span` elements that hold text are read in order. Buttons, cookie banners and menus are not.
+- **Logo banners.** A strip of partner or platform logos states the technologies a company works with, often with no text at all. GTM reads each logo image's alt text, title and file name (`MicrosoftDynamics365_Logo_White.png` reads "Microsoft Dynamics 365") and records a catalog technology when the whole name is one of its spellings. The relation is `featured_platform`, shown as **Featured on website**. The site's own logo in the header is skipped.
+- **Listed services.** A heading such as "Our Services:" or "What can we help with?" followed by a short list gives the company's offerings. When the list mixes title-case names with their scope, the names are the services.
+- **Customer segments from one vocabulary.** Industries and company sizes ("Manufacturing", "Food & beverage", "Mid-market companies") come from statements about who the company serves, an industries list, and the headings of an industries page. A phrase that names no vocabulary segment is kept only when it ends with an organization noun ("business and residential package shippers"), so a clause such as "helps align people" is never a segment.
+- **A functional description.** The description starts with a statement composed from the resolved fields: what the company offers, the customers it names and the platforms its website features. First-person leads are rewritten in the third person and marketing asides ("and we're just getting started") are dropped.
 
 ### Grounded company descriptions
 
@@ -302,8 +312,9 @@ status and former names, and disagreements in the field alternatives.
 
 The evidence report can also include a shortlist of broad 2022 NAICS codes.
 With review and decisions enabled, the region's selected Decisions model can
-propose one of those codes or abstain. Reported and operator-supplied codes
-retain precedence.
+propose one of those codes or abstain. A proposal at 0.9 or above becomes the
+company's classification with `source: proposed` and that probability as its
+confidence. Reported and operator-supplied codes retain precedence.
 
 ## Research playbooks, seller profiles, and technology watch lists
 

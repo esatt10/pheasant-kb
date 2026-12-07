@@ -355,7 +355,12 @@ def test_naics_uses_the_selected_decider_for_a_proposal_and_can_abstain():
     workflow._review_naics(run, ordered_fields(request), Model(0.96))
     assert run["naics_review"]["status"] == "proposed"
     assert run["naics_review"]["code"] == "2211"
-    assert workflow.profile(run)["classification"] is None
+    # A confident proposal is the company's classification, marked as inferred
+    # by a decision and carrying the probability it was proposed with.
+    proposed = workflow.profile(run)["classification"]
+    assert proposed["code"] == "2211" and proposed["source"] == "proposed"
+    assert proposed["method"] == "decision"
+    assert proposed["confidence"]["sector"] == 0.96
     run.pop("naics_review")
     workflow._review_naics(run, ordered_fields(request), Model(0.55))
     assert run["naics_review"]["status"] == "abstained"

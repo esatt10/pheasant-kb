@@ -243,6 +243,59 @@ def _title_name(doc: Document, vendor: str, slug: str) -> str:
     return ""
 
 
+_SERVICE_LIST = re.compile(
+    r"^(?:our (?:core |key )?(?:services|offerings|solutions|expertise|capabilities|practices?)|"
+    r"services(?: we (?:offer|provide))?|what we do|what we offer|"
+    r"what (?:can|could) we help (?:you )?with|how we (?:can )?help|areas of (?:expertise|focus)|"
+    r"service (?:areas|lines)|we can help (?:you )?with)\s*[:?]?$",
+    re.I,
+)
+_MINOR = frozenset("a an and & of the for to in on with or by at".split())
+
+
+def _title_case(text: str) -> bool:
+    major = [
+        token for token in re.findall(r"[A-Za-z][\w'’-]*", text) if token.casefold() not in _MINOR
+    ]
+    return bool(major) and all(token[0].isupper() for token in major)
+
+
+def listed_services(lines: list[str]) -> list[tuple[str, str]]:
+    """Services a page lists under its own heading ("Our Services:", "What can
+    we help with?"). Consultancies publish their offering as a heading and a
+    short list, with no product name for any other rule to find. Title-case
+    entries are the service names when there are at least two (the lines
+    beneath each are its scope); otherwise a list of three or more short
+    entries is the offering itself."""
+
+    for index, line in enumerate(lines):
+        heading = line.strip()
+        if not _SERVICE_LIST.match(heading):
+            continue
+        titled, plain = [], []
+        for item in lines[index + 1 : index + 40]:
+            text = item.strip()
+            count = len(text.split())
+            if text.endswith(":") or count > 12 or _SERVICE_LIST.match(text):
+                break
+            if count < 2 or text.endswith((".", "!", "?")):
+                continue
+            if _title_case(text):
+                if count <= 5:
+                    titled.append(text)
+            elif count <= 8:
+                plain.append(text)
+        chosen = titled if len(titled) >= 2 else plain if len(plain) >= 3 else []
+        names = [
+            (name, f"{heading} {text}")
+            for text in dict.fromkeys(chosen)
+            if (name := _safe_name(text))
+        ]
+        if names:
+            return names[:12]
+    return []
+
+
 def _candidate_names(doc: Document, vendor: str, lines: list[str]):
     """Yield a name only with evidence of an offering and the company's role."""
     parts = urlsplit(doc.url)
@@ -263,6 +316,8 @@ def _candidate_names(doc: Document, vendor: str, lines: list[str]):
 
     if marketplace:
         return
+    for name, proof in listed_services(lines):
+        yield name, "service", "provider", proof
     entry = route(doc.url)
     kind, slug, partner = entry if entry else ("", "", False)
     if not parts.path.strip("/") or kind == "service" and not partner:

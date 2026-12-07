@@ -77,12 +77,10 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
-        """Register a company as a managed GTM context source.
+        """Register a company as a managed GTM source (target: company, website, URLs).
 
-        Provide a source name and target (company, website, URLs or a
-        combination). Set company_id to group profiles under one catalog source.
-        Optionally reference an existing web collection by
-        input_source. Confirm indexed content with wait_for_sync.
+        company_id groups profiles in one catalog; input_source reuses a web collection.
+        Syncs on demand unless refresh_interval_seconds is set. Then call wait_for_sync.
         """
         return gtm_collections.register(tools.services, request, knowledge_base)
 
@@ -133,7 +131,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def get_gtm_company(
         knowledge_base: str, source_name: str, company_id: str, field: str | None = None
     ) -> dict:
-        """Read indexed Markdown, typed fields and definitions, and evidence graph IDs."""
+        """Read indexed Markdown, typed fields, classification confidence and evidence IDs."""
         return gtm_catalog.company(
             tools.services, source_name, company_id, field=field, knowledge_base=knowledge_base
         )

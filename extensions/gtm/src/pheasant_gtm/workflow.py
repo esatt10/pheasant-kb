@@ -61,6 +61,7 @@ from pheasant_gtm.evidence import (
 )
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import classification
+from pheasant_gtm.naics import infer as naics_infer
 from pheasant_gtm.naics import search_scope as naics_search_scope
 from pheasant_gtm.naics import shortlist as naics_shortlist
 from pheasant_gtm.naics import titles as naics_titles
@@ -2305,6 +2306,80 @@ def advance(
     return run
 
 
+def stated_classification(code: str, source: str) -> dict:
+    """An operator's or a registry's code: certain at every level."""
+
+    certain = {"sector": 1.0, "industry_group": 1.0, "industry": 1.0}
+    return {
+        **classification(code, source),
+        "industry_group": naics_titles().get(code[:4]) if len(code) >= 4 else None,
+        "confidence": certain,
+        "confidence_label": "high",
+        "method": source,
+    }
+
+
+_ACTIVITY_PAGES = frozenset({"home", "about", "products", "investors"})
+
+
+def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str]]:
+    """What the company says it does: its own home, about, product and
+    service pages and filings, line by line, and the activity statements the
+    description slots already selected. Customer-story and industry pages are
+    left out because they name the customers' industries, not the company's."""
+
+    passages: list[tuple[str, str]] = []
+    for doc in docs(run):
+        if not doc.attributed or doc.quarantined or doc.kind not in {"official", "filing"}:
+            continue
+        if doc.kind == "official" and not (run["website"] and same_site(doc.url, run["website"])):
+            continue
+        if doc.kind == "official" and crawl.page_type(doc.url) not in _ACTIVITY_PAGES:
+            continue
+        lines = [doc.title, *doc.text.splitlines()[:200]]
+        passages.extend((line, doc.url) for line in lines if line and line.strip())
+    for rows in description_slots.values():
+        passages.extend(
+            (row["quote"], row.get("url", ""))
+            for row in rows
+            if isinstance(row, dict) and row.get("quote")
+        )
+    return passages
+
+
+def inferred_classification(run: dict, description_slots: dict) -> dict | None:
+    """Sector and industry are always answered when the company describes any
+    activity: a decision call's proposal when one was confident, otherwise the
+    activity rules. Either way the confidence and its basis are published."""
+
+    review = run.get("naics_review", {})
+    if review.get("status") == "proposed" and review.get("code") in naics_titles():
+        probability = round(float(review.get("probability") or 0), 2)
+        code = review["code"]
+        return {
+            **classification(code, "proposed"),
+            "industry_group": naics_titles().get(code[:4]) if len(code) >= 4 else None,
+            "confidence": {
+                "sector": probability,
+                "industry_group": probability,
+                "industry": probability,
+            },
+            "confidence_label": "high" if probability >= 0.8 else "medium",
+            "method": "decision",
+            "basis": [
+                {
+                    "code": code,
+                    "title": naics_titles()[code],
+                    "evidence_urls": review.get("source_urls", []),
+                }
+            ],
+            "alternatives": [
+                option for option in review.get("options", []) if option.get("code") != code
+            ][:5],
+        }
+    return naics_infer(activity_passages(run, description_slots))
+
+
 def profile(run: dict) -> dict:
     request = Request.model_validate(run["request"])
     fields = [FieldSpec.model_validate(data) for data in run["catalog"]]
@@ -2313,7 +2388,7 @@ def profile(run: dict) -> dict:
     provided = run["request"].get("naics_code")
     code = provided or (reported.get("value") if reported.get("status") == "observed" else None)
     industry = (
-        classification(code, "operator" if provided else "reported")
+        stated_classification(code, "operator" if provided else "reported")
         if isinstance(code, str) and code in naics_titles()
         else None
     )
@@ -2378,6 +2453,8 @@ def profile(run: dict) -> dict:
         )
         if activity:
             description_slots["activity"] = activity
+    if industry is None:
+        industry = inferred_classification(run, description_slots)
     packet = {
         "company": run["company"],
         "website": run["website"],

@@ -22,6 +22,7 @@ from pheasant_gtm.technology import (
     Scope,
     hiring_platform,
     linked_technologies,
+    logo_technology,
 )
 
 Candidate = dict[str, Any]
@@ -447,6 +448,30 @@ def extract(
             tier=TECHNOLOGY_TIER[platform],
         )
         found.append(item)
+    if first_party:
+        for label in doc.logos:
+            technology = logo_technology(label)
+            if technology is None or not scope.admits(technology):
+                continue
+            if (technology, "featured_platform") in tech_seen:
+                continue
+            tech_seen.add((technology, "featured_platform"))
+            item = candidate(
+                "technology_stack",
+                technology,
+                doc,
+                f"Logo shown on the company website: {label}",
+                "metadata",
+                "featured_logo",
+            )
+            item["evidence"].update(
+                relation="featured_platform",
+                category=TECHNOLOGY_CATEGORY[technology],
+                catalog_id=words(technology).replace(" ", "-"),
+                kind="product",
+                tier=TECHNOLOGY_TIER[technology],
+            )
+            found.append(item)
     for passage in sections:
         if doc.kind == "jobs":
             context = "hiring requirement or role description"

@@ -10,7 +10,7 @@ from pheasant_gtm.guard import suspicious
 from pheasant_gtm.sources import Document, plausible_prose, same_site
 from pheasant_gtm.technology import TECHNOLOGY_CATEGORY
 
-VERSION = 11
+VERSION = 12
 
 _COMPANY_NAME = re.compile(r"[\w][\w &.,'()\-]{0,100}")
 
@@ -21,6 +21,7 @@ _TECH_EVIDENCE = {
     "product_or_integration": "A product or integration source mentions this technology.",
     "public_website": "Detected in the public website markup.",
     "hiring_platform": "The company's job postings are served from this platform.",
+    "featured_logo": "The company website shows this technology's logo.",
     "mentioned": "A source mentions this technology.",
 }
 _SIGNAL_EVIDENCE = {

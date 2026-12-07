@@ -84,7 +84,29 @@ _FIRST_PERSON = {
     "conduct": "conducts",
     "offer": "offers",
     "maintain": "maintains",
+    "help": "helps",
+    "work": "works",
+    "design": "designs",
+    "implement": "implements",
+    "support": "supports",
+    "partner": "partners",
+    "specialize": "specializes",
+    "bring": "brings",
+    "enable": "enables",
+    "create": "creates",
+    "combine": "combines",
+    "focus": "focuses",
+    "guide": "guides",
+    "advise": "advises",
 }
+# Marketing asides that read as fragments once the sentence is about the
+# company: "..., and we're just getting started."
+_ASIDE = re.compile(
+    r",?\s+and we(?:'|’)re\b[^.]*$|,?\s+(?:anything is possible|and more)\s*$", re.I
+)
+_TAGLINE = re.compile(
+    r"\b(?:you|your|we(?:'|’)re|just getting started|anything is possible)\b", re.I
+)
 _ACTIVITY = re.compile(
     rf"^(?P<actor>we|[\w .,&'’()\-]{{1,100}}?)\s+"
     rf"(?:(?:is|are) (?:an?|the) [\w .,&'’()\-]{{1,90}}? that )?"
@@ -149,6 +171,7 @@ def descriptions(
                     if "start" not in proof:
                         continue
                     priority = (
+                        not _TAGLINE.search(quote),
                         doc.kind == "filing" and page_type != "home",
                         page_type == "about",
                         min(matches, 4),
@@ -166,7 +189,7 @@ def descriptions(
 
 
 def lead(proof: dict, company: str | None) -> str:
-    text = proof["quote"]
+    text = _ASIDE.sub("", proof["quote"].rstrip(". ")) or proof["quote"]
     if company and (match := re.match(r"^We (\w+) ", text, re.I)):
         verb = _FIRST_PERSON.get(match[1].casefold())
         if verb and re.fullmatch(r"[\w &.,'()\-]{1,120}", company):
@@ -329,6 +352,7 @@ def technology_edges(items: list[dict], as_of: str) -> list[dict]:
         "product_or_integration": "mentioned",
         "public_website": "public_website",
         "hiring_platform": "uses_for_hiring",
+        "featured_logo": "featured_platform",
         "mentioned": "mentioned",
     }
     reference_date = date.fromisoformat(as_of)

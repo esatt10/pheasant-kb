@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { GtmScrollArea } from "./GtmScrollArea";
-import type { GtmCompanyProfile, GtmOffering } from "./types";
+import type { GtmCompanyProfile, GtmIndustry, GtmOffering } from "./types";
 
 const RELATIONSHIPS: Record<string, string> = {
   internal_use: "Internal use",
@@ -19,6 +19,8 @@ const RELATIONSHIPS: Record<string, string> = {
   competitor_mention: "Competitor mention",
   dns_routing: "DNS routing",
   dns_verification: "DNS verification",
+  featured_platform: "Featured on website",
+  featured_logo: "Featured on website",
 };
 
 const COVERAGE_LABELS: Record<string, string> = {
@@ -28,6 +30,29 @@ const COVERAGE_LABELS: Record<string, string> = {
   not_searched: "Not searched",
   not_available_from_public_sources: "Unavailable from public sources",
 };
+
+/** How a classification was reached, and how far to trust it. */
+export function classificationLabel(industry: GtmIndustry): string {
+  if (industry.source === "operator") return "Catalog assignment";
+  if (industry.source === "reported") return "Reported";
+  const sector = industry.confidence?.sector;
+  const detail = industry.confidence
+    ? ` · sector ${Math.round((sector ?? 0) * 100)}%, industry ${Math.round(industry.confidence.industry * 100)}%`
+    : "";
+  return `Inferred${industry.confidence_label ? ` (${industry.confidence_label} confidence)` : ""}${detail}`;
+}
+
+export function classificationTitle(industry: GtmIndustry): string {
+  if (industry.source === "operator") return "Operator-assigned catalog classification";
+  if (industry.source === "reported") return "Reported by an attributable source";
+  const phrases = (industry.basis ?? []).flatMap((row) => row.phrases ?? []).slice(0, 6);
+  const others = (industry.alternatives ?? []).map((row) => `${row.code} ${row.title}`).slice(0, 3);
+  return [
+    industry.source === "proposed" ? "Proposed by a decision over the company's own descriptions" : "Inferred from the company's own descriptions",
+    phrases.length ? `Based on: ${phrases.join(", ")}` : "",
+    others.length ? `Also fits: ${others.join("; ")}` : "",
+  ].filter(Boolean).join(". ");
+}
 
 export function formatGtmValue(value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
@@ -130,8 +155,8 @@ export function GtmAccountBrief({ profile, openGraph }: {
     <section className="gtm-brief-section" aria-label="Account snapshot">
       <div className="gtm-brief-heading">
         <h3>Account snapshot</h3>
-        {industry ? <span className="pill" title={industry.source === "operator" ? "Operator-assigned catalog classification" : "Reported by an attributable source"}>
-          NAICS {industry.code} · {industry.source === "operator" ? "Catalog assignment" : "Reported"}
+        {industry ? <span className="pill" title={classificationTitle(industry)}>
+          NAICS {industry.code} · {classificationLabel(industry)}
         </span> : null}
       </div>
       <dl className="gtm-firmographics">

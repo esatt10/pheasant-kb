@@ -27,6 +27,189 @@ _AUDIENCE = re.compile(
 _DENIAL = re.compile(
     r"\b(?:not designed for|not intended for|not for|no longer|do(?:es)? not serve)\b", re.I
 )
+# Customer segments a company names, as one vocabulary: industries and sizes.
+# A phrase that names none of them is kept only when it ends at an
+# organization or person noun ("business and residential package shippers"),
+# so a verb that followed "helps" ("helps align people") is never a segment.
+SEGMENTS: dict[str, tuple[str, ...]] = {
+    "Manufacturing": (
+        "manufacturing",
+        "manufacturers",
+        "manufacturer",
+        "industrial companies",
+        "discrete manufacturers",
+        "process manufacturers",
+    ),
+    "Food & beverage": ("food and beverage", "food beverage", "food manufacturers", "beverage"),
+    "Pharmaceuticals & life sciences": (
+        "pharmaceutical",
+        "pharmaceuticals",
+        "pharma",
+        "life sciences",
+        "biotech",
+        "biotechnology",
+        "medical device",
+        "medical devices",
+    ),
+    "Chemicals": ("chemical", "chemicals"),
+    "Heavy equipment & machinery": ("heavy equipment", "machinery", "industrial equipment"),
+    "Telecommunications": ("telecommunications", "telecom", "telecoms"),
+    "Consumer products": (
+        "consumer products",
+        "consumer goods",
+        "cpg",
+        "product based businesses",
+        "product driven companies",
+        "product companies",
+    ),
+    "Retail & e-commerce": ("retail", "retailers", "e commerce", "ecommerce", "online sellers"),
+    "Wholesale & distribution": (
+        "distributors",
+        "wholesale",
+        "wholesalers",
+        "wholesale distribution",
+    ),
+    "Logistics & transportation": (
+        "logistics companies",
+        "logistics providers",
+        "3pls",
+        "3pl",
+        "carriers",
+        "freight",
+        "transportation companies",
+    ),
+    "Financial services": (
+        "financial services",
+        "financial institutions",
+        "banks",
+        "banking",
+        "credit unions",
+        "insurance",
+        "insurers",
+        "capital markets",
+        "fintech",
+        "asset managers",
+    ),
+    "Healthcare": ("healthcare", "health care", "hospitals", "health systems", "payers", "clinics"),
+    "Public sector": (
+        "public sector",
+        "government",
+        "governments",
+        "government agencies",
+        "municipalities",
+        "state and local",
+        "federal agencies",
+    ),
+    "Education": ("higher education", "universities", "colleges", "school districts", "k 12"),
+    "Energy & utilities": ("energy", "utilities", "oil and gas", "power companies", "renewables"),
+    "Technology & software": (
+        "technology companies",
+        "software companies",
+        "saas companies",
+        "high tech",
+    ),
+    "Professional services": (
+        "professional services",
+        "law firms",
+        "accounting firms",
+        "consulting firms",
+    ),
+    "Construction & real estate": (
+        "construction",
+        "contractors",
+        "real estate",
+        "property managers",
+    ),
+    "Automotive": ("automotive", "auto manufacturers", "dealerships"),
+    "Aerospace & defense": ("aerospace", "defense", "defence"),
+    "Media & entertainment": ("media companies", "publishers", "entertainment", "broadcasters"),
+    "Hospitality": ("hospitality", "restaurants", "hotels"),
+    "Agriculture": ("agriculture", "agribusiness", "farms", "growers"),
+    "Mining & metals": ("mining", "metals", "steel"),
+    "Nonprofits": ("nonprofits", "non profits", "nonprofit organizations", "charities"),
+    "Small businesses": ("small businesses", "small business", "smbs", "smb", "startups"),
+    "Mid-market companies": (
+        "mid market",
+        "midmarket",
+        "mid sized",
+        "midsized",
+        "midsize",
+        "middle market",
+    ),
+    "Enterprises": (
+        "enterprises",
+        "enterprise companies",
+        "large enterprises",
+        "fortune 500",
+        "global 2000",
+        "large organizations",
+    ),
+}
+_SEGMENT_TERMS = sorted(
+    ((term, label) for label, terms in SEGMENTS.items() for term in terms),
+    key=lambda item: -len(item[0]),
+)
+_HEADS = frozenset(
+    "companies businesses organizations organisations enterprises firms teams manufacturers "
+    "retailers distributors wholesalers shippers carriers brands providers agencies institutions "
+    "banks insurers hospitals clinics practices schools universities districts municipalities "
+    "governments utilities operators developers merchants sellers startups nonprofits "
+    "associations homeowners consumers patients students professionals leaders executives "
+    "owners producers growers dealers contractors builders landlords".split()
+)
+_GENERIC = frozenset(
+    "companies businesses organizations organisations firms teams customers clients people "
+    "leaders executives owners professionals operators".split()
+)
+_LEADING = frozenset("the our your a an all many both every any some most".split())
+_INDUSTRY_LIST = re.compile(
+    r"\b(?:industries|sectors|markets|verticals)\b.{0,80}?\b(?:include|including|such as|like|"
+    r"across|serve|serving|work with|specialize in)\b|\b(?:we (?:serve|work with|support|"
+    r"partner with|specialize in)|our (?:clients|customers) (?:include|span|range))\b",
+    re.I,
+)
+_SIZES = frozenset({"Small businesses", "Mid-market companies", "Enterprises"})
+_SIZE_CONTEXT = re.compile(
+    r"\b(?:serv\w*|for|help\w*|work\w* with|focus\w* on|built for|designed for|clients?|"
+    r"customers?)\b",
+    re.I,
+)
+
+
+def segments(text: str) -> set[str]:
+    """Vocabulary segments named in ``text``."""
+
+    found, normalized = set(), f" {words(text)} "
+    for term, label in _SEGMENT_TERMS:
+        if f" {term} " in normalized:
+            found.add(label)
+            normalized = normalized.replace(f" {term} ", " | ")
+    return found
+
+
+def audience(phrase: str) -> set[str]:
+    """What a captured "built for ..." phrase says about who is served: its
+    vocabulary segments, else the noun phrase itself when it ends at an
+    organization or person noun, else nothing."""
+
+    tokens = words(phrase).split()
+    head = next((index for index, token in enumerate(tokens) if token in _HEADS), None)
+    if head is None:
+        return set()
+    tokens = tokens[: head + 1]
+    while tokens and tokens[0] in _LEADING:
+        tokens.pop(0)
+    named = segments(" ".join(tokens))
+    if named:
+        return named
+    if not tokens or " ".join(tokens) in _GENERIC or not 2 <= len(tokens) <= 6:
+        return set()
+    return {" ".join(tokens)}
+
+
+_INDUSTRY_PAGE = re.compile(
+    r"(?:^|/)(?:industries|industry|sectors|markets|who-we-serve|verticals)(?:/|$)", re.I
+)
 _DATES = re.compile(r"/(20\d{2})[/-](\d{2})[/-](\d{2})(?:/|-)")
 _EVENT_RULES = (
     (
@@ -74,12 +257,34 @@ def archived(
         lines = [line for line in text.splitlines() if len(line) >= 28 and not _DENIAL.search(line)]
         if source["kind"] in {"official", "external"} and not _EXCLUDED.search(path):
             documents.append(Document(address, title, "official", text, attributed=True))
-            for line in lines:
+            industry_page = bool(_INDUSTRY_PAGE.search(path))
+            every = text.splitlines()
+            for index, line in enumerate(every):
+                if len(line) < 28 or _DENIAL.search(line):
+                    continue
                 if subject(line, company) or re.match(r"^(?:built|designed) for", line, re.I):
                     for match in _AUDIENCE.finditer(line):
-                        phrase = words(match[1])
-                        if 1 <= len(phrase.split()) <= 8:
-                            buyers[phrase].add(address)
+                        for segment in audience(match[1]):
+                            buyers[segment].add(address)
+                    if _SIZE_CONTEXT.search(line):
+                        for segment in segments(line) & _SIZES:
+                            buyers[segment].add(address)
+                    if _INDUSTRY_LIST.search(line):
+                        for segment in segments(line):
+                            buyers[segment].add(address)
+                        # "We specialize in ... industries" followed by the
+                        # industries as headings.
+                        for heading in every[index + 1 : index + 13]:
+                            if len(heading.split()) > 5:
+                                break
+                            for segment in segments(heading):
+                                buyers[segment].add(address)
+            if industry_page:
+                # An industries page's headings are the segments it serves.
+                for line in text.splitlines():
+                    if 1 <= len(line.split()) <= 6 and not line.endswith((".", "?", "!")):
+                        for segment in segments(line):
+                            buyers[segment].add(address)
         stamp = date_value(source["published"])
         if not stamp and (matched := _DATES.search(path)):
             stamp = date_value("-".join(matched.groups()))

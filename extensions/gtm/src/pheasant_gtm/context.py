@@ -37,6 +37,83 @@ _MAPPED = {"industry", "industry_group", "employee_range", "annual_revenue", "we
 _DEFAULT_BY_KEY = {spec.key: spec for spec in DEFAULT_FIELDS}
 
 
+def _lower(name: str) -> str:
+    """Title-case words in running text, acronyms kept: "System Selection"
+    reads "system selection", "ERP Advisory" reads "ERP advisory"."""
+
+    return " ".join(
+        word.lower() if word[:1].isupper() and word[1:].islower() else word for word in name.split()
+    )
+
+
+def _series(items: list[str]) -> str:
+    if len(items) <= 2:
+        return " and ".join(items)
+    return ", ".join(items[:-1]) + ", and " + items[-1]
+
+
+def profile_statement(company: str, fields: dict, featured: list[str]) -> str | None:
+    """One functional paragraph from resolved fields: what the company offers,
+    who it says it serves, and the platforms its own website features. Every
+    clause restates a published field, so it carries those fields' evidence."""
+
+    from pheasant_gtm.sales import SEGMENTS
+
+    def values(key: str) -> list[str]:
+        entry = fields.get(key) or {}
+        if entry.get("status") not in {"observed", "derived"}:
+            return []
+        value = entry.get("value")
+        return [value] if isinstance(value, str) else list(value or [])
+
+    sizes = {"Small businesses", "Mid-market companies", "Enterprises"}
+    offers = sorted(values("products_services"), key=lambda name: (len(name.split()) > 4, name))
+    segments = values("customer_segments")
+    industries = [name for name in segments if name not in sizes]
+    scale = [name for name in segments if name in sizes]
+    clauses = []
+    if offers:
+        clauses.append(f"{company} offers {_series([_lower(name) for name in offers[:5]])}.")
+    if industries:
+        named = [name.lower() if name in SEGMENTS else name for name in industries[:7]]
+        sentence = f"It names {_series(named)} among the customers it serves"
+        if scale:
+            sentence += f", with a focus on {_series([name.lower() for name in scale])}"
+        clauses.append(sentence + ".")
+    elif scale:
+        clauses.append(f"It focuses on {_series([name.lower() for name in scale])}.")
+    if featured:
+        clauses.append(f"Its website features {_series(featured[:6])}.")
+    if not clauses:
+        return None
+    if not offers:
+        clauses[0] = clauses[0].replace("It ", f"{company} ", 1)
+    return " ".join(clauses)
+
+
+_CONFIDENCE_LEVEL = {"industry": "sector", "industry_group": "industry", "naics_code": "industry"}
+
+
+def _classification_confidence(classification: dict, key: str) -> dict:
+    """How far an inferred industry can be trusted, and why: the score at the
+    field's own level, its band, the phrases behind it and what else fit."""
+
+    value = (classification.get("confidence") or {}).get(_CONFIDENCE_LEVEL[key])
+    if value is None:
+        return {}
+    basis = classification.get("basis") or []
+    phrases = sorted({phrase for row in basis[:2] for phrase in row.get("phrases", ())})[:6]
+    return {
+        "confidence": value,
+        "confidence_label": "high" if value >= 0.8 else "medium" if value >= 0.55 else "low",
+        "inference": {
+            "method": classification.get("method"),
+            "phrases": phrases,
+            "alternatives": classification.get("alternatives", [])[:3],
+        },
+    }
+
+
 def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> list[Scalar]:
     raw = entry["value"]
     values = raw if isinstance(raw, list) else [raw]
@@ -270,6 +347,8 @@ def curated(
                 if not publisher_only
                 else []
             )
+        confidence = None
+        citations = {row["url"] for row in entry["evidence"]}
         if classification and spec.key in {"naics_code", "industry", "industry_group"}:
             label = classification[
                 {"naics_code": "code", "industry": "industry", "industry_group": "sub_industry"}[
@@ -278,7 +357,14 @@ def curated(
             ]
             if label:
                 values, status = [label], "derived"
-        citations = {row["url"] for row in entry["evidence"]}
+                if classification["source"] in {"inferred", "proposed"}:
+                    status = "inferred"
+                    confidence = _classification_confidence(classification, spec.key)
+                    citations.update(
+                        address
+                        for row in classification.get("basis", ())
+                        for address in row.get("evidence_urls", ())
+                    )
         detail = None
         if (
             overview
@@ -363,6 +449,7 @@ def curated(
                 _reference(address) for address in citations if address in sources
             ),
             **({"detail": detail} if detail else {}),
+            **(confidence or {}),
             **({"reason": entry["reason"]} if not values and entry.get("reason") else {}),
             **(
                 {"related_passage_count": len(profile["related_passages"].get(spec.key, []))}
@@ -370,6 +457,37 @@ def curated(
                 else {}
             ),
         }
+    featured = sorted(
+        {
+            item["value"]
+            for item in profile["fields"].get("technology_stack", {}).get("items", [])
+            if item["value"] in (fields.get("technology_stack", {}).get("value") or [])
+            and any(cite.get("relation") == "featured_platform" for cite in item["evidence"])
+        }
+    )
+    description = fields.get("description")
+    if description and description["definition"] == _DEFAULT_BY_KEY["description"].model_dump(
+        mode="json"
+    ):
+        statement = profile_statement(company or domain, fields, featured)
+        if statement:
+            narrative = description["value"] if isinstance(description["value"], str) else ""
+            description["detail"] = {**description.get("detail", {}), "profile": statement}
+            description["value"] = f"{statement} {narrative}".strip()
+            if description["status"] == "missing":
+                description["status"] = "derived"
+            description["withheld"] = False
+            description.pop("reason", None)
+            description["evidence_ids"] = sorted(
+                {
+                    *description["evidence_ids"],
+                    *(
+                        ref
+                        for key in ("products_services", "customer_segments", "technology_stack")
+                        for ref in fields.get(key, {}).get("evidence_ids", [])
+                    ),
+                }
+            )
     technology = []
     for key in ("technology_stack", "web_technologies"):
         for item in profile["fields"].get(key, {}).get("items", []):
@@ -540,9 +658,13 @@ def markdown(
         refs = sorted({ref for item in statements for ref in item["evidence_ids"]})
         lines.append(f"Source references: {', '.join(refs)}")
     if classification := profile.get("classification"):
+        stated = ""
+        if classification["source"] in {"inferred", "proposed"}:
+            score = (classification.get("confidence") or {}).get("industry")
+            stated = f" (inferred from the company's own descriptions; confidence {score})"
         lines.append(
             f"NAICS {classification['edition']}: {classification['code']} · "
-            f"{classification['industry']}"
+            f"{classification['industry']}{stated}"
         )
         if classification["sub_industry"]:
             lines.append(f"Sub-industry: {classification['sub_industry']}")

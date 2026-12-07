@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { onApiAuthChanged } from "@pheasant/ui/api/client";
 import type { GtmCompanyProfile, GtmResearchCitation, GtmResearchChoice } from "./types";
 import { usePermissions } from "@pheasant/ui/state/permissions";
-import { formatGtmValue } from "./GtmAccountBrief";
+import { classificationLabel, classificationTitle, formatGtmValue } from "./GtmAccountBrief";
 import { GtmScrollArea } from "./GtmScrollArea";
 
 const FIELD_NAMES: Record<string, string> = {
@@ -145,7 +145,11 @@ export function GtmResearchFields({ source, profile, openGraph }: {
         <span className="muted small">Publisher wording</span>
         <p>{formatGtmValue(research.value)}</p>
       </div> : null}
-      {classification ? <p className="small">NAICS {classification.edition} · {classification.source === "operator" ? "Catalog assignment" : "Reported classification"}</p> : null}
+      {classification ? <p className="small" title={classificationTitle(classification)}>NAICS {classification.edition} {classification.code} · {classificationLabel(classification)}</p> : null}
+      {classification?.basis?.length && classification.source === "inferred" ? <p className="small muted">
+        Based on: {classification.basis.flatMap((row) => row.phrases ?? []).slice(0, 6).join(", ")}
+        {classification.alternatives?.length ? ` · Also fits: ${classification.alternatives.slice(0, 2).map((row) => row.title).join("; ")}` : ""}
+      </p> : null}
       {research?.method && !selected.detail?.statements?.length ? <p className="small">{METHODS[research.method]}
         {research.independent_origins != null
           ? ` · ${research.independent_origins} independent ${research.independent_origins === 1 ? "source" : "sources"}`

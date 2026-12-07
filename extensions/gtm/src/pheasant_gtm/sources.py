@@ -19,7 +19,7 @@ from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 from io import BytesIO
-from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup
@@ -380,6 +380,9 @@ class Document:
     ats: str | None = None
     employer: str | None = None
     posting_data_url: str | None = None
+    # Names read off logo images: a partner or platform banner is often
+    # pictures with no text at all.
+    logos: list[str] = field(default_factory=list)
 
     def dump(self) -> dict:
         return asdict(self)
@@ -406,6 +409,7 @@ class Document:
             self.apply_url or "",
             self.employer or "",
             self.posting_data_url or "",
+            json.dumps(self.logos, ensure_ascii=False),
         )
         if any(suspicious(value) for value in values):
             return Document(
@@ -864,12 +868,8 @@ def parse(
     ):
         tag.decompose()
     main = soup.find("main") or soup.find("article") or soup.body or soup
-    paragraphs = [
-        clean(tag.get_text(" ", strip=True), 1300)
-        for tag in main.find_all(["p", "h1", "h2", "h3", "li", "tr"], limit=220)
-        if tag.find(["p", "li", "tr"]) is None
-    ]
-    text = "\n".join(dict.fromkeys(part for part in paragraphs if part)).strip()
+    logos = _logos(main)
+    text = "\n".join(dict.fromkeys(part for part in _blocks(main) if part)).strip()
     text = text or clean(main.get_text(" ", strip=True))
     if posting is not None:
         description = posting.get("description")
@@ -911,8 +911,117 @@ def parse(
         script_shell=has_script and len(text) < 160 and not embedded_jobs and posting is None,
         web_technologies=markers,
         posting_data_url=posting_data_url,
+        logos=logos,
         **(job_metadata(posting, target, apply_link) if posting is not None else {}),
     ).screened()
+
+
+_BLOCK_TAGS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "dt", "dd", "blockquote")
+_CONTAINERS = (*_BLOCK_TAGS, "div", "section", "article", "ul", "ol", "table", "figure")
+_CONTROL = re.compile(r"\b(?:button|btn|cookie|consent|breadcrumb|menu)\b", re.I)
+
+
+def _blocks(main) -> list[str]:
+    """Visible text in reading order, one entry per block.
+
+    Page builders set headings in ``h4``-``h6`` and lists in ``span`` and
+    ``div`` elements, so reading only paragraphs, list items and the top
+    three heading levels lost a services page's whole offering. A ``div``
+    or ``span`` counts when it holds text and no block of its own.
+    """
+
+    parts: list[str] = []
+    taken: set[int] = set()
+    for tag in main.find_all(True, limit=6000):
+        if len(parts) >= 400:
+            break
+        if tag.name in _BLOCK_TAGS:
+            if tag.find(["p", "li", "tr"]) is not None:
+                continue
+        elif tag.name in {"div", "span"}:
+            if tag.find(_CONTAINERS) is not None or _CONTROL.search(" ".join(tag.get("class", []))):
+                continue
+            if any(parent.name in {"a", "button", "label"} for parent in tag.parents):
+                continue
+        else:
+            continue
+        if any(id(parent) in taken for parent in tag.parents):
+            continue
+        taken.add(id(tag))
+        parts.append(clean(tag.get_text(" ", strip=True), 1300))
+    return parts
+
+
+_IMAGE_FILE = re.compile(r"\.(?:png|svg|jpe?g|webp|gif|avif)$", re.I)
+_LOGO_STYLE = frozenset(
+    "logo logos logotype wordmark white black color colour colored coloured full dark light "
+    "mono monochrome grey gray greyscale grayscale horizontal vertical stacked rgb cmyk "
+    "transparent small large icon img image primary secondary reversed reverse new final "
+    "web hd retina scaled copy brand badge 1x 2x 3x".split()
+)
+
+
+def logo_label(value: str) -> str:
+    """The name a logo image shows: ``MicrosoftDynamics365_Logo_White.png``
+    is "Microsoft Dynamics 365", ``Infios-Logo.png`` is "Infios"."""
+
+    stem = value.strip()
+    bare = stem.split("?", 1)[0].split("#", 1)[0]
+    if "/" in bare or _IMAGE_FILE.search(bare):
+        stem = _IMAGE_FILE.sub("", unquote(bare.rsplit("/", 1)[-1]))
+        stem = re.sub(r"[-_]?\d+x\d+(?=$|[-_])", "", stem)
+        stem = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[a-z])(?=\d)|(?<=\d)(?=[A-Z][a-z])", " ", stem)
+    tokens = [token for token in re.split(r"[\s_+()|\-]+", stem) if token]
+    lowered = [token.casefold().rstrip(".") for token in tokens]
+    for marker in ("logo", "logos", "logotype"):
+        if marker in lowered:
+            index = lowered.index(marker)
+            tokens = tokens[:index] or tokens[index + 1 :]
+            break
+    tokens = [
+        token.rstrip(".")
+        for token in tokens
+        if token.casefold().rstrip(".") not in _LOGO_STYLE
+        and not re.fullmatch(r"\d+x\d+|[0-9a-f]{10,}", token, re.I)
+    ]
+    if tokens and re.fullmatch(r"\d|scaled|e\d+", tokens[-1], re.I):
+        tokens.pop()
+    return " ".join(tokens)[:80]
+
+
+def _logo_wall(image) -> bool:
+    """Three or more pictures with next to no text around them."""
+
+    for level, parent in enumerate(image.parents):
+        if level >= 8 or parent.name in {"body", "main", "html", "[document]"}:
+            return False
+        if len(parent.find_all("img", limit=3)) >= 3:
+            return len(parent.get_text(" ", strip=True)) <= 160
+    return False
+
+
+def _logos(main) -> list[str]:
+    found: list[str] = []
+    for image in main.find_all("img", limit=200):
+        source = next(
+            (
+                image[key]
+                for key in ("src", "data-src", "data-lazy-src")
+                if isinstance(image.get(key), str) and not image[key].startswith("data:")
+            ),
+            "",
+        )
+        values = [image.get("alt"), image.get("title"), source]
+        values = [value for value in values if isinstance(value, str) and value.strip()]
+        if "logo" not in " ".join(values).casefold() and not _logo_wall(image):
+            continue
+        for value in values:
+            label = logo_label(value)
+            if len(label) >= 2 and label not in found:
+                found.append(label)
+        if len(found) >= 40:
+            break
+    return found
 
 
 def _hidden(tag) -> bool:

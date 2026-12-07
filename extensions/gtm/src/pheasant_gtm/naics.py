@@ -93,3 +93,219 @@ def search_scope(evidence: str) -> str | None:
         (prefix[:size] for size in range(len(prefix), 2, -1) if prefix[:size] in titles()),
         next(iter(sectors)),
     )
+
+
+# What a company says it does, read as the NAICS industry it most likely
+# sits in. Each rule names one 2022 code and the activity wording that points
+# at it; the activity shortlist above contributes weakly beside them. Rules
+# match the company's own descriptions (first-party pages, cited field
+# evidence), so a customer industry named in a case study scores only when
+# the company calls it its own business.
+_ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
+    (
+        "541512",
+        r"(?:erp|crm|wms|tms|mes|software|system|systems|technology|cloud|platform|sap|oracle|"
+        r"dynamics|salesforce|servicenow|workday|netsuite) (?:implementation|integration|"
+        r"deployment|rollout|migration)s?|systems? integrat\w*|implementation partner|"
+        r"(?:it|technology) (?:consulting|services|outsourcing)|managed (?:it )?services|"
+        r"digital transformation|system selection",
+    ),
+    (
+        "541511",
+        r"custom software|software development (?:services|company|firm|agency)|"
+        r"application development|app development (?:company|agency)",
+    ),
+    (
+        "541611",
+        r"management consult\w*|business consult\w*|strategy consult\w*|"
+        r"(?:business|operational) transformation|process improvement|"
+        r"organizational (?:change|design)|operating model|advisory (?:services|firm)",
+    ),
+    (
+        "541614",
+        r"supply chain (?:consult\w*|advisory|strategy|transformation)|logistics consult\w*|"
+        r"(?:warehouse|distribution) (?:process|operations) (?:evaluation|design|consult\w*)|"
+        r"supply chain (?:performance|optimization|planning) (?:analysis|services)",
+    ),
+    ("541613", r"marketing consult\w*|go-to-market consult\w*"),
+    ("541618", r"(?:telecommunications|utilities|energy) consult\w*"),
+    ("541690", r"(?:environmental|safety|regulatory|scientific|technical) consult\w*"),
+    (
+        "541330",
+        r"engineering (?:services|firm|design)|(?:civil|structural|mechanical|electrical) "
+        r"engineering",
+    ),
+    (
+        "541211",
+        r"(?:certified public )?accounting firm|audit(?:ing)? (?:and|&) (?:tax|assurance)|"
+        r"tax (?:preparation|advisory) services",
+    ),
+    ("541110", r"law firm|legal services|attorneys? at law"),
+    ("541810", r"advertising agency|creative agency|marketing agency|digital agency"),
+    ("541715", r"research and development (?:company|firm|services)|contract research"),
+    (
+        "513210",
+        r"\bsaas\b|software as a service|software (?:company|publisher|platform)|"
+        r"subscription software|our (?:software|platform) (?:helps|enables|lets)",
+    ),
+    (
+        "518210",
+        r"(?:data center|colocation|web hosting|cloud hosting|cloud infrastructure) "
+        r"(?:services|provider)|hosting provider",
+    ),
+    ("561311", r"(?:staffing|recruiting|recruitment|talent acquisition) (?:agency|firm|services)"),
+    ("484121", r"(?:truckload|trucking|freight hauling|long-haul) (?:carrier|company|services)"),
+    (
+        "488510",
+        r"freight (?:brokerage|forwarding)|third[- ]party logistics|\b3pl\b|"
+        r"logistics (?:provider|services company)",
+    ),
+    ("493110", r"warehousing (?:and|&) (?:storage|distribution) services|public warehouse"),
+    (
+        "221122",
+        r"electric (?:utility|cooperative|distribution company)|"
+        r"(?:transmission|distribution) system operator|independent system operator|"
+        r"regional transmission organization|power grid operator|electric (?:service|power) to",
+    ),
+    ("221121", r"electric (?:transmission|grid) (?:company|owner)|bulk power system"),
+    ("522110", r"\b(?:commercial|community|retail) bank\b|member fdic|banking services"),
+    ("524126", r"(?:property|casualty) insurance (?:company|carrier|provider)|insurance carrier"),
+    ("524210", r"insurance (?:agency|brokerage|broker)"),
+    (
+        "523940",
+        r"(?:wealth|investment|asset) management (?:firm|company|services)|"
+        r"financial advis\w+ (?:firm|services)",
+    ),
+    ("622110", r"\bhospital\b|medical center|health system"),
+    ("621111", r"(?:physician|medical|primary care) (?:practice|group|clinic)"),
+    ("611310", r"\buniversity\b|\bcollege\b"),
+    ("611430", r"(?:professional|corporate|management) training (?:company|provider|services)"),
+    ("531210", r"real estate (?:brokerage|agency|agents?)|commercial real estate services"),
+    ("236220", r"(?:commercial|general) contractor|construction management|design-build"),
+    ("238210", r"electrical contractor"),
+    ("211120", r"oil and (?:natural )?gas (?:exploration|production)|upstream (?:oil|energy)"),
+    ("325412", r"pharmaceutical (?:company|manufacturer|manufacturing)|drug (?:developer|maker)"),
+    ("325199", r"chemical (?:company|manufacturer|manufacturing|producer)"),
+    (
+        "517111",
+        r"(?:telecommunications|telecom|broadband|internet service) (?:provider|carrier|"
+        r"company)|fiber network",
+    ),
+    ("517112", r"wireless (?:carrier|provider|network operator)"),
+    (
+        "423430",
+        r"(?:technology|it|computer) (?:reseller|distributor|value-added reseller)|"
+        r"\bvar\b",
+    ),
+    ("424210", r"pharmaceutical (?:wholesaler|distributor)"),
+    ("445110", r"grocery (?:store|chain|retailer)|supermarkets?"),
+    ("722511", r"\brestaurants?\b|dining"),
+    ("481111", r"\bairlines?\b|air carrier"),
+    ("336411", r"aircraft manufactur\w*|aerospace manufactur\w*"),
+    ("332710", r"machine shop|precision machining|cnc machining"),
+    ("813319", r"nonprofit (?:organization|association)|advocacy organization"),
+    ("813910", r"(?:trade|industry|professional|business) association"),
+    ("921190", r"(?:state|county|city|municipal|federal) (?:agency|government|department)"),
+)
+
+
+@cache
+def _compiled_rules() -> tuple[tuple[str, re.Pattern], ...]:
+    rules = tuple(
+        (code, re.compile(rf"\b(?:{pattern})", re.I)) for code, pattern in _ACTIVITY_RULES
+    )
+    unknown = [code for code, _ in rules if code not in titles()]
+    if unknown:
+        raise ValueError(f"activity rules name codes outside NAICS {EDITION}: {unknown}")
+    return rules
+
+
+def _sector(code: str) -> str:
+    return _RANGES.get(code[:2], code[:2])
+
+
+def _band(value: float) -> str:
+    return "high" if value >= 0.8 else "medium" if value >= 0.55 else "low"
+
+
+def infer(passages: list[tuple[str, str]]) -> dict | None:
+    """The most likely NAICS sector, group and industry for what a company says
+    it does, with a confidence at each level and the phrases behind it.
+
+    ``passages`` are ``(text, source url)``. Sector and industry are always
+    answered when any activity wording matched; the confidence says how far
+    to trust them. A rule match counts once per passage, the activity
+    shortlist a quarter as much, and confidence scales with both the share of
+    the score a level holds and how much evidence there was: one phrase is
+    never more than a medium-confidence sector.
+    """
+
+    scores: Counter = Counter()
+    basis: dict[str, dict] = {}
+    for text, source in passages:
+        for code, pattern in _compiled_rules():
+            matches = {match[0].casefold() for match in pattern.finditer(text)}
+            if not matches:
+                continue
+            scores[code] += 1
+            entry = basis.setdefault(code, {"phrases": set(), "urls": set()})
+            entry["phrases"].update(matches)
+            if source:
+                entry["urls"].add(source)
+    joined = " ".join(text for text, _ in passages)
+    for rank, (code, _) in enumerate(shortlist(joined, limit=4)):
+        scores[code] += 0.25 / (rank + 1)
+    if not scores:
+        return None
+    total = sum(scores.values())
+    sectors: Counter = Counter()
+    groups: Counter = Counter()
+    for code, score in scores.items():
+        sectors[_sector(code)] += score
+        if len(code) >= 4:
+            groups[code[:4]] += score
+    sector, sector_score = sectors.most_common(1)[0]
+    volume = min(1.0, total / 4)
+    sector_confidence = round(min(0.9, sector_score / total * (0.5 + 0.45 * volume)), 2)
+    in_sector = {code: score for code, score in scores.items() if _sector(code) == sector}
+    group_scores = {group: score for group, score in groups.items() if _sector(group) == sector}
+    code = sector
+    group_confidence = industry_confidence = sector_confidence
+    if group_scores:
+        group, group_score = max(group_scores.items(), key=lambda item: (item[1], item[0]))
+        group_confidence = round(sector_confidence * group_score / sector_score, 2)
+        code = group if group in titles() else sector
+        members = {key: value for key, value in in_sector.items() if key.startswith(group)}
+        best, best_score = max(members.items(), key=lambda item: (item[1], len(item[0])))
+        industry_confidence = round(group_confidence * best_score / group_score, 2)
+        if len(best) == 6 and best_score / group_score >= 0.6:
+            code = best
+        else:
+            industry_confidence = group_confidence
+    result = classification(code, "inferred")
+    result.update(
+        industry_group=titles().get(code[:4]) if len(code) >= 4 else None,
+        confidence={
+            "sector": sector_confidence,
+            "industry_group": group_confidence,
+            "industry": industry_confidence,
+        },
+        confidence_label=_band(sector_confidence),
+        method="activity_rules",
+        basis=[
+            {
+                "code": key,
+                "title": titles()[key],
+                "phrases": sorted(basis[key]["phrases"])[:6],
+                "evidence_urls": sorted(basis[key]["urls"])[:6],
+            }
+            for key, _ in scores.most_common()
+            if key in basis
+        ][:5],
+        alternatives=[
+            {"code": key, "title": titles()[key], "share": round(score / total, 2)}
+            for key, score in scores.most_common(6)
+            if key != code and score / total >= 0.05
+        ][:5],
+    )
+    return result

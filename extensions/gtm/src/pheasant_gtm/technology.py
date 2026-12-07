@@ -525,6 +525,24 @@ def canonical_name(value: str) -> str:
     return _EXACT.get(value) or _CANONICAL.get(value.casefold(), value)
 
 
+def logo_technology(label: str) -> str | None:
+    """The catalogued product a logo names, only when the whole label is one
+    of its spellings: a banner of platform logos is an explicit statement
+    with no words to read, and a partial match on a filename is a guess."""
+
+    key = " ".join(label.split()).casefold()
+    name = _CANONICAL.get(key)
+    if (
+        name is None
+        or len(key) <= 2
+        or key == "go"
+        or name in WEB_TECHNOLOGY
+        or TECHNOLOGY_KIND.get(name) != "product"
+    ):
+        return None
+    return name
+
+
 def website_markers(resources: list[str]) -> list[str]:
     values = [value.casefold() for value in resources]
     return [

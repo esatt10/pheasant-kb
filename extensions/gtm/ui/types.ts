@@ -18,7 +18,14 @@ export interface GtmIndustry {
   sector_code: string;
   industry: string;
   sub_industry: string | null;
-  source: "operator" | "reported" | "reference";
+  source: "operator" | "reported" | "reference" | "inferred" | "proposed";
+  industry_group?: string | null;
+  /** 0-1 per level; 1 for an operator's or a registry's code. */
+  confidence?: { sector: number; industry_group: number; industry: number };
+  confidence_label?: "high" | "medium" | "low";
+  method?: string;
+  basis?: { code: string; title: string; phrases?: string[]; evidence_urls?: string[] }[];
+  alternatives?: { code: string; title: string; share?: number }[];
 }
 
 export interface GtmCompanyRow {

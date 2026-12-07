@@ -5,7 +5,7 @@ import { gtmApi } from "./api";
 import type { SourceRecord } from "@pheasant/ui/api/types";
 import type { GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
 import { useSession } from "@pheasant/ui/state/session";
-import { GtmAccountBrief } from "./GtmAccountBrief";
+import { classificationLabel, classificationTitle, GtmAccountBrief } from "./GtmAccountBrief";
 import { GtmResearchFields } from "./GtmResearchFields";
 import { GtmScrollArea } from "./GtmScrollArea";
 import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControls";
@@ -196,7 +196,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
               <table className="data-table"><thead><tr><th scope="col">Company</th><th scope="col">Industry</th>{selected ? null : <><th scope="col">Sub-industry</th><th scope="col">Domain</th></>}</tr></thead><tbody>
                 {rows.map((row) => <tr key={row.company_id} className={selected === row.company_id ? "gtm-selected" : undefined}>
                   <td><Link to={gtmLocation(source, row.company_id)} aria-current={selected === row.company_id ? "true" : undefined} onClick={() => refresh.reset()}>{row.company}</Link></td>
-                  <td>{row.classification?.industry ?? "Unclassified"}{selected && row.classification?.sub_industry ? <div className="muted small">{row.classification.sub_industry}</div> : null}</td>
+                  <td>{row.classification?.industry ?? "Unclassified"}{row.classification && row.classification.source !== "operator" && row.classification.source !== "reported" ? <div className="muted small" title={classificationTitle(row.classification)}>{classificationLabel(row.classification)}</div> : null}{selected && row.classification?.sub_industry ? <div className="muted small">{row.classification.sub_industry}</div> : null}</td>
                   {selected ? null : <><td>{row.classification?.sub_industry ?? "—"}{row.classification ? <div className="muted small">{row.classification.code}</div> : null}</td><td>{row.domain}</td></>}
                 </tr>)}
               </tbody></table>

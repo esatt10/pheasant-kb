@@ -439,6 +439,9 @@ def apply(publication: dict, result: dict) -> None:
                 ]
                 paragraphs = [baseline, *(item["text"] for item in statements)]
                 statements = [*lead.get("statements", []), *statements]
+        if field == "description" and (profile := detail.get("profile")):
+            # The functional statement composed from resolved fields leads.
+            paragraphs = [profile, *(text for text in paragraphs if text != profile)]
         summary = " ".join(paragraphs)
         entry["detail"] = {
             **detail,
