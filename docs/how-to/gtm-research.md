@@ -313,6 +313,7 @@ identifiers. Known identifiers from the company or operator can also start
 source-specific lookups. The evidence report shows the sources tried, record
 status and former names, and disagreements in the field alternatives.
 
+- Registry requests other than EDGAR identify themselves as `PheasantResearch/1.0 (public registry lookup for company research)`, because Wikidata answers a bare product name with HTTP 429. Set `PHEASANT_GTM_REGISTRY_CONTACT` to add the operator's contact (a URL or an email) to that agent, as the [Wikimedia User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy) asks.
 - Set `PHEASANT_GTM_SEC_USER_AGENT` to the operator's organization and contact email on the process performing EDGAR requests. [SEC developer guidance](https://www.sec.gov/about/developer-resources).
 - GLEIF resolves exact LEIs and reports registration status, including lapsed records. [GLEIF API](https://www.gleif.org/en/lei-data/gleif-api/).
 - Set `PHEASANT_GTM_COMPANIES_HOUSE_API_KEY` on the process performing Companies House lookups. [Companies House API](https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference/company-profile/company-profile).

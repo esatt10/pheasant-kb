@@ -21,6 +21,7 @@ from xml.etree import ElementTree
 from pheasant_gtm import sources
 from pheasant_gtm.catalog import Acquisition, now_iso
 from pheasant_gtm.guard import suspicious
+from pheasant_gtm.robots import AGENT
 from pheasant_gtm.runtime import parse_in_sandbox
 
 _IDS = {"P1278": "lei", "P5531": "cik", "P1297": "ein", "P2622": "companies_house"}
@@ -31,6 +32,11 @@ _REVENUE = (
 )
 _SEC_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 _SEC_CONTACT = "PHEASANT_GTM_SEC_USER_AGENT"
+# Wikimedia throttles a bare product name with HTTP 429 and asks automated
+# clients for a "name/version (details)" agent, ideally with a contact. The
+# contact is the operator's to give; nothing else's contact is reused here.
+_REGISTRY_CONTACT = "PHEASANT_GTM_REGISTRY_CONTACT"
+_REGISTRY_AGENT = f"{AGENT}/1.0 (public registry lookup for company research)"
 _CH_KEY = "PHEASANT_GTM_COMPANIES_HOUSE_API_KEY"
 _IRS_BMF = "PHEASANT_GTM_IRS_EO_BMF"
 _IRS_990 = "PHEASANT_GTM_IRS_990_DIRECTORY"
@@ -522,7 +528,13 @@ def _get(task: dict) -> str:
     parts = urlsplit(target)
     if parts.scheme != "https" or parts.netloc != _REGISTRY_HOSTS.get(source):
         raise ValueError("registry request left its configured endpoint")
-    headers = {"Accept": "application/json"}
+    contact = os.getenv(_REGISTRY_CONTACT, "").strip()
+    agent = (
+        f"{_REGISTRY_AGENT[:-1]}; {contact})"
+        if re.fullmatch(r"[^\r\n()]{1,120}", contact)
+        else _REGISTRY_AGENT
+    )
+    headers = {"Accept": "application/json", "User-Agent": agent}
     if source.startswith("edgar"):
         contact = os.getenv(_SEC_CONTACT, "").strip()
         if not re.fullmatch(r"[^\r\n]{0,120}[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", contact):

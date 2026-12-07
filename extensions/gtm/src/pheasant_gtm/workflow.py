@@ -1742,9 +1742,13 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
         if playbook
         else None,
     }
-    unverified_legal_name = bool(run.get("registry")) and not any(
-        value["field"] == "legal_name" for value in registry_values
-    )
+    # A registry that identified the company, or found it ambiguous, decides
+    # the legal name. One whose every read failed has said nothing about it,
+    # so the company's own statement stands, as it does with registries off.
+    registry = run.get("registry") or {}
+    unverified_legal_name = bool(
+        registry.get("records") or registry.get("identity_conflicts")
+    ) and not any(value["field"] == "legal_name" for value in registry_values)
 
     def observations(doc: Document) -> list[dict]:
         if doc.acquisition in {"registry", "dns", "regulatory"}:

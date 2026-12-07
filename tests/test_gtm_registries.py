@@ -51,13 +51,13 @@ def run_registry(monkeypatch):
     monkeypatch.setattr(workflow, "parse_in_sandbox", sandbox)
     monkeypatch.setattr(registries, "parse_in_sandbox", sandbox)
 
-    def run(network, *, registry_ids=None):
+    def run(network, *, registry_ids=None, markup=""):
         def read(address, _robots):
             assert address == SITE
             return (
                 SITE,
                 "text/html",
-                f"<title>{NAME}</title><p>{NAME} operates an electricity market.</p>",
+                f"<title>{NAME}</title>{markup}<p>{NAME} operates an electricity market.</p>",
             )
 
         monkeypatch.setattr(sources, "_request", network)
@@ -99,6 +99,7 @@ def test_verified_ids_reconcile_registries_and_cite_the_selected_fiscal_period(
         if parts.hostname == "query.wikidata.org":
             packet = crosswalk("Q42", "Q43", "Q44")
         elif parts.hostname == "www.wikidata.org":
+            assert headers["User-Agent"].startswith("PheasantResearch/1.0 (")
             packet = {
                 "entities": {
                     "Q42": entity(SITE, P5531=CIK, P1278=LEI),
@@ -203,6 +204,34 @@ def test_verified_ids_reconcile_registries_and_cite_the_selected_fiscal_period(
     assert result["crawl_coverage"]["collection_budget_used"] == 0
 
 
+LEGAL_NAME_MARKUP = (
+    '<script type="application/ld+json">'
+    + json.dumps(
+        {"@type": "Organization", "name": NAME, "legalName": "Example Power plc", "url": SITE}
+    )
+    + "</script>"
+)
+
+
+def test_a_registry_that_could_not_be_read_leaves_the_sites_legal_name(run_registry):
+    hosts = []
+
+    def network(address, _deadline, headers):
+        host = urlsplit(address).hostname
+        hosts.append(host)
+        if host == "query.wikidata.org":
+            return 200, {}, json.dumps(crosswalk("Q42")).encode()
+        assert headers["User-Agent"].startswith("PheasantResearch/1.0 (")
+        return 429, {}, b"Too many requests"
+
+    result = run_registry(network, markup=LEGAL_NAME_MARKUP)
+    assert [task["status"] for task in result["registry"]["sources_tried"]] == [
+        "read",
+        "unavailable",
+    ]
+    assert result["fields"]["legal_name"]["value"] == "Example Power plc"
+
+
 def test_ambiguous_wikidata_entities_do_not_send_conflicting_identifiers(run_registry):
     def network(address, _deadline, _headers):
         host = urlsplit(address).hostname
@@ -219,7 +248,7 @@ def test_ambiguous_wikidata_entities_do_not_send_conflicting_identifiers(run_reg
             pytest.fail(f"an uncorroborated identifier reached {host}")
         return 200, {}, json.dumps(packet).encode()
 
-    result = run_registry(network)
+    result = run_registry(network, markup=LEGAL_NAME_MARKUP)
     assert result["registry"]["identity_conflicts"] == [{"wikidata_items": ["Q42", "Q43"]}]
     assert not result["registry"]["identifiers"]
     assert result["fields"]["legal_name"]["status"] == "missing"
