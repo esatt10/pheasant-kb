@@ -25,6 +25,8 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [name, setName] = useState(String(initial.name ?? catalogName ?? ""));
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [syncNow, setSyncNow] = useState(!editing);
+  // "" keeps what the source has (on demand for a new one); a number turns on automatic refresh.
+  const [refresh, setRefresh] = useState("");
   const [error, setError] = useState<string | null>(null);
   const known = useQuery({ queryKey: ["sources"], queryFn: api.sources });
   const [grouped, setGrouped] = useState(!editing);
@@ -97,6 +99,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
       },
       input_source: inputSource || null,
       sync_now: syncNow,
+      refresh_interval_seconds: refresh ? Number(refresh) : null,
     });
     },
     onSuccess: () => {
@@ -118,6 +121,16 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
     || (company.trim() && (discover || inputSource)));
   const hasFallbackDetails = !fallbackUrls.trim() || Boolean(company.trim() && website.trim());
   const limitsValid = validLimit(limits.page, 4) && (depth !== "deep" || validLimit(limits.excerpt, 1));
+  const missing = [
+    !name.trim() ? `a ${grouped ? "catalog " : ""}source name` : null,
+    name.trim() && !nameValid ? "a source name of letters, digits, - or _ (no spaces)" : null,
+    nameTaken ? "a source name that is not already taken" : null,
+    !folderValid ? "a company folder ID of lowercase letters, digits, - or _" : null,
+    !hasTarget ? "an official website, seed URLs, or a company name with an input web collection" : null,
+    !hasFallbackDetails ? "a company name and official website for the fallback URLs" : null,
+    !validNaics ? "a NAICS code from the list, or none" : null,
+    !limitsValid ? "research limits from the allowed range, or blank" : null,
+  ].filter(Boolean);
   return (
     <div className="modal-scrim" onClick={onClose}>
       <div className="modal modal--wide" onClick={(e) => e.stopPropagation()}>
@@ -223,7 +236,17 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
               <input type="checkbox" checked={syncNow} onChange={(e) => setSyncNow(e.target.checked)} />
               Sync now
             </label>
+            <label className="field">
+              <span>Refresh</span>
+              <select className="text-input" value={refresh} onChange={(event) => setRefresh(event.target.value)}>
+                <option value="">{editing ? "Keep the current schedule" : "On demand only"}</option>
+                <option value="86400">Automatically, daily</option>
+                <option value="604800">Automatically, weekly</option>
+              </select>
+              <span className="muted small">On demand: researched when registered, when Sync now is on, or when you request a refresh.</span>
+            </label>
             {error ? <p className="error" role="alert">{error}</p> : null}
+            {missing.length ? <p className="muted small">Still needed: {missing.join("; ")}.</p> : null}
             <div className="button-row">
               <button className="btn btn--primary" disabled={!nameValid || !folderValid || !validNaics || !limitsValid || nameTaken || !hasTarget || !hasFallbackDetails || mutation.isPending} onClick={() => mutation.mutate()}>
                 {mutation.isPending ? "Saving..." : editing ? "Save source" : grouped ? "Register company" : "Register source"}

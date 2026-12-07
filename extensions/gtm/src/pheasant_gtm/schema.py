@@ -73,4 +73,8 @@ CREATE INDEX IF NOT EXISTS idx_gtm_observations_status
 """.split(";")
         if statement.strip()
     ),
+    # A company with no refresh interval is researched only when asked
+    # (registration, a refresh request, or a full sync). Existing rows keep
+    # the interval they were registered with.
+    ("ALTER TABLE gtm_catalog_companies ALTER COLUMN refresh_seconds DROP NOT NULL",),
 )

@@ -30,7 +30,7 @@ Register programmatically with `POST /gtm/collections` or `register_gtm_collecti
 }
 ```
 
-`input_source` is optional and points to an existing, enabled web collection. A GTM sync takes that collection's current URL list along with any inline `target.urls`, and fetches the public upstream pages directly. Update the upstream list with `edit_source_urls`, then resync the GTM source to apply it. Managed sources default to a daily schedule. Configure or pause it through the normal sync-pipeline controls.
+`input_source` is optional and points to an existing, enabled web collection. A GTM sync takes that collection's current URL list along with any inline `target.urls`, and fetches the public upstream pages directly. Update the upstream list with `edit_source_urls`, then resync the GTM source to apply it. Managed sources sync **on demand** by default: at registration with `sync_now`, on `sync_gtm_collection` or `sync_gtm_company`, and on a full sync. Nothing refreshes them on the scheduler beat, at startup or on a file change. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule; change it on the Syncs page.
 
 | Operation | HTTP | MCP |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ record scope and citations. Dataset guides also appear with search disabled.
 These routes read public HTML. Agency bulk data, PDFs and specialized API
 feeds remain available through their source guides.
 
-The catalog sync checks up to 20 due companies per pass and lists every prepared document for the normal indexer. Due companies are checked daily by default. The source can pick up batches every 15 minutes when the scheduler is enabled. A per-company refresh requests an earlier check, and a failed refresh retains the prior indexed profile and graph evidence.
+The catalog sync checks up to 20 due companies per pass and lists every prepared document for the normal indexer. A company is due when it is new, its settings changed, its last refresh failed, a refresh was requested, or (only if it was registered with `refresh_interval_seconds`) its interval has passed. A company registered without an interval is never refreshed by the clock, so syncing a catalog to add one company does not re-research the others. A per-company refresh requests an earlier check, and a failed refresh retains the prior indexed profile and graph evidence.
 
 | Operation | HTTP | MCP |
 | --- | --- | --- |

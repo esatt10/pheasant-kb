@@ -672,3 +672,66 @@ def test_deleted_posting_stays_as_dated_point_in_time_evidence(monkeypatch, load
     assert "/pages/" not in found
     # A recheck that finds the same state writes nothing.
     assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 0
+
+
+def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: PheasantConfig):
+    from pheasant_gtm import catalog_store
+
+    from pheasant.sync.pipeline import runs_automatically
+
+    tools = PheasantTools(loaded_config)
+
+    def source(name):
+        # As every process reads it: the stored config, validated.
+        payload = json.loads(tools.state.get_source(name)["config_json"])
+        return PheasantConfig.model_validate({"sources": [payload]}).sources[0]
+
+    def refresh_seconds(name, company):
+        rows = tools.state.rows(
+            "SELECT refresh_seconds FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+            (name, company),
+        )
+        return rows[0]["refresh_seconds"]
+
+    target = {"company": "Acme Systems", "website": SITE, "search": False}
+    with TestClient(create_app(loaded_config)) as client:
+
+        def register(**body):
+            reply = client.post("/gtm/collections", json={"sync_now": False, **body})
+            assert reply.status_code == 200, reply.text
+
+        # A single-company source: on demand by default, scheduled when asked.
+        register(name=SOURCE, target=target)
+        assert source(SOURCE).sync.schedule == "manual"
+        assert not runs_automatically(source(SOURCE))
+        register(name="acme-daily", target=target, refresh_interval_seconds=3600)
+        assert source("acme-daily").sync.schedule == "auto"
+        assert source("acme-daily").sync.min_interval_seconds == 3600
+        assert runs_automatically(source("acme-daily"))
+
+        # A catalog: a company without an interval is never due by the clock.
+        register(name="companies", company_id="acme", target=target)
+        assert source("companies").sync.schedule == "manual"
+        assert refresh_seconds("companies", "acme") is None
+        register(
+            name="companies",
+            company_id="bravo",
+            target={**target, "company": "Bravo", "website": "https://bravo.example/"},
+            refresh_interval_seconds=3600,
+        )
+        assert source("companies").sync.schedule == "auto"
+        assert refresh_seconds("companies", "bravo") == 3600
+        # Re-registering acme without an interval keeps it on demand.
+        register(name="companies", company_id="acme", target={**target, "urls": [NEWS]})
+        assert refresh_seconds("companies", "acme") is None
+
+    now = 1_000_000.0
+    for row in catalog_store.due(tools.state, "companies", now):
+        catalog_store.checked(tools.state, "companies", row, now)
+    assert catalog_store.due(tools.state, "companies", now + 1) == []
+    later = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 7200)]
+    assert later == ["bravo"]
+    # A requested refresh still reaches the on-demand company.
+    assert catalog_store.request_refresh(tools.state, "companies", "acme")
+    asked = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 1)]
+    assert asked == ["acme"]

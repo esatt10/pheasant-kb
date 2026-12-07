@@ -20,6 +20,7 @@ export const gtmApi = {
     target: Record<string, unknown>;
     input_source: string | null;
     sync_now: boolean;
+    refresh_interval_seconds?: number | null;
   }) =>
     request<{ status: string; source: Record<string, unknown> }>("/gtm/collections", {
       method: "POST",

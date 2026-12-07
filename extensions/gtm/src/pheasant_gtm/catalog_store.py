@@ -14,16 +14,19 @@ def path(company_id: str) -> str:
 
 
 def register(state: Any, source: str, company: str, settings: dict, interval: int | None) -> bool:
+    """Add or update a company. ``interval`` None: a new company is researched
+    only when asked, and an existing one keeps the interval it has."""
+
     payload = json.dumps(settings, sort_keys=True, separators=(",", ":"))
     return bool(
         state.execute_returning(
             "INSERT INTO gtm_catalog_companies(source_id,company_id,settings_json,refresh_seconds) "
-            "VALUES(?,?,?,COALESCE(?,86400)) ON CONFLICT(source_id,company_id) DO UPDATE SET "
+            "VALUES(?,?,?,CAST(? AS integer)) ON CONFLICT(source_id,company_id) DO UPDATE SET "
             "settings_json=excluded.settings_json, checked_at=NULL, "
-            "refresh_seconds=COALESCE(?,gtm_catalog_companies.refresh_seconds) WHERE "
-            "gtm_catalog_companies.settings_json<>excluded.settings_json OR "
-            "gtm_catalog_companies.refresh_seconds<>"
-            "COALESCE(?,gtm_catalog_companies.refresh_seconds) "
+            "refresh_seconds=COALESCE(CAST(? AS integer),gtm_catalog_companies.refresh_seconds) "
+            "WHERE gtm_catalog_companies.settings_json<>excluded.settings_json OR "
+            "gtm_catalog_companies.refresh_seconds IS DISTINCT FROM "
+            "COALESCE(CAST(? AS integer),gtm_catalog_companies.refresh_seconds) "
             "RETURNING company_id",
             (source, company, payload, interval, interval, interval),
         )
