@@ -393,3 +393,32 @@ def test_naics_uses_the_selected_decider_for_a_proposal_and_can_abstain():
     run.pop("naics_review")
     workflow._review_naics(run, ordered_fields(request), Model(0.55))
     assert run["naics_review"]["status"] == "abstained"
+
+
+def test_a_foreign_edgar_address_does_not_supply_a_country_code_as_its_region():
+    packet = {
+        "cik": 1467373,
+        "name": "Accenture plc",
+        "addresses": {
+            "business": {
+                "street1": "1 GRAND CANAL SQUARE",
+                "city": "DUBLIN",
+                "stateOrCountry": "L2",
+                "zipCode": "D2",
+                "isForeignLocation": None,
+            }
+        },
+        "exchanges": ["NYSE"],
+        "tickers": ["ACN"],
+    }
+    facts = {
+        fact["field"]: fact["value"] for fact in registries._edgar(packet, "0001467373")["facts"]
+    }
+    assert "region" not in facts and "postal_code" not in facts
+    assert facts["city"] == "DUBLIN" and facts["ticker"] == "ACN"
+
+    packet["addresses"]["business"].update(stateOrCountry="IN", zipCode="46032", city="CARMEL")
+    facts = {
+        fact["field"]: fact["value"] for fact in registries._edgar(packet, "0001467373")["facts"]
+    }
+    assert facts["region"] == "IN" and facts["postal_code"] == "46032"

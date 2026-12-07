@@ -137,10 +137,17 @@ def _edgar(packet: dict, expected: str) -> dict:
         "industry": (packet.get("sicDescription"), "/sicDescription"),
         "address": (address.get("street1"), "/addresses/business/street1"),
         "city": (address.get("city"), "/addresses/business/city"),
-        "postal_code": (address.get("zipCode"), "/addresses/business/zipCode"),
     }
-    if address.get("isForeignLocation") != 1:
-        fields["region"] = (address.get("stateOrCountry"), "/addresses/business/stateOrCountry")
+    # EDGAR codes a foreign country as a state ("L2" is Ireland) and keeps a
+    # foreign postal code in short form ("D2"), so outside the US neither is
+    # read; the company's own site and GLEIF state both in full.
+    code = address.get("stateOrCountry")
+    foreign = address.get("isForeignLocation") == 1 or not (
+        isinstance(code, str) and re.fullmatch(r"[A-Z]{2}", code)
+    )
+    if not foreign:
+        fields["region"] = (code, "/addresses/business/stateOrCountry")
+        fields["postal_code"] = (address.get("zipCode"), "/addresses/business/zipCode")
     elif address.get("foreignStateTerritory"):
         fields["region"] = (
             address["foreignStateTerritory"],
