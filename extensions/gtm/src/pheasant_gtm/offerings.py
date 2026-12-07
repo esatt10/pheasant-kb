@@ -7,6 +7,7 @@ from collections import defaultdict
 from itertools import pairwise
 from urllib.parse import SplitResult, unquote, urlsplit
 
+from pheasant_gtm import crawl
 from pheasant_gtm.catalog import words
 from pheasant_gtm.evidence import name_key, subject
 from pheasant_gtm.guard import suspicious
@@ -455,6 +456,7 @@ def inventory(
             or doc.script_shell
             or doc.kind != "official"
             or not same_site(doc.url, website)
+            or crawl.other_language(doc.url, website)
             or suspicious(doc.title + "\n" + doc.text)
         ):
             continue

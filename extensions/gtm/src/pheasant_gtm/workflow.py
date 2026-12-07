@@ -544,6 +544,8 @@ def _discover_page(run: dict, link: str, label: str = "", *, job_sitemap: bool =
         "release": "news",
         "investors": "filing",
     }.get(kind, "official")
+    if role == "official" and crawl.other_language(link, run["website"] or ""):
+        return
     priority = crawl.priority(link, kind, run["as_of"])
     _queue(run, link, role, priority, page_type=kind)
 

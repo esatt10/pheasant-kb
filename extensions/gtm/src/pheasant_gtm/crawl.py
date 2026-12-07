@@ -86,6 +86,42 @@ def jobs_sitemap(address: str) -> bool:
     )
 
 
+# Languages a site's first path segment names ("/de/", "/de-de/", "/us-en/").
+# A bare segment is read as a language only where it is rarely anything else,
+# so "/it/", "/hr/", "/id/" and "/no/" stay ordinary paths.
+_BARE_LANGUAGES = frozenset(
+    (
+        "ar bg cs da de el en es et fi fr he hu ja ko lt lv nb nl pl pt ro ru sk sl sv tr uk vi zh"
+    ).split()
+)
+_LANGUAGES = _BARE_LANGUAGES | {"hr", "id", "it", "ms", "no", "th", "hi", "sr"}
+
+
+def languages(address: str) -> frozenset[str]:
+    """The languages a URL's first path segment can name, empty when it names none.
+
+    "de-de" is German and "us-en" English, and a pair of two languages
+    ("no-en") is either, because sites order language and country both ways.
+    """
+    first = next(iter(_segments(address)), "")
+    if first in _BARE_LANGUAGES:
+        return frozenset({first})
+    match = re.fullmatch(r"([a-z]{2})[-_]([a-z]{2}|hans|hant)", first)
+    if not match:
+        return frozenset()
+    return frozenset(part for part in match.groups() if part in _LANGUAGES)
+
+
+def other_language(address: str, website: str) -> bool:
+    """Whether a page sits under another language's path than the company site.
+
+    The readers are written for English, so English pages are always kept
+    beside the site's own language, and a site at its root has English only.
+    """
+    page = languages(address)
+    return bool(page) and not page & (languages(website) | {"en"})
+
+
 def microsite_job_id(address: str) -> str | None:
     match = re.search(rf"/({_GUID})/job/?$", urlsplit(address).path, re.I)
     return match[1] if match else None

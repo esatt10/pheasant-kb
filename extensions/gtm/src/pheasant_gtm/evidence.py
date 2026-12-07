@@ -383,15 +383,17 @@ def extract(
                 if host(address) == "linkedin.com" and re.match(
                     r"https?://[^/]+/company/[^/]+", address
                 ):
-                    found.append(candidate("linkedin_company", address, doc, address, "structured"))
-                    handle = "/".join(urlsplit(address).path.strip("/").split("/")[:2])
+                    handle = "/".join(urlsplit(address).path.strip("/").split("/")[:2]).casefold()
+                    profile = f"https://www.linkedin.com/{handle}"
+                    found.append(candidate("linkedin_company", profile, doc, address, "structured"))
                     found.append(candidate("linkedin_handle", handle, doc, address, "structured"))
                 elif (
                     host(address) == "facebook.com"
                     and re.fullmatch(r"/[A-Za-z0-9._-]+/?", urlsplit(address).path)
                     and urlsplit(address).path.strip("/") not in {"share", "sharer.php", "login"}
                 ):
-                    found.append(candidate("facebook_company", address, doc, address, "structured"))
+                    profile = f"https://www.facebook.com/{urlsplit(address).path.strip('/')}"
+                    found.append(candidate("facebook_company", profile, doc, address, "structured"))
                 elif host(address) in {"x.com", "twitter.com"} and re.fullmatch(
                     r"/[A-Za-z0-9_]{1,15}/?", urlsplit(address).path
                 ):

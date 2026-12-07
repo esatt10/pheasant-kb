@@ -560,3 +560,35 @@ def test_public_workable_board_and_negotiated_posting(publisher):
         None,
         {"Accept": "application/json"},
     ]
+
+
+def test_pages_in_another_language_are_not_read_for_the_company_profile():
+    home = "https://www.example-power.test/us-en"
+    assert crawl.other_language(SITE + "de/services", home)
+    assert crawl.other_language(SITE + "de-de/services", home)
+    assert crawl.other_language(SITE + "mx-es/industries", home)
+    assert not crawl.other_language(SITE + "gb-en/services", home)
+    assert not crawl.other_language(SITE + "no-en/services", home)
+    assert not crawl.other_language(SITE + "us-en/services", home)
+    # Ordinary paths that happen to be two letters stay readable.
+    assert not crawl.other_language(SITE + "it/managed-services", home)
+    assert not crawl.other_language(SITE + "ai/platform", home)
+    # A site in its own language keeps it, and English beside it.
+    assert not crawl.other_language(SITE + "de/leistungen", SITE + "de-de")
+    assert not crawl.other_language(SITE + "en/services", SITE + "de-de")
+    assert crawl.other_language(SITE + "fr/services", SITE + "de-de")
+    assert crawl.other_language(SITE + "de/services", SITE)
+
+    run = {
+        "website": home,
+        "as_of": "2026-12-07",
+        "request": {"page_limit": 40},
+        "tasks": [],
+    }
+    workflow._discover_page(run, SITE + "de/services")
+    workflow._discover_page(run, SITE + "us-en/services")
+    workflow._discover_page(run, SITE + "de-de/careers")
+    assert [(task["url"], task["role"]) for task in run["tasks"]] == [
+        (SITE + "us-en/services", "official"),
+        (SITE + "de-de/careers", "jobs"),
+    ]

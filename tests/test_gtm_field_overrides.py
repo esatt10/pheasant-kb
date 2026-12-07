@@ -68,6 +68,36 @@ def _extract(text: str, published: str | None = None) -> list[dict]:
     return evidence.extract(_doc(text, published), SITE, "Acme", today)
 
 
+def test_profile_links_that_differ_only_in_spelling_are_one_profile():
+    today = datetime.now(UTC).date().isoformat()
+    found = []
+    for link in (
+        "https://linkedin.com/company/Acme-Analytics/",
+        LINKEDIN,
+        "https://www.linkedin.com/company/acme-analytics/jobs/",
+        "https://facebook.com/AcmeAnalytics/",
+    ):
+        doc = sources.Document(
+            SITE,
+            "Acme",
+            "official",
+            "Acme provides analytics.",
+            attributed=True,
+            links=[(link, "")],
+        )
+        found.extend(evidence.extract(doc, SITE, "Acme", today))
+    values = {
+        (item["field"], item["value"])
+        for item in found
+        if item["field"] in {"linkedin_company", "linkedin_handle", "facebook_company"}
+    }
+    assert values == {
+        ("linkedin_company", LINKEDIN),
+        ("linkedin_handle", "company/acme-analytics"),
+        ("facebook_company", "https://www.facebook.com/AcmeAnalytics"),
+    }
+
+
 def test_a_stated_round_figure_is_an_estimate_and_an_exact_one_replaces_it():
     today = datetime.now(UTC).date().isoformat()
     approximate = _extract(
