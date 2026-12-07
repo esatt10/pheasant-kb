@@ -193,9 +193,11 @@ def lead(proof: dict, company: str | None) -> str:
     if company and (match := re.match(r"^We (\w+) ", text, re.I)):
         verb = _FIRST_PERSON.get(match[1].casefold())
         if verb and re.fullmatch(r"[\w &.,'()\-]{1,120}", company):
+            # "We align ..., then provide ... and implement ..." coordinates
+            # each later verb with the first, so each takes the third person.
             tail = re.sub(
-                r"\band (" + "|".join(_FIRST_PERSON) + r")\b",
-                lambda verb_match: f"and {_FIRST_PERSON[verb_match[1]]}",
+                r"\b(and|then) (" + "|".join(_FIRST_PERSON) + r")\b",
+                lambda verb_match: f"{verb_match[1]} {_FIRST_PERSON[verb_match[2]]}",
                 text[match.end() :],
             )
             text = f"{company} {verb} {tail}"

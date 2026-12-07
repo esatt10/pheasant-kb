@@ -187,13 +187,29 @@ def segments(text: str) -> set[str]:
     return found
 
 
+def segment_name(text: str) -> bool:
+    """Whether ``text`` is nothing but segment names ("Food and Beverage",
+    "Heavy Equipment"): an industry a page lists, never an offering."""
+
+    normalized = f" {words(text)} "
+    for term, _label in _SEGMENT_TERMS:
+        normalized = normalized.replace(f" {term} ", " ")
+    return bool(words(text)) and not set(normalized.split()) - {"and", "&"}
+
+
 def audience(phrase: str) -> set[str]:
     """What a captured "built for ..." phrase says about who is served: its
     vocabulary segments, else the noun phrase itself when it ends at an
     organization or person noun, else nothing."""
 
     tokens = words(phrase).split()
-    head = next((index for index, token in enumerate(tokens) if token in _HEADS), None)
+    # The noun phrase ends at its first head noun, generic ones included:
+    # "helps clients reinvent their businesses" names clients, not a segment
+    # called "clients reinvent their businesses".
+    head = next(
+        (index for index, token in enumerate(tokens) if token in _HEADS or token in _GENERIC),
+        None,
+    )
     if head is None:
         return set()
     tokens = tokens[: head + 1]
@@ -202,6 +218,9 @@ def audience(phrase: str) -> set[str]:
     named = segments(" ".join(tokens))
     if named:
         return named
+    # "clients", "people", "customers": whoever they are, the phrase does not say.
+    if tokens and tokens[-1] in _GENERIC and tokens[-1] not in _HEADS:
+        return set()
     if not tokens or " ".join(tokens) in _GENERIC or not 2 <= len(tokens) <= 6:
         return set()
     return {" ".join(tokens)}
@@ -239,6 +258,36 @@ _EVENT_RULES = (
         r"\b(?:launched|introduced|announced)\b.{0,80}\b(?:product|service|platform)\b",
     ),
 )
+
+
+_INDUSTRY_HEADING = re.compile(
+    r"^(?:where we work|who we serve|(?:our |the )?(?:industries|sectors)(?: we serve)?)\s*[:?]?$",
+    re.I,
+)
+
+
+def _listed_industries(lines: list[str]) -> set[str]:
+    """The segments a page lists under an "Industries" heading, one per short
+    title-case line, in the card layout large sites use (name, tagline,
+    description). Ends at prose (two long lines in a row) or at another
+    all-capitals heading."""
+
+    found, long_run = set(), 0
+    for line in lines:
+        text = line.strip()
+        count = len(text.split())
+        if count > 12:
+            long_run += 1
+            if long_run >= 2:
+                break
+            continue
+        long_run = 0
+        named = segments(text) if count <= 6 and not text.endswith((".", "?", "!")) else set()
+        if count >= 2 and text.isupper() and not named:
+            break
+        if named and offerings._title_case(text):
+            found |= named
+    return found
 
 
 def archived(
@@ -279,6 +328,10 @@ def archived(
                                 break
                             for segment in segments(heading):
                                 buyers[segment].add(address)
+            for index, line in enumerate(every):
+                if _INDUSTRY_HEADING.match(line.strip()):
+                    for segment in _listed_industries(every[index + 1 : index + 120]):
+                        buyers[segment].add(address)
             if industry_page:
                 # An industries page's headings are the segments it serves.
                 for line in text.splitlines():

@@ -165,3 +165,79 @@ def test_descriptions_are_third_person_and_functional():
         "Its website features Boomi and Oracle."
     )
     assert context.profile_statement("Pathfinder Advisors", {}, []) is None
+
+
+CAREERS = """<html><head><title>Hiring</title></head><body><main>
+<h2>WHAT WE DO</h2>
+<p>Create one source of truth</p><p>Connect systems so they actually work together</p>
+<p>Build processes for real operations</p>
+<h2>WHERE WE WORK</h2>
+<p>Manufacturing</p><p>Food and Beverage</p><p>Heavy Equipment</p>
+<h3>The Pathfinder Methodology</h3>
+</main></body></html>"""
+
+CAPABILITIES = """<html><head><title>What We Do | Northwind</title></head><body><main>
+<h1>What we do</h1>
+<p>Reinvent what your business could be</p>
+<p>Our wide range of capabilities, ecosystem partnerships and industry expertise can help your
+business become the next best version of itself.</p>
+<h2>Capabilities</h2>
+<h3>Artificial Intelligence and Data</h3><p>Use AI with purpose</p>
+<p>AI is more accessible than ever, and it is rapidly transforming enterprises and the ways we
+live and work.</p>
+<h3>Cloud</h3><p>Take the world by cloud</p>
+<p>Every day, cloud computing becomes more integral in driving reinvention and meeting the needs
+of people around the world.</p>
+<h3>Managed Services</h3><p>Change more, faster</p>
+<p>As organizations strive to optimize cost and accelerate growth, managed services can help to
+prepare them to reinvent operations.</p>
+<h2>Industries</h2>
+<p>Unmatched industry expertise</p>
+<h3>Aerospace and Defense</h3><p>Navigate headwinds</p>
+<p>From economic uncertainty and supply chain disruptions to skill gaps, the industry is being
+challenged on every side at once.</p>
+<h3>Automotive</h3><p>Shift into reinvention</p>
+</main></body></html>"""
+
+
+def test_a_service_list_ends_where_the_page_moves_on():
+    # A careers page's "what we do" is a pitch to candidates, and the industries
+    # beneath it are markets: neither is an offering.
+    careers = parse("https://pathfinder.example/hiring/", "text/html", CAREERS, "official")
+    careers.attributed = True
+    lines = offerings._phrases(careers)
+    assert [name for name, _ in offerings.listed_services(lines)] == [
+        "Create one source of truth",
+        "Connect systems so they actually work together",
+        "Build processes for real operations",
+    ]
+    assert list(offerings._candidate_names(careers, "Pathfinder Advisors", lines)) == []
+    assert sales.segment_name("Food and Beverage") and not sales.segment_name("System Selection")
+    # The builder page's methodology steps follow a sentence that ends the list.
+    doc = home()
+    lines = [doc.title, *doc.text.splitlines()]
+    assert "Trailhead" not in [name for name, _ in offerings.listed_services(lines)]
+
+
+def test_a_large_site_lists_capabilities_and_industries_as_cards():
+    doc = parse("https://northwind.example/services", "text/html", CAPABILITIES, "official")
+    doc.attributed = True
+    names = [name for name, _ in offerings.listed_services(offerings._phrases(doc))]
+    assert names == ["Artificial Intelligence and Data", "Cloud", "Managed Services"]
+    every = doc.text.splitlines()
+    heading = every.index("Industries")
+    assert sales._listed_industries(every[heading + 1 :]) == {"Aerospace & defense", "Automotive"}
+
+
+def test_a_clause_is_not_an_audience_and_every_coordinated_verb_agrees():
+    assert sales.audience("clients reinvent their businesses") == set()
+    assert profiles.lead(
+        {
+            "quote": "We help align people, processes, technology, and data, then provide "
+            "practical recommendations and implement solutions that reduce bottlenecks."
+        },
+        "Pathfinder Advisors",
+    ) == (
+        "Pathfinder Advisors helps align people, processes, technology, and data, then provides "
+        "practical recommendations and implements solutions that reduce bottlenecks."
+    )

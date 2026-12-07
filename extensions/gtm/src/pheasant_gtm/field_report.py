@@ -10,7 +10,7 @@ from pheasant_gtm.guard import suspicious
 from pheasant_gtm.sources import Document, plausible_prose, same_site
 from pheasant_gtm.technology import TECHNOLOGY_CATEGORY
 
-VERSION = 12
+VERSION = 13
 
 _COMPANY_NAME = re.compile(r"[\w][\w &.,'()\-]{0,100}")
 
