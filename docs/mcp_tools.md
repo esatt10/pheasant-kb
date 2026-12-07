@@ -119,6 +119,7 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `register_gtm_collection` | Register or update a managed GTM source. Set `company_id` to group the target with other companies under one source. Follow the sync with `wait_for_sync`. |
 | `query_gtm_catalog` | List indexed companies in company ID order. Filter by company ID, NAICS industry or sub-industry, technology name or category, or exact field key, status, and typed value. |
 | `get_gtm_technology_taxonomy` | Read the versioned technology vocabulary, including category IDs, aliases, and broader category relationships. Set `format` to `skos` for W3C SKOS JSON-LD. |
+| `list_gtm_technologies` | List technology families with their core and extended counts, or one family's technologies with their spellings, tier and kind. Filter by `tier`, `kind` and `query`, and page with `limit` and `offset`. Use the names and family IDs in a research request's `technologies` selection. |
 | `get_gtm_company` | Read a company's indexed Markdown, field definitions and typed values, and graph provenance IDs. Pass `field` to select one field. |
 | `sync_gtm_company` | Mark a company due and queue its catalog's ordinary source sync. |
 | `describe_gtm_collection` | Inspect a GTM source's progress and compare its curated and indexed revisions. |

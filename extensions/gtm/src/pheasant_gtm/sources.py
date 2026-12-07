@@ -7,9 +7,11 @@ import gzip
 import hashlib
 import http.client
 import json
+import os
 import re
 import socket
 import ssl
+import threading
 import time
 import zlib
 from dataclasses import asdict, dataclass, field
@@ -143,9 +145,45 @@ def _decode_content(data: bytes, encoding: str) -> bytes:
     return decoded
 
 
+_HOST_INTERVAL = "PHEASANT_GTM_HOST_INTERVAL"
+_HOST_LOCK = threading.Lock()
+_HOST_NEXT: dict[str, float] = {}
+
+
+def _host_gap() -> float:
+    try:
+        return min(5.0, max(0.0, float(os.environ.get(_HOST_INTERVAL, "0.25"))))
+    except ValueError:
+        return 0.25
+
+
+def _pace(name: str | None, deadline: float) -> None:
+    """Space requests to one host across every company researched at once.
+
+    Companies are researched in parallel, and several of them can share a
+    host (a job board, a registry, a CDN). Each run already backs off a host
+    that rate-limits it; this keeps parallel runs from arriving together.
+    """
+    gap = _host_gap()
+    if not gap or not name:
+        return
+    with _HOST_LOCK:
+        now = time.monotonic()
+        start = max(now, _HOST_NEXT.get(name, 0.0))
+        if start >= deadline:
+            raise FetchError("fetch time budget exhausted", retryable=True)
+        _HOST_NEXT[name] = start + gap
+        if len(_HOST_NEXT) > 4096:
+            for key in [key for key, value in _HOST_NEXT.items() if value < now]:
+                _HOST_NEXT.pop(key, None)
+    if start > now:
+        time.sleep(start - now)
+
+
 def _request(target: str, deadline: float, headers: dict | None = None) -> tuple[int, dict, bytes]:
     parts = urlsplit(target)
     name = parts.hostname
+    _pace(name, deadline)
     addresses = _addresses(name)
     if not addresses:
         raise FetchError("DNS resolution failed", retryable=True)
@@ -553,6 +591,13 @@ def ats_platform(address: str | None) -> str | None:
         ("ashbyhq.com", "Ashby"),
         ("workable.com", "Workable"),
         ("smartrecruiters.com", "SmartRecruiters"),
+        ("icims.com", "iCIMS"),
+        ("taleo.net", "Oracle Taleo"),
+        ("jobvite.com", "Jobvite"),
+        ("phenompeople.com", "Phenom"),
+        ("paycomonline.net", "Paycom"),
+        ("recruiting.paylocity.com", "Paylocity"),
+        ("bamboohr.com", "BambooHR"),
     ):
         if name == domain or name.endswith("." + domain):
             return provider
@@ -772,6 +817,18 @@ def parse(
                 tag.get("content") if tag.get("name") == "generator" else None,
             )
             if isinstance(value, str)
+        ]
+        # Tag managers and pixels usually install through an inline snippet,
+        # and a CMS's asset paths are most visible on images.
+        + [
+            script.string[:4000]
+            for script in soup.find_all("script", src=False, limit=60)
+            if isinstance(script.string, str) and script.string.strip()
+        ]
+        + [
+            image["src"]
+            for image in soup.find_all("img", src=True, limit=120)
+            if isinstance(image.get("src"), str)
         ]
     )
     for tag in soup.find_all(["a", "iframe", "link"], limit=1000):

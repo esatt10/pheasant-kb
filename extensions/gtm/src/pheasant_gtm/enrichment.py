@@ -325,6 +325,9 @@ def enrich(
     }
     key = sha256(json.dumps(field_keys, sort_keys=True).encode()).hexdigest()
     if cache.get("key") == key:
+        # ``usage`` is what generating these claims cost, not spend on this
+        # refresh: it is part of the publication digest, so it must not move
+        # on an unchanged resync. Spend is the usage ledger (channel ``gtm``).
         return cache
     completed = {
         field: field_key

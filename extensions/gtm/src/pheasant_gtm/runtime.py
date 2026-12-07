@@ -19,9 +19,22 @@ from typing import Any
 MAX_REQUEST = 6_200_000
 MAX_RESPONSE = 1_900_000
 _PROTOCOL = 1
-_PARSER_REVISION = 8
+_PARSER_REVISION = 9
 _IMAGE = "pheasant-gtm-sandbox:local"
-_SLOTS = BoundedSemaphore(2)
+
+
+# Parser processes running at once. Companies are researched in parallel, so a
+# busy parser is waited for (up to _SLOT_WAIT seconds) rather than treated as
+# an unavailable sandbox.
+def _slot_count() -> int:
+    try:
+        return max(1, min(16, int(os.environ.get("PHEASANT_GTM_PARSER_SLOTS") or 4)))
+    except ValueError:
+        return 4
+
+
+_SLOTS = BoundedSemaphore(_slot_count())
+_SLOT_WAIT = 120
 _TIMEOUT = 18
 _CACHE: ContextVar[tuple[dict, dict] | None] = ContextVar("gtm_parser_cache", default=None)
 
@@ -148,7 +161,7 @@ def parse_in_sandbox(operation: str, **payload: Any) -> Any:
 
 
 def _parse(operation: str, payload: dict) -> Any:
-    if not _SLOTS.acquire(timeout=0.2):
+    if not _SLOTS.acquire(timeout=_SLOT_WAIT):
         raise IsolationUnavailable("GTM parser sandbox is busy; retry the checkpoint")
     try:
         # JSON escaping can expand publisher bytes. Cap the actual wire payload.

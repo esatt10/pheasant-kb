@@ -142,3 +142,30 @@
 .gtm-telemetry__chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
 .gtm-telemetry__metrics { max-block-size: 320px; overflow: auto; background: var(--bg-sunken); padding: calc(10px * var(--sp)); border-radius: var(--radius-sm); }
 .gtm-telemetry__subhead { font-size: calc(13px * var(--fs)); margin: calc(12px * var(--sp)) 0 calc(6px * var(--sp)); }
+
+.gtm-technology-selection fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.gtm-technology-families,
+.gtm-technology-examples ul {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.gtm-technology-families > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.gtm-technology-examples {
+  flex-basis: 100%;
+  padding-left: 1.5rem;
+}

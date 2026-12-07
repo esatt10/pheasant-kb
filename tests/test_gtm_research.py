@@ -141,7 +141,7 @@ def test_deep_run_indexes_company_passages_and_reserves_a_supplement():
         return address, "text/xml" if address.endswith(".xml") else "text/html", body
 
     limits = Request(company="Acme Systems", depth="deep")
-    assert (limits.page_limit, limits.job_limit) == (80, 80)
+    assert (limits.page_limit, limits.job_limit) == (160, 160)
     run = workflow.initialize(
         Request(
             company="Acme Systems",
@@ -323,6 +323,8 @@ def test_sector_technologies_require_a_named_product_and_preserve_relationships(
     ) == {"SAP": "mentioned", "Manhattan Active": "mentioned"}
     assert technical_link("/warehouse-management", "Overview")
     assert technical_link("/manufacturing-execution", "Overview")
+    assert technical_link("/insights", "Our data science and data governance practice")
+    assert not technical_link("/about/leadership", "Our team")
 
 
 def test_first_party_microdata_job_supplies_dated_technology_evidence():
@@ -1188,3 +1190,36 @@ for operation in (lambda: open('/etc/passwd'), socket.socket,
     raise AssertionError('kernel allowed a forbidden operation')
 """
     subprocess.run([sys.executable, "-I", "-B", "-c", probe], check=True, timeout=10, env={})
+
+
+@pytest.mark.parametrize(
+    ("company", "site", "label", "matched"),
+    [
+        # Dell's markup names the page title, HTML-escaped, and the brand.
+        (
+            "Dell Technologies",
+            "https://www.dell.com/",
+            "Computers, Monitors &amp; Technology Solutions | Dell USA",
+            True,
+        ),
+        ("Cummins Inc.", "https://www.cummins-power.example/", "Cummins", True),
+        # A different organization keeps the supplied site's veto.
+        ("Republic Airways", "https://www.republicservices.example/", "Republic Services", False),
+    ],
+)
+def test_supplied_website_accepts_its_own_brand_and_refuses_another(company, site, label, matched):
+    page = (
+        "<title>Home</title>"
+        '<script type="application/ld+json">'
+        + json.dumps({"@type": "Organization", "name": label, "url": site})
+        + "</script><p>Welcome to our company home page and products.</p>"
+    )
+
+    def read(target, _robots):
+        return target, "text/html", page
+
+    run = workflow.initialize(Request(company=company, website=site, search=False))
+    workflow.advance(run, reader=read)
+    while run["phase"] == "identity":
+        workflow.advance(run, reader=read)
+    assert (run["identity"]["status"] == "matched") is matched

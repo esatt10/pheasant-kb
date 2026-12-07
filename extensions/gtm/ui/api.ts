@@ -6,6 +6,8 @@ import type {
   GtmCompanyRow,
   GtmFieldEvidence,
   GtmEnrichmentSettings,
+  GtmTechnologyFamilies,
+  GtmTechnologyPage,
   GtmTechnologyTaxonomy,
   GtmTelemetry,
 } from "./types";
@@ -31,6 +33,9 @@ export const gtmApi = {
   gtmTelemetry: (windowHours = 168) => request<GtmTelemetry>(`/gtm/telemetry${qs({ window_hours: windowHours })}`),
   gtmNaics: () => request<{ edition: number; codes: GtmIndustry[] }>("/gtm/naics"),
   gtmTechnologyTaxonomy: () => request<GtmTechnologyTaxonomy>("/gtm/technology-taxonomy"),
+  gtmTechnologyFamilies: () => request<GtmTechnologyFamilies>("/gtm/technologies"),
+  gtmTechnologies: (family: string, query = "", limit = 500) =>
+    request<GtmTechnologyPage>(`/gtm/technologies${qs({ family, query: query || undefined, limit })}`),
   readGtmCompany: (source: string, company: string) =>
     request<GtmCompanyProfile>(`/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}`),
   readGtmFieldEvidence: (source: string, company: string, field: string, revision: string, signal?: AbortSignal) =>

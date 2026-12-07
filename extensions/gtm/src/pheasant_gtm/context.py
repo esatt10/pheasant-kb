@@ -103,6 +103,8 @@ def field_results(fields: dict, related: dict | None = None) -> dict:
                             "relation",
                             "category",
                             "catalog_id",
+                            "kind",
+                            "tier",
                             "start",
                             "end",
                         )
@@ -441,12 +443,81 @@ def curated(
         ),
         "hubspot": hubspot,
         "signal_coverage": {kind: len(items) for kind, items in profile["signals"].items()},
+        **(
+            {"technology_coverage": _technology_coverage(profile["technology_coverage"])}
+            if "technology_coverage" in profile
+            else {}
+        ),
         "sales_brief": sales.briefing(fields, offer_rows, sales_signals, seller),
         **({"coverage": profile["coverage"]} if "coverage" in profile else {}),
         **({"research": profile["research"]} if "research" in profile else {}),
         "fields": fields,
         "evidence": [evidence[key] for key in sorted(evidence)],
     }
+
+
+def _technology_coverage(report: dict) -> dict:
+    """The coverage report with every source keyed to its evidence reference."""
+
+    def keyed(source: dict) -> dict:
+        return {"evidence_id": field_report.evidence_id(source["url"]), **source}
+
+    return {
+        **report,
+        "categories": [
+            {
+                **row,
+                "technologies": [
+                    {**item, "sources": [keyed(source) for source in item["sources"]]}
+                    for item in row["technologies"]
+                ],
+                "mentions": [keyed(source) for source in row["mentions"]],
+            }
+            for row in report["categories"]
+        ],
+    }
+
+
+_COVERAGE_WORDS = {
+    "named": "named",
+    "category_only": "category mentioned, no product named",
+    "searched_not_found": "searched, not found",
+    "not_scanned": "not scanned",
+}
+
+
+def _coverage_lines(report: dict) -> list[str]:
+    basis = report["basis"]
+    scanned = ", ".join(
+        f"{count} {label}"
+        for label, count in (
+            ("official pages", basis["official"]),
+            ("job postings", basis["jobs"]),
+            ("filings", basis["filing"]),
+            ("news items", basis["news"]),
+            ("other pages", basis["external"]),
+            ("pages scanned for website markup", basis["website_markup"]),
+        )
+        if count
+    )
+    lines = ["", "## Technology coverage", "", f"Scanned: {scanned or 'nothing'}."]
+    quiet = {"searched_not_found": [], "not_scanned": []}
+    for row in report["categories"]:
+        if row["status"] in quiet:
+            quiet[row["status"]].append(row["label"])
+            continue
+        lines.append(f"- {row['label']}: {_COVERAGE_WORDS[row['status']]}")
+        for item in row["technologies"]:
+            refs = sorted({field_report.evidence_id(s["url"]) for s in item["sources"]})
+            lines.append(f"  - {item['name']}. Source references: {', '.join(refs)}")
+        if row["status"] == "category_only":
+            refs = sorted({field_report.evidence_id(s["url"]) for s in row["mentions"]})
+            terms = sorted({" ".join(s["term"].split()) for s in row["mentions"]})
+            lines.append(f"  Terms: {', '.join(terms)}. Source references: {', '.join(refs)}")
+    for status, labels in quiet.items():
+        if labels:
+            lines.append(f"- {_COVERAGE_WORDS[status].capitalize()}: {', '.join(labels)}")
+    return lines
 
 
 def markdown(
@@ -536,6 +607,8 @@ def markdown(
                 if entries := offer.get(key):
                     lines.append(f"  {label}: {', '.join(row['value'] for row in entries)}")
             lines.append(f"  Source references: {', '.join(offer['evidence_ids'])}")
+    if "technology_coverage" in profile:
+        lines.extend(_coverage_lines(profile["technology_coverage"]))
     lines.extend(["", "## Coverage", ""])
     for kind, entries in profile["signals"].items():
         lines.append(f"- {kind.capitalize()} documents meeting the signal window: {len(entries)}")

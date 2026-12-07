@@ -7,6 +7,7 @@ import { sourceConfig } from "@pheasant/ui/sources/sourceConfig";
 import { gtmApi } from "./api";
 import { isGtmCatalog } from "./GtmCatalog";
 import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControls";
+import { GtmTechnologySelection, selectionPayload, technologySelection } from "./GtmTechnologySelection";
 import type { GtmEnrichmentSettings } from "./types";
 
 interface Props {
@@ -48,6 +49,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
     playbook: gtmTarget.playbook, seller_profile: gtmTarget.seller_profile,
     watch_list: gtmTarget.watch_list,
   }, null, 2));
+  const [technologies, setTechnologies] = useState(() => technologySelection(gtmTarget.technologies));
   const initialDepth = gtmTarget.depth === "deep" ? "deep" : "standard";
   const [depth, setDepth] = useState<"standard" | "deep">(editing ? initialDepth : "deep");
   const [limits, setLimits] = useState({ page: String(gtmTarget.page_limit ?? ""), excerpt: String(gtmTarget.excerpt_limit ?? "") });
@@ -88,6 +90,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
         playbook: inputs.playbook ?? null,
         seller_profile: inputs.seller_profile ?? null,
         watch_list: inputs.watch_list ?? [],
+        technologies: selectionPayload(technologies),
         acquisition: { ...gtmAcquisition, registries, identity_fallback_urls: fallbackUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean) },
         urls: urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean),
         search: discover,
@@ -152,6 +155,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
                 <textarea className="text-area" value={researchInputs} onChange={(event) => setResearchInputs(event.target.value)} />
               </label>
             </details>
+            <GtmTechnologySelection value={technologies} onChange={setTechnologies} />
             <label className="field">
               <span>Official website</span>
               <input className="text-input" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://example.com" />

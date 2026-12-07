@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import html
 import json
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
@@ -28,6 +30,8 @@ from pheasant_gtm import (
     research_inputs,
     runbook,
     sales,
+    technology_coverage,
+    technology_selection,
     technology_sources,
 )
 from pheasant_gtm.catalog import (
@@ -379,6 +383,33 @@ def _search(run: dict, query: dict, key: str) -> None:
             _queue(run, result, query["kind"], 50)
 
 
+def _brand_consistent(name: str, labels: list, address: str) -> bool:
+    """Whether an operator-supplied site's own label is the same brand as ``name``.
+
+    Brand and legal names differ routinely ("Dell" on dell.com for "Dell
+    Technologies"), and some sites put their page title in Organization
+    markup. The supplied website keeps its veto for a different organization
+    ("Republic Services" for "Republic Airways") but not for those.
+    """
+    wanted = name_key(name).split()
+    if not wanted:
+        return False
+    domain = (host(address) or "").removeprefix("www.").split(".")[0]
+    if domain and domain.replace("-", "") == wanted[0]:
+        return True
+    for label in labels:
+        if not isinstance(label, str):
+            continue
+        for segment in re.split(r"\s+[|–—-]\s+", html.unescape(label)):
+            found = name_key(segment).split()
+            if not found:
+                continue
+            shorter = min(len(found), len(wanted))
+            if found[:shorter] == wanted[:shorter]:
+                return True
+    return False
+
+
 def _identity(run: dict, doc: Document, task: dict) -> None:
     if board(doc.url) or not (doc.text or doc.records):
         return
@@ -398,8 +429,12 @@ def _identity(run: dict, doc: Document, task: dict) -> None:
         return
     if supplied and name and not matches and not exact_title:
         labeled = [node.get("name") for node in site_identity(doc, None)]
-        if labeled and all(
-            name_key(entry) != name_key(name) for entry in labeled if isinstance(entry, str)
+        if (
+            labeled
+            and all(
+                name_key(entry) != name_key(name) for entry in labeled if isinstance(entry, str)
+            )
+            and not _brand_consistent(name, labeled, doc.url)
         ):
             return
     if supplied and not name and not label:
@@ -1693,7 +1728,9 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
             ),
         ]
     )
+    scope = technology_selection.resolve(request.technologies)
     run["research_inputs"] = {
+        "technology_selection": technology_selection.summary(request.technologies),
         "industry_pack": pack,
         "playbook": playbook.model_dump(mode="json") if playbook else None,
         "catalog_ids": {item.name: item.catalog_id for item in entries},
@@ -1710,7 +1747,7 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
         if doc.acquisition in {"registry", "dns", "regulatory"}:
             return []
         values = extract(
-            doc, run["website"], run["company"], run["as_of"], watch=watch
+            doc, run["website"], run["company"], run["as_of"], watch=watch, scope=scope
         ) + labeled_fields(doc, fields)
         if unverified_legal_name:
             return [value for value in values if value["field"] != "legal_name"]
@@ -2360,6 +2397,14 @@ def profile(run: dict) -> dict:
             else None
         ),
         "technology_edges": profiles.technology_edges(run["candidates"], run["as_of"]),
+        "technology_coverage": technology_coverage.coverage(
+            docs(run),
+            run["candidates"],
+            website=run["website"],
+            name=run["company"],
+            as_of=run["as_of"],
+            scope=technology_selection.resolve(request.technologies),
+        ),
         **(
             {"technology_linking": run["technology_linking"]} if "technology_linking" in run else {}
         ),

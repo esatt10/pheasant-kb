@@ -44,4 +44,33 @@ CREATE TABLE IF NOT EXISTS gtm_catalog_publications (
 """.split(";")
         if statement.strip()
     ),
+    # Point-in-time page evidence (pheasant_gtm.observations): one row per
+    # admitted page version, kept after the page changes or disappears.
+    tuple(
+        statement.strip()
+        for statement in """
+CREATE TABLE IF NOT EXISTS gtm_observations (
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  company_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  kind TEXT,
+  title TEXT,
+  published TEXT,
+  expires TEXT,
+  job_id TEXT,
+  text TEXT NOT NULL,
+  first_seen DOUBLE PRECISION NOT NULL,
+  last_seen DOUBLE PRECISION NOT NULL,
+  checked_at DOUBLE PRECISION NOT NULL,
+  status TEXT NOT NULL,
+  ended_at DOUBLE PRECISION,
+  end_reason TEXT,
+  PRIMARY KEY (source_id, company_id, url, content_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_gtm_observations_status
+  ON gtm_observations (source_id, status, company_id)
+""".split(";")
+        if statement.strip()
+    ),
 )

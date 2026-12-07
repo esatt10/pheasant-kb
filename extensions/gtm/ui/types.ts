@@ -39,6 +39,47 @@ export interface GtmTechnologyTaxonomy {
 
 type OfferingValue = { value: string; evidence_ids: string[] };
 
+export type GtmTechnologyTier = "core" | "extended";
+export type GtmTechnologyKind = "product" | "practice";
+
+export interface GtmTechnologySelection {
+  tiers: GtmTechnologyTier[];
+  kinds: GtmTechnologyKind[];
+  families: string[];
+  exclude_families: string[];
+  include: string[];
+  exclude: string[];
+}
+
+export interface GtmTechnologySource {
+  title: string;
+  url: string;
+  license: string;
+  license_url: string;
+  attribution: string;
+  changes: string;
+}
+
+export interface GtmTechnologyFamilies {
+  families: {
+    id: string;
+    label: string;
+    kind: GtmTechnologyKind;
+    broader: string[];
+    counts: Record<GtmTechnologyTier, number>;
+    examples: string[];
+  }[];
+  totals: Record<GtmTechnologyTier, number>;
+  sources: { extended: GtmTechnologySource };
+}
+
+export interface GtmTechnologyPage {
+  family: string | null;
+  total: number;
+  offset: number;
+  technologies: { name: string; aliases: string[]; family: string; tier: GtmTechnologyTier; kind: GtmTechnologyKind }[];
+}
+
 export interface GtmEnrichmentSettings {
   enabled: boolean;
   model: string;

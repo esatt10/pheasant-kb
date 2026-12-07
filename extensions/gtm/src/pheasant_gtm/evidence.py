@@ -14,7 +14,15 @@ from pheasant_gtm.catalog import CRM_ONLY, FieldSpec, words
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.sources import Document, clean, date_value, host, node_types, same_site, url
-from pheasant_gtm.technology import WEB_TECHNOLOGY, linked_technologies
+from pheasant_gtm.technology import (
+    ALL,
+    TECHNOLOGY_CATEGORY,
+    TECHNOLOGY_TIER,
+    WEB_TECHNOLOGY,
+    Scope,
+    hiring_platform,
+    linked_technologies,
+)
 
 Candidate = dict[str, Any]
 _AUTHORITY = {"filing": 5, "official": 4, "jobs": 3, "news": 2, "external": 1}
@@ -181,7 +189,13 @@ def candidate(
 
 
 def extract(
-    doc: Document, website: str, name: str | None, as_of: str, *, watch: dict | None = None
+    doc: Document,
+    website: str,
+    name: str | None,
+    as_of: str,
+    *,
+    watch: dict | None = None,
+    scope: Scope = ALL,
 ) -> list[Candidate]:
     if not doc.attributed:
         return []
@@ -189,7 +203,7 @@ def extract(
     first_party = doc.kind == "official" and same_site(doc.url, website)
     if first_party:
         for technology in doc.web_technologies:
-            if technology in WEB_TECHNOLOGY:
+            if technology in WEB_TECHNOLOGY and scope.admits(technology):
                 found.append(
                     candidate(
                         "web_technologies",
@@ -414,6 +428,25 @@ def extract(
     if doc.expires and doc.expires < as_of:
         return found
     tech_seen = set()
+    platform = hiring_platform(doc.ats) if doc.kind == "jobs" else None
+    if platform and scope.admits(platform):
+        tech_seen.add((platform, "uses_for_hiring"))
+        item = candidate(
+            "technology_stack",
+            platform,
+            doc,
+            f"Job posting served by {platform}",
+            "metadata",
+            "hiring_platform",
+        )
+        item["evidence"].update(
+            relation="uses_for_hiring",
+            category=TECHNOLOGY_CATEGORY[platform],
+            catalog_id=words(platform).replace(" ", "-"),
+            kind="product",
+            tier=TECHNOLOGY_TIER[platform],
+        )
+        found.append(item)
     for passage in sections:
         if doc.kind == "jobs":
             context = "hiring requirement or role description"
@@ -431,6 +464,7 @@ def extract(
             path=urlsplit(doc.url).path,
             first_party=same_site(doc.url, website),
             watch=watch,
+            scope=scope,
         ).items():
             relation = linked["relation"]
             if (technology, relation) in tech_seen:
@@ -440,7 +474,11 @@ def extract(
                 "technology_stack", technology, doc, passage, "pattern", linked["legacy"]
             )
             item["evidence"].update(
-                relation=relation, category=linked["category"], catalog_id=linked["catalog_id"]
+                relation=relation,
+                category=linked["category"],
+                catalog_id=linked["catalog_id"],
+                kind=linked["kind"],
+                tier=linked["tier"],
             )
             found.append(item)
         normalized = f" {words(passage)} "

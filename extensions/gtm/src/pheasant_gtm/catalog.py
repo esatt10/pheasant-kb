@@ -178,6 +178,37 @@ class TechnologyWatch(Model):
     catalog_id: Term | None = None
 
 
+class TechnologySelection(Model):
+    """Which catalogued technologies a run looks for: families, then single names.
+
+    Every field narrows or widens the whole catalog (both tiers, products and
+    practices, every family) in this order: ``tiers`` and ``kinds``, then
+    ``families`` (empty: all) less ``exclude_families``, then ``include`` adds
+    named technologies whatever their family, and ``exclude`` removes names. A
+    family is a taxonomy concept ID, label or alias ("erp", "WMS", "Data &
+    analytics"), and includes its narrower concepts. A watch list is never
+    filtered. Names and families that are not in the catalog are refused.
+    """
+
+    tiers: list[Literal["core", "extended"]] = Field(
+        default_factory=lambda: ["core", "extended"], min_length=1, max_length=2
+    )
+    kinds: list[Literal["product", "practice"]] = Field(
+        default_factory=lambda: ["product", "practice"], min_length=1, max_length=2
+    )
+    families: list[Term] = Field(default_factory=list, max_length=100)
+    exclude_families: list[Term] = Field(default_factory=list, max_length=100)
+    include: list[Term] = Field(default_factory=list, max_length=500)
+    exclude: list[Term] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> TechnologySelection:
+        from pheasant_gtm.technology_selection import resolve
+
+        resolve(self)
+        return self
+
+
 class Request(Model):
     company: str | None = Field(default=None, min_length=1, max_length=200)
     website: Seed | None = None
@@ -189,12 +220,13 @@ class Request(Model):
     playbook: ResearchPlaybook | None = None
     seller_profile: SellerProfile | None = None
     watch_list: list[TechnologyWatch] = Field(default_factory=list, max_length=100)
+    technologies: TechnologySelection | None = None
     industry_pack: Literal["utilities", "aviation", "public_company"] | None = None
     dns_signals: bool = False
     depth: Literal["standard", "deep"] = "standard"
-    page_limit: PageLimit = 36
+    page_limit: PageLimit = 72
     excerpt_limit: ExcerptLimit | None = None
-    job_limit: int = Field(default=36, ge=0, le=MAX_RESEARCH_LIMIT)
+    job_limit: int = Field(default=72, ge=0, le=MAX_RESEARCH_LIMIT)
     product_page_limit: ProductPageLimit = 0
     product_urls: list[Seed] = Field(default_factory=list, max_length=20)
     signal_days: int = Field(default=365, ge=1, le=3650)
@@ -210,7 +242,7 @@ class Request(Model):
     def validate_request(self) -> Request:
         if self.depth == "deep":
             if "page_limit" not in self.model_fields_set:
-                self.page_limit = 80
+                self.page_limit = 160
             if "rendered_pages" not in self.acquisition.model_fields_set:
                 self.acquisition.rendered_pages = 3
         elif self.excerpt_limit is not None:

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
+import os
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
 from hashlib import sha256
+from threading import Lock
 
 from pheasant import cancel_scope
 from pheasant.sync.connectors import (
@@ -21,6 +25,7 @@ from pheasant_gtm import collection_store as gtm_collections
 from pheasant_gtm import (
     enrichment,
     field_report,
+    observations,
     offerings,
     presentation,
     runbook,
@@ -36,6 +41,17 @@ from pheasant_gtm.runtime import IsolationUnavailable, reuse_parsed
 from pheasant_gtm.sources import FetchError, fetch
 
 DOCUMENT = gtm_catalog.DOCUMENT
+
+
+CATALOG_WORKERS = "PHEASANT_GTM_CATALOG_WORKERS"
+
+
+def catalog_workers() -> int:
+    """Companies researched at once in one catalog sync (1-16, default 4)."""
+    try:
+        return max(1, min(16, int(os.environ.get(CATALOG_WORKERS) or 4)))
+    except ValueError:
+        return 4
 
 
 def _target_key(target: Request, *, broad_only: bool = False) -> str:
@@ -100,8 +116,10 @@ class GTMConnector(SourceConnector):
         target = self._target()
         self._snapshot = self._collect(target)
         pages = self._page_items(self._snapshot["web_pages"])
+        archived = observations.history(self.state, self.source.name).get("", [])
         return [
             *pages,
+            *self._history_items(archived, None),
             ConnectorItem(
                 identity=f"gtm:{self.source.name}:{DOCUMENT}",
                 relative_path=DOCUMENT,
@@ -116,6 +134,13 @@ class GTMConnector(SourceConnector):
         return [
             item
             for item in web_archive.items(pages, self.source.name, company)
+            if self._allows_relative_path(item.relative_path)
+        ]
+
+    def _history_items(self, rows: list[dict], company: str | None) -> list[ConnectorItem]:
+        return [
+            item
+            for item in observations.items(rows, self.source.name, company)
             if self._allows_relative_path(item.relative_path)
         ]
 
@@ -138,58 +163,64 @@ class GTMConnector(SourceConnector):
         due = gtm_catalog.due(
             self.state, name, time.time(), refresh_all=self.sync_mode in {"full", "repair"}
         )
-        failed = []
-        for index, row in enumerate(due, start=1):
-            cancel_scope.check()
-            company = row["company_id"]
-            if self.listing_progress:
-                self.listing_progress("researching", index - 1, len(due), company)
-            settings = json.loads(row["settings_json"])
-            try:
-                target = effective_target(self.state, settings, settings["urls"])
-                snapshot = None
-                if (
-                    row["requested_at"]
-                    and settings.get("enrichment_refresh")
-                    and self.sync_mode == "incremental"
-                ):
-                    previous = json.loads(row["state_json"]).get("snapshot") or {}
-                    if (
-                        previous.get("target_key") == _target_key(target)
-                        and "web_pages" in previous
-                    ):
-                        snapshot = previous
-                if snapshot is None:
-                    snapshot = self._collect(
-                        target,
-                        row=row,
-                        catalog_progress=(index - 1, len(due)),
-                        product_refresh=bool(
-                            row["requested_at"] and settings.get("product_refresh")
-                        ),
-                    )
-            except (ValueError, ConnectorUnavailable) as exc:
-                if isinstance(exc.__cause__, IsolationUnavailable):
-                    raise
-                # Keep the prior publication and allow other companies to proceed.
-                gtm_catalog.checked(self.state, name, row, time.time(), failed=True)
-                failed.append(company)
-                continue
-            self._publish(row, settings, target, snapshot, progress=(index - 1, len(due)))
-            gtm_catalog.checked(self.state, name, row, time.time())
+        failures: dict[str, str] = {}
+        workers = min(catalog_workers(), len(due)) or 1
+        progress = self.listing_progress
+        if progress and workers > 1:
+            lock = Lock()
+
+            def serialized(*args, **kwargs):
+                with lock:
+                    progress(*args, **kwargs)
+
+            self.listing_progress = serialized
+        try:
+            if workers == 1:
+                for index, row in enumerate(due, start=1):
+                    cancel_scope.check()
+                    if error := self._research_company(row, index, len(due)):
+                        failures[row["company_id"]] = error
+            else:
+                # Companies are independent: each run reads its own sites and
+                # checkpoints its own row. Shared hosts are paced in sources.
+                with ThreadPoolExecutor(workers, thread_name_prefix="gtm-company") as pool:
+                    futures = {
+                        pool.submit(
+                            contextvars.copy_context().run,
+                            self._research_company,
+                            row,
+                            index,
+                            len(due),
+                        ): row["company_id"]
+                        for index, row in enumerate(due, start=1)
+                    }
+                    try:
+                        for future in as_completed(futures):
+                            if error := future.result():
+                                failures[futures[future]] = error
+                    except BaseException:
+                        pool.shutdown(wait=True, cancel_futures=True)
+                        raise
+        finally:
+            self.listing_progress = progress
+        failed = [row["company_id"] for row in due if row["company_id"] in failures]
+        failures = {company: failures[company] for company in failed}
         self.listing_details = {
             "gtm_catalog": {
                 "attempted": len(due),
                 "attempted_company_ids": [row["company_id"] for row in due],
                 "failed_company_ids": failed,
+                "failures": failures,
                 "republished_company_ids": republished,
             }
         }
         inventories = gtm_catalog.page_inventory(self.state, name)
+        archived = observations.history(self.state, name)
         items = []
         for row in gtm_catalog.listings(self.state, name):
             company = row["company_id"]
             items.extend(self._page_items(inventories.get(company, {}), company))
+            items.extend(self._history_items(archived.get(company, []), company))
             if not self._allows_relative_path(gtm_catalog.path(company)):
                 continue
             items.append(
@@ -203,6 +234,58 @@ class GTMConnector(SourceConnector):
                 )
             )
         return items
+
+    def _research_company(self, row: dict, index: int, total: int) -> str | None:
+        """Research and publish one catalog company. Returns its failure, if any."""
+        name = self.source.name
+        cancel_scope.check()
+        company = row["company_id"]
+        if self.listing_progress:
+            self.listing_progress("researching", index - 1, total, company)
+        settings = json.loads(row["settings_json"])
+        try:
+            target = effective_target(self.state, settings, settings["urls"])
+            snapshot = None
+            if (
+                row["requested_at"]
+                and settings.get("enrichment_refresh")
+                and self.sync_mode == "incremental"
+            ):
+                previous = json.loads(row["state_json"]).get("snapshot") or {}
+                if previous.get("target_key") == _target_key(target) and "web_pages" in previous:
+                    snapshot = previous
+            if snapshot is None:
+                snapshot = self._collect(
+                    target,
+                    row=row,
+                    catalog_progress=(index - 1, total),
+                    product_refresh=bool(row["requested_at"] and settings.get("product_refresh")),
+                )
+        except (ValueError, ConnectorUnavailable) as exc:
+            if isinstance(exc.__cause__, IsolationUnavailable):
+                raise
+            if not isinstance(exc, ConnectorUnavailable):
+                record = json.loads(row["state_json"] or "{}")
+                gtm_catalog.checkpoint(
+                    self.state,
+                    name,
+                    row,
+                    {
+                        **record,
+                        "failed": True,
+                        "failure": {
+                            "at": time.time(),
+                            "reason": "invalid_target",
+                            "error": str(exc)[:500],
+                        },
+                    },
+                )
+            # Keep the prior publication and allow other companies to proceed.
+            gtm_catalog.checked(self.state, name, row, time.time(), failed=True)
+            return str(exc)[:300]
+        self._publish(row, settings, target, snapshot, progress=(index - 1, total))
+        gtm_catalog.checked(self.state, name, row, time.time())
+        return None
 
     @telemetry.refresh("describe")
     def _projection(self, target: Request, snapshot: dict) -> tuple[dict, dict, dict]:
@@ -475,9 +558,23 @@ class GTMConnector(SourceConnector):
         if (failed_reads and not target.acquisition.allow_partial) or run["identity"][
             "status"
         ] != "matched":
-            save({"snapshot": previous, "failed": True})
+            identity = run["identity"]["status"]
+            # Keep why, or an operator running hundreds of companies sees only
+            # "failed" and the run that explains it is gone.
+            failure = {
+                "at": time.time(),
+                "reason": "identity_" + identity
+                if identity != "matched"
+                else "unresolved_transient_reads",
+                "identity": identity,
+                "failed_reads": sorted(failed_reads)[:20],
+                "page_attempts": sum(task["attempts"] for task in run["tasks"]),
+                "errors": run["errors"][-12:],
+            }
+            save({"snapshot": previous, "failed": True, "failure": failure})
             raise ConnectorUnavailable(
-                "GTM refresh could not verify its target or had unresolved transient page failures"
+                f"GTM refresh failed ({failure['reason']}): it could not verify its target "
+                "or had unresolved transient page failures"
             )
         report = workflow.profile(run)
         pages = web_archive.admitted(workflow.docs(run), captures)
@@ -524,10 +621,30 @@ class GTMConnector(SourceConnector):
                 markdown=content,
                 enrichment=profile["enrichment"],
             )
+        # Fold this refresh into the point-in-time ledger before the snapshot
+        # replaces the previous one: a version the new snapshot lacks stays
+        # listed under history/ with its dates.
+        snapshot["observations"] = observations.record(
+            self.state,
+            name,
+            row["company_id"] if row else "",
+            report,
+            pages,
+            run["tasks"],
+            time.time(),
+        )
         save({"snapshot": snapshot})
         return snapshot
 
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
+        if observation := item.metadata.get("observation"):
+            url, digest = observation
+            text = observations.read(
+                self.state, self.source.name, item.metadata.get("company_id") or "", url, digest
+            )
+            return ConnectorPayload(
+                item, text.encode(), mime_type=item.mime_type, sha256=item.sha256
+            )
         if ref := item.metadata.get("page_reference"):
             page = (
                 gtm_catalog.page(self.state, self.source.name, item.metadata["company_id"], ref)

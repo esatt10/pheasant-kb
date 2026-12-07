@@ -20,10 +20,12 @@ from pheasant_gtm.catalog import (
     ResearchPlaybook,
     RunControl,
     SellerProfile,
+    TechnologySelection,
     TechnologyWatch,
 )
 from pheasant_gtm.collection_service import CollectionRequest
 from pheasant_gtm.tech_taxonomy import taxonomy
+from pheasant_gtm.technology_selection import listing as technology_listing
 
 
 class _ResearchRequest(Request):
@@ -55,6 +57,16 @@ class _ResearchRequest(Request):
         list[TechnologyWatch],
         WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 100}),
     ] = Field(default_factory=list, max_length=100)
+    technologies: Annotated[
+        TechnologySelection | None,
+        WithJsonSchema(
+            {
+                "type": ["object", "null"],
+                "description": "Narrow the catalog: tiers, kinds, families, exclude_families, "
+                "include, exclude (see list_gtm_technologies).",
+            }
+        ),
+    ] = None
 
 
 class _CollectionRequest(CollectionRequest):
@@ -95,6 +107,26 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         """List stable category IDs, aliases and broader concepts, or export SKOS JSON-LD."""
         tools.services.knowledge_base(knowledge_base)
         return taxonomy(skos=format == "skos")
+
+    @mcp.tool()
+    @anticipated
+    def list_gtm_technologies(
+        knowledge_base: str,
+        family: str | None = None,
+        tier: Literal["core", "extended"] | None = None,
+        kind: Literal["product", "practice"] | None = None,
+        query: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict:
+        """List technology families with counts, or one family's technologies a page at a time.
+
+        Use the names and family IDs in a research request's technologies selection.
+        """
+        tools.services.knowledge_base(knowledge_base)
+        return technology_listing(
+            family=family, tier=tier, kind=kind, query=query, limit=limit, offset=offset
+        )
 
     @mcp.tool()
     @anticipated

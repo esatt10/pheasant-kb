@@ -41,6 +41,21 @@ Register programmatically with `POST /gtm/collections` or `register_gtm_collecti
 
 When a refresh is queued, follow `wait_for_sync` or `GET /sources/{source_name}/wait` using the previous `last_indexed_at`. Then verify the new indexed revision and query `search_context` with `source_name` set to the collection name. During a refresh, `describe_gtm_collection` reports the crawler phase and page attempts. Interrupted refreshes retain their private checkpoint. An unresolved identity or exhausted transient fetch failure leaves the previous indexed revision available.
 
+### Point-in-time evidence
+
+Every admitted page version is kept in `gtm_observations`, keyed by URL and content sha256, with when it was first and last seen. A recheck that reads the same bytes only moves `last_seen`, so rechecking is cheap and never duplicates evidence. A version leaves `live` for one stated reason:
+
+| Status | Meaning |
+| --- | --- |
+| `live` | Read on the latest refresh with this content. |
+| `superseded` | Read again and the content changed. The old version keeps its dates. |
+| `gone` | Requested and answered 404 or 410, such as a deleted job posting. |
+| `unconfirmed` | Not requested on the latest refresh, for example because a sitemap stopped listing it or the page budget ran out. It is not assumed deleted. |
+
+A version that is not its company's current page is indexed under `<company>/history/` (or `history/` for a single-company source) with its source URL, sha256, dates and status, so a removed posting stays searchable as evidence of what the company published at that time. The curated `company-context.md` describes the current state only.
+
+When a catalog company cannot be refreshed, its row keeps `failure` with the reason (`identity_unresolved`, `identity_ambiguous`, `unresolved_transient_reads` or `invalid_target`), the failed reads, the page attempts and the last errors. The sync's `gtm_catalog.failures` names each failed company's reason.
+
 The curated company document contains code-defined technology, business activity, and capability terms, operator-configured enum values, selected firmographics reported by official sources, corroborated numeric or Boolean facts, and opaque source references. Browse or search publisher text separately under the source's `pages/` directory. Exact field extracts and model proposals are available in the analyst evidence workflow.
 
 ## Group companies under a single source
@@ -98,6 +113,7 @@ The catalog sync checks up to 20 due companies per pass and lists every prepared
 | Query indexed companies | `POST /gtm/catalogs/{source_name}/query` | `query_gtm_catalog` |
 | List NAICS codes and labels | `GET /gtm/naics` | |
 | Discover technology categories | `GET /gtm/technology-taxonomy` | `get_gtm_technology_taxonomy` |
+| Browse catalogued technologies by family | `GET /gtm/technologies` | `list_gtm_technologies` |
 | Read a company or a named field | `GET /gtm/catalogs/{source_name}/companies/{company_id}` with optional `field` | `get_gtm_company` |
 | Refresh one company | `POST /gtm/catalogs/{source_name}/companies/{company_id}/sync` | `sync_gtm_company` |
 | Download publisher URLs or inspect one field's research evidence | `GET /gtm/catalogs/{source_name}/companies/{company_id}/evidence` with optional `field` and `revision` | |
@@ -151,6 +167,18 @@ Use `--manifest` for your own company list. The command registers companies, adv
 Open **GTM** and select `gtm-20-company-demo`. Use **View syncs** to follow the job and select a company to inspect fields and graph evidence. The demo uses bounded public collection and permits partial coverage after identity verification. Set `target.enrichment.enabled` to `false` for a model-free run.
 
 Six demo targets include verified alternatives such as an investor site, newsroom, developer portal, or careers site. GTM keeps the primary website first and shows when a fallback established the identity. When the verified publisher is on a different host, the brief displays that publisher and withholds the primary domain and website fields from HubSpot review.
+
+### Catalog throughput
+
+A catalog sync researches up to four due companies at once. Each company's run reads its own sites and saves its own checkpoint, so the order they finish in changes nothing that is published. Three settings on the api and indexer tune it:
+
+| Variable | Default | What it controls |
+| --- | --- | --- |
+| `PHEASANT_GTM_CATALOG_WORKERS` | `4` | Companies researched at once (1–16). `1` restores one-at-a-time research. |
+| `PHEASANT_GTM_HOST_INTERVAL` | `0.25` | Minimum seconds between requests to one host across all companies, so companies that share a job board or registry do not arrive together. Each run still backs off a host that rate-limits it. |
+| `PHEASANT_GTM_PARSER_SLOTS` | `4` | Isolated parser processes at once. A run waits up to two minutes for a free parser instead of failing the step. |
+
+Nothing is indexed until every due company in the batch is researched, so a 20-company batch publishes together.
 
 ## Start and monitor a run
 
@@ -231,7 +259,7 @@ For an individual run, add `--review` or `review: true` to use Pheasant's config
 | Interpret signals | Keep the hiring or published context with technologies and initiatives. Report potential services needs as hypotheses with triggering evidence. |
 | Prepare CRM preview | Suggest supported company properties. HubSpot enum values, currency-bearing figures, and agent proposals need mapping or review before use. Account-specific lifecycle, owner, deal and activity data comes from HubSpot. |
 
-Standard runs budget 36 collection page attempts and deep runs budget 80, plus identity checks and grouped searches. The default job limit follows the page budget. Productive page types and URL templates can keep using the remaining attempts. A page type or template stops after spending roughly 15% of the budget on attempts with no new evidence. Adjust `--page-limit`, `--job-limit` and `--signal-days` for scope.
+Standard runs budget 72 collection page attempts and deep runs budget 160, plus identity checks and grouped searches. The default job limit follows the page budget. Productive page types and URL templates can keep using the remaining attempts. A page type or template stops after spending roughly 15% of the budget on attempts with no new evidence. Adjust `--page-limit`, `--job-limit` and `--signal-days` for scope.
 
 Sources for the research method and adapters. [Organization markup](https://developers.google.com/search/docs/appearance/structured-data/organization), [job posting markup](https://developers.google.com/search/docs/appearance/structured-data/job-posting), [Greenhouse](https://docs.greenhouse.io/job-board.html), [Lever](https://github.com/lever/postings-api), [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api), [Brave Search](https://api-dashboard.search.brave.com/documentation/services/web-search).
 
@@ -299,6 +327,78 @@ version and provenance with generated reports. The O*NET data is provided by
 the U.S. Department of Labor under its database license. Wikidata structured
 data is available under CC0. [O*NET database license](https://www.onetcenter.org/license_db.html)
 and [Wikidata licensing](https://www.wikidata.org/wiki/Wikidata:Licensing).
+
+### Technology coverage
+
+Named technologies come from a built-in catalog of about 6,600 technologies in 58 families, in two tiers:
+
+- **Core** (about 1,050 products and 190 practices) is curated. Each spelling has its own case and context rules.
+- **Extended** (about 5,350 products) is built from the [O*NET 31.0](https://www.onetcenter.org/database.html) software catalog. It keeps named products and drops generic descriptions such as "contract tracking software" or "3D printing software". Every extended spelling is matched as written. A one-word extended name, such as "Clarizen", counts only next to software context such as "software", "platform" or "experience with".
+
+The product families include:
+
+- languages, data and analytics, databases, scientific and statistical computing, optimization, simulation;
+- ERP, accounting, finance and planning, supply chain planning and design, WMS, TMS, warehouse automation, MES, SCADA, PLM, CAD, CRM, HR, recruiting;
+- integration platforms (Boomi, MuleSoft, Workato, SnapLogic, webMethods, SAP Integration Suite and others);
+- office, collaboration, design and media, project management, document management, learning, legal and compliance, IT operations, geospatial and aviation software;
+- cloud services (AWS, Azure, Google Cloud and others), delivery, security;
+- AI and machine learning libraries, AI models and providers (GPT, Claude, Gemini, Llama, Mistral, Cohere, DeepSeek, Qwen and more), agent frameworks and LLM tooling, and AI evaluation, observability and guardrail tools.
+
+The extended tier includes information from the O*NET 31.0 Database by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA). It is used under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license. O*NET® is a trademark of USDOL/ETA. Pheasant has modified all or some of this information: it kept named products, derived display names and spellings, and mapped O*NET categories to Pheasant families. USDOL/ETA has not approved, endorsed, or tested these modifications. The attribution and the list of changes are also in `technology_catalog_extended.json` and in every catalog listing.
+
+Practices are methods and architectures, marked `kind: practice`. They cover:
+
+- **Data architecture and management:** data mesh, lakehouse, medallion architecture, lake database, semantic layer, ontology and knowledge graph, data governance, master data management, lineage and data contracts.
+- **Software architecture and engineering:** domain-driven design, event sourcing, CQRS, GitOps, SRE and platform engineering.
+- **Statistical and machine learning methods:** gradient boosting, neural networks, LSTM, regression, clustering, Bayesian methods and forecasting.
+- **Optimization methods.**
+- **Generative AI techniques and agent patterns:** RAG, fine-tuning, LoRA, ReAct, multi-agent orchestration and human-in-the-loop.
+- **AI evaluation, safety and governance:** LLM-as-a-judge, red teaming, benchmarks, explainability and the NIST AI RMF.
+- **ML and LLM operations.**
+
+Practices show how mature a company's data, software and AI work is, with the same cited evidence as products. A practice category is related to, never narrower than, the product categories it describes. So a data mesh alone does not make a company a named user of a data product.
+
+Spellings that are also ordinary words, initials or another trade's acronym count only with corroborating context next to them. Examples include R, C, SAS, Swift, pandas, Greenhouse, Packer, Helm, Python, Rust, Airflow, Angular, CNN, DOE, MDM, RAG, SLM, ETL and fine-tuning. None of these is technology: R&D, John R. Smith, "(NYSE: R)", Appendix C, SAS the airline, a garden greenhouse, the Packer Pantry, rust-resistant steel, a DOE grant, RAG status reporting, selective laser melting (SLM) and fine-tuning a process.
+
+Three more channels add named technology. Website markup is scanned for about 70 platforms, including inline tag-manager and pixel snippets. The job board serving a verified posting is recorded as a hiring platform the employer runs: Workday, iCIMS, Greenhouse, Lever, SmartRecruiters, Oracle Recruiting, SuccessFactors and others. Watch lists and operator-supplied O*NET or Wikidata snapshots add names outside the catalog.
+
+#### Select families and technologies
+
+By default a run looks for every technology in both tiers. To narrow it, set `technologies` on the request. The fields apply in this order:
+
+1. `tiers` (`core`, `extended`) and `kinds` (`product`, `practice`) set the starting set.
+2. `families` keeps only those families, including their narrower families. Leave it empty to keep every family. `exclude_families` then removes families.
+3. `include` adds named technologies, whatever their family or tier.
+4. `exclude` removes named technologies.
+
+A family is a category ID, label or alias from the taxonomy, such as `wms`, `ERP` or `Data & analytics`. A technology is any catalogued name or spelling, such as `Dell Boomi`. Unknown families and names are refused, and so is a selection that leaves nothing to look for. Watch lists are never filtered.
+
+```json
+"technologies": {
+  "tiers": ["core"],
+  "families": ["wms", "ipaas", "erp"],
+  "include": ["Alteryx"],
+  "exclude": ["SAP Business One"]
+}
+```
+
+A technology that is not selected is not matched, and it does not hide a shorter selected spelling. For example, excluding Azure Machine Learning still finds Azure in "Azure Machine Learning". The run records the selection's digest and what it named under `research_inputs.technology_selection`. Coverage marks a category with nothing selected as `not_selected`.
+
+Browse the catalog with `GET /gtm/technologies` or `list_gtm_technologies`. With no arguments, it lists each family with its core and extended counts and some examples. With `family`, it lists that family's technologies, core first, with their spellings, tier and kind. Filter with `tier`, `kind` and `query` (a substring of a name or spelling), and page with `limit` (up to 500) and `offset`. In GTM, **Technologies to look for** offers the same choices.
+
+Matching cost grows with the words on a page, not with the size of the catalog. Each word is looked up in an index of spellings keyed by their first word, and only the spellings that start with that word are tried. On one core, the full catalog reads a 128,000-passage crawl in 13–20 seconds, against 7–12 seconds for the core tier alone, which has a fifth as many names.
+
+Every company profile carries `technology_coverage`, and the published Markdown has a **Technology coverage** section. Each category answers one of five ways:
+
+| Status | Meaning |
+| --- | --- |
+| `named` | A catalogued product is linked to the company. Each one lists its pages with their content sha256 and relation. |
+| `category_only` | The company's own pages or postings name the category, such as "our ERP system" or "optimization models", but no product. The matched term and page digest are kept. |
+| `searched_not_found` | Pages that could have answered were read and none did. `searched` gives how many. |
+| `not_scanned` | Nothing that could answer was read. This is a crawl gap, not a finding. |
+| `not_selected` | The request's technology selection left out every technology in the category, so the run did not look. |
+
+`basis` counts what was read by kind: official pages, job postings, filings, news, other pages and pages scanned for website markup. A third party writing about another company does not count as a mention. Coverage carries no fetch times, so re-reading unchanged pages publishes the same revision. The observation ledger records when each page was checked.
 
 The analyst evidence report includes description slots, relation-typed
 technology edges, and coverage by section. It records the cited passage,

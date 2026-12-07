@@ -20,6 +20,7 @@ _TECH_EVIDENCE = {
     "hiring": "A hiring source mentions this technology.",
     "product_or_integration": "A product or integration source mentions this technology.",
     "public_website": "Detected in the public website markup.",
+    "hiring_platform": "The company's job postings are served from this platform.",
     "mentioned": "A source mentions this technology.",
 }
 _SIGNAL_EVIDENCE = {

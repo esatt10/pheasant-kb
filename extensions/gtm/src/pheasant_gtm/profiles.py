@@ -328,6 +328,7 @@ def technology_edges(items: list[dict], as_of: str) -> list[dict]:
         "change_in_progress": "evaluating_or_migrating",
         "product_or_integration": "mentioned",
         "public_website": "public_website",
+        "hiring_platform": "uses_for_hiring",
         "mentioned": "mentioned",
     }
     reference_date = date.fromisoformat(as_of)
@@ -351,14 +352,19 @@ def technology_edges(items: list[dict], as_of: str) -> list[dict]:
         observed = sorted({row["accessed_at"][:10] for row in evidence})
         channels = sorted({row.get("channel", row["source"]) for row in evidence})
         age = max(0, (reference_date - date.fromisoformat(dated[-1])).days)
-        half_life = {"public_website": 90, "hiring_for": 180, "dns_verification": 1095}.get(
-            relation, 365
-        )
+        half_life = {
+            "public_website": 90,
+            "hiring_for": 180,
+            "uses_for_hiring": 180,
+            "dns_verification": 1095,
+        }.get(relation, 365)
         result.append(
             {
                 "name": name,
                 "catalog_id": evidence[0].get("catalog_id") or words(name).replace(" ", "-"),
                 "category": evidence[0].get("category"),
+                "kind": evidence[0].get("kind") or "product",
+                "tier": evidence[0].get("tier") or "core",
                 "relation": relation,
                 "evidence": evidence[:8],
                 "source_classes": channels,
