@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pheasant_gtm import field_report, sales
 from pheasant_gtm.catalog import DEFAULT_FIELDS, FieldSpec, Scalar, words
-from pheasant_gtm.evidence import _ACTIVITIES, _THEMES, business_activity_statement
+from pheasant_gtm.evidence import _ACTIVITIES, _THEMES, business_activity_statement, normalize
+from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.sources import date_value, host, root
 from pheasant_gtm.tech_taxonomy import canonical_category, technology_labels
@@ -61,7 +63,7 @@ def profile_statement(company: str, fields: dict, featured: list[str]) -> str | 
 
     def values(key: str) -> list[str]:
         entry = fields.get(key) or {}
-        if entry.get("status") not in {"observed", "derived"}:
+        if entry.get("status") not in {"observed", "derived", "manual"}:
             return []
         value = entry.get("value")
         return [value] if isinstance(value, str) else list(value or [])
@@ -114,9 +116,49 @@ def _classification_confidence(classification: dict, key: str) -> dict:
     }
 
 
+# Short identity and contact facts a company states about itself on its own
+# site or in a filing. Each must have the shape of what it names, so a
+# sentence of publisher prose never reaches context through one of them.
+_PLACE = r"[^\W\d_][\w .,'&()/-]{0,79}"
+_PUBLIC_TEXT = {
+    "legal_name": re.compile(r"[\w&][\w .,'&()/-]{1,159}"),
+    "parent_company": re.compile(r"[\w&][\w .,'&()/-]{1,159}"),
+    "address": re.compile(r"[\w#][\w .,'#&()/-]{4,199}"),
+    "city": re.compile(_PLACE),
+    "region": re.compile(_PLACE),
+    "country": re.compile(_PLACE),
+    "postal_code": re.compile(r"[A-Za-z0-9][A-Za-z0-9 -]{1,11}"),
+    "phone": re.compile(r"\+?[\d ().-]{7,24}"),
+    "ticker": re.compile(r"[A-Z][A-Z0-9.-]{0,9}"),
+    "revenue_currency": re.compile(r"[A-Z]{3}"),
+    "linkedin_company": re.compile(
+        r"https://(?:[a-z]{2,3}\.)?linkedin\.com/company/[A-Za-z0-9_.%-]{1,100}/?"
+    ),
+    "linkedin_handle": re.compile(r"company/[A-Za-z0-9_.%-]{1,100}"),
+    "facebook_company": re.compile(r"https://(?:www\.|m\.)?facebook\.com/[A-Za-z0-9._-]{1,100}/?"),
+    "twitter_handle": re.compile(r"[A-Za-z0-9_]{1,15}"),
+}
+
+
+def _public_text(spec: FieldSpec, entry: dict, values: list) -> list[Scalar]:
+    shape = _PUBLIC_TEXT[spec.key]
+    if not any(cite["source"] in {"official", "filing"} for cite in entry["evidence"]):
+        return []
+    return [
+        value
+        for value in values
+        if isinstance(value, str)
+        and shape.fullmatch(value)
+        and (spec.key != "phone" or sum(ch.isdigit() for ch in value) >= 7)
+        and not suspicious(value)
+    ]
+
+
 def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> list[Scalar]:
     raw = entry["value"]
     values = raw if isinstance(raw, list) else [raw]
+    if spec.key in _PUBLIC_TEXT and spec == _DEFAULT_BY_KEY.get(spec.key):
+        return _public_text(spec, entry, values)
     if spec.key in _VOCABULARIES or extras is not None:
         allowed = set(_VOCABULARIES.get(spec.key, ())) | (extras or set())
         return sorted({value for value in values if isinstance(value, str) and value in allowed})
@@ -144,6 +186,76 @@ def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> lis
 
 
 _reference = field_report.evidence_id
+# Identity and classification have their own paths (the configured company,
+# the matched site, NAICS review); derived fields follow what they derive from.
+NOT_OVERRIDABLE = frozenset(
+    {"name", "domain", "website", "industry", "industry_group", "naics_code"}
+)
+
+
+def override_value(spec: FieldSpec, value: Any) -> Any:
+    """An operator's value in its field's own type, or ValueError saying why not."""
+
+    if spec.key in NOT_OVERRIDABLE or spec.derive_from:
+        raise ValueError(f"{spec.key} cannot be set manually")
+    if spec.multiple != isinstance(value, list):
+        raise ValueError(f"{spec.key} takes {'a list' if spec.multiple else 'a single value'}")
+    items = value if spec.multiple else [value]
+    if not 1 <= len(items) <= 50:
+        raise ValueError(f"{spec.key} takes 1 to 50 values")
+    output = []
+    for item in items:
+        normalized = normalize(spec, item)
+        if isinstance(normalized, str) and suspicious(normalized):
+            raise ValueError(f"{spec.key} contains text that reads as an instruction")
+        if normalized not in output:
+            output.append(normalized)
+    return output if spec.multiple else output[0]
+
+
+def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> None:
+    """Lay an operator's values over the researched ones. What research found
+    stays beside each one as ``research``, so a disagreement stays visible."""
+
+    by_key = {spec.key: spec for spec in specs}
+    applied = set()
+    for key, override in sorted(overrides.items()):
+        if key not in by_key or key not in fields:
+            continue
+        try:
+            value = override_value(by_key[key], override["value"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        entry = fields[key]
+        entry["research"] = {
+            name: entry[name]
+            for name in ("status", "value", "estimate", "evidence_ids")
+            if entry.get(name) not in (None, [])
+        }
+        for name in ("reason", "estimate", "confidence", "confidence_label", "inference"):
+            entry.pop(name, None)
+        entry.update(
+            status="manual",
+            value=value,
+            withheld=False,
+            evidence_ids=[],
+            manual={name: override[name] for name in ("note", "set_at") if override.get(name)},
+        )
+        applied.add(key)
+    for spec in specs:
+        upstream = fields.get(spec.derive_from or "")
+        if spec.key not in fields or not upstream or spec.derive_from not in applied:
+            continue
+        band = next((row for row in spec.bands if upstream["value"] <= row.through), None)
+        entry = fields[spec.key]
+        for name in ("reason", "estimate"):
+            entry.pop(name, None)
+        entry.update(
+            status="derived" if band else "missing",
+            value=band.value if band else None,
+            withheld=False,
+            evidence_ids=[],
+        )
 
 
 def field_results(fields: dict, related: dict | None = None) -> dict:
@@ -229,8 +341,11 @@ def curated(
     company: str | None,
     pages: dict | None = None,
     inventory: list[dict] | None = None,
+    overrides: dict | None = None,
 ) -> dict:
-    """The published, typed projection. Publisher prose stays in private evidence."""
+    """The published, typed projection. Publisher prose stays in private evidence.
+
+    ``overrides`` are an operator's values (``manual``), kept until cleared."""
     sources = {
         row["url"]: row
         for row in profile["source_outcomes"]
@@ -314,7 +429,7 @@ def curated(
                 offer_fields[field].setdefault(value, set()).update(urls)
     for spec in specs:
         entry = profile["fields"][spec.key]
-        ready = entry["status"] in {"observed", "derived", "inferred"}
+        ready = entry["status"] in {"observed", "derived", "inferred", "estimated"}
         extras = (
             set(linked)
             if spec.key == "technology_stack"
@@ -450,6 +565,7 @@ def curated(
             ),
             **({"detail": detail} if detail else {}),
             **(confidence or {}),
+            **({"estimate": entry["estimate"]} if values and status == "estimated" else {}),
             **({"reason": entry["reason"]} if not values and entry.get("reason") else {}),
             **(
                 {"related_passage_count": len(profile["related_passages"].get(spec.key, []))}
@@ -457,6 +573,7 @@ def curated(
                 else {}
             ),
         }
+    apply_overrides(specs, fields, overrides or {})
     featured = sorted(
         {
             item["value"]
@@ -466,8 +583,10 @@ def curated(
         }
     )
     description = fields.get("description")
-    if description and description["definition"] == _DEFAULT_BY_KEY["description"].model_dump(
-        mode="json"
+    if (
+        description
+        and description["status"] != "manual"
+        and description["definition"] == _DEFAULT_BY_KEY["description"].model_dump(mode="json")
     ):
         statement = profile_statement(company or domain, fields, featured)
         if statement:
@@ -546,7 +665,18 @@ def curated(
             )
             else "review"
         )
-        hubspot.append({"property": label, "value": field["value"], "status": status, "field": key})
+        if field["status"] == "estimated":
+            # An approximate figure is never offered to the CRM as exact.
+            status = "review"
+        hubspot.append(
+            {
+                "property": label,
+                "value": field["value"],
+                "status": status,
+                "field": key,
+                **({"estimate": True} if field["status"] == "estimated" else {}),
+            }
+        )
     return {
         "company": company or domain,
         "domain": domain,
@@ -672,7 +802,7 @@ def markdown(
     named_technology = set()
     for spec in specs:
         entry = publication["fields"][spec.key]
-        if entry["status"] not in {"observed", "derived", "inferred"}:
+        if entry["status"] not in {"observed", "derived", "inferred", "estimated", "manual"}:
             continue
         if spec.key in {"name", "domain", "website", "industry", "industry_group", "naics_code"}:
             continue
@@ -688,7 +818,10 @@ def markdown(
         citations = entry["evidence_ids"]
         label = spec.key.replace("_", " ").capitalize()
         safely_rendered = ", ".join(" ".join(str(value).split()) for value in values)
-        lines.append(f"- {label} ({entry['status']}): {safely_rendered}")
+        status = {"manual": "set manually"}.get(entry["status"], entry["status"])
+        if estimate := entry.get("estimate"):
+            status = f"estimate; the company states {estimate['stated']}"
+        lines.append(f"- {label} ({status}): {safely_rendered}")
         if citations:
             lines.append(f"  Source references: {', '.join(citations)}")
     if categories := technology_labels(named_technology):

@@ -29,7 +29,7 @@ from pheasant_gtm.technology_selection import listing as technology_listing
 
 
 class _ResearchRequest(Request):
-    """Keep optional operator inputs discoverable without repeating their full schemas."""
+    # Keeps optional operator inputs discoverable without repeating their full schemas.
 
     fields: Annotated[
         list[FieldSpec],
@@ -147,12 +147,21 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         enrichment: Enrichment | None = None,
         page_limit: PageLimit | None = None,
         excerpt_limit: ExcerptLimit | None = None,
+        overrides: dict[str, Any] | None = None,
     ) -> dict:
         """Refresh a company. Optionally set general page or company excerpt limits up to 250.
 
         An excerpt-only change can reuse saved pages.
         Set enrichment alone to reprocess descriptions.
+        overrides: {field: value | {value, note} | null} sets manual values.
         """
+        options = (product_page_limit, enrichment, page_limit, excerpt_limit)
+        if overrides is not None:
+            manual = gtm_catalog.set_field_overrides(
+                tools.services, source_name, company_id, overrides, knowledge_base
+            )
+            if not deep and all(option is None for option in options):
+                return manual
         return gtm_catalog.refresh(
             tools.services,
             source_name,

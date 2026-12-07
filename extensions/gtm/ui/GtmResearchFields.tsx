@@ -1,10 +1,10 @@
 import { gtmApi } from "./api";
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { onApiAuthChanged } from "@pheasant/ui/api/client";
 import type { GtmCompanyProfile, GtmResearchCitation, GtmResearchChoice } from "./types";
 import { usePermissions } from "@pheasant/ui/state/permissions";
-import { classificationLabel, classificationTitle, formatGtmValue } from "./GtmAccountBrief";
+import { classificationLabel, classificationTitle, fieldValueText, formatGtmValue } from "./GtmAccountBrief";
 import { GtmScrollArea } from "./GtmScrollArea";
 
 const FIELD_NAMES: Record<string, string> = {
@@ -15,6 +15,7 @@ const FIELD_NAMES: Record<string, string> = {
 };
 
 const METHODS: Record<string, string> = {
+  estimate: "Approximate figure the company states",
   structured: "Structured publisher data",
   metadata: "Page metadata",
   pattern: "Rule-based extraction",
@@ -35,8 +36,80 @@ function fieldName(key: string): string {
   return FIELD_NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " ");
 }
 
-function valueLabel(value: unknown, withheld: boolean): string {
-  return value == null ? (withheld ? "Available in analyst evidence" : "No value") : formatGtmValue(value);
+type Field = GtmCompanyProfile["fields"][string];
+
+function valueLabel(field: Field): string {
+  return fieldValueText(field) ?? (field.withheld ? "Available in analyst evidence" : "No value");
+}
+
+// Identity and classification are set elsewhere; derived fields follow their source.
+const FIXED = new Set(["name", "domain", "website", "industry", "industry_group", "naics_code", "employee_range"]);
+
+function parseOverride(field: Field, text: string): unknown {
+  const { type, multiple } = field.definition;
+  const one = (raw: string): unknown => {
+    const value = raw.trim();
+    if (type === "integer" || type === "number") {
+      const number = Number(value.replaceAll(",", ""));
+      if (!Number.isFinite(number) || (type === "integer" && !Number.isInteger(number))) throw new Error(`Enter a ${type === "integer" ? "whole " : ""}number`);
+      return number;
+    }
+    if (type === "boolean") {
+      if (!["yes", "no", "true", "false"].includes(value.toLowerCase())) throw new Error("Enter yes or no");
+      return ["yes", "true"].includes(value.toLowerCase());
+    }
+    return value;
+  };
+  if (multiple) return text.split(/[\n;]/).map((part) => part.trim()).filter(Boolean).map(one);
+  return one(text);
+}
+
+function FieldOverride({ source, company, fieldKey, field }: {
+  source: string; company: string; fieldKey: string; field: Field;
+}) {
+  const client = useQueryClient();
+  const multiple = Boolean(field.definition.multiple);
+  const [text, setText] = useState("");
+  const [note, setNote] = useState(field.manual?.note ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (override: { value: unknown; note?: string } | null) => gtmApi.setGtmField(source, company, fieldKey, override),
+    onSuccess: () => {
+      setText("");
+      void client.invalidateQueries({ queryKey: ["gtm-catalog", source] });
+      void client.invalidateQueries({ queryKey: ["index-queue"] });
+    },
+  });
+  if (FIXED.has(fieldKey)) return null;
+  return <details className="gtm-field-override" data-permission="sources.manage">
+    <summary>{field.status === "manual" ? "Change or clear the manual value" : "Set a value manually"}</summary>
+    <p className="muted small">A manual value replaces research results until you clear it. Research results stay visible below.
+      {multiple ? " Separate values with semicolons or new lines." : ""}</p>
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      try {
+        setProblem(null);
+        save.mutate({ value: parseOverride(field, text), ...(note.trim() ? { note: note.trim() } : {}) });
+      } catch (error) {
+        setProblem((error as Error).message);
+      }
+    }}>
+      <label className="field"><span>Value</span>
+        {multiple
+          ? <textarea className="text-input" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
+          : <input className="text-input" value={text} onChange={(event) => setText(event.target.value)} />}
+      </label>
+      <label className="field"><span>Note (optional)</span>
+        <input className="text-input" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <button className="btn btn--small" disabled={save.isPending || !text.trim()}>Save manual value</button>
+      {field.status === "manual" ? <button type="button" className="btn btn--small btn--ghost" disabled={save.isPending}
+        onClick={() => save.mutate(null)}>Clear manual value</button> : null}
+    </form>
+    {problem ? <p className="error small" role="status">{problem}</p> : null}
+    {save.error ? <p className="error small" role="status">{save.error.message}</p> : null}
+    {save.isSuccess ? <p className="small" role="status">Saved. The company is republished from its saved pages in a moment.</p> : null}
+  </details>;
 }
 
 function sourceName(source: string): string {
@@ -140,7 +213,13 @@ export function GtmResearchFields({ source, profile, openGraph }: {
       {selected.detail?.summary ? <p className="gtm-field-value">{selected.detail.summary}</p> : null}
       {(!selected.detail?.summary || (selected.value != null && selected.value !== selected.detail.summary))
         && (selected.value != null || !selected.withheld || research?.value == null)
-        ? <p className="gtm-field-value">{valueLabel(selected.value, selected.withheld)}</p> : null}
+        ? <p className="gtm-field-value">{valueLabel(selected)}</p> : null}
+      {selected.status === "estimated" ? <p className="small">An estimate: the company states {selected.estimate?.stated ?? "an approximate figure"}.
+        It is kept until a later refresh finds an exact figure or someone sets a value manually.</p> : null}
+      {selected.status === "manual" ? <p className="small">Set manually{selected.manual?.set_at ? ` on ${selected.manual.set_at.slice(0, 10)}` : ""}
+        {selected.manual?.note ? `: ${selected.manual.note}` : ""}.
+        {selected.research ? ` Research found: ${selected.research.value != null ? formatGtmValue(selected.research.value) : "no value"} (${selected.research.status.replaceAll("_", " ")}).` : ""}</p> : null}
+      {analyst ? <FieldOverride key={`${field}-${profile.revision}`} source={source} company={profile.company_id} fieldKey={field} field={selected} /> : null}
       {selected.withheld && research?.value != null ? <div className="gtm-field-value">
         <span className="muted small">Publisher wording</span>
         <p>{formatGtmValue(research.value)}</p>
@@ -200,7 +279,7 @@ export function GtmResearchFields({ source, profile, openGraph }: {
           const result = profile.fields[key];
           return <tr key={key}>
             <td><button className="gtm-evidence-link" onClick={() => setField(key)}>{fieldName(key)}</button></td>
-            <td>{valueLabel(result.value, result.withheld)}</td>
+            <td>{valueLabel(result)}</td>
             <td><span className="pill">{result.status.replaceAll("_", " ")}</span></td>
           </tr>;
         })}</tbody>

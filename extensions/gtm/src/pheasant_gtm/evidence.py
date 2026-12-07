@@ -125,6 +125,27 @@ _MONEY = re.compile(
 )
 _CURRENCY = {"US$": "USD", "€": "EUR", "£": "GBP"}
 _SCALE = {"thousand": 1000, "million": 10**6, "billion": 10**9}
+# A company's own round figure ("approximately 814,000 people"). It is kept as
+# an estimate, labelled so, until an exact figure or an operator replaces it.
+_APPROXIMATELY = (
+    r"(approximately|about|around|roughly|nearly|almost|over|more than|some|"
+    r"an estimated|close to|upwards of)"
+)
+_HEADCOUNT_ESTIMATE = re.compile(
+    r"\b(?:our|its|with|employs?|employing|ha(?:ve|s|d)|team of|workforce of)\s+"
+    + _APPROXIMATELY
+    + r"\s+(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s+(thousand|million))?\s+"
+    r"(?:full-time\s+)?(?:people|employees|staff|professionals|team members|colleagues)\b",
+    re.I,
+)
+_REVENUE_ESTIMATE = re.compile(
+    r"\b(?:annual |total )?revenues? (?:of|totaling|totalling|reached|were|was)\s+"
+    + _APPROXIMATELY
+    + r"\s+(USD|US\$|\$|EUR|€|GBP|£)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?"
+    r"(?:\s+(thousand|million|billion))?\b[^.;]{0,40}?\b(?:fiscal(?: year)?|fy)\s*(20\d{2})\b",
+    re.I,
+)
+_ESTIMATE_CURRENCY = {"$": "USD", **_CURRENCY}
 
 
 def organizations(doc: Document) -> list[dict]:
@@ -425,7 +446,12 @@ def extract(
                             "pattern",
                         )
                     )
-                found.extend(_financial_disclosure(doc, passage))
+                else:
+                    found.extend(_headcount_estimate(doc, passage))
+                found.extend(_financial_disclosure(doc, passage) or _revenue_estimate(doc, passage))
+            elif first_party:
+                # "Our approximately 814,000 people" names its subject by "our".
+                found.extend(_headcount_estimate(doc, passage, possessive=True))
     if doc.expires and doc.expires < as_of:
         return found
     tech_seen = set()
@@ -590,6 +616,55 @@ def _financial_disclosure(doc: Document, passage: str) -> list[Candidate]:
     return []
 
 
+def _estimated(
+    key: str, value: Any, doc: Document, passage: str, stated: str, qualifier: str, context=None
+) -> Candidate:
+    item = candidate(key, value, doc, passage, "estimate", context)
+    item["estimate"] = {"qualifier": qualifier.lower(), "stated": " ".join(stated.split())}
+    if doc.kind == "official":
+        # A company's own page states its round figure as of now: an undated
+        # one is as current as the day it was read.
+        item["evidence"]["stated_as_current"] = True
+    return item
+
+
+def _headcount_estimate(
+    doc: Document, passage: str, *, possessive: bool = False
+) -> list[Candidate]:
+    """A stated round headcount ("approximately 814,000 people"), as an estimate."""
+    match = _HEADCOUNT_ESTIMATE.search(passage)
+    if match is None or (possessive and not match[0].lower().startswith("our ")):
+        return []
+    number = Decimal(match[2].replace(",", "")) * _SCALE.get((match[3] or "").lower(), 1)
+    if number != number.to_integral_value() or not 1 <= number <= 10**8:
+        return []
+    stated = match[0][match.start(1) - match.start(0) :]  # "approximately 814,000 people"
+    return [_estimated("employees", int(number), doc, passage, stated, match[1])]
+
+
+def _revenue_estimate(doc: Document, passage: str) -> list[Candidate]:
+    """Revenue a company states only approximately, for one fiscal year."""
+    if re.search(r"\b(?:forecast\w*|expect\w*|guidance|projected|targeted)\b", passage, re.I):
+        return []
+    match = _REVENUE_ESTIMATE.search(passage)
+    if match is None:
+        return []
+    currency = _ESTIMATE_CURRENCY.get(match[2].upper(), match[2].upper())
+    number = Decimal(match[3].replace(",", "") + (match[4] or ""))
+    number *= _SCALE.get((match[5] or "").lower(), 1)
+    if not 0 < number <= 10**15:
+        return []
+    value = int(number) if number == number.to_integral_value() else float(number)
+    year = int(match[6])
+    context = f"FY {year}, {currency}"
+    stated = f"{match[1]} {match[2]}{match[3]}{match[4] or ''} {match[5] or ''}"
+    return [
+        _estimated("annual_revenue", value, doc, passage, stated, match[1], context),
+        _estimated("revenue_currency", currency, doc, passage, stated, match[1], context),
+        _estimated("revenue_fiscal_year", year, doc, passage, stated, match[1], context),
+    ]
+
+
 def labeled_fields(doc: Document, specs: list[FieldSpec]) -> list[Candidate]:
     """Read fixed publisher labels using only literal prefix matching."""
     if not doc.attributed or doc.kind not in {"official", "filing"}:
@@ -648,7 +723,7 @@ def _fresh(evidence: dict, days: int | None, as_of: str) -> bool:
         return False
     if days is None:
         return True
-    if not stamp and evidence.get("active_job_board"):
+    if not stamp and (evidence.get("active_job_board") or evidence.get("stated_as_current")):
         stamp = date_value(evidence.get("accessed_at"))
     return bool(stamp and (date.fromisoformat(as_of) - date.fromisoformat(stamp)).days <= days)
 
@@ -803,6 +878,7 @@ def _groups(
                 "ide": 1,
                 "model": 1,
                 "metadata": 0,
+                "estimate": -1,
             }
             return (
                 evidence.get("authority", _AUTHORITY[evidence["source"]]),
@@ -846,6 +922,7 @@ def _groups(
                 "evidence": list(quotes.values())[:5],
                 "independent_origins": len(origins),
                 "rank": (authority, len(origins), stamp if spec.max_age_days else "", method_rank),
+                **({"estimate": top["estimate"]} if top["method"] == "estimate" else {}),
             }
         )
     return sorted(output, key=lambda g: (g["rank"], str(g["value"])), reverse=True)
@@ -863,16 +940,17 @@ def resolve(specs: list[FieldSpec], candidates: list[Candidate], as_of: str) -> 
             continue
         if spec.derive_from:
             upstream = results[spec.derive_from]
-            if upstream["status"] not in {"observed", "derived"}:
+            if upstream["status"] not in {"observed", "derived", "estimated"}:
                 results[spec.key] = _empty("blocked", f"Requires a resolved {spec.derive_from}")
                 continue
             match = next((band for band in spec.bands if upstream["value"] <= band.through), None)
             results[spec.key] = (
                 {
-                    "status": "derived",
+                    "status": "estimated" if upstream["status"] == "estimated" else "derived",
                     "value": match.value,
                     "evidence": upstream["evidence"],
                     "derived_from": spec.derive_from,
+                    **({"estimate": upstream["estimate"]} if "estimate" in upstream else {}),
                 }
                 if match
                 else _empty("missing", "Value is outside configured bands")
@@ -891,6 +969,11 @@ def resolve(specs: list[FieldSpec], candidates: list[Candidate], as_of: str) -> 
             as_of,
         )
         pending = {"proposals": proposals[:8]} if proposals else {}
+        # An approximate figure stands in only while no exact one is found.
+        exact = [choice for choice in choices if choice["method"] != "estimate"]
+        estimated = not exact and not spec.multiple
+        if exact or spec.multiple:
+            choices = exact
         if not choices:
             results[spec.key] = (
                 {**_empty("proposed", "Agent observations require human review"), **pending}
@@ -918,7 +1001,11 @@ def resolve(specs: list[FieldSpec], candidates: list[Candidate], as_of: str) -> 
             }
         else:
             results[spec.key] = {
-                "status": "inferred" if spec.inference else "observed",
+                "status": "estimated"
+                if estimated
+                else "inferred"
+                if spec.inference
+                else "observed",
                 **best,
                 "alternatives": choices[1:6],
                 **pending,

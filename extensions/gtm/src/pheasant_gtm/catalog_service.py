@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
 from pheasant.security.authorization import require_permission
+from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.services.inventory import ARTIFACT_SCOPE, reader
 from pheasant_gtm import catalog_store as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
 from pheasant_gtm import enrichment
-from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Enrichment, Key, Model, Scalar
+from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Enrichment, FieldSpec, Key, Model, Scalar
+from pheasant_gtm.context import override_value
 from pheasant_gtm.naics import titles
 from pheasant_gtm.plugin import PROVENANCE, gtm_settings
 from pheasant_gtm.tech_taxonomy import canonical_category, category_products
@@ -46,6 +49,8 @@ class CatalogQuery(Model):
             "observed",
             "derived",
             "inferred",
+            "estimated",
+            "manual",
             "proposed",
             "conflict",
             "missing",
@@ -293,6 +298,69 @@ def research_documents(context: ServiceContext, source: str, company_id: str) ->
         "passage_count": (json.loads(indexed["profile_json"]).get("research") or {}).get(
             "passages"
         ),
+    }
+
+
+MAX_OVERRIDES = 40
+
+
+class FieldOverride(Model):
+    value: Scalar | list[Scalar]
+    note: str | None = Field(default=None, max_length=500)
+
+
+def set_field_overrides(
+    context: ServiceContext,
+    source: str,
+    company_id: str,
+    overrides: dict[str, Any],
+    knowledge_base: str | None = None,
+) -> dict:
+    """Set or clear an operator's values for a company's fields.
+
+    ``overrides`` maps a field key to its value, to ``{"value": ..., "note": ...}``,
+    or to None to clear it. A manual value is published as status ``manual``,
+    with what research found beside it, until it is cleared. The change is
+    republished by an incremental sync from the saved pages: nothing is
+    collected again."""
+
+    require_permission("sources.manage")
+    if not isinstance(overrides, dict) or not 1 <= len(overrides) <= MAX_OVERRIDES:
+        raise InvalidRequest(f"Name 1 to {MAX_OVERRIDES} fields to set or clear")
+    _, row = _indexed(context, source, company_id, knowledge_base)
+    published = json.loads(row["profile_json"])["fields"]
+    values, cleared = {}, []
+    identity = current_identity()
+    for key, raw in overrides.items():
+        if key not in published:
+            raise InvalidRequest(f"Unknown GTM field: {key}")
+        if raw is None:
+            cleared.append(key)
+            continue
+        entry = raw if isinstance(raw, dict) and "value" in raw else {"value": raw}
+        note = entry.get("note")
+        if set(entry) - {"value", "note"} or not (
+            note is None or (isinstance(note, str) and len(note) <= 500)
+        ):
+            raise InvalidRequest(f"{key}: give a value and an optional note of 500 characters")
+        spec = FieldSpec.model_validate(published[key]["definition"])
+        try:
+            value = override_value(spec, entry["value"])
+        except ValueError as error:
+            raise InvalidRequest(f"{key}: {error}") from error
+        values[key] = {
+            "value": value,
+            "set_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            **({"note": " ".join(note.split())} if note else {}),
+            **({"set_by": identity.principal} if identity and identity.principal else {}),
+        }
+    stored = gtm_catalog.set_overrides(context.state, source, company_id, values, cleared)
+    if stored is None:
+        raise SourceNotFound(f"{source}/{company_id}")
+    return {
+        **gtm_collections.refresh(context, source, knowledge_base),
+        "company_id": company_id,
+        "overrides": stored,
     }
 
 

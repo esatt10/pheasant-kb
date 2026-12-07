@@ -111,6 +111,20 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.put("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
+    def override_field(
+        source_name: str, company_id: str, field: str, override: gtm_catalog.FieldOverride
+    ) -> dict:
+        """Set an operator's value for one field; it is published as ``manual``."""
+        return gtm_catalog.set_field_overrides(
+            services, source_name, company_id, {field: override.model_dump(exclude_none=True)}
+        )
+
+    @app.delete("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
+    def clear_field_override(source_name: str, company_id: str, field: str) -> dict:
+        """Clear an operator's value; the researched value is published again."""
+        return gtm_catalog.set_field_overrides(services, source_name, company_id, {field: None})
+
     @app.post("/gtm/catalogs/{source_name}/companies/{company_id}/sync")
     def refresh_company(
         source_name: str,

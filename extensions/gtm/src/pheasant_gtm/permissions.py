@@ -19,6 +19,12 @@ HTTP = {
     ("POST", "/gtm/collections"): "sources.manage",
     ("POST", "/gtm/catalogs/{source_name}/query"): "knowledge.use",
     ("POST", "/gtm/catalogs/{source_name}/companies/{company_id}/sync"): "sources.manage",
+    ("PUT", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}"): (
+        "sources.manage"
+    ),
+    ("DELETE", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}"): (
+        "sources.manage"
+    ),
     ("POST", "/gtm/collections/{source_name}/sync"): "sources.manage",
     ("POST", "/gtm/runs"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/step"): "sources.manage",

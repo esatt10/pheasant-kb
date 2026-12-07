@@ -289,7 +289,7 @@ def coverage(profile: dict) -> dict:
         for row in profile["source_outcomes"]
         if row["attributed"] and not row["quarantined"] and row.get("acquisition") != "regulatory"
     }
-    observed = {"observed", "derived", "inferred"}
+    observed = {"observed", "derived", "inferred", "estimated", "manual"}
     result = {}
     for section, keys in _SECTIONS.items():
         if section == "seller_fit":

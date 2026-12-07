@@ -65,3 +65,15 @@ Use the same research inputs in `start_gtm_run.request` or
 
 A failed refresh keeps the previous indexed profile: an unchanged revision
 after a refresh is not a success, so compare revisions.
+
+## Read statuses, estimates and manual values
+
+A field's `status` says where its value came from. `observed`, `derived` and
+`inferred` values come from research. `estimated` is a figure the company
+states only approximately; its `estimate.stated` holds the company's words,
+so report it as an estimate, never as an exact count. `manual` is an
+operator's value; `research` holds what research found. To set or clear a
+manual value, call `sync_gtm_company` with `overrides`
+(`{"employees": {"value": 900, "note": "..."}}`, or `null` to clear). This
+republishes from the saved pages without collecting anything. Wait for the
+sync as above. Identity, NAICS and derived fields cannot be set manually.

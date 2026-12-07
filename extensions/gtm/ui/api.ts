@@ -44,6 +44,12 @@ export const gtmApi = {
       `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/evidence${qs({ field, revision })}`,
       { signal, cache: "no-store" },
     ),
+  /** Set an operator's value for one field (published as "manual"); null clears it. */
+  setGtmField: (source: string, company: string, field: string, override: { value: unknown; note?: string } | null) =>
+    request<{ overrides: Record<string, unknown> }>(
+      `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/fields/${encodeURIComponent(field)}`,
+      override ? { method: "PUT", body: JSON.stringify(override) } : { method: "DELETE" },
+    ),
   syncGtmCompany: (source: string, company: string, {
     deep, productPageLimit, enrichment, pageLimit, excerptLimit,
   }: {

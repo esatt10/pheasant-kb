@@ -12,7 +12,7 @@ import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControl
 import { GtmResearchLimits, MAX_RESEARCH_LIMIT, validLimit } from "./GtmResearchLimits";
 
 const PAGE_SIZE = 25;
-const STATUSES = ["observed", "derived", "inferred", "proposed", "conflict", "missing", "blocked", "not_applicable"];
+const STATUSES = ["observed", "derived", "inferred", "estimated", "manual", "proposed", "conflict", "missing", "blocked", "not_applicable"];
 
 function ResearchSettings({ profile, pending, refresh, offerings }: {
   profile: GtmCompanyProfile;

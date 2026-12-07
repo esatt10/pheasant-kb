@@ -288,7 +288,9 @@ class GTMConnector(SourceConnector):
         return None
 
     @telemetry.refresh("describe")
-    def _projection(self, target: Request, snapshot: dict) -> tuple[dict, dict, dict]:
+    def _projection(
+        self, target: Request, snapshot: dict, overrides: dict | None = None
+    ) -> tuple[dict, dict, dict]:
         fields = ordered_fields(target)
         report, pages = snapshot["profile"], snapshot["web_pages"]
         documents = [
@@ -341,7 +343,7 @@ class GTMConnector(SourceConnector):
         inventory, offering_traces = offerings.inventory(
             documents, report["website"], report.get("company") or target.company
         )
-        profile = curated(fields, report, target.company, pages, inventory)
+        profile = curated(fields, report, target.company, pages, inventory, overrides)
         result = enrichment.enrich(
             self.region_config,
             self.state,
@@ -370,7 +372,8 @@ class GTMConnector(SourceConnector):
             self.listing_progress(
                 "researching", *progress, f"{row['company_id']} · preparing grounded descriptions"
             )
-        report, profile, offering_traces = self._projection(target, snapshot)
+        overrides = json.loads(row["state_json"] or "{}").get("overrides") or {}
+        report, profile, offering_traces = self._projection(target, snapshot, overrides)
         pages = snapshot["web_pages"]
         if segment := settings.get("segment"):
             profile["segment"] = segment
@@ -388,6 +391,7 @@ class GTMConnector(SourceConnector):
             "field_results": field_results(report["fields"], report.get("related_passages")),
             "offering_traces": offering_traces,
             "enrichment_traces": snapshot["enrichment_cache"]["fields"],
+            **({"overrides": overrides} if overrides else {}),
         }
         if registry := report.get("registry"):
             evidence["registry"] = {

@@ -54,6 +54,15 @@ export function classificationTitle(industry: GtmIndustry): string {
   ].filter(Boolean).join(". ");
 }
 
+/** A field's value as a reader should take it: an estimate or a manual value says so. */
+export function fieldValueText(field?: GtmCompanyProfile["fields"][string]): string | null {
+  if (field?.value == null) return null;
+  const text = formatGtmValue(field.value);
+  if (field.status === "estimated") return `${text} (estimate: ${field.estimate?.stated ?? "approximate"})`;
+  if (field.status === "manual") return `${text} (set manually)`;
+  return text;
+}
+
 export function formatGtmValue(value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -99,10 +108,12 @@ export function GtmAccountBrief({ profile, openGraph }: {
   const snapshot = [
     ["Industry", industry?.industry],
     ["Sub-industry", industry?.sub_industry],
-    ["Company size", profile.fields.employees?.value ?? profile.fields.employee_range?.value],
+    ["Company size", fieldValueText(profile.fields.employees) ?? fieldValueText(profile.fields.employee_range)],
+    ["Annual revenue", fieldValueText(profile.fields.annual_revenue)],
     ["Founded", profile.fields.founded_year?.value],
+    ["Headquarters", [profile.fields.city?.value, profile.fields.region?.value].filter((part) => part != null).join(", ") || null],
     ["Country / region", profile.fields.country_code?.value],
-    ["Publicly traded", profile.fields.is_public?.value],
+    ["Publicly traded", fieldValueText(profile.fields.is_public)],
   ];
 
   function sourceButtons(ids: string[]) {
@@ -278,7 +289,7 @@ export function GtmAccountBrief({ profile, openGraph }: {
         <thead><tr><th scope="col">Company property</th><th scope="col">Suggested value</th><th scope="col">Review status</th></tr></thead>
         <tbody>{profile.hubspot.map((item) => <tr key={item.field}>
           <td>{item.property}</td><td>{formatGtmValue(item.value)}</td>
-          <td>{item.status === "mapping" ? "Map to HubSpot options or units" : item.status === "review" ? "Verify before import" : "Candidate value"}</td>
+          <td>{item.estimate ? "Estimate: verify before import" : item.status === "mapping" ? "Map to HubSpot options or units" : item.status === "review" ? "Verify before import" : "Candidate value"}</td>
         </tr>)}</tbody>
       </table></GtmScrollArea>
       {industry ? <p className="muted small">Store NAICS {industry.code} in a custom company property.</p> : null}

@@ -134,14 +134,19 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
     documents_by_kind: Record<string, number>;
     supplement_tracks: string[];
   };
-  hubspot?: { property: string; value: unknown; status: "candidate" | "mapping" | "review"; field: string }[];
+  hubspot?: { property: string; value: unknown; status: "candidate" | "mapping" | "review"; field: string; estimate?: boolean }[];
   fields: Record<string, {
-    definition: { definition: string; type: string; hubspot: string | null };
+    definition: { definition: string; type: string; hubspot: string | null; multiple?: boolean };
     status: string;
     value: unknown;
     withheld: boolean;
     evidence_ids: string[];
     reason?: string;
+    /** An approximate figure the company states; kept until an exact one or a manual value. */
+    estimate?: GtmEstimate;
+    /** An operator's value (status "manual"), with what research found in `research`. */
+    manual?: { note?: string; set_at?: string };
+    research?: { status: string; value?: unknown; estimate?: GtmEstimate; evidence_ids?: string[] };
     detail?: {
       method?: "model";
       summary?: string;
@@ -167,6 +172,8 @@ export interface GtmResearchChoice {
   independent_origins?: number;
   evidence: GtmResearchCitation[];
 }
+
+export interface GtmEstimate { qualifier: string; stated: string }
 
 export interface GtmFieldEvidence {
   revision: string;

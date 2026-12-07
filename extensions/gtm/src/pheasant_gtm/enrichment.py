@@ -400,6 +400,8 @@ def apply(publication: dict, result: dict) -> None:
     activity = publication["fields"].get("business_activities", {}).get("detail") or {}
     for field, claims in result["fields"].items():
         entry = publication["fields"][field]
+        if entry.get("status") == "manual":
+            continue  # An operator's value is not rewritten by a description.
         statements = []
         for claim in claims:
             refs = set()

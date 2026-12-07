@@ -312,7 +312,9 @@ def allocate_excerpts(ranked: dict[str, list[dict]], limit: int) -> dict[str, li
 
 def gaps(results: dict, fields: list[FieldSpec]) -> list[tuple[str, tuple[str, ...]]]:
     enabled = {field.key for field in fields if not field.derive_from}
-    missing = {key for key in enabled if results[key]["status"] in {"missing", "conflict"}}
+    missing = {
+        key for key in enabled if results[key]["status"] in {"missing", "conflict", "estimated"}
+    }
     return [(label, terms) for label, keys, terms in _TRACKS if missing.intersection(keys)]
 
 
