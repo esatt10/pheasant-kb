@@ -7,6 +7,7 @@ the drain loop — exists to make that safe to rely on.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
@@ -771,6 +772,114 @@ def test_queue_drainer_parent_never_loads_the_worker_graph(
         "load_persisted_graph": False,
         "initialize_indexing_components": False,
     }
+
+
+def test_a_drainer_outlives_a_broker_that_is_down_when_it_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found on prod: a rollout restarted NATS beside the indexer, the
+    indexer's first connect timed out, and its drain loop ended for good in a
+    process whose ``/health`` still answered. Tasks published a minute later
+    were never claimed. A failed pass is retried now, and work still flows.
+    """
+
+    import pheasant.cli as cli
+    from pheasant.sync.queue import QueueUnavailable
+
+    class Coordinator:
+        state = object()
+        config = SimpleNamespace()
+        paths = SimpleNamespace(state=Path("."))
+
+        @staticmethod
+        def close() -> None:
+            return None
+
+    handled: list[str] = []
+    stop_after = threading.Event()
+
+    class FlakyQueue:
+        def __init__(self) -> None:
+            self.claims = 0
+
+        def claim(self, owner: str, *, visibility_seconds: float) -> Any:
+            self.claims += 1
+            if self.claims <= 3:
+                raise QueueUnavailable("JetStream at nats://x:4222 is unreachable: TimeoutError")
+            if handled:
+                stop_after.set()
+                return None
+            return SimpleNamespace(id="t1", source_id="src0")
+
+        def ack(self, task: Any) -> None:
+            handled.append(task.id)
+
+        def nack(self, task: Any, error: str) -> None:
+            raise AssertionError(error)
+
+        def heartbeat(self, task: Any, *, visibility_seconds: float) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    class Jobs:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def create(self, *_args: Any, **kwargs: Any) -> Any:
+            return SimpleNamespace(id=kwargs.get("job_id", "job"))
+
+        def progress(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        def finish(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    queue = FlakyQueue()
+    monkeypatch.setattr(cli, "_engine", lambda _path, **_kwargs: Coordinator())
+    monkeypatch.setattr("pheasant.sync.queue.queue_from_config", lambda *_args: queue)
+    monkeypatch.setattr("pheasant.jobs.JobRegistry", Jobs)
+    monkeypatch.setattr("pheasant.sync.mutation_tasks.drain_pending", lambda *_args: None)
+    monkeypatch.setattr(
+        "pheasant.sync.worker.WorkerBackedEngine.apply_index_task",
+        lambda self, task, on_progress=None: SimpleNamespace(
+            status="healthy",
+            details={},
+            source_id=task.source_id,
+            indexed_artifacts=1,
+            skipped_artifacts=0,
+        ),
+    )
+    delays: list[float] = []
+    real = cli._drain_failed
+    monkeypatch.setattr(
+        cli,
+        "_drain_failed",
+        lambda log, exc, failures: delays.append(real(log, exc, failures)) or 0.0,
+    )
+
+    cfg = SimpleNamespace(
+        knowledge_base_id="kb",
+        artifacts=SimpleNamespace(job_retention_days=30),
+        sync=SimpleNamespace(queue=SimpleNamespace(visibility_seconds=300)),
+    )
+    drainer = cli._QueueDrainer(cfg, "pheasant.yaml")
+    drainer.start()
+    try:
+        assert stop_after.wait(15), (
+            f"the drainer never claimed after the broker came back: {queue.claims}"
+        )
+    finally:
+        drainer.stop()
+
+    assert handled == ["t1"]
+    # The delay doubles from one second and is capped.
+    assert delays == [1.0, 2.0, 4.0]
+    assert real(logging.getLogger("t"), RuntimeError("x"), 40) == cli.DRAIN_RETRY_MAX_SECONDS
 
 
 # --------------------------------------------------------------------------
