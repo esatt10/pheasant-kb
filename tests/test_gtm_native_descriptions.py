@@ -198,6 +198,25 @@ def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(regio
     assert client.get(BASE).json()["fields"]["description"]["value"] == description["value"]
 
 
+def test_a_new_describer_reaches_published_companies_without_collecting(region, monkeypatch):
+    tools, client, answers, fetched = region
+    tools.engine.sync_source("native-test", "incremental")
+    asked, crawled = len(answers.asked), len(fetched)
+    assert asked
+
+    # A release that changes only how fields are asked: the next incremental
+    # sync republishes the company and asks every field again, from the pages
+    # it already holds, without waiting for the company's scheduled refresh.
+    monkeypatch.setattr(native_description, "VERSION", native_description.VERSION + 1)
+    again = tools.engine.sync_source("native-test", "incremental")
+    assert again.details["gtm_catalog"]["republished_company_ids"] == ["acme"]
+    assert len(answers.asked) == 2 * asked and len(fetched) == crawled
+
+    # Stamped with the describer that wrote it: the pass after asks nothing.
+    tools.engine.sync_source("native-test", "incremental")
+    assert len(answers.asked) == 2 * asked
+
+
 def test_a_rejected_description_is_asked_of_the_stronger_model_within_its_cap(region):
     tools, client, answers, _fetched = region
     answers.reject = {"luna"}

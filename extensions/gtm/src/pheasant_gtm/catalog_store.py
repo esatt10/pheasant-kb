@@ -59,7 +59,7 @@ _OVERRIDES_CHANGED = (
 )
 
 
-def outdated_reports(state: Any, source: str, version: int) -> list[dict]:
+def outdated_reports(state: Any, source: str, version: str) -> list[dict]:
     return state.rows(
         "SELECT c.company_id,c.settings_json,c.state_json,c.requested_at "
         "FROM gtm_catalog_companies c JOIN gtm_catalog_publications p "

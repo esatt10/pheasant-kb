@@ -62,6 +62,16 @@ TRANSIENT_SHARE = 0.2
 _BUDGET_LOCK = Lock()
 
 
+def report_version() -> str:
+    """What a published report was derived by: the report's own shape and the
+    describer that answers its narrative fields. A publication stamped with
+    another is republished on the catalog's next incremental sync, which asks
+    the fields again, so a new describer reaches every company at once rather
+    than at each one's next scheduled refresh."""
+
+    return f"{field_report.VERSION}+native.{native_description.VERSION}"
+
+
 def tolerable(failed_reads: set[str], run: dict) -> bool:
     """Whether a verified refresh's unresolved transient reads are few enough."""
 
@@ -194,7 +204,7 @@ class GTMConnector(SourceConnector):
             # descriptions are answered from the index without collecting.
             outdated = [
                 *gtm_catalog.describe_pending(self.state, name),
-                *gtm_catalog.outdated_reports(self.state, name, field_report.VERSION),
+                *gtm_catalog.outdated_reports(self.state, name, report_version()),
             ]
             for row in {row["company_id"]: row for row in outdated}.values():
                 cancel_scope.check()
@@ -523,7 +533,7 @@ class GTMConnector(SourceConnector):
             profile["segment"] = segment
         evidence_ids = {ref["id"] for ref in profile["evidence"]}
         evidence = {
-            "field_report_version": field_report.VERSION,
+            "field_report_version": report_version(),
             "source_links": {
                 ref: doc["url"]
                 for doc in report["source_outcomes"]
