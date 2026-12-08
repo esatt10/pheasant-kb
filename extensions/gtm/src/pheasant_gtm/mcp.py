@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field, WithJsonSchema
 
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
@@ -11,25 +13,74 @@ from pheasant_gtm import telemetry as gtm_telemetry_service
 from pheasant_gtm.catalog import (
     Enrichment,
     ExcerptLimit,
+    FieldSpec,
     PageLimit,
     ProductPageLimit,
     Request,
+    ResearchPlaybook,
     RunControl,
+    SellerProfile,
+    TechnologySelection,
+    TechnologyWatch,
 )
 from pheasant_gtm.collection_service import CollectionRequest
 from pheasant_gtm.tech_taxonomy import taxonomy
+from pheasant_gtm.technology_selection import listing as technology_listing
+
+
+class _ResearchRequest(Request):
+    # Keeps optional operator inputs discoverable without repeating their full schemas.
+
+    fields: Annotated[
+        list[FieldSpec],
+        WithJsonSchema(
+            {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"key": {"type": "string"}, "definition": {"type": "string"}},
+                    "required": ["key", "definition"],
+                },
+                "maxItems": 40,
+            }
+        ),
+    ] = Field(default_factory=list, max_length=40)
+    playbook: Annotated[
+        ResearchPlaybook | None,
+        WithJsonSchema({"type": ["object", "null"]}),
+    ] = None
+    seller_profile: Annotated[
+        SellerProfile | None,
+        WithJsonSchema({"type": ["object", "null"]}),
+    ] = None
+    watch_list: Annotated[
+        list[TechnologyWatch],
+        WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 100}),
+    ] = Field(default_factory=list, max_length=100)
+    technologies: Annotated[
+        TechnologySelection | None,
+        WithJsonSchema(
+            {
+                "type": ["object", "null"],
+                "description": "Narrow the catalog: tiers, kinds, families, exclude_families, "
+                "include, exclude (see list_gtm_technologies).",
+            }
+        ),
+    ] = None
+
+
+class _CollectionRequest(CollectionRequest):
+    target: _ResearchRequest
 
 
 def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
-    def register_gtm_collection(knowledge_base: str, request: CollectionRequest) -> dict:
-        """Register a company as a managed GTM context source.
+    def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
+        """Register a company as a managed GTM source (target: company, website, URLs).
 
-        Provide a source name and target (company, website, URLs or a
-        combination). Set company_id to group profiles under one catalog source.
-        Optionally reference an existing web collection by
-        input_source. Confirm indexed content with wait_for_sync.
+        company_id groups profiles in one catalog; input_source reuses a web collection.
+        Syncs on demand unless refresh_interval_seconds is set. Then call wait_for_sync.
         """
         return gtm_collections.register(tools.services, request, knowledge_base)
 
@@ -57,10 +108,30 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
+    def list_gtm_technologies(
+        knowledge_base: str,
+        family: str | None = None,
+        tier: Literal["core", "extended"] | None = None,
+        kind: Literal["product", "practice"] | None = None,
+        query: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict:
+        """List technology families with counts, or one family's technologies a page at a time.
+
+        Use the names and family IDs in a research request's technologies selection.
+        """
+        tools.services.knowledge_base(knowledge_base)
+        return technology_listing(
+            family=family, tier=tier, kind=kind, query=query, limit=limit, offset=offset
+        )
+
+    @mcp.tool()
+    @anticipated
     def get_gtm_company(
         knowledge_base: str, source_name: str, company_id: str, field: str | None = None
     ) -> dict:
-        """Read indexed Markdown, typed fields and definitions, and evidence graph IDs."""
+        """Read indexed Markdown, typed fields, classification confidence and evidence IDs."""
         return gtm_catalog.company(
             tools.services, source_name, company_id, field=field, knowledge_base=knowledge_base
         )
@@ -76,12 +147,21 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         enrichment: Enrichment | None = None,
         page_limit: PageLimit | None = None,
         excerpt_limit: ExcerptLimit | None = None,
+        overrides: dict[str, Any] | None = None,
     ) -> dict:
         """Refresh a company. Optionally set general page or company excerpt limits up to 250.
 
         An excerpt-only change can reuse saved pages.
         Set enrichment alone to reprocess descriptions.
+        overrides: {field: value | {value, note} | null} sets manual values.
         """
+        options = (product_page_limit, enrichment, page_limit, excerpt_limit)
+        if overrides is not None:
+            manual = gtm_catalog.set_field_overrides(
+                tools.services, source_name, company_id, overrides, knowledge_base
+            )
+            if not deep and all(option is None for option in options):
+                return manual
         return gtm_catalog.refresh(
             tools.services,
             source_name,
@@ -108,7 +188,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
-    def start_gtm_run(knowledge_base: str, request: Request) -> dict:
+    def start_gtm_run(knowledge_base: str, request: _ResearchRequest) -> dict:
         """Create a checkpoint for an individual company research run."""
         return gtm.operation(
             tools.services, knowledge_base, gtm.start, request, config=tools.services.config

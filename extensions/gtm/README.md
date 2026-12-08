@@ -12,6 +12,23 @@ Add `-f deploy/compose/docker-compose.gtm-render.yml` to read script-built pages
 
 For a Python checkout, install with `python -m pip install -e ./extensions/gtm`. Use `PHEASANT_BUILD_EXTENSIONS=gtm` when building the UI. See the [host protocol](../../docs/extensions.md) and the [GTM runbook](../../docs/how-to/gtm-research.md).
 
+## Crawl coverage
+
+GTM inventories robots and sitemap declarations on discovered company hosts.
+Sitemap requests have a separate bound and do not spend the research page budget.
+The planner prioritizes undersampled hosts and page types. A page type or URL
+template can spend roughly 15% of the run budget on attempts that produce no new
+evidence. Productive groups can continue within the run budget. Explicit page
+seeds keep precedence.
+
+The `crawl_coverage` report distinguishes job URLs discovered in sitemaps from
+attributed postings read by the engine. Job details can contribute
+structured evidence before a page is rendered. Deep runs default to 80 page
+attempts and up to three renders. Each collection render consumes three attempts.
+The default posting limit follows the page budget. Set `job_limit` to specify a
+separate posting limit.
+Publisher HTTP 429 ends collection on that host for the run.
+
 ## Telemetry: the Admin page's GTM tab
 
 `telemetry.py`; `GET /gtm/telemetry` and MCP `gtm_telemetry` (`security.manage`:

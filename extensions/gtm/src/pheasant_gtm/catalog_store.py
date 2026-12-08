@@ -14,16 +14,19 @@ def path(company_id: str) -> str:
 
 
 def register(state: Any, source: str, company: str, settings: dict, interval: int | None) -> bool:
+    """Add or update a company. ``interval`` None: a new company is researched
+    only when asked, and an existing one keeps the interval it has."""
+
     payload = json.dumps(settings, sort_keys=True, separators=(",", ":"))
     return bool(
         state.execute_returning(
             "INSERT INTO gtm_catalog_companies(source_id,company_id,settings_json,refresh_seconds) "
-            "VALUES(?,?,?,COALESCE(?,86400)) ON CONFLICT(source_id,company_id) DO UPDATE SET "
+            "VALUES(?,?,?,CAST(? AS integer)) ON CONFLICT(source_id,company_id) DO UPDATE SET "
             "settings_json=excluded.settings_json, checked_at=NULL, "
-            "refresh_seconds=COALESCE(?,gtm_catalog_companies.refresh_seconds) WHERE "
-            "gtm_catalog_companies.settings_json<>excluded.settings_json OR "
-            "gtm_catalog_companies.refresh_seconds<>"
-            "COALESCE(?,gtm_catalog_companies.refresh_seconds) "
+            "refresh_seconds=COALESCE(CAST(? AS integer),gtm_catalog_companies.refresh_seconds) "
+            "WHERE gtm_catalog_companies.settings_json<>excluded.settings_json OR "
+            "gtm_catalog_companies.refresh_seconds IS DISTINCT FROM "
+            "COALESCE(CAST(? AS integer),gtm_catalog_companies.refresh_seconds) "
             "RETURNING company_id",
             (source, company, payload, interval, interval, interval),
         )
@@ -42,6 +45,20 @@ def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> li
     )
 
 
+# An operator's field values live in the company's state row under
+# ``overrides`` (field -> {value, note, set_at, set_by}). Every checkpoint keeps
+# them, and a publication records the ones it applied, so a change is
+# republished by the next incremental sync without collecting anything.
+_KEPT_OVERRIDES = (
+    "CASE WHEN jsonb_exists(state_json::jsonb,'overrides') "
+    "THEN jsonb_build_object('overrides',state_json::jsonb->'overrides') ELSE '{}'::jsonb END"
+)
+_OVERRIDES_CHANGED = (
+    "COALESCE(c.state_json::jsonb->'overrides','{}'::jsonb) IS DISTINCT FROM "
+    "COALESCE(p.evidence_json::jsonb->'overrides','{}'::jsonb)"
+)
+
+
 def outdated_reports(state: Any, source: str, version: int) -> list[dict]:
     return state.rows(
         "SELECT c.company_id,c.settings_json,c.state_json,c.requested_at "
@@ -51,7 +68,8 @@ def outdated_reports(state: Any, source: str, version: int) -> list[dict]:
         "AND NOT jsonb_exists(c.state_json::jsonb, 'pending') "
         "AND NOT jsonb_exists(c.state_json::jsonb, 'failed') "
         "AND jsonb_exists(c.state_json::jsonb->'snapshot','web_pages') "
-        "AND p.evidence_json::jsonb->>'field_report_version' IS DISTINCT FROM CAST(? AS text) "
+        "AND (p.evidence_json::jsonb->>'field_report_version' IS DISTINCT FROM CAST(? AS text) "
+        f"OR {_OVERRIDES_CHANGED}) "
         "ORDER BY c.company_id LIMIT ?",
         (source, version, BATCH_SIZE),
     )
@@ -64,7 +82,10 @@ def needs_publication(
         "SELECT checked_at IS NULL OR revision IS NULL OR "
         "(CAST(? AS text) IS NOT NULL AND revision IS DISTINCT FROM CAST(? AS text)) OR "
         "jsonb_exists(state_json::jsonb, 'pending') OR jsonb_exists(state_json::jsonb, 'failed') "
-        "AS pending FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+        "OR EXISTS (SELECT 1 FROM gtm_catalog_publications p WHERE "
+        "(p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
+        f"AND {_OVERRIDES_CHANGED}) "
+        "AS pending FROM gtm_catalog_companies c WHERE source_id=? AND company_id=?",
         (indexed_revision, indexed_revision, source, company),
     )
     return not rows or rows[0]["pending"]
@@ -72,8 +93,9 @@ def needs_publication(
 
 def checkpoint(state: Any, source: str, row: dict, record: dict) -> None:
     state.execute(
-        "UPDATE gtm_catalog_companies SET state_json=? WHERE source_id=? AND company_id=? "
-        "AND settings_json=?",
+        "UPDATE gtm_catalog_companies SET "
+        f"state_json=(CAST(? AS jsonb) || {_KEPT_OVERRIDES})::text "
+        "WHERE source_id=? AND company_id=? AND settings_json=?",
         (
             json.dumps(record, separators=(",", ":")),
             source,
@@ -114,13 +136,15 @@ def request_refresh(
         args = (product_page_limit,)
     elif deep:
         target = "(settings_json::jsonb->'target')"
+        promoted = (
+            f"(CASE WHEN {target}->>'job_limit' IN ('24', {target}->>'page_limit') "
+            f"THEN {target} - 'job_limit' ELSE {target} END)"
+        )
         settings = (
             f"(CASE WHEN {target}->>'depth'='deep' THEN {settings} ELSE "
-            f"jsonb_set({settings},'{{target}}',{target} || "
+            f"jsonb_set({settings},'{{target}}',{promoted} || "
             f"jsonb_build_object('depth','deep','page_limit',"
-            f"GREATEST(CAST({target}->>'page_limit' AS integer),80),'job_limit',"
-            f"CASE WHEN {target}->>'job_limit'='0' THEN 0 "
-            f"ELSE GREATEST(CAST({target}->>'job_limit' AS integer),36) END)) END "
+            f"GREATEST(CAST({target}->>'page_limit' AS integer),80))) END "
             ")"
         )
     for key, value in (("page_limit", page_limit), ("excerpt_limit", excerpt_limit)):
@@ -184,6 +208,36 @@ def prepare(
         "c.company_id=p.company_id AND c.revision=p.revision)",
         (source, company, revision, path(company)),
     )
+
+
+def overrides(state: Any, source: str, company: str) -> dict | None:
+    """The company's manual field values, or None when it is not in the catalog."""
+    rows = state.rows(
+        "SELECT COALESCE(state_json::jsonb->'overrides','{}'::jsonb) AS overrides "
+        "FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+        (source, company),
+    )
+    return rows[0]["overrides"] if rows else None
+
+
+def set_overrides(
+    state: Any, source: str, company: str, values: dict[str, dict], cleared: list[str]
+) -> dict | None:
+    """Set and clear manual field values in one statement. The merge reads the
+    row it updates, so two operators' edits to different fields both land."""
+    merged = (
+        "((COALESCE(state_json::jsonb->'overrides','{}'::jsonb) || CAST(? AS jsonb)) "
+        "- CAST(? AS text[]))"
+    )
+    rows = state.execute_returning(
+        "UPDATE gtm_catalog_companies SET state_json=(CASE WHEN "
+        f"{merged}='{{}}'::jsonb THEN state_json::jsonb - 'overrides' ELSE "
+        f"jsonb_set(state_json::jsonb,'{{overrides}}',{merged}) END)::text "
+        "WHERE source_id=? AND company_id=? "
+        "RETURNING COALESCE(state_json::jsonb->'overrides','{}'::jsonb) AS overrides",
+        (json.dumps(values), cleared, json.dumps(values), cleared, source, company),
+    )
+    return rows[0]["overrides"] if rows else None
 
 
 def listings(state: Any, source: str) -> list[dict]:

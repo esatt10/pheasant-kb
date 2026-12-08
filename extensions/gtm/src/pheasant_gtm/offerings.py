@@ -7,11 +7,11 @@ from collections import defaultdict
 from itertools import pairwise
 from urllib.parse import SplitResult, unquote, urlsplit
 
+from pheasant_gtm import crawl
 from pheasant_gtm.catalog import words
 from pheasant_gtm.evidence import name_key, subject
-from pheasant_gtm.field_report import _PRODUCTS
 from pheasant_gtm.guard import suspicious
-from pheasant_gtm.sources import Document, host, node_types, same_site
+from pheasant_gtm.sources import Document, node_types, same_site
 
 _ROOTS = {
     "app": "product",
@@ -84,6 +84,10 @@ _OFFER = re.compile(
     r"product|service)|offers?|provides?|powered by|platform|software|"
     r"apps?|applications?|services?)\b",
     re.I,
+)
+_NAMED_OFFER = re.compile(
+    r"(?:products?|tools?|platform|software|application) (?:called|named|like) "
+    r"([A-Z][\w-]+(?: [A-Z][\w-]+){0,3})\b"
 )
 _PARTNER = re.compile(r"\b(?:we help|we provide|we deliver|our (?:services|expertise))\b", re.I)
 _NEGATED = re.compile(
@@ -240,6 +244,93 @@ def _title_name(doc: Document, vendor: str, slug: str) -> str:
     return ""
 
 
+_SERVICE_LIST = re.compile(
+    r"^(?:(?:our )?(?:core |key )?"
+    r"(?:services|offerings|solutions|expertise|capabilities|practices?)|"
+    r"services we (?:offer|provide)|what we do|what we offer|"
+    r"what (?:can|could) we help (?:you )?with|how we (?:can )?help|areas of (?:expertise|focus)|"
+    r"service (?:areas|lines)|we can help (?:you )?with)\s*[:?]?$",
+    re.I,
+)
+_MINOR = frozenset("a an and & of the for to in on with or by at".split())
+# Headings that start the next section of a page: who is served, where, how.
+_NEXT_SECTION = re.compile(
+    r"^(?:where we work|who we (?:serve|work with)|(?:our |the )?(?:industries|sectors|markets)"
+    r"(?: we serve)?|(?:[\w&'’-]+ ){0,3}(?:methodology|approach))\s*[:?]?$",
+    re.I,
+)
+# A careers page describes the work to candidates; its lists are not offerings.
+_CAREERS_PATH = re.compile(
+    r"(?:^|/)(?:careers?|hiring|jobs|join(?:-us)?|work-with-us)(?:/|$)", re.I
+)
+
+
+def _title_case(text: str) -> bool:
+    major = [
+        token for token in re.findall(r"[A-Za-z][\w'’-]*", text) if token.casefold() not in _MINOR
+    ]
+    return bool(major) and all(token[0].isupper() for token in major)
+
+
+def listed_services(lines: list[str]) -> list[tuple[str, str]]:
+    """Services a page lists under its own heading ("Our Services:", "What can
+    we help with?", "Capabilities"). Consultancies publish their offering as a
+    heading and a short list, with no product name for any other rule to find.
+
+    Title-case entries are the service names when at least two have more than
+    one word (the lines beneath each are its scope, tagline or description,
+    and a one-word name such as "Cloud" counts beside them); otherwise a list
+    of three or more short entries is the offering itself. The list ends at
+    the next section's heading (an all-capitals line, one naming industries
+    or a method, or a sentence standing alone) or at prose, two long lines in
+    a row; an entry that only names industries is a market, not a service."""
+
+    from pheasant_gtm.sales import segment_name  # sales imports this module
+
+    for index, line in enumerate(lines):
+        heading = line.strip()
+        if not _SERVICE_LIST.match(heading):
+            continue
+        titled, plain, long_run = [], [], 0
+        for item in lines[index + 1 : index + 90]:
+            text = item.strip()
+            count = len(text.split())
+            if (
+                text.endswith(":")
+                or _SERVICE_LIST.match(text)
+                or _NEXT_SECTION.match(text)
+                or (count >= 2 and text.isupper())
+                # A sentence of its own introduces the next section; a card's
+                # description is longer and its tagline has no full stop.
+                or (6 <= count <= 12 and text.endswith("."))
+            ):
+                break
+            if count > 12:
+                long_run += 1
+                # A card's description follows its name; prose has no names.
+                if long_run >= 2 or not titled:
+                    break
+                continue
+            long_run = 0
+            if not count or text.endswith((".", "!", "?")) or segment_name(text):
+                continue
+            if _title_case(text):
+                if count <= 5:
+                    titled.append(text)
+            elif count <= 8 and count >= 2:
+                plain.append(text)
+        named = [text for text in titled if len(text.split()) >= 2]
+        chosen = titled if len(named) >= 2 else plain if len(plain) >= 3 else []
+        names = [
+            (name, f"{heading} {text}")
+            for text in dict.fromkeys(chosen)
+            if (name := _safe_name(text))
+        ]
+        if names:
+            return names[:24]
+    return []
+
+
 def _candidate_names(doc: Document, vendor: str, lines: list[str]):
     """Yield a name only with evidence of an offering and the company's role."""
     parts = urlsplit(doc.url)
@@ -260,6 +351,9 @@ def _candidate_names(doc: Document, vendor: str, lines: list[str]):
 
     if marketplace:
         return
+    if not _CAREERS_PATH.search(parts.path):
+        for name, proof in listed_services(lines):
+            yield name, "service", "provider", proof
     entry = route(doc.url)
     kind, slug, partner = entry if entry else ("", "", False)
     if not parts.path.strip("/") or kind == "service" and not partner:
@@ -267,11 +361,11 @@ def _candidate_names(doc: Document, vendor: str, lines: list[str]):
             if match := _OWNED_SERVICE.search(line):
                 yield match[1].title() + " services", "service", "provider", line
                 break
-    for name, pattern in _PRODUCTS.get(host(doc.url), {}).items():
-        for line in lines:
-            if subject(line, vendor) and re.search(pattern, line, re.I):
-                yield name, "product", "provider", line
-                break
+    for line in lines:
+        if not subject(line, vendor) or not _OFFER.search(line):
+            continue
+        if match := _NAMED_OFFER.search(line):
+            yield match[1].strip(), "product", "provider", line
     if not entry:
         return
     if kind == "support":
@@ -362,6 +456,7 @@ def inventory(
             or doc.script_shell
             or doc.kind != "official"
             or not same_site(doc.url, website)
+            or crawl.other_language(doc.url, website)
             or suspicious(doc.title + "\n" + doc.text)
         ):
             continue

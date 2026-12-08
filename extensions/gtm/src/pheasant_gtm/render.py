@@ -57,8 +57,12 @@ def render_page(
     if not token:
         telemetry.render_outcome("refused")
         raise RenderError(f"{RENDERER_TOKEN} is not set; the renderer refuses unsigned requests")
+    cached = robots.get(root(target))
+    if cached is None or not _allowed(cached, target):
+        telemetry.render_outcome("refused")
+        raise RenderError("robots.txt does not admit the requested page")
     try:
-        final, html = _call(address, token, target)
+        final, html = _call(address, token, target, cached)
     except RenderError:
         telemetry.render_outcome("failed")
         raise
@@ -80,8 +84,8 @@ def render_page(
     return final, "text/html", html
 
 
-def _call(address: str, token: str, target: str) -> tuple[str, str]:
-    parts = urlsplit(address.rstrip("/") + "/render")
+def _call(address: str, token: str, target: str, robots: str) -> tuple[str, str]:
+    parts = urlsplit(address.rstrip("/") + "/render/robots")
     if parts.scheme not in {"http", "https"} or not parts.hostname:
         raise RenderError(f"{RENDERER_URL} must be an http(s) address")
     connection = (
@@ -89,7 +93,7 @@ def _call(address: str, token: str, target: str) -> tuple[str, str]:
         if parts.scheme == "https"
         else http.client.HTTPConnection(parts.hostname, parts.port, timeout=TIMEOUT_SECONDS)
     )
-    body = json.dumps({"url": target}).encode("utf-8")
+    body = json.dumps({"url": target, "robots": robots}, ensure_ascii=False).encode("utf-8")
     try:
         connection.request(
             "POST",
@@ -108,7 +112,12 @@ def _call(address: str, token: str, target: str) -> tuple[str, str]:
     if response.status == 429:
         raise RenderError("renderer busy", retryable=True)
     if response.status != 200:
-        raise RenderError(f"renderer refused the page (HTTP {response.status}): {_reason(payload)}")
+        details = _error_details(payload)
+        reason = str(details.get("error", ""))[:200]
+        raise RenderError(
+            f"renderer refused the page (HTTP {response.status}): {reason}",
+            status=429 if details.get("publisher_status") == 429 else None,
+        )
     try:
         reply = json.loads(payload)
         final, html = reply["url"], reply["html"]
@@ -116,11 +125,14 @@ def _call(address: str, token: str, target: str) -> tuple[str, str]:
         raise RenderError("invalid reply from the renderer") from exc
     if not isinstance(final, str) or not isinstance(html, str):
         raise RenderError("invalid reply from the renderer")
+    if reply.get("robots_enforced") is not True:
+        raise RenderError("renderer lacks the required robots policy")
     return final, html
 
 
-def _reason(payload: bytes) -> str:
+def _error_details(payload: bytes) -> dict:
     try:
-        return str(json.loads(payload).get("error", ""))[:200]
-    except (ValueError, AttributeError):
-        return ""
+        details = json.loads(payload)
+        return details if isinstance(details, dict) else {}
+    except ValueError:
+        return {}

@@ -262,7 +262,7 @@ def test_default_grounded_descriptions_can_be_republished_without_crawling(
     monkeypatch.setattr(collection_service, "refresh", lambda *_args: {})
     requested = []
 
-    def fetch(address, _robots):
+    def fetch(address, _robots, **_options):
         requested.append(address)
         return (
             address,
@@ -325,7 +325,10 @@ def test_default_grounded_descriptions_can_be_republished_without_crawling(
             tools.engine.sync_source("luna-test", "incremental")
             assert client.get(base).json()["enrichment"]["status"] == expected
             assert len(requested) == pages and len(chat.calls) == calls
-        assert PRODUCT not in client.get(base).json()["markdown"]
+        deterministic = client.get(base).json()
+        assert PRODUCT in deterministic["markdown"] and QUOTE not in deterministic["markdown"]
+        assert deterministic["fields"]["about"].get("detail", {}).get("method") != "model"
+        assert "detail" not in deterministic["fields"]["warehouse_operations"]
 
         chat.fail = True
         for live, deadline, expected in (

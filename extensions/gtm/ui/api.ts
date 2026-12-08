@@ -6,6 +6,8 @@ import type {
   GtmCompanyRow,
   GtmFieldEvidence,
   GtmEnrichmentSettings,
+  GtmTechnologyFamilies,
+  GtmTechnologyPage,
   GtmTechnologyTaxonomy,
   GtmTelemetry,
 } from "./types";
@@ -18,6 +20,7 @@ export const gtmApi = {
     target: Record<string, unknown>;
     input_source: string | null;
     sync_now: boolean;
+    refresh_interval_seconds?: number | null;
   }) =>
     request<{ status: string; source: Record<string, unknown> }>("/gtm/collections", {
       method: "POST",
@@ -31,12 +34,21 @@ export const gtmApi = {
   gtmTelemetry: (windowHours = 168) => request<GtmTelemetry>(`/gtm/telemetry${qs({ window_hours: windowHours })}`),
   gtmNaics: () => request<{ edition: number; codes: GtmIndustry[] }>("/gtm/naics"),
   gtmTechnologyTaxonomy: () => request<GtmTechnologyTaxonomy>("/gtm/technology-taxonomy"),
+  gtmTechnologyFamilies: () => request<GtmTechnologyFamilies>("/gtm/technologies"),
+  gtmTechnologies: (family: string, query = "", limit = 500) =>
+    request<GtmTechnologyPage>(`/gtm/technologies${qs({ family, query: query || undefined, limit })}`),
   readGtmCompany: (source: string, company: string) =>
     request<GtmCompanyProfile>(`/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}`),
   readGtmFieldEvidence: (source: string, company: string, field: string, revision: string, signal?: AbortSignal) =>
     request<GtmFieldEvidence>(
       `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/evidence${qs({ field, revision })}`,
       { signal, cache: "no-store" },
+    ),
+  /** Set an operator's value for one field (published as "manual"); null clears it. */
+  setGtmField: (source: string, company: string, field: string, override: { value: unknown; note?: string } | null) =>
+    request<{ overrides: Record<string, unknown> }>(
+      `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/fields/${encodeURIComponent(field)}`,
+      override ? { method: "PUT", body: JSON.stringify(override) } : { method: "DELETE" },
     ),
   syncGtmCompany: (source: string, company: string, {
     deep, productPageLimit, enrichment, pageLimit, excerptLimit,

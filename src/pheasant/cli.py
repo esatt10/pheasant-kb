@@ -583,6 +583,7 @@ class _QueueDrainer:
         owner = owner_id()
         visibility = float(self.cfg.sync.queue.visibility_seconds or 300)
         log.info("draining index queue as %s", owner)
+        failures = 0
         try:
             while not self._stop.is_set():
 
@@ -637,15 +638,24 @@ class _QueueDrainer:
                         visibility_seconds=visibility,
                     )
 
-                if self.sync_lock is None:
-                    drain_once()
-                else:
-                    # Acquire before claiming, not inside ``handle``. Otherwise
-                    # this drainer can reserve one of a sync-all child's tasks,
-                    # block on the lock, and split one shared graph commit over
-                    # two child processes after the visibility timeout.
-                    with self.sync_lock:
+                try:
+                    if self.sync_lock is None:
                         drain_once()
+                    else:
+                        # Acquire before claiming, not inside ``handle``.
+                        # Otherwise this drainer can reserve one of a sync-all
+                        # child's tasks, block on the lock, and split one shared
+                        # graph commit over two child processes after the
+                        # visibility timeout.
+                        with self.sync_lock:
+                            drain_once()
+                except Exception as exc:  # noqa: BLE001 - see _drain_failed
+                    failures += 1
+                    self._stop.wait(_drain_failed(log, exc, failures))
+                    continue
+                if failures:
+                    log.warning("index queue drainer recovered after %d failed passes", failures)
+                    failures = 0
                 self._stop.wait(0.1)
         except Exception:  # noqa: BLE001 - a drainer that dies silently is worse
             log.exception("index queue drainer stopped")
@@ -653,6 +663,41 @@ class _QueueDrainer:
             jobs.close()
             queue.close()
             engine.close()
+
+
+DRAIN_RETRY_MAX_SECONDS = 30.0
+
+
+def _drain_failed(log, exc: BaseException, failures: int) -> float:
+    """Say that a drain pass failed, and how long to wait before the next.
+
+    A pass that raises is a broker or state store that is unreachable for
+    now: a rollout restarts NATS beside the indexer, and the indexer's first
+    connect times out. The loop used to end there, in a process whose
+    ``/health`` kept answering, so on prod two tasks published a minute later
+    waited for a claim that never came until somebody restarted the revision.
+    Every pass is retried now, with the delay doubling to
+    ``DRAIN_RETRY_MAX_SECONDS``. Said on the first failure and every sixth,
+    with the traceback on the first, as ``persistence/heartbeat.py`` does.
+    """
+
+    import logging
+
+    from pheasant.sync.queue import QueueUnavailable
+
+    delay = min(DRAIN_RETRY_MAX_SECONDS, float(2 ** min(failures - 1, 5)))
+    if failures == 1 or failures % 6 == 0:
+        level = logging.WARNING if isinstance(exc, QueueUnavailable) else logging.ERROR
+        log.log(
+            level,
+            "index queue drain pass failed (%d in a row): %s: %s; retrying in %.0fs",
+            failures,
+            type(exc).__name__,
+            exc,
+            delay,
+            exc_info=failures == 1,
+        )
+    return delay
 
 
 def _queue_drainer(cfg, config_path: str, policy, *, sync_lock=None):

@@ -6,7 +6,7 @@ import encodings.idna  # noqa: F401 - URL normalization loads this codec after c
 import json
 import sys
 
-from pheasant_gtm import sources
+from pheasant_gtm import registries, sources
 from pheasant_gtm.isolation import confine
 from pheasant_gtm.runtime import _PROTOCOL, MAX_REQUEST, MAX_RESPONSE
 
@@ -26,6 +26,12 @@ def _dispatch(request: dict):
         return [doc.dump() for doc in sources.board_documents(target, body, request["limit"])]
     if operation == "board_summary":
         return sources.greenhouse_job_links(target, body, request["limit"])
+    if operation == "sitemap":
+        return sources.sitemap(target, body)
+    if operation == "posting_data":
+        return sources.posting_data(target, body)
+    if operation == "registry":
+        return registries.parse(body, request["source"], request["expected"], request["as_of"])
     if operation == "search":
         return sources.search_links(body)
     raise ValueError("unknown parser operation")

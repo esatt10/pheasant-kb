@@ -50,7 +50,7 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
             connector.listing_progress = lambda *args: research_updates.append(args)
         return list_items(connector)
 
-    def fetch(target, _robots):
+    def fetch(target, _robots, **_options):
         calls.append(target)
         if target == bravo_primary:
             raise FetchError("network read failed", retryable=True)
@@ -137,6 +137,10 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         skos = client.get("/gtm/technology-taxonomy", params={"format": "skos"})
         assert skos.headers["content-type"].startswith("application/ld+json")
         assert skos.json()["@graph"][0]["@type"] == "skos:ConceptScheme"
+        found = client.get("/gtm/technologies", params={"family": "ipaas", "query": "boomi"})
+        assert [row["name"] for row in found.json()["technologies"]] == ["Boomi"]
+        assert client.get("/gtm/technologies").json()["totals"]["extended"] > 4000
+        assert client.get("/gtm/technologies", params={"family": "nope"}).status_code == 400
         assert ("researching", 0, 2, "acme · 1 page attempt saved") in research_updates
         assert ("researching", 1, 2, "bravo · 1 page attempt saved") in research_updates
         listing = client.post(prefix + "/query", json={"limit": 1}).json()
@@ -203,7 +207,9 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert acme["fields"]["naics_code"]["value"] == "513210"
         technologies = {row["name"]: row for row in acme["technology"]}
         assert technologies["PostgreSQL"]["signals"][0]["relationship"] == "internal_use"
+        assert technologies["PostgreSQL"]["signals"][0]["relation"] == "uses"
         assert technologies["Azure"]["signals"][0]["relationship"] == "change_in_progress"
+        assert technologies["Azure"]["signals"][0]["relation"] == "evaluating_or_migrating"
         assert technologies["Google Tag Manager"]["signals"][0]["relationship"] == "public_website"
         assert {row["property"] for row in acme["hubspot"]} >= {
             "Industry",
@@ -246,7 +252,9 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert "attachment" in downloaded.headers["content-disposition"]
         assert NEWS in downloaded.json()["source_links"].values()
         assert acme["fields"]["about"]["status"] == "observed"
-        assert acme["fields"]["about"]["value"] is None and acme["fields"]["about"]["withheld"]
+        assert acme["fields"]["about"]["value"] == "Acme provides analytics."
+        assert not acme["fields"]["about"]["withheld"]
+        assert acme["fields"]["about"]["detail"]["statements"][0]["evidence_ids"]
         assert ABOUT not in json.dumps(acme)
         about_response = client.get(
             prefix + "/companies/acme/evidence",
@@ -324,7 +332,15 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
             "Acme", SITE, [], [definition | {"definition": "The published customer support tier."}]
         )
         assert client.get(prefix + "/companies/acme").json()["revision"] == acme["revision"]
-        assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 1
+        # The curated document, and the dropped news page's last version kept
+        # under acme/history/ as point-in-time evidence.
+        assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 2
+        history = json.dumps(
+            tools.search_context(
+                loaded_config.knowledge_base_id, "cloud migration Azure", source_name=source
+            )
+        )
+        assert "acme/history/" in history
         current = client.get(prefix + "/companies/acme").json()
         assert (
             current["artifact_id"] == acme["artifact_id"]
@@ -398,7 +414,7 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
     parsed = parser_calls(monkeypatch)
     today = datetime.now(UTC).date().isoformat()
 
-    def fetch(target, _robots):
+    def fetch(target, _robots, **_options):
         fetched.append(target)
         if target == SITE:
             body = (
@@ -473,12 +489,16 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
     )
     outage = False
     technology = "Terraform"
-    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 2
+    # The curated document, the changed page, and the Azure version kept as
+    # point-in-time history.
+    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 3
     changed = gtm_collections.describe(tools.services, SOURCE)
     assert changed["indexed_revision"] != first["indexed_revision"]
     current = tools.search_context(kb, "Terraform", source_name=SOURCE, mode="text")
     assert "company-context.md" in json.dumps(current)
     assert "Azure" not in json.dumps(current)
+    history = tools.search_context(kb, "Azure cloud migration", source_name=SOURCE, mode="text")
+    assert "history/" in json.dumps(history)
 
     registry.install(
         {
@@ -488,9 +508,12 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
             "urls": [],
         }
     )
-    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 1
+    # The curated document changes and the Terraform page moves to history.
+    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 2
     removed = tools.search_context(kb, "Terraform", source_name=SOURCE, mode="text")
     assert "company-context.md" not in json.dumps(removed)
+    assert "history/" in json.dumps(removed)
+    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 0
 
 
 def test_mcp_registers_the_same_source(loaded_config):
@@ -526,7 +549,29 @@ def test_mcp_registers_the_same_source(loaded_config):
                         "knowledge_base": kb,
                         "request": {
                             "name": SOURCE,
-                            "target": {"website": SITE, "search": False},
+                            "target": {
+                                "website": SITE,
+                                "search": False,
+                                "fields": [
+                                    {"key": "fleet", "definition": "Disclosed operating fleet."}
+                                ],
+                                "playbook": {
+                                    "name": "Transport research",
+                                    "slots": [{"slot": "scale", "terms": ["fleet", "aircraft"]}],
+                                },
+                                "seller_profile": {
+                                    "name": "Transport seller",
+                                    "offering": "Fleet scheduling",
+                                    "criteria": [
+                                        {
+                                            "name": "Scheduling need",
+                                            "terms": ["scheduling"],
+                                            "question": "How is the fleet scheduled?",
+                                        }
+                                    ],
+                                },
+                                "watch_list": [{"name": "Operations Workbench"}],
+                            },
                             "sync_now": False,
                         },
                     },
@@ -553,3 +598,140 @@ def test_managed_source_rejects_model_review(loaded_config: PheasantConfig):
             },
         )
     assert response.status_code == 422
+
+
+def test_deleted_posting_stays_as_dated_point_in_time_evidence(monkeypatch, loaded_config):
+    from pheasant_gtm import observations
+
+    job = SITE + "careers/jobs/4242"
+    state = {"posting": "live"}
+    parser_calls(monkeypatch)
+
+    def fetch(target, _robots, **_options):
+        if target == SITE:
+            body = (
+                '<title>Acme</title><script type="application/ld+json">'
+                '{"@type":"Organization","name":"Acme","url":"https://acme.example/"}'
+                "</script><p>Acme home.</p>"
+            )
+            return SITE, "text/html", body
+        if target == job:
+            if state["posting"] == "deleted":
+                raise FetchError("HTTP 404", status=404)
+            posting = {
+                "@context": "https://schema.org",
+                "@type": "JobPosting",
+                "title": "Platform engineer",
+                "datePosted": datetime.now(UTC).date().isoformat(),
+                "identifier": {"@type": "PropertyValue", "value": "4242"},
+                "hiringOrganization": {"@type": "Organization", "name": "Acme", "sameAs": SITE},
+                "description": "The platform team hires an engineer to run Kubernetes "
+                "clusters for warehouse robotics.",
+            }
+            return (
+                job,
+                "text/html",
+                f'<title>Platform engineer</title><script type="application/ld+json">'
+                f"{json.dumps(posting)}</script><p>The platform team hires an engineer "
+                "to run Kubernetes clusters for warehouse robotics.</p>",
+            )
+        return target, "application/xml", "<urlset/>"
+
+    monkeypatch.setattr(gtm_connector, "fetch", fetch)
+    tools = PheasantTools(loaded_config)
+    kb = loaded_config.knowledge_base_id
+    app = create_app(loaded_config)
+    with TestClient(app) as client:
+        created = client.post(
+            "/gtm/collections",
+            json={
+                "name": SOURCE,
+                "target": {"company": "Acme", "website": SITE, "urls": [job], "search": False},
+                "sync_now": False,
+            },
+        )
+        assert created.status_code == 200, created.text
+    SourceRegistry(loaded_config, tools.state).adopt(SOURCE)
+    tools.engine.sync_source(SOURCE, "incremental")
+    [live] = [row for row in observations.summary(tools.state, SOURCE, "") if row["url"] == job]
+    assert live["status"] == "live" and live["ended_at"] is None
+
+    state["posting"] = "deleted"
+    tools.engine.sync_source(SOURCE, "incremental")
+    [gone] = [row for row in observations.summary(tools.state, SOURCE, "") if row["url"] == job]
+    assert gone["status"] == "gone"
+    assert gone["content_sha256"] == live["content_sha256"]
+    assert gone["first_seen"] == live["first_seen"]
+    assert gone["last_seen"] == live["last_seen"]
+    assert "404" in gone["end_reason"]
+
+    found = json.dumps(
+        tools.search_context(kb, "Kubernetes warehouse robotics", source_name=SOURCE, mode="text")
+    )
+    assert "history/" in found
+    assert "/pages/" not in found
+    # A recheck that finds the same state writes nothing.
+    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 0
+
+
+def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: PheasantConfig):
+    from pheasant_gtm import catalog_store
+
+    from pheasant.sync.pipeline import runs_automatically
+
+    tools = PheasantTools(loaded_config)
+
+    def source(name):
+        # As every process reads it: the stored config, validated.
+        payload = json.loads(tools.state.get_source(name)["config_json"])
+        return PheasantConfig.model_validate({"sources": [payload]}).sources[0]
+
+    def refresh_seconds(name, company):
+        rows = tools.state.rows(
+            "SELECT refresh_seconds FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+            (name, company),
+        )
+        return rows[0]["refresh_seconds"]
+
+    target = {"company": "Acme Systems", "website": SITE, "search": False}
+    with TestClient(create_app(loaded_config)) as client:
+
+        def register(**body):
+            reply = client.post("/gtm/collections", json={"sync_now": False, **body})
+            assert reply.status_code == 200, reply.text
+
+        # A single-company source: on demand by default, scheduled when asked.
+        register(name=SOURCE, target=target)
+        assert source(SOURCE).sync.schedule == "manual"
+        assert not runs_automatically(source(SOURCE))
+        register(name="acme-daily", target=target, refresh_interval_seconds=3600)
+        assert source("acme-daily").sync.schedule == "auto"
+        assert source("acme-daily").sync.min_interval_seconds == 3600
+        assert runs_automatically(source("acme-daily"))
+
+        # A catalog: a company without an interval is never due by the clock.
+        register(name="companies", company_id="acme", target=target)
+        assert source("companies").sync.schedule == "manual"
+        assert refresh_seconds("companies", "acme") is None
+        register(
+            name="companies",
+            company_id="bravo",
+            target={**target, "company": "Bravo", "website": "https://bravo.example/"},
+            refresh_interval_seconds=3600,
+        )
+        assert source("companies").sync.schedule == "auto"
+        assert refresh_seconds("companies", "bravo") == 3600
+        # Re-registering acme without an interval keeps it on demand.
+        register(name="companies", company_id="acme", target={**target, "urls": [NEWS]})
+        assert refresh_seconds("companies", "acme") is None
+
+    now = 1_000_000.0
+    for row in catalog_store.due(tools.state, "companies", now):
+        catalog_store.checked(tools.state, "companies", row, now)
+    assert catalog_store.due(tools.state, "companies", now + 1) == []
+    later = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 7200)]
+    assert later == ["bravo"]
+    # A requested refresh still reaches the on-demand company.
+    assert catalog_store.request_refresh(tools.state, "companies", "acme")
+    asked = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 1)]
+    assert asked == ["acme"]

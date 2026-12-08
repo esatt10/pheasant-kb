@@ -18,7 +18,14 @@ export interface GtmIndustry {
   sector_code: string;
   industry: string;
   sub_industry: string | null;
-  source: "operator" | "reported" | "reference";
+  source: "operator" | "reported" | "reference" | "inferred" | "proposed";
+  industry_group?: string | null;
+  /** 0-1 per level; 1 for an operator's or a registry's code. */
+  confidence?: { sector: number; industry_group: number; industry: number };
+  confidence_label?: "high" | "medium" | "low";
+  method?: string;
+  basis?: { code: string; title: string; phrases?: string[]; evidence_urls?: string[] }[];
+  alternatives?: { code: string; title: string; share?: number }[];
 }
 
 export interface GtmCompanyRow {
@@ -38,6 +45,47 @@ export interface GtmTechnologyTaxonomy {
 }
 
 type OfferingValue = { value: string; evidence_ids: string[] };
+
+export type GtmTechnologyTier = "core" | "extended";
+export type GtmTechnologyKind = "product" | "practice";
+
+export interface GtmTechnologySelection {
+  tiers: GtmTechnologyTier[];
+  kinds: GtmTechnologyKind[];
+  families: string[];
+  exclude_families: string[];
+  include: string[];
+  exclude: string[];
+}
+
+export interface GtmTechnologySource {
+  title: string;
+  url: string;
+  license: string;
+  license_url: string;
+  attribution: string;
+  changes: string;
+}
+
+export interface GtmTechnologyFamilies {
+  families: {
+    id: string;
+    label: string;
+    kind: GtmTechnologyKind;
+    broader: string[];
+    counts: Record<GtmTechnologyTier, number>;
+    examples: string[];
+  }[];
+  totals: Record<GtmTechnologyTier, number>;
+  sources: { extended: GtmTechnologySource };
+}
+
+export interface GtmTechnologyPage {
+  family: string | null;
+  total: number;
+  offset: number;
+  technologies: { name: string; aliases: string[]; family: string; tier: GtmTechnologyTier; kind: GtmTechnologyKind }[];
+}
 
 export interface GtmEnrichmentSettings {
   enabled: boolean;
@@ -63,11 +111,13 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
   path: string;
   markdown: string | null;
   indexed_at?: string;
-  technology?: { name: string; category: string; category_id?: string; signals: { relationship: string; evidence_ids: string[] }[] }[];
+  technology?: { name: string; category: string; category_id?: string; signals: { relationship: string; relation?: string; evidence_ids: string[] }[] }[];
   signal_coverage?: { jobs: number; news: number };
+  coverage?: Record<string, { status: string; source_types: string[]; fields_found?: string[] }>;
   sales_brief?: {
-    signals: { text: string; date: string; kind: string; evidence_ids: string[] }[];
-    questions: { text: string; evidence_ids: string[] }[];
+    fit?: { status: "fit_signal" | "disqualification_signal" | "insufficient_evidence"; evidence_ids: string[] };
+    signals: { text: string; date: string; kind: string; event_date?: string | null; evidence_ids: string[] }[];
+    questions: { text: string; evidence_ids: string[]; buyer_role?: string | null; purpose?: string }[];
   };
   offerings?: GtmOffering[];
   offering_research?: { before: number; after?: number; budget: number; attempts?: number; outcome?: string };
@@ -84,14 +134,19 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
     documents_by_kind: Record<string, number>;
     supplement_tracks: string[];
   };
-  hubspot?: { property: string; value: unknown; status: "candidate" | "mapping" | "review"; field: string }[];
+  hubspot?: { property: string; value: unknown; status: "candidate" | "mapping" | "review"; field: string; estimate?: boolean }[];
   fields: Record<string, {
-    definition: { definition: string; type: string; hubspot: string | null };
+    definition: { definition: string; type: string; hubspot: string | null; multiple?: boolean };
     status: string;
     value: unknown;
     withheld: boolean;
     evidence_ids: string[];
     reason?: string;
+    /** An approximate figure the company states; kept until an exact one or a manual value. */
+    estimate?: GtmEstimate;
+    /** An operator's value (status "manual"), with what research found in `research`. */
+    manual?: { note?: string; set_at?: string };
+    research?: { status: string; value?: unknown; estimate?: GtmEstimate; evidence_ids?: string[] };
     detail?: {
       method?: "model";
       summary?: string;
@@ -117,6 +172,8 @@ export interface GtmResearchChoice {
   independent_origins?: number;
   evidence: GtmResearchCitation[];
 }
+
+export interface GtmEstimate { qualifier: string; stated: string }
 
 export interface GtmFieldEvidence {
   revision: string;

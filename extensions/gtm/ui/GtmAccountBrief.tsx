@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { GtmScrollArea } from "./GtmScrollArea";
-import type { GtmCompanyProfile, GtmOffering } from "./types";
+import type { GtmCompanyProfile, GtmIndustry, GtmOffering } from "./types";
 
 const RELATIONSHIPS: Record<string, string> = {
   internal_use: "Internal use",
@@ -9,7 +9,59 @@ const RELATIONSHIPS: Record<string, string> = {
   product_or_integration: "Product or integration",
   public_website: "Public website",
   mentioned: "Mention",
+  uses: "Company use",
+  hiring_for: "Hiring evidence",
+  evaluating_or_migrating: "Evaluation or migration",
+  integrates_with: "Integration",
+  sells_or_resells: "Sales or resale",
+  partners_with: "Partnership",
+  builds: "Builds",
+  competitor_mention: "Competitor mention",
+  dns_routing: "DNS routing",
+  dns_verification: "DNS verification",
+  featured_platform: "Featured on website",
+  featured_logo: "Featured on website",
 };
+
+const COVERAGE_LABELS: Record<string, string> = {
+  found: "Found",
+  partly_found: "Partly found",
+  searched_and_not_found: "Searched and not found",
+  not_searched: "Not searched",
+  not_available_from_public_sources: "Unavailable from public sources",
+};
+
+/** How a classification was reached, and how far to trust it. */
+export function classificationLabel(industry: GtmIndustry): string {
+  if (industry.source === "operator") return "Catalog assignment";
+  if (industry.source === "reported") return "Reported";
+  const sector = industry.confidence?.sector;
+  const detail = industry.confidence
+    ? ` · sector ${Math.round((sector ?? 0) * 100)}%, industry ${Math.round(industry.confidence.industry * 100)}%`
+    : "";
+  return `Inferred${industry.confidence_label ? ` (${industry.confidence_label} confidence)` : ""}${detail}`;
+}
+
+export function classificationTitle(industry: GtmIndustry): string {
+  if (industry.source === "operator") return "Operator-assigned catalog classification";
+  if (industry.source === "reported") return "Reported by an attributable source";
+  const phrases = (industry.basis ?? []).flatMap((row) => row.phrases ?? []).slice(0, 6);
+  const others = (industry.alternatives ?? []).map((row) => `${row.code} ${row.title}`).slice(0, 3);
+  return [
+    industry.source === "proposed" ? "Proposed by a decision over the company's own descriptions" : "Inferred from the company's own descriptions",
+    phrases.length ? `Based on: ${phrases.join(", ")}` : "",
+    others.length ? `Also fits: ${others.join("; ")}` : "",
+  ].filter(Boolean).join(". ");
+}
+
+/** A field's value as a reader should take it: an estimate or a manual value says so. */
+export function fieldValueText(field?: GtmCompanyProfile["fields"][string]): string | null {
+  if (field?.value == null) return null;
+  const text = formatGtmValue(field.value);
+  if (field.status === "estimated") return `${text} (estimate: ${field.estimate?.stated ?? "approximate"})`;
+  if (field.status === "manual") return `${text} (set manually)`;
+  return text;
+}
 
 export function formatGtmValue(value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
@@ -29,7 +81,13 @@ export function GtmAccountBrief({ profile, openGraph }: {
 }) {
   const [relationship, setRelationship] = useState("");
   const evidence = new Map(profile.evidence.map((item) => [item.id, item]));
-  const technologies = profile.technology ?? [];
+  const technologies = (profile.technology ?? []).map((item) => ({
+    ...item,
+    signals: item.signals.map((signal) => ({
+      ...signal,
+      relationship: signal.relation ?? signal.relationship,
+    })),
+  }));
   const usedRelations = new Set(technologies.flatMap((item) => item.signals.map((signal) => signal.relationship)));
   const groups = new Map<string, typeof technologies>();
   for (const item of technologies) {
@@ -50,10 +108,12 @@ export function GtmAccountBrief({ profile, openGraph }: {
   const snapshot = [
     ["Industry", industry?.industry],
     ["Sub-industry", industry?.sub_industry],
-    ["Company size", profile.fields.employees?.value ?? profile.fields.employee_range?.value],
+    ["Company size", fieldValueText(profile.fields.employees) ?? fieldValueText(profile.fields.employee_range)],
+    ["Annual revenue", fieldValueText(profile.fields.annual_revenue)],
     ["Founded", profile.fields.founded_year?.value],
+    ["Headquarters", [profile.fields.city?.value, profile.fields.region?.value].filter((part) => part != null).join(", ") || null],
     ["Country / region", profile.fields.country_code?.value],
-    ["Publicly traded", profile.fields.is_public?.value],
+    ["Publicly traded", fieldValueText(profile.fields.is_public)],
   ];
 
   function sourceButtons(ids: string[]) {
@@ -106,8 +166,8 @@ export function GtmAccountBrief({ profile, openGraph }: {
     <section className="gtm-brief-section" aria-label="Account snapshot">
       <div className="gtm-brief-heading">
         <h3>Account snapshot</h3>
-        {industry ? <span className="pill" title={industry.source === "operator" ? "Operator-assigned catalog classification" : "Reported by an attributable source"}>
-          NAICS {industry.code} · {industry.source === "operator" ? "Catalog assignment" : "Reported"}
+        {industry ? <span className="pill" title={classificationTitle(industry)}>
+          NAICS {industry.code} · {classificationLabel(industry)}
         </span> : null}
       </div>
       <dl className="gtm-firmographics">
@@ -127,16 +187,22 @@ export function GtmAccountBrief({ profile, openGraph }: {
 
     <section className="gtm-brief-section" aria-label="Sales briefing">
       <h3>Sales briefing</h3>
+      {salesBrief?.fit ? <><h4>Seller fit</h4>
+        <p>{salesBrief.fit.status === "fit_signal" ? "Fit signal found" :
+          salesBrief.fit.status === "disqualification_signal" ? "Disqualification signal found" : "Insufficient evidence"}</p>
+        <div className="gtm-evidence-list">{sourceButtons(salesBrief.fit.evidence_ids)}</div>
+      </> : null}
       <h4>Who they serve</h4>
       {buyers ?? (audiences.length ? <ul>{audiences.map((item, i) => <li key={i}>
         {formatGtmValue(item.value)}<div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
       </li>)}</ul> : <p className="muted small">Buyer segments are unverified for this account.</p>)}
       {salesBrief?.signals.length ? <><h4>What changed</h4><ul>{salesBrief.signals.map((item) => <li key={`${item.date}-${item.text}`}>
-        <time dateTime={item.date}>{item.date}</time> · {item.text}
+        <time dateTime={item.event_date ?? item.date}>{item.event_date ?? item.date}</time> · {item.text}
         <div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
       </li>)}</ul></> : null}
       {salesBrief?.questions.length ? <><h4>First-call questions</h4><ul>{salesBrief.questions.map((item) => <li key={item.text}>
-        {item.text}<div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
+        {item.text}{item.buyer_role ? <div className="muted small">Likely buyer role · {item.buyer_role}</div> : null}
+        <div className="gtm-evidence-list">{sourceButtons(item.evidence_ids)}</div>
       </li>)}</ul></> : null}
     </section>
 
@@ -206,13 +272,24 @@ export function GtmAccountBrief({ profile, openGraph }: {
       </div></GtmScrollArea>
     </section>
 
+    {profile.coverage ? <details className="gtm-brief-section">
+      <summary><strong>Evidence coverage</strong></summary>
+      <dl className="gtm-firmographics">
+        {Object.entries(profile.coverage).map(([section, item]) => <div key={section}>
+          <dt>{section.replaceAll("_", " ")}</dt>
+          <dd>{COVERAGE_LABELS[item.status] ?? item.status}
+            {item.source_types.length ? <div className="muted small">{item.source_types.join(", ")}</div> : null}
+          </dd>
+        </div>)}
+      </dl>
+    </details> : null}
     {profile.hubspot?.length ? <details className="gtm-brief-section">
       <summary><strong>HubSpot property review</strong></summary>
       <GtmScrollArea label="HubSpot company properties" className="table-scroll"><table className="data-table">
         <thead><tr><th scope="col">Company property</th><th scope="col">Suggested value</th><th scope="col">Review status</th></tr></thead>
         <tbody>{profile.hubspot.map((item) => <tr key={item.field}>
           <td>{item.property}</td><td>{formatGtmValue(item.value)}</td>
-          <td>{item.status === "mapping" ? "Map to HubSpot options or units" : item.status === "review" ? "Verify before import" : "Candidate value"}</td>
+          <td>{item.estimate ? "Estimate: verify before import" : item.status === "mapping" ? "Map to HubSpot options or units" : item.status === "review" ? "Verify before import" : "Candidate value"}</td>
         </tr>)}</tbody>
       </table></GtmScrollArea>
       {industry ? <p className="muted small">Store NAICS {industry.code} in a custom company property.</p> : null}

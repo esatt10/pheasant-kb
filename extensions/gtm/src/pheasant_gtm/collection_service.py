@@ -82,6 +82,10 @@ def register(
             "path": PLACEHOLDER_SOURCE_PATH,
             "description": "Curated GTM company context",
             "sync": {
+                # On demand unless the request names a refresh interval:
+                # registration, Sync now and refresh requests start their own
+                # sync, so nothing here needs the scheduler.
+                "schedule": "manual",
                 "min_interval_seconds": 900 if catalog else 86400,
                 "on_startup": False,
                 "on_file_change": False,
@@ -97,8 +101,12 @@ def register(
     payload["taxonomy"] = {**payload.get("taxonomy", {}), "enabled": True, "detect": ["markdown"]}
     if existing:
         payload["enabled"] = bool(existing["enabled"])
-    if request.refresh_interval_seconds is not None and not catalog:
-        payload["sync"]["min_interval_seconds"] = request.refresh_interval_seconds
+    if request.refresh_interval_seconds is not None:
+        # An interval is a request for automatic refresh. A catalog's beat
+        # checks every 15 minutes for companies whose own interval is due.
+        payload["sync"] = {**payload.get("sync", {}), "schedule": "auto"}
+        if not catalog:
+            payload["sync"]["min_interval_seconds"] = request.refresh_interval_seconds
     if payload != before:
         source = SourceRegistry(context.config, context.state).install(payload)
         stored = source.model_dump(mode="json")

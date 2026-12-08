@@ -1,0 +1,27 @@
+{
+  "snapshot": "utility-profile-replay-v1",
+  "collection_budget": 36,
+  "excluded_technologies": ["Model Context Protocol"],
+  "facts": [
+    {
+      "field": "technology_stack",
+      "value": "Cognite Data Fusion",
+      "url": "https://grid-operator.example/careers/job/10",
+      "relation": "hiring_for",
+      "quote": "Experience with Cognite Data Fusion and GridOS AEMS is preferred."
+    },
+    {
+      "field": "technology_stack",
+      "value": "GE Vernova GridOS",
+      "url": "https://grid-operator.example/careers/job/10",
+      "relation": "hiring_for",
+      "quote": "Experience with Cognite Data Fusion and GridOS AEMS is preferred."
+    },
+    {
+      "field": "technology_stack",
+      "value": "Reliability Workbench",
+      "url": "https://grid-operator.example/news/launch",
+      "relation": "mentioned"
+    }
+  ]
+}

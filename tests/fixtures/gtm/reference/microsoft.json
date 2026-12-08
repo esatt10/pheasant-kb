@@ -1,0 +1,31 @@
+{
+  "snapshot": "Microsoft fiscal 2026 annual report, checked 2026-12-06",
+  "collection_budget": 36,
+  "facts": [
+    {
+      "field": "annual_revenue",
+      "value": 331839000000,
+      "url": "https://www.microsoft.com/investor/reports/ar26/index.html"
+    },
+    {
+      "field": "annual_revenue",
+      "value": 331839000000,
+      "url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0000789019/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json"
+    },
+    {
+      "field": "revenue_fiscal_year",
+      "value": 2026,
+      "url": "https://www.microsoft.com/investor/reports/ar26/index.html"
+    },
+    {
+      "field": "revenue_fiscal_year",
+      "value": 2026,
+      "url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0000789019/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json"
+    },
+    {
+      "field": "revenue_currency",
+      "value": "USD",
+      "url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0000789019/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json"
+    }
+  ]
+}

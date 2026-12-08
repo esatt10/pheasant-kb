@@ -1,0 +1,13 @@
+User-Agent: *
+Allow: /
+Disallow: /*?search=
+Disallow: /*&search=
+Disallow: /*?keyword=
+Disallow: /*&keyword=
+Disallow: /*?query=
+Disallow: /*&query=
+Disallow: /*?q=
+Disallow: /*&q=
+
+Host: https://careers.rjet.com
+Sitemap: https://careers.rjet.com/sitemap.xml

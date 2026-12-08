@@ -34,6 +34,21 @@ summary without advancing it. Runs are started and stepped with
 `start_gtm_run`, `step_gtm_run`, `control_gtm_run` and `get_gtm_run`, which
 are served on `/mcp/gtm` and `/mcp`, not `/mcp/agent`.
 
+Use the same research inputs in `start_gtm_run.request` or
+`register_gtm_collection.request.target`:
+
+- `fields` accepts definitions with `key` and `definition`. Optional keys
+  include `type`, `keywords`, `labels`, `sources`, `multiple`, and
+  `min_origins`. For an enum, supply `type: "enum"` and `options`.
+- `playbook` accepts `name`, `version`, `fields`, and `slots`. A slot has a
+  name such as `activity` or `markets`, evidence `terms`, and optional
+  `sources`.
+- `seller_profile` contains `name`, `offering`, and `criteria`. Each
+  criterion has `name`, `terms`, and a discovery `question`. Use
+  `purpose` to select `need`, `fit`, or `disqualifier`.
+- `watch_list` accepts technology entries with `name` and optional
+  `aliases`, positive `context`, `negative_context`, and `catalog_id`.
+
 ## Add or refresh a company (on /mcp/gtm or /mcp)
 
 1. `register_gtm_collection(knowledge_base, request)` with `name` (the catalog
@@ -50,3 +65,15 @@ are served on `/mcp/gtm` and `/mcp`, not `/mcp/agent`.
 
 A failed refresh keeps the previous indexed profile: an unchanged revision
 after a refresh is not a success, so compare revisions.
+
+## Read statuses, estimates and manual values
+
+A field's `status` says where its value came from. `observed`, `derived` and
+`inferred` values come from research. `estimated` is a figure the company
+states only approximately; its `estimate.stated` holds the company's words,
+so report it as an estimate, never as an exact count. `manual` is an
+operator's value; `research` holds what research found. To set or clear a
+manual value, call `sync_gtm_company` with `overrides`
+(`{"employees": {"value": 900, "note": "..."}}`, or `null` to clear). This
+republishes from the saved pages without collecting anything. Wait for the
+sync as above. Identity, NAICS and derived fields cannot be set manually.

@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
 COPY src/pheasant/__init__.py src/pheasant/version.py /usr/local/lib/python3.12/site-packages/pheasant/
 COPY src/pheasant/security/__init__.py src/pheasant/security/url_policy.py /usr/local/lib/python3.12/site-packages/pheasant/security/
 COPY extensions/gtm/src/pheasant_gtm/__init__.py /usr/local/lib/python3.12/site-packages/pheasant_gtm/
+COPY extensions/gtm/src/pheasant_gtm/robots.py /usr/local/lib/python3.12/site-packages/pheasant_gtm/
 COPY extensions/gtm/src/pheasant_gtm/renderer /usr/local/lib/python3.12/site-packages/pheasant_gtm/renderer
 RUN useradd --uid 10001 --create-home renderer
 USER 10001:10001

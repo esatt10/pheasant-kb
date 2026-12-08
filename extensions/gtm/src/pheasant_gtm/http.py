@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response
 
 from pheasant_gtm import catalog_service as gtm_catalog
@@ -25,6 +25,7 @@ from pheasant_gtm.catalog import (
 from pheasant_gtm.collection_service import CollectionRequest
 from pheasant_gtm.naics import catalog as naics_reference
 from pheasant_gtm.tech_taxonomy import taxonomy
+from pheasant_gtm.technology_selection import listing as technology_listing
 
 
 def _attachment(packet: dict) -> Response:
@@ -54,6 +55,22 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             taxonomy(skos=format == "skos"),
             media_type="application/ld+json" if format == "skos" else "application/json",
         )
+
+    @app.get("/gtm/technologies")
+    def technologies(
+        family: str | None = None,
+        tier: Literal["core", "extended"] | None = None,
+        kind: Literal["product", "practice"] | None = None,
+        query: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict:
+        try:
+            return technology_listing(
+                family=family, tier=tier, kind=kind, query=query, limit=limit, offset=offset
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
 
     @app.post("/gtm/collections")
     def register_collection(request: CollectionRequest) -> dict:
@@ -93,6 +110,20 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             gtm_catalog.research_documents(services, source_name, company_id),
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.put("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
+    def override_field(
+        source_name: str, company_id: str, field: str, override: gtm_catalog.FieldOverride
+    ) -> dict:
+        """Set an operator's value for one field; it is published as ``manual``."""
+        return gtm_catalog.set_field_overrides(
+            services, source_name, company_id, {field: override.model_dump(exclude_none=True)}
+        )
+
+    @app.delete("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
+    def clear_field_override(source_name: str, company_id: str, field: str) -> dict:
+        """Clear an operator's value; the researched value is published again."""
+        return gtm_catalog.set_field_overrides(services, source_name, company_id, {field: None})
 
     @app.post("/gtm/catalogs/{source_name}/companies/{company_id}/sync")
     def refresh_company(

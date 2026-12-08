@@ -7,6 +7,7 @@ import { sourceConfig } from "@pheasant/ui/sources/sourceConfig";
 import { gtmApi } from "./api";
 import { isGtmCatalog } from "./GtmCatalog";
 import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControls";
+import { GtmTechnologySelection, selectionPayload, technologySelection } from "./GtmTechnologySelection";
 import type { GtmEnrichmentSettings } from "./types";
 
 interface Props {
@@ -24,6 +25,8 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [name, setName] = useState(String(initial.name ?? catalogName ?? ""));
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [syncNow, setSyncNow] = useState(!editing);
+  // "" keeps what the source has (on demand for a new one); a number turns on automatic refresh.
+  const [refresh, setRefresh] = useState("");
   const [error, setError] = useState<string | null>(null);
   const known = useQuery({ queryKey: ["sources"], queryFn: api.sources });
   const [grouped, setGrouped] = useState(!editing);
@@ -41,6 +44,14 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [fallbackUrls, setFallbackUrls] = useState(lines(gtmAcquisition.identity_fallback_urls));
   const [inputSource, setInputSource] = useState(String(gtmSettings.input_source ?? ""));
   const [discover, setDiscover] = useState(Boolean(gtmTarget.search ?? false));
+  const [registries, setRegistries] = useState(Boolean(gtmAcquisition.registries));
+  const [dnsSignals, setDnsSignals] = useState(Boolean(gtmTarget.dns_signals));
+  const [pack, setPack] = useState(String(gtmTarget.industry_pack ?? ""));
+  const [researchInputs, setResearchInputs] = useState(() => JSON.stringify({
+    playbook: gtmTarget.playbook, seller_profile: gtmTarget.seller_profile,
+    watch_list: gtmTarget.watch_list,
+  }, null, 2));
+  const [technologies, setTechnologies] = useState(() => technologySelection(gtmTarget.technologies));
   const initialDepth = gtmTarget.depth === "deep" ? "deep" : "standard";
   const [depth, setDepth] = useState<"standard" | "deep">(editing ? initialDepth : "deep");
   const [limits, setLimits] = useState({ page: String(gtmTarget.page_limit ?? ""), excerpt: String(gtmTarget.excerpt_limit ?? "") });
@@ -51,6 +62,17 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
 
   const mutation = useMutation({
     mutationFn: () => {
+    let inputs: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(researchInputs.trim() || "{}");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+        || Object.keys(parsed).some((key) => !["playbook", "seller_profile", "watch_list"].includes(key))) {
+        throw new Error();
+      }
+      inputs = parsed as Record<string, unknown>;
+    } catch {
+      throw new Error("Enter a JSON object with playbook, seller_profile, or watch_list settings.");
+    }
     return gtmApi.registerGtmCollection({
       name: name.trim(),
       company_id: grouped ? folder : undefined,
@@ -65,12 +87,19 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
         company: company.trim() || null,
         website: website.trim() || null,
         naics_code: naicsCode.trim() || null,
-        acquisition: { ...gtmAcquisition, identity_fallback_urls: fallbackUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean) },
+        industry_pack: pack || null,
+        dns_signals: dnsSignals,
+        playbook: inputs.playbook ?? null,
+        seller_profile: inputs.seller_profile ?? null,
+        watch_list: inputs.watch_list ?? [],
+        technologies: selectionPayload(technologies),
+        acquisition: { ...gtmAcquisition, registries, identity_fallback_urls: fallbackUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean) },
         urls: urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean),
         search: discover,
       },
       input_source: inputSource || null,
       sync_now: syncNow,
+      refresh_interval_seconds: refresh ? Number(refresh) : null,
     });
     },
     onSuccess: () => {
@@ -92,6 +121,16 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
     || (company.trim() && (discover || inputSource)));
   const hasFallbackDetails = !fallbackUrls.trim() || Boolean(company.trim() && website.trim());
   const limitsValid = validLimit(limits.page, 4) && (depth !== "deep" || validLimit(limits.excerpt, 1));
+  const missing = [
+    !name.trim() ? `a ${grouped ? "catalog " : ""}source name` : null,
+    name.trim() && !nameValid ? "a source name of letters, digits, - or _ (no spaces)" : null,
+    nameTaken ? "a source name that is not already taken" : null,
+    !folderValid ? "a company folder ID of lowercase letters, digits, - or _" : null,
+    !hasTarget ? "an official website, seed URLs, or a company name with an input web collection" : null,
+    !hasFallbackDetails ? "a company name and official website for the fallback URLs" : null,
+    !validNaics ? "a NAICS code from the list, or none" : null,
+    !limitsValid ? "research limits from the allowed range, or blank" : null,
+  ].filter(Boolean);
   return (
     <div className="modal-scrim" onClick={onClose}>
       <div className="modal modal--wide" onClick={(e) => e.stopPropagation()}>
@@ -105,6 +144,31 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
               <span>Company name</span>
               <input className="text-input" value={company} onChange={(e) => setCompany(e.target.value)} />
             </label>
+            <label className="field">
+              <span>Industry playbook</span>
+              <select className="text-input" value={pack} onChange={(event) => setPack(event.target.value)}>
+                <option value="">Automatically select</option>
+                <option value="utilities">Utilities and grid operators</option>
+                <option value="aviation">Airlines</option>
+                <option value="public_company">Public companies</option>
+              </select>
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={registries} onChange={(event) => setRegistries(event.target.checked)} />
+              Check public company registries
+            </label>
+            <label className="checkbox">
+              <input type="checkbox" checked={dnsSignals} onChange={(event) => setDnsSignals(event.target.checked)} />
+              Check public DNS records
+            </label>
+            <details>
+              <summary>Research inputs</summary>
+              <label className="field">
+                <span>Playbook, seller profile, and watch list as JSON</span>
+                <textarea className="text-area" value={researchInputs} onChange={(event) => setResearchInputs(event.target.value)} />
+              </label>
+            </details>
+            <GtmTechnologySelection value={technologies} onChange={setTechnologies} />
             <label className="field">
               <span>Official website</span>
               <input className="text-input" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://example.com" />
@@ -172,7 +236,17 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
               <input type="checkbox" checked={syncNow} onChange={(e) => setSyncNow(e.target.checked)} />
               Sync now
             </label>
+            <label className="field">
+              <span>Refresh</span>
+              <select className="text-input" value={refresh} onChange={(event) => setRefresh(event.target.value)}>
+                <option value="">{editing ? "Keep the current schedule" : "On demand only"}</option>
+                <option value="86400">Automatically, daily</option>
+                <option value="604800">Automatically, weekly</option>
+              </select>
+              <span className="muted small">On demand: researched when registered, when Sync now is on, or when you request a refresh.</span>
+            </label>
             {error ? <p className="error" role="alert">{error}</p> : null}
+            {missing.length ? <p className="muted small">Still needed: {missing.join("; ")}.</p> : null}
             <div className="button-row">
               <button className="btn btn--primary" disabled={!nameValid || !folderValid || !validNaics || !limitsValid || nameTaken || !hasTarget || !hasFallbackDetails || mutation.isPending} onClick={() => mutation.mutate()}>
                 {mutation.isPending ? "Saving..." : editing ? "Save source" : grouped ? "Register company" : "Register source"}
