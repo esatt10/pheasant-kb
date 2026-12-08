@@ -394,6 +394,18 @@ def test_a_gtm_refresh_is_attributed_and_counted_even_when_it_fails():
     assert seen == ["gtm"] and after[key] - before.get(key, 0) == 1
 
 
+def test_a_gtm_describe_span_names_its_company():
+    pytest.importorskip("pheasant_gtm")
+    from pheasant_gtm import telemetry as gtm_telemetry
+
+    connector = type("Connector", (), {"source": type("Source", (), {"name": "catalog"})()})()
+    company = "pheasant.gtm.company_id"
+    # Research is handed the catalog row; describing, only the company id.
+    assert gtm_telemetry.refresh_attributes(connector, {"row": {"company_id": "a"}})[company] == "a"
+    assert gtm_telemetry.refresh_attributes(connector, {"company_id": "b"})[company] == "b"
+    assert gtm_telemetry.refresh_attributes(connector, {})[company] is None
+
+
 def test_gtm_telemetry_is_an_admins_and_counts_catalog_companies(loaded_config, monkeypatch):
     pytest.importorskip("pheasant_gtm")
     from pheasant.api.app import create_app

@@ -266,6 +266,19 @@ def render_outcome(outcome: str) -> None:
     _metric("inc", "pheasant_gtm_renders_total", outcome=outcome)
 
 
+def refresh_attributes(connector: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Which source and company a refresh or describe span is about. Research
+    is handed the catalog ``row``, describing only its ``company_id``; both
+    name the company, or the span's cost cannot be told per company."""
+
+    row = kwargs.get("row")
+    return {
+        "pheasant.source": getattr(getattr(connector, "source", None), "name", None),
+        "pheasant.gtm.company_id": (row.get("company_id") if row else None)
+        or kwargs.get("company_id"),
+    }
+
+
 def refresh(kind: str):
     """Decorate a connector method that researches (``refresh``) or describes
     (``describe``) a company inside a sync: a span, its metrics, and GTM's usage
@@ -274,11 +287,7 @@ def refresh(kind: str):
     def decorate(method):
         @functools.wraps(method)
         def wrapped(self, *args, **kwargs):
-            row = kwargs.get("row")
-            attributes = {
-                "pheasant.source": getattr(getattr(self, "source", None), "name", None),
-                "pheasant.gtm.company_id": row.get("company_id") if row else None,
-            }
+            attributes = refresh_attributes(self, kwargs)
             started, outcome = time.monotonic(), "failed"
             with _attributed(
                 f"{SPAN_PREFIX}.{kind}", {k: v for k, v in attributes.items() if v is not None}
