@@ -180,7 +180,9 @@ Once a company's pages are indexed, each long-text field is answered the way a p
 | `escalate_fields` | `["description"]` | Fields that may escalate. |
 | `max_escalations` | `3` | Escalations per sync pass, across every company it describes. |
 
-A field that holds several values (products and services, customer segments, business activities, and any custom free-text field with `multiple: true`) is asked for a list: one cited line per item, a name then what it is. The lines are the field's statements. When the pages yielded no values of their own (no headings or list entries naming them), the items' names become the field's value, so the field is `observed` rather than `missing`. Values extracted from the pages are kept when there are some.
+When the judge rejects every model's answer to a field, the answer it accepted last stands, as long as every page that answer cites is still one of the company's. Otherwise the field keeps the earlier method's text. A rejection does not replace a good description with a weaker one.
+
+A field that holds several values (products and services, customer segments, business activities, and any custom free-text field with `multiple: true`) is asked for a list: one cited line per item, a name then what it is. The lines are the field's statements. When the pages yielded no values of their own (no headings or list entries naming them), the items' names become the field's value, so the field is `observed` rather than `missing`. Values extracted from the pages are kept when there are some. A line saying what the sources do not name ("Other industries: the sources do not identify any") is neither an item nor a statement.
 
 GTM picks these models itself; the catalog's `selectable` switch governs only what people pick per question. Model calls are counted under the `gtm` usage channel and stop at the region's spend limit.
 

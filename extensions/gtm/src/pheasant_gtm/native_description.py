@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 #: Bumped when a template's wording or the claim conversion changes, so every
 #: cached answer is asked again.
-VERSION = 2
+VERSION = 3
 #: The share of a company's current pages that must be indexed, at the digest
 #: the crawl admitted, before its fields are answered from the index.
 READY_SHARE = 0.8
@@ -75,6 +75,13 @@ _LISTED = (
 #: An item line's name: "Name: what it is" or "Name - what it is".
 _ITEM = re.compile(r"^(?P<name>[^:–—]{2,80}?)\s*(?::|\s[-–—]\s)\s*\S")
 _ITEM_LIMIT = 12
+#: An item line that says what the sources lack ("Other industries: the sources
+#: do not identify any") names no item, however it is laid out.
+_UNSAID = re.compile(
+    r"\b(?:sources?|passages?|pages?|documents?)\b[^.]{0,40}?\b(?:do|does|did)\s+not\b"
+    r"|\bnot\s+(?:identif|name|specif|state|mention|list|say|describe)",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -397,6 +404,8 @@ def _claims(
         clean = " ".join(_MARKER.sub("", paragraph).split()).replace(" .", ".")
         if len(clean) < 24 or not cites or suspicious(clean):
             continue
+        if as_items and _UNSAID.search(clean):
+            continue
         claim = {"text": clean, "citations": cites}
         name = _item(clean) if as_items else None
         if name and not suspicious(name) and name.lower() not in names:
@@ -405,6 +414,19 @@ def _claims(
                 claim["item"] = name
         claims.append(claim)
     return claims
+
+
+def _still_cited(claims: list[dict] | None, pages: dict) -> list[dict]:
+    """The claims of an earlier accepted answer whose every cited page the
+    company still holds. A judge rejecting a new answer is no reason to publish
+    a weaker description than the one it accepted before."""
+
+    held = {page.get("url") for page in pages.values() if isinstance(page, dict)}
+    return [
+        claim
+        for claim in claims or []
+        if claim.get("citations") and all(cite["url"] in held for cite in claim["citations"])
+    ]
 
 
 def _nothing() -> dict:
@@ -470,7 +492,8 @@ def describe(
         ).hexdigest()
         for spec in wanted
     }
-    previous = cache.get("native") or {}
+    # The connector keeps the last result as it was returned (``native_cache``).
+    previous = cache or {}
     fields: dict[str, list] = {}
     answers: dict[str, dict] = {}
     for spec in wanted:
@@ -536,7 +559,12 @@ def describe(
             continue  # Refused, not answered: asked again on the next pass.
         answers[spec.key] = trace
         if _rejected(payload):
-            continue  # The earlier method's claims stand for this field.
+            # The last accepted answer stands while the pages it cites are
+            # still the company's; otherwise the earlier method's claims do.
+            if kept := _still_cited(previous.get("fields", {}).get(spec.key), pages):
+                fields[spec.key] = kept
+                trace["kept"] = True
+            continue
         if claims := _claims(payload, pages, outcomes, company, as_items=as_items):
             fields[spec.key] = claims
     return {

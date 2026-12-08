@@ -50,6 +50,7 @@ LISTED = (
     "- Barcode scanning: the platform reads barcodes at receiving and picking [1].\n"
     "- **Stock tracking** - it keeps inventory counts current for distributors [1].\n"
     "- Barcode scanning: repeated by the writer, kept once [1].\n"
+    "- Other segments: the sources do not identify any beyond distributors [1].\n"
     "- The sources do not name a price for either."
 )
 BASE = "/gtm/catalogs/native-test/companies/acme"
@@ -215,6 +216,49 @@ def test_a_new_describer_reaches_published_companies_without_collecting(region, 
     # Stamped with the describer that wrote it: the pass after asks nothing.
     tools.engine.sync_source("native-test", "incremental")
     assert len(answers.asked) == 2 * asked
+
+
+def test_a_republish_reuses_the_answers_it_already_holds(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    tools.engine.sync_source("native-test", "incremental")
+    asked = len(answers.asked)
+    description = client.get(BASE).json()["fields"]["description"]["value"]
+
+    # The report changes shape, the describer does not: republished, not asked.
+    monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
+    again = tools.engine.sync_source("native-test", "incremental")
+    assert again.details["gtm_catalog"]["republished_company_ids"] == ["acme"]
+    assert len(answers.asked) == asked
+    assert client.get(BASE).json()["fields"]["description"]["value"] == description
+
+
+def test_a_rejected_answer_keeps_the_one_accepted_before(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    tools.engine.sync_source("native-test", "incremental")
+    accepted = client.get(BASE).json()["fields"]["description"]
+    assert accepted["detail"]["method"] == "answer"
+
+    # Asked again and rejected by every model: the accepted answer stands,
+    # because the page it cites is still the company's.
+    answers.reject = {"luna", "terra"}
+    monkeypatch.setattr(native_description, "VERSION", native_description.VERSION + 1)
+    asked = len(answers.asked)
+    tools.engine.sync_source("native-test", "incremental")
+    assert len(answers.asked) > asked
+    kept = client.get(BASE).json()["fields"]["description"]
+    assert kept["value"] == accepted["value"]
+    assert kept["detail"]["method"] == "answer"
+
+
+def test_kept_claims_need_every_cited_page():
+    pages = {"a": {"url": "https://x.example/a"}}
+    held = {"text": "Held.", "citations": [{"url": "https://x.example/a"}]}
+    gone = {
+        "text": "Gone.",
+        "citations": [{"url": "https://x.example/a"}, {"url": "https://x.example/b"}],
+    }
+    assert native_description._still_cited([held, gone], pages) == [held]
+    assert native_description._still_cited(None, pages) == []
 
 
 def test_a_rejected_description_is_asked_of_the_stronger_model_within_its_cap(region):
