@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pheasant_gtm import field_report, sales
+from pheasant_gtm import field_report, sales, web_archive
 from pheasant_gtm.catalog import DEFAULT_FIELDS, FieldSpec, Scalar, words
 from pheasant_gtm.evidence import _ACTIVITIES, _THEMES, business_activity_statement, normalize
 from pheasant_gtm.guard import suspicious
@@ -734,7 +734,7 @@ _COVERAGE_WORDS = {
 }
 
 
-def _coverage_lines(report: dict) -> list[str]:
+def _coverage_lines(report: dict, cite) -> list[str]:
     basis = report["basis"]
     scanned = ", ".join(
         f"{count} {label}"
@@ -756,21 +756,82 @@ def _coverage_lines(report: dict) -> list[str]:
             continue
         lines.append(f"- {row['label']}: {_COVERAGE_WORDS[row['status']]}")
         for item in row["technologies"]:
-            refs = sorted({field_report.evidence_id(s["url"]) for s in item["sources"]})
-            lines.append(f"  - {item['name']}. Source references: {', '.join(refs)}")
+            lines.append(f"  - {item['name']}")
+            cite(
+                "Technology coverage",
+                item["name"],
+                {field_report.evidence_id(s["url"]) for s in item["sources"]},
+            )
         if row["status"] == "category_only":
-            refs = sorted({field_report.evidence_id(s["url"]) for s in row["mentions"]})
             terms = sorted({" ".join(s["term"].split()) for s in row["mentions"]})
-            lines.append(f"  Terms: {', '.join(terms)}. Source references: {', '.join(refs)}")
+            lines.append(f"  Terms: {', '.join(terms)}")
+            cite(
+                "Technology coverage",
+                f"{row['label']} (category mentioned)",
+                {field_report.evidence_id(s["url"]) for s in row["mentions"]},
+            )
     for status, labels in quiet.items():
         if labels:
             lines.append(f"- {_COVERAGE_WORDS[status].capitalize()}: {', '.join(labels)}")
     return lines
 
 
+# The page a person reads names no evidence: its source references (opaque
+# digests that join a line to the analyst export and to the saved pages)
+# are written to this file beside it, one entry per cited statement.
+SOURCES_DOCUMENT = "company-sources.md"
+
+
 def markdown(
     specs: list[FieldSpec], profile: dict[str, Any], company: str | None, publication: dict
 ) -> str:
+    return _render(specs, profile, company, publication)[0]
+
+
+def sources_markdown(
+    specs: list[FieldSpec],
+    profile: dict[str, Any],
+    company: str | None,
+    publication: dict,
+    pages: dict[str, dict],
+) -> str:
+    """Where each statement of the company page comes from: the saved pages,
+    linked by path (``pages/<url path>-<reference>.txt``), and otherwise the
+    reference the evidence export carries."""
+    citations = _render(specs, profile, company, publication)[1]
+    lines = [
+        "# GTM company sources",
+        "",
+        "Where each statement in [company-context.md](company-context.md) comes from. "
+        "Saved pages are under `pages/`; a reference without a page is a filing, "
+        "registry or other document in the evidence export.",
+    ]
+    section = None
+    for heading, label, refs in citations:
+        if heading != section:
+            lines.extend(["", f"## {heading}", ""])
+            section = heading
+        links = [
+            f"[{file}](pages/{file})"
+            if (page := pages.get(ref)) and (file := web_archive.page_file(ref, page["url"]))
+            else f"reference {ref}"
+            for ref in sorted(refs)
+        ]
+        lines.append(f"- {label}: {', '.join(links)}")
+    if not citations:
+        lines.extend(["", "No statement on the company page cites a source yet."])
+    return "\n".join(lines) + "\n"
+
+
+def _render(
+    specs: list[FieldSpec], profile: dict[str, Any], company: str | None, publication: dict
+) -> tuple[str, list[tuple[str, str, set[str]]]]:
+    citations: list[tuple[str, str, set[str]]] = []
+
+    def cite(heading: str, label: str, refs) -> None:
+        if refs := set(refs):
+            citations.append((heading, " ".join(str(label).split())[:160], refs))
+
     # The display label comes from the source's operator-owned configuration.
     # Normalize it to one Markdown-safe line.
     label = words(company or "").strip()
@@ -785,8 +846,8 @@ def markdown(
     if overview:
         lines.extend(["", f"**What they do.** {overview}"])
         statements = activity["detail"]["statements"]
-        refs = sorted({ref for item in statements for ref in item["evidence_ids"]})
-        lines.append(f"Source references: {', '.join(refs)}")
+        refs = (ref for item in statements for ref in item["evidence_ids"])
+        cite("What they do", "Overview", refs)
     if classification := profile.get("classification"):
         stated = ""
         if classification["source"] in {"inferred", "proposed"}:
@@ -813,38 +874,37 @@ def markdown(
             continue
         if spec.key in {"technology_stack", "web_technologies"}:
             named_technology.update(value for value in values if isinstance(value, str))
-        # The names and excerpts of publishers never become context. A
-        # digest still joins this line to the analyst-only evidence export.
-        citations = entry["evidence_ids"]
-        label = spec.key.replace("_", " ").capitalize()
+        # The names and excerpts of publishers never become context; the
+        # field's references go to the sources file.
+        field_label = spec.key.replace("_", " ").capitalize()
         safely_rendered = ", ".join(" ".join(str(value).split()) for value in values)
         status = {"manual": "set manually"}.get(entry["status"], entry["status"])
         if estimate := entry.get("estimate"):
             status = f"estimate; the company states {estimate['stated']}"
-        lines.append(f"- {label} ({status}): {safely_rendered}")
-        if citations:
-            lines.append(f"  Source references: {', '.join(citations)}")
+        lines.append(f"- {field_label} ({status}): {safely_rendered}")
+        cite("Sourced facts and research signals", field_label, entry["evidence_ids"])
     if categories := technology_labels(named_technology):
         lines.extend(["", "## Technology categories", ""])
         lines.extend(f"- {category}" for category in categories)
     if enriched := publication.get("enrichment", {}).get("fields"):
         lines.extend(["", "## Grounded company descriptions", ""])
         for field in enriched:
-            label = field.replace("_", " ").capitalize()
-            lines.extend([f"### {label}", ""])
+            field_label = field.replace("_", " ").capitalize()
+            lines.extend([f"### {field_label}", ""])
             for item in publication["fields"][field]["detail"]["statements"]:
                 lines.append(f"- {item['text']}")
-                lines.append(f"  Source references: {', '.join(item['evidence_ids'])}")
+                heading = f"Grounded company descriptions: {field_label}"
+                cite(heading, item["text"], item["evidence_ids"])
             lines.append("")
     brief = publication.get("sales_brief", {})
     if brief.get("signals") or brief.get("questions"):
         lines.extend(["", "## Sales briefing", ""])
         for item in brief.get("signals", ()):
             lines.append(f"- {item['date']} · {item['text']}")
-            lines.append(f"  Source references: {', '.join(item['evidence_ids'])}")
+            cite("Sales briefing", f"{item['date']} · {item['text']}", item["evidence_ids"])
         for item in brief.get("questions", ()):
             lines.append(f"- Discovery question: {item['text']}")
-            lines.append(f"  Source references: {', '.join(item['evidence_ids'])}")
+            cite("Sales briefing", f"Discovery question: {item['text']}", item["evidence_ids"])
     if offers := publication.get("offerings"):
         lines.extend(["", "## Products and services", ""])
         labels = {
@@ -853,17 +913,17 @@ def markdown(
         }
         for offer in offers:
             lines.append(f"- **{offer['name']}** · {labels[offer['role']]}")
-            for key, label in (
+            for key, offer_label in (
                 ("capabilities", "Capabilities"),
                 ("buyers", "Buyers"),
                 ("delivery", "Delivery"),
                 ("support", "Support"),
             ):
                 if entries := offer.get(key):
-                    lines.append(f"  {label}: {', '.join(row['value'] for row in entries)}")
-            lines.append(f"  Source references: {', '.join(offer['evidence_ids'])}")
+                    lines.append(f"  {offer_label}: {', '.join(row['value'] for row in entries)}")
+            cite("Products and services", offer["name"], offer["evidence_ids"])
     if "technology_coverage" in profile:
-        lines.extend(_coverage_lines(profile["technology_coverage"]))
+        lines.extend(_coverage_lines(profile["technology_coverage"], cite))
     lines.extend(["", "## Coverage", ""])
     for kind, entries in profile["signals"].items():
         lines.append(f"- {kind.capitalize()} documents meeting the signal window: {len(entries)}")
@@ -877,8 +937,9 @@ def markdown(
     ]
     if dated:
         lines.extend(["", "## Dated signals", ""])
-        lines.extend(
-            f"- {date} {kind}. Source reference: {ref}"
-            for kind, date, ref in sorted(dated, key=lambda row: (row[1], row[2]), reverse=True)
-        )
-    return "\n".join(lines) + "\n"
+        for kind, date, ref in sorted(dated, key=lambda row: (row[1], row[2]), reverse=True):
+            lines.append(f"- {date} {kind}")
+            cite("Dated signals", f"{date} {kind}", [ref])
+    if citations:
+        lines.extend(["", f"Sources for each statement: [{SOURCES_DOCUMENT}]({SOURCES_DOCUMENT})"])
+    return "\n".join(lines) + "\n", citations

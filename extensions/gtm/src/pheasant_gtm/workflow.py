@@ -88,6 +88,11 @@ from pheasant_gtm.technology import watch_index, watch_matches
 
 CHECKPOINT_VERSION = 3
 MAX_STEP_DELAY = 120
+#: Seconds before a transiently failed page is asked again, per attempt made,
+#: when neither the publisher (Retry-After) nor the request names a delay. An
+#: immediate second request meets the same overload or edge limit; other pages
+#: are read meanwhile, so a crawl with work left loses no time to the wait.
+TRANSIENT_RETRY_SECONDS = 5
 IDENTITY_ROLES = {"anchor", "candidate", "identity_fallback"}
 _INVENTORY_LIMIT = 48
 _INVENTORY_HOST_LIMIT = 12
@@ -947,8 +952,9 @@ def _page(
         if hint is not None and hint > 0:
             host_until = run.setdefault("host_not_before", {})
             host_until[host(target)] = max(host_until.get(host(target), 0), now + hint)
-        delay = max(hint or 0, policy.retry_delay_seconds)
         task["retryable"] = getattr(exc, "retryable", False)
+        spaced = TRANSIENT_RETRY_SECONDS * task["attempts"] if task["retryable"] else 0
+        delay = max(hint or 0, policy.retry_delay_seconds or spaced)
         task["done"] = not (
             task["retryable"] and task["attempts"] < policy.max_attempts and delay <= MAX_STEP_DELAY
         )

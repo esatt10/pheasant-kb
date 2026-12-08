@@ -10,7 +10,9 @@
     "technologies": [
       {"name": "Cognite Data Fusion", "aliases": ["CDF", "Cognite"], "context": ["data fusion", "cognite", "industrial data", "dataops"], "category": "Grid and industrial systems", "catalog_id": "cognite-data-fusion"},
       {"name": "GE Vernova GridOS", "aliases": ["GridOS", "GridOS AEMS", "GridOS ADMS"], "category": "Grid and industrial systems", "catalog_id": "ge-vernova-gridos"}
-    ]
+    ],
+    "naics": ["22"],
+    "keywords": ["electric power", "electric services", "transmission organization", "utilities", "utility"]
   },
   "aviation": {
     "name": "Airlines",
@@ -24,7 +26,243 @@
       {"name": "SabreSonic", "aliases": ["Sabre Sonic"], "category": "Airline operational systems", "catalog_id": "sabre-sonic"},
       {"name": "Radixx", "aliases": ["Radixx Res"], "category": "Airline operational systems", "catalog_id": "sabre-radixx"},
       {"name": "AMOS", "context": ["maintenance", "aircraft", "mro", "swiss aviationsoftware"], "category": "Airline operational systems", "catalog_id": "swiss-as-amos"}
-    ]
+    ],
+    "naics": ["481"],
+    "keywords": ["airline", "air transport", "air carrier"]
+  },
+  "agriculture": {
+    "name": "Agriculture, forestry and fishing",
+    "version": "1",
+    "naics": ["11"],
+    "keywords": ["agriculture", "farming", "forestry", "fishing", "agribusiness", "crop", "livestock", "aquaculture"],
+    "slots": [
+      {"slot": "markets", "terms": ["growers", "farmers", "producers", "acres", "hectares", "harvest"]},
+      {"slot": "scale", "terms": ["acres", "hectares", "head of cattle", "tons", "bushels", "growers", "farms"]},
+      {"slot": "business_model", "terms": ["commodity", "crop sales", "contract growing", "cooperative", "yield"]},
+      {"slot": "developments", "terms": ["harvest", "acquired", "expanded", "new facility", "sustainability"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "energy_and_mining": {
+    "name": "Energy, oil, gas and mining",
+    "version": "1",
+    "naics": ["21", "324", "4861", "4862", "4869"],
+    "keywords": ["oil and gas", "oil", "natural gas", "mining", "exploration and production", "petroleum", "refining", "pipeline", "minerals", "coal"],
+    "slots": [
+      {"slot": "markets", "terms": ["basin", "reserves", "acreage", "downstream", "midstream", "upstream"]},
+      {"slot": "scale", "terms": ["barrels", "boe", "production", "reserves", "tons", "mines", "wells", "refineries"]},
+      {"slot": "business_model", "terms": ["royalties", "commodity prices", "offtake", "take or pay", "reportable segments"]},
+      {"slot": "developments", "terms": ["discovery", "drilling", "acquired", "divested", "production began", "permit"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "construction": {
+    "name": "Construction and engineering",
+    "version": "1",
+    "naics": ["23"],
+    "keywords": ["construction", "contractor", "engineering and construction", "homebuilder", "builder", "infrastructure"],
+    "slots": [
+      {"slot": "markets", "terms": ["commercial", "residential", "infrastructure", "public works", "general contractor"]},
+      {"slot": "scale", "terms": ["projects", "backlog", "square feet", "crews", "employees", "homes delivered"]},
+      {"slot": "business_model", "terms": ["backlog", "design build", "fixed price", "cost plus", "contracts awarded"]},
+      {"slot": "developments", "terms": ["awarded", "broke ground", "completed", "acquired", "opened"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "manufacturing": {
+    "name": "Manufacturing",
+    "version": "1",
+    "naics": ["31", "32", "33"],
+    "keywords": ["manufacturing", "manufacturer", "industrial", "factory", "production", "fabrication", "chemicals", "pharmaceutical manufacturing", "automotive", "aerospace", "electronics", "food processing", "semiconductors"],
+    "slots": [
+      {"slot": "markets", "terms": ["oems", "original equipment manufacturers", "distributors", "end markets", "aftermarket"]},
+      {"slot": "scale", "terms": ["plants", "facilities", "factories", "production lines", "units", "square feet", "employees"]},
+      {"slot": "business_model", "terms": ["aftermarket", "original equipment", "contract manufacturing", "distributors", "reportable segments"]},
+      {"slot": "developments", "terms": ["new plant", "expanded capacity", "launched", "acquired", "opened", "recall"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "wholesale_distribution": {
+    "name": "Wholesale and distribution",
+    "version": "1",
+    "naics": ["42"],
+    "keywords": ["wholesale", "distributor", "distribution", "supply", "supplier"],
+    "slots": [
+      {"slot": "markets", "terms": ["customers", "resellers", "contractors", "dealers", "branches"]},
+      {"slot": "scale", "terms": ["branches", "distribution centers", "warehouses", "skus", "products", "suppliers", "trucks"]},
+      {"slot": "business_model", "terms": ["distribution", "resale", "value added services", "private label", "gross margin"]},
+      {"slot": "developments", "terms": ["opened", "acquired", "new distribution center", "expanded", "partnership"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "retail": {
+    "name": "Retail and consumer commerce",
+    "version": "1",
+    "naics": ["44", "45"],
+    "keywords": ["retail", "retailer", "stores", "e-commerce", "ecommerce", "consumer goods", "grocery", "apparel"],
+    "slots": [
+      {"slot": "markets", "terms": ["shoppers", "consumers", "online", "in store", "omnichannel"]},
+      {"slot": "scale", "terms": ["stores", "locations", "square feet", "members", "shoppers", "employees", "associates"]},
+      {"slot": "business_model", "terms": ["comparable sales", "same store sales", "private label", "membership", "e-commerce sales"]},
+      {"slot": "developments", "terms": ["opened", "new stores", "closed", "launched", "acquired", "remodeled"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "transportation_logistics": {
+    "name": "Transportation and logistics",
+    "version": "1",
+    "naics": ["48", "49"],
+    "keywords": ["transportation", "logistics", "freight", "shipping", "trucking", "railroad", "rail", "courier", "warehousing", "maritime", "ports"],
+    "slots": [
+      {"slot": "markets", "terms": ["shippers", "lanes", "routes", "ports", "terminals", "network"]},
+      {"slot": "scale", "terms": ["trucks", "tractors", "trailers", "fleet", "vessels", "locomotives", "shipments", "warehouses", "terminals"]},
+      {"slot": "business_model", "terms": ["freight revenue", "asset light", "brokerage", "contract logistics", "fuel surcharge"]},
+      {"slot": "developments", "terms": ["new route", "new terminal", "acquired", "expanded", "opened", "contract"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "technology_media": {
+    "name": "Software, technology, media and telecom",
+    "version": "1",
+    "naics": ["51", "5415", "518", "519"],
+    "keywords": ["software", "technology", "saas", "cloud", "internet", "media", "publishing", "telecommunications", "telecom", "broadcasting", "data processing", "information technology", "platform"],
+    "slots": [
+      {"slot": "markets", "terms": ["enterprises", "developers", "customers in", "businesses", "subscribers", "users"]},
+      {"slot": "scale", "terms": ["customers", "users", "subscribers", "monthly active", "countries", "employees", "data centers"]},
+      {"slot": "business_model", "terms": ["subscription", "annual recurring revenue", "arr", "saas", "licenses", "advertising", "usage based"]},
+      {"slot": "developments", "terms": ["launched", "released", "acquired", "partnership", "general availability", "raised"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "financial_services": {
+    "name": "Banking, insurance and financial services",
+    "version": "1",
+    "naics": ["52"],
+    "keywords": ["bank", "banking", "insurance", "insurer", "financial services", "asset management", "investment", "credit union", "lending", "payments", "fintech", "capital markets"],
+    "slots": [
+      {"slot": "markets", "terms": ["members", "policyholders", "borrowers", "clients", "branches", "accounts"]},
+      {"slot": "scale", "terms": ["assets under management", "total assets", "deposits", "branches", "policies", "members", "accounts"]},
+      {"slot": "business_model", "terms": ["net interest income", "premiums", "fees", "assets under management", "underwriting", "reportable segments"]},
+      {"slot": "developments", "terms": ["acquired", "merger", "launched", "opened", "charter", "approval"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "real_estate": {
+    "name": "Real estate and leasing",
+    "version": "1",
+    "naics": ["53"],
+    "keywords": ["real estate", "property", "properties", "reit", "leasing", "rental", "property management", "brokerage"],
+    "slots": [
+      {"slot": "markets", "terms": ["tenants", "residents", "portfolio", "markets", "submarkets"]},
+      {"slot": "scale", "terms": ["square feet", "properties", "units", "apartments", "portfolio", "occupancy", "assets under management"]},
+      {"slot": "business_model", "terms": ["rental income", "leases", "occupancy", "net operating income", "funds from operations", "management fees"]},
+      {"slot": "developments", "terms": ["acquired", "developed", "opened", "leased", "sold", "broke ground"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "professional_services": {
+    "name": "Professional, scientific and technical services",
+    "version": "1",
+    "naics": ["54"],
+    "keywords": ["consulting", "professional services", "law firm", "legal services", "accounting", "engineering services", "architecture", "research", "advisory", "marketing agency", "staffing"],
+    "slots": [
+      {"slot": "markets", "terms": ["clients", "industries", "practices", "sectors", "engagements"]},
+      {"slot": "scale", "terms": ["consultants", "professionals", "offices", "clients", "employees", "engagements", "partners"]},
+      {"slot": "business_model", "terms": ["engagements", "retainers", "managed services", "billable", "fees", "outcomes"]},
+      {"slot": "developments", "terms": ["acquired", "launched", "opened", "partnership", "named", "practice"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "business_services": {
+    "name": "Administrative, staffing, facility and waste services",
+    "version": "1",
+    "naics": ["56"],
+    "keywords": ["staffing", "facility services", "facilities management", "security services", "janitorial", "waste management", "recycling", "call center", "outsourcing"],
+    "slots": [
+      {"slot": "markets", "terms": ["clients", "sites", "facilities", "municipalities", "commercial customers"]},
+      {"slot": "scale", "terms": ["sites", "facilities", "employees", "routes", "trucks", "locations", "clients"]},
+      {"slot": "business_model", "terms": ["contracts", "outsourcing", "managed services", "recurring revenue", "service agreements"]},
+      {"slot": "developments", "terms": ["awarded", "acquired", "expanded", "opened", "contract renewal"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "education": {
+    "name": "Education",
+    "version": "1",
+    "naics": ["61"],
+    "keywords": ["education", "university", "college", "school", "training", "learning", "edtech", "academy"],
+    "slots": [
+      {"slot": "markets", "terms": ["students", "learners", "campuses", "districts", "faculty"]},
+      {"slot": "scale", "terms": ["students", "enrollment", "campuses", "faculty", "programs", "graduates", "courses"]},
+      {"slot": "business_model", "terms": ["tuition", "enrollment", "grants", "endowment", "subscriptions", "contracts"]},
+      {"slot": "developments", "terms": ["launched", "opened", "accredited", "announced", "new campus", "partnership"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "healthcare": {
+    "name": "Health care and life sciences",
+    "version": "1",
+    "naics": ["62", "3254", "3391"],
+    "keywords": ["health care", "healthcare", "hospital", "health system", "clinic", "medical", "pharmaceutical", "biotech", "life sciences", "medical devices", "senior living", "home health"],
+    "slots": [
+      {"slot": "markets", "terms": ["patients", "members", "providers", "physicians", "payers", "communities"]},
+      {"slot": "scale", "terms": ["hospitals", "beds", "clinics", "physicians", "patients", "caregivers", "locations", "employees"]},
+      {"slot": "business_model", "terms": ["patient revenue", "reimbursement", "medicare", "medicaid", "value based care", "payer"]},
+      {"slot": "developments", "terms": ["opened", "approval", "fda", "clinical trial", "acquired", "affiliation"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "arts_entertainment": {
+    "name": "Arts, entertainment and recreation",
+    "version": "1",
+    "naics": ["71"],
+    "keywords": ["entertainment", "recreation", "sports", "gaming", "casino", "museum", "theater", "fitness", "amusement"],
+    "slots": [
+      {"slot": "markets", "terms": ["visitors", "guests", "fans", "members", "audiences"]},
+      {"slot": "scale", "terms": ["visitors", "attendance", "venues", "locations", "members", "seats"]},
+      {"slot": "business_model", "terms": ["admissions", "ticket sales", "memberships", "sponsorships", "concessions", "gaming revenue"]},
+      {"slot": "developments", "terms": ["opened", "season", "announced", "renovation", "acquired", "launched"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "hospitality_food": {
+    "name": "Hospitality and food service",
+    "version": "1",
+    "naics": ["72"],
+    "keywords": ["hospitality", "hotel", "hotels", "resort", "restaurant", "restaurants", "food service", "foodservice", "catering", "lodging"],
+    "slots": [
+      {"slot": "markets", "terms": ["guests", "diners", "franchisees", "travelers", "destinations"]},
+      {"slot": "scale", "terms": ["hotels", "rooms", "restaurants", "locations", "franchise", "properties", "guests"]},
+      {"slot": "business_model", "terms": ["franchise", "revpar", "occupancy", "same store sales", "management agreements", "royalties"]},
+      {"slot": "developments", "terms": ["opened", "new location", "acquired", "renovated", "launched", "franchise agreement"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "other_services": {
+    "name": "Repair, personal and membership services",
+    "version": "1",
+    "naics": ["81"],
+    "keywords": ["repair", "maintenance", "personal services", "association", "nonprofit", "religious", "civic", "membership organization", "automotive repair"],
+    "slots": [
+      {"slot": "markets", "terms": ["members", "customers", "communities", "chapters"]},
+      {"slot": "scale", "terms": ["members", "locations", "chapters", "technicians", "volunteers"]},
+      {"slot": "business_model", "terms": ["membership dues", "donations", "service fees", "grants", "contracts"]},
+      {"slot": "developments", "terms": ["announced", "opened", "launched", "campaign", "acquired"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
+  },
+  "public_sector": {
+    "name": "Government and public administration",
+    "version": "1",
+    "naics": ["92"],
+    "keywords": ["government", "public administration", "agency", "municipality", "city of", "county", "state of", "department of", "federal", "public sector"],
+    "slots": [
+      {"slot": "markets", "terms": ["residents", "citizens", "constituents", "jurisdiction", "agencies"]},
+      {"slot": "scale", "terms": ["residents", "population", "employees", "budget", "departments", "square miles"]},
+      {"slot": "business_model", "terms": ["budget", "appropriations", "tax revenue", "grants", "fees"]},
+      {"slot": "developments", "terms": ["approved", "adopted", "awarded", "announced", "ordinance", "procurement"], "sources": ["official", "filing", "news"]}
+    ],
+    "technologies": []
   },
   "public_company": {
     "name": "Public companies",
@@ -34,6 +272,8 @@
       {"slot": "business_model", "terms": ["reportable segments", "net sales", "subscription revenue", "revenue is generated"], "sources": ["filing", "official"]},
       {"slot": "developments", "terms": ["completed the acquisition", "announced", "restructuring", "expansion"], "sources": ["official", "news", "filing"]}
     ],
-    "technologies": []
+    "technologies": [],
+    "naics": [],
+    "keywords": []
   }
 }

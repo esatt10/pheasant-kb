@@ -1955,3 +1955,78 @@ def test_chunk_order_sections_and_pages_resync_to_the_same_state(tmp_path: Path)
         assert edited == _shape(reference)
     finally:
         reference.close()
+
+
+def test_a_follow_up_pass_runs_once_reads_the_index_and_never_chains(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A connector that needs what a pass commits gets exactly one pass more.
+
+    The follow-up is an ordinary incremental pass, told it is one; it can read
+    what the first committed through the region's search; asking again from
+    the follow-up does not start a third; and once nothing asks, a re-sync is
+    one pass that changes nothing.
+    """
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "notes.md").write_text("# Notes\n\nrotation happens nightly\n", "utf-8")
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "follow-up",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(workspace),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "storage": {"graph_snapshots": False},
+            "sources": [
+                {
+                    "name": "docs",
+                    "type": "document_folder",
+                    "path": str(workspace),
+                    "include": ["**/*.md"],
+                }
+            ],
+        }
+    )
+    passes: list[dict] = []
+    asking = {"value": True}
+    real = sync_engine_module.connector_for_source
+
+    def connector_for_source(source, state):
+        connector = real(source, state)
+        listed = connector.list_items
+
+        def list_items():
+            items = listed()
+            hits = connector.region_searcher().search_context(
+                config.knowledge_base_id, "rotation", max_results=5, source_name="docs"
+            )["results"]
+            passes.append({"following_up": connector.following_up, "found": len(hits)})
+            connector.follow_up = asking["value"]
+            return items
+
+        connector.list_items = list_items
+        return connector
+
+    monkeypatch.setattr(sync_engine_module, "connector_for_source", connector_for_source)
+    engine = SyncEngine(config)
+
+    result = engine.sync_source("docs", "incremental")
+    # Two passes, not three, though the follow-up asked again.
+    assert [entry["following_up"] for entry in passes] == [False, True]
+    assert passes[0]["found"] == 0 and passes[1]["found"] >= 1
+    assert result.details["follow_up"]["first_pass"]["indexed_artifacts"] >= 1
+    assert (
+        result.indexed_artifacts == result.details["follow_up"]["first_pass"]["indexed_artifacts"]
+    )  # the follow-up changed nothing
+    generation = engine.loaded_graph_generation
+
+    asking["value"] = False
+    passes.clear()
+    again = engine.sync_source("docs", "incremental")
+    assert [entry["following_up"] for entry in passes] == [False]
+    assert "follow_up" not in again.details and again.indexed_artifacts == 0
+    assert engine.loaded_graph_generation == generation
+    engine.close()

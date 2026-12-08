@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from hashlib import sha256
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from pheasant.config.schema import PLACEHOLDER_SOURCE_PATH
 from pheasant.registry.source_registry import SourceRegistry
@@ -26,14 +28,40 @@ CompanyId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}
 Segment = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)]
 
 
+# The catalog a registration that names no source files its company in: one
+# source holding many companies, each in its own folder, is what lets them be
+# compared, filtered and described with one set of cached searches.
+DEFAULT_CATALOG = "gtm-research"
+
+
+def company_folder(target: Request) -> str | None:
+    """The folder a company takes in a catalog: its name, else its website's host."""
+    text = target.company or ""
+    if not text and target.website:
+        text = (urlsplit(str(target.website)).hostname or "").removeprefix("www.")
+    if not text and target.urls:
+        text = (urlsplit(str(target.urls[0])).hostname or "").removeprefix("www.")
+    folder = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:80].strip("-")
+    return folder or None
+
+
 class CollectionRequest(Model):
-    name: SourceName
+    name: SourceName = DEFAULT_CATALOG
     company_id: CompanyId | None = None
     segment: Segment | None = None
     target: Request
     input_source: SourceName | None = None
     sync_now: bool = True
     refresh_interval_seconds: int | None = Field(default=None, ge=900, le=604800)
+
+    @model_validator(mode="after")
+    def file_in_the_default_catalog(self) -> CollectionRequest:
+        # Naming no source means the general catalog, so the company needs a
+        # folder there. A named source without a company id is still a
+        # single-company source, as it always was.
+        if "name" not in self.model_fields_set and self.company_id is None:
+            self.company_id = company_folder(self.target)
+        return self
 
 
 class CollectionConflict(ServiceError):

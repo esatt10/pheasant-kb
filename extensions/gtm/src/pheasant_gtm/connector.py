@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+import logging
 import os
 import time
 from collections import Counter
@@ -25,6 +26,7 @@ from pheasant_gtm import collection_store as gtm_collections
 from pheasant_gtm import (
     enrichment,
     field_report,
+    native_description,
     observations,
     offerings,
     presentation,
@@ -34,13 +36,37 @@ from pheasant_gtm import (
     workflow,
 )
 from pheasant_gtm.catalog import Request, ordered_fields
-from pheasant_gtm.context import curated, field_results, markdown
+from pheasant_gtm.context import (
+    SOURCES_DOCUMENT,
+    curated,
+    field_results,
+    markdown,
+    sources_markdown,
+)
 from pheasant_gtm.plugin import SOURCE_TYPE
 from pheasant_gtm.render import renderer as configured_renderer
 from pheasant_gtm.runtime import IsolationUnavailable, reuse_parsed
 from pheasant_gtm.sources import FetchError, fetch
 
 DOCUMENT = gtm_catalog.DOCUMENT
+logger = logging.getLogger(__name__)
+#: Follow-up passes one crawl's pages get before GTM stops waiting for them to
+#: be indexed (an unreadable page, an index that refuses them).
+DESCRIBE_ATTEMPTS = 3
+#: A refresh that verified its company still publishes when no more than this
+#: share of the pages it attempted kept failing transiently (timeouts, 5xx)
+#: after their retries. A large site seen from a datacentre network always has
+#: a few; one of them used to fail the whole company on every pass. Such a page
+#: keeps its earlier approved copy, and its error stays in the report.
+TRANSIENT_SHARE = 0.2
+_BUDGET_LOCK = Lock()
+
+
+def tolerable(failed_reads: set[str], run: dict) -> bool:
+    """Whether a verified refresh's unresolved transient reads are few enough."""
+
+    attempted = {task["url"] for task in run["tasks"] if task["attempts"]}
+    return len(failed_reads) <= int(TRANSIENT_SHARE * len(attempted))
 
 
 CATALOG_WORKERS = "PHEASANT_GTM_CATALOG_WORKERS"
@@ -114,9 +140,10 @@ class GTMConnector(SourceConnector):
         if self.catalog:
             return self._catalog_items()
         target = self._target()
-        self._snapshot = self._collect(target)
+        self._snapshot = self._redescribed(target) or self._collect(target)
         pages = self._page_items(self._snapshot["web_pages"])
         archived = observations.history(self.state, self.source.name).get("", [])
+        sources = self._snapshot.get("sources_markdown")
         return [
             *pages,
             *self._history_items(archived, None),
@@ -127,6 +154,21 @@ class GTMConnector(SourceConnector):
                 mime_type="text/markdown",
                 sha256=self._snapshot["revision"],
                 size_bytes=len(self._snapshot["markdown"].encode("utf-8")),
+            ),
+            *(
+                [
+                    ConnectorItem(
+                        identity=f"gtm:{self.source.name}:{SOURCES_DOCUMENT}",
+                        relative_path=SOURCES_DOCUMENT,
+                        uri=f"gtm:{self.source.name}/{SOURCES_DOCUMENT}",
+                        mime_type="text/markdown",
+                        sha256=sha256(sources.encode("utf-8")).hexdigest(),
+                        size_bytes=len(sources.encode("utf-8")),
+                        metadata={"sources_document": True},
+                    )
+                ]
+                if sources and self._allows_relative_path(SOURCES_DOCUMENT)
+                else []
             ),
         ]
 
@@ -148,7 +190,13 @@ class GTMConnector(SourceConnector):
         name = self.source.name
         republished = []
         if self.sync_mode == "incremental":
-            for row in gtm_catalog.outdated_reports(self.state, name, field_report.VERSION):
+            # Companies the last pass admitted pages for, now indexed: their
+            # descriptions are answered from the index without collecting.
+            outdated = [
+                *gtm_catalog.describe_pending(self.state, name),
+                *gtm_catalog.outdated_reports(self.state, name, field_report.VERSION),
+            ]
+            for row in {row["company_id"]: row for row in outdated}.values():
                 cancel_scope.check()
                 settings = json.loads(row["settings_json"])
                 try:
@@ -160,8 +208,13 @@ class GTMConnector(SourceConnector):
                     continue
                 self._publish(row, settings, target, snapshot)
                 republished.append(row["company_id"])
-        due = gtm_catalog.due(
-            self.state, name, time.time(), refresh_all=self.sync_mode in {"full", "repair"}
+        due = (
+            []
+            # A follow-up pass describes; collecting waits for the next pass.
+            if getattr(self, "following_up", False)
+            else gtm_catalog.due(
+                self.state, name, time.time(), refresh_all=self.sync_mode in {"full", "repair"}
+            )
         )
         failures: dict[str, str] = {}
         workers = min(catalog_workers(), len(due)) or 1
@@ -233,6 +286,18 @@ class GTMConnector(SourceConnector):
                     metadata={"company_id": company},
                 )
             )
+            sources_path = f"{company}/{SOURCES_DOCUMENT}"
+            if row.get("sources_sha256") and self._allows_relative_path(sources_path):
+                items.append(
+                    ConnectorItem(
+                        identity=f"gtm:{name}:{company}:{SOURCES_DOCUMENT}",
+                        relative_path=sources_path,
+                        uri=f"gtm:{name}/{sources_path}",
+                        mime_type="text/markdown",
+                        sha256=row["sources_sha256"],
+                        metadata={"company_id": company, "sources_of": row["revision"]},
+                    )
+                )
         return items
 
     def _research_company(self, row: dict, index: int, total: int) -> str | None:
@@ -287,9 +352,84 @@ class GTMConnector(SourceConnector):
         gtm_catalog.checked(self.state, name, row, time.time())
         return None
 
+    def _escalations(self, policy) -> native_description.Budget:
+        """One budget per pass, shared by every company the pass describes."""
+
+        with _BUDGET_LOCK:
+            budget = getattr(self, "_escalation_budget", None)
+            if budget is None:
+                budget = native_description.Budget(policy.max_escalations)
+                self._escalation_budget = budget
+            return budget
+
+    def _describe(
+        self,
+        target: Request,
+        fields: list,
+        report: dict,
+        profile: dict,
+        pages: dict,
+        snapshot: dict,
+        company_id: str | None,
+    ) -> dict | None:
+        """The narrative fields answered from the index (`native_description`).
+
+        Returns what to publish for them, or ``None`` for the packet writer alone.
+        """
+
+        policy = target.enrichment
+        previous = snapshot.get("native_cache") or None
+        searcher = None
+        if policy.enabled and policy.native and self.region_searcher is not None:
+            try:
+                searcher = self.region_searcher()
+            except Exception:  # noqa: BLE001 - the packet writer still describes it
+                logger.warning("GTM could not open the region's search", exc_info=True)
+        if searcher is None:
+            snapshot.pop("describe_pending", None)
+            return None
+        native = native_description.describe(
+            self.region_config,
+            self.state,
+            searcher,
+            policy,
+            fields,
+            report,
+            profile,
+            pages,
+            previous or {},
+            source=self.source.name,
+            company_id=company_id,
+            budget=self._escalations(policy),
+        )
+        if native is None:
+            # Pages this pass admits are indexed when it commits, so they are
+            # answered on the pass the engine runs next. Until then the last
+            # answers stand, or the packet writer describes it.
+            attempts = int(snapshot.get("describe_pending") or 0)
+            if attempts >= DESCRIBE_ATTEMPTS:
+                logger.warning(
+                    "GTM %s/%s: pages still not indexed after %d passes; described without them",
+                    self.source.name,
+                    company_id or "",
+                    attempts,
+                )
+                snapshot.pop("describe_pending", None)
+                return previous
+            snapshot["describe_pending"] = attempts + 1
+            self.follow_up = True
+            return previous
+        snapshot.pop("describe_pending", None)
+        snapshot["native_cache"] = native
+        return native
+
     @telemetry.refresh("describe")
     def _projection(
-        self, target: Request, snapshot: dict, overrides: dict | None = None
+        self,
+        target: Request,
+        snapshot: dict,
+        overrides: dict | None = None,
+        company_id: str | None = None,
     ) -> tuple[dict, dict, dict]:
         fields = ordered_fields(target)
         report, pages = snapshot["profile"], snapshot["web_pages"]
@@ -344,19 +484,21 @@ class GTMConnector(SourceConnector):
             documents, report["website"], report.get("company") or target.company
         )
         profile = curated(fields, report, target.company, pages, inventory, overrides)
+        native = self._describe(target, fields, report, profile, pages, snapshot, company_id)
+        answered = set((native or {}).get("fields", ()))
         result = enrichment.enrich(
             self.region_config,
             self.state,
             target.enrichment,
-            fields,
+            [spec for spec in fields if spec.key not in answered],
             report,
             profile,
             pages,
             snapshot.get("enrichment_cache", {}),
         )
-        enrichment.apply(profile, result)
-        profile["enrichment"]["settings"] = target.enrichment.model_dump(mode="json")
         snapshot["enrichment_cache"] = result
+        enrichment.apply(profile, enrichment.combined(result, native))
+        profile["enrichment"]["settings"] = target.enrichment.model_dump(mode="json")
         return report, profile, offering_traces
 
     def _publish(
@@ -373,7 +515,9 @@ class GTMConnector(SourceConnector):
                 "researching", *progress, f"{row['company_id']} · preparing grounded descriptions"
             )
         overrides = json.loads(row["state_json"] or "{}").get("overrides") or {}
-        report, profile, offering_traces = self._projection(target, snapshot, overrides)
+        report, profile, offering_traces = self._projection(
+            target, snapshot, overrides, company_id=row["company_id"]
+        )
         pages = snapshot["web_pages"]
         if segment := settings.get("segment"):
             profile["segment"] = segment
@@ -390,7 +534,10 @@ class GTMConnector(SourceConnector):
             ),
             "field_results": field_results(report["fields"], report.get("related_passages")),
             "offering_traces": offering_traces,
-            "enrichment_traces": snapshot["enrichment_cache"]["fields"],
+            "enrichment_traces": {
+                **snapshot["enrichment_cache"]["fields"],
+                **(snapshot.get("native_cache") or {}).get("fields", {}),
+            },
             **({"overrides": overrides} if overrides else {}),
         }
         if registry := report.get("registry"):
@@ -418,6 +565,10 @@ class GTMConnector(SourceConnector):
                     for record in regulatory["records"]
                 ],
             }
+        # The page's source references live in their own file beside it.
+        sources = sources_markdown(ordered_fields(target), report, target.company, profile, pages)
+        evidence["sources_markdown"] = sources
+        evidence["sources_sha256"] = sha256(sources.encode("utf-8")).hexdigest()
         digest = sha256(json.dumps([profile, evidence], sort_keys=True).encode()).hexdigest()
         content = markdown(ordered_fields(target), report, target.company, profile)
         content += f"\n<!-- GTM catalog metadata {digest} -->\n"
@@ -559,9 +710,8 @@ class GTMConnector(SourceConnector):
             failed_reads.difference_update(
                 task["url"] for task in run["tasks"] if task["role"] in workflow.IDENTITY_ROLES
             )
-        if (failed_reads and not target.acquisition.allow_partial) or run["identity"][
-            "status"
-        ] != "matched":
+        unread_ok = target.acquisition.allow_partial or tolerable(failed_reads, run)
+        if (failed_reads and not unread_ok) or run["identity"]["status"] != "matched":
             identity = run["identity"]["status"]
             # Keep why, or an operator running hundreds of companies sees only
             # "failed" and the run that explains it is gone.
@@ -612,19 +762,10 @@ class GTMConnector(SourceConnector):
             "broad_target_key": broad_key,
             "web_pages": pages,
             "enrichment_cache": previous.get("enrichment_cache", {}),
+            **({"native_cache": previous["native_cache"]} if "native_cache" in previous else {}),
         }
         if row is None:
-            report, profile, _ = self._projection(target, snapshot)
-            content = markdown(ordered_fields(target), report, target.company, profile)
-            self._single_inputs = web_archive.inputs(self._page_items(pages), profile["evidence"])
-            if self._single_inputs:
-                encoded = json.dumps(self._single_inputs, sort_keys=True).encode()
-                content += f"\n<!-- GTM web inputs {sha256(encoded).hexdigest()} -->\n"
-            snapshot.update(
-                revision=sha256(content.encode()).hexdigest(),
-                markdown=content,
-                enrichment=profile["enrichment"],
-            )
+            self._single_projection(target, snapshot)
         # Fold this refresh into the point-in-time ledger before the snapshot
         # replaces the previous one: a version the new snapshot lacks stays
         # listed under history/ with its dates.
@@ -640,7 +781,60 @@ class GTMConnector(SourceConnector):
         save({"snapshot": snapshot})
         return snapshot
 
+    def _single_projection(self, target: Request, snapshot: dict) -> None:
+        report, profile, _ = self._projection(target, snapshot)
+        pages = snapshot["web_pages"]
+        content = markdown(ordered_fields(target), report, target.company, profile)
+        snapshot["sources_markdown"] = sources_markdown(
+            ordered_fields(target), report, target.company, profile, pages
+        )
+        self._single_inputs = web_archive.inputs(self._page_items(pages), profile["evidence"])
+        if self._single_inputs:
+            encoded = json.dumps(self._single_inputs, sort_keys=True).encode()
+            content += f"\n<!-- GTM web inputs {sha256(encoded).hexdigest()} -->\n"
+        snapshot.update(
+            revision=sha256(content.encode()).hexdigest(),
+            markdown=content,
+            enrichment=profile["enrichment"],
+        )
+
+    def _redescribed(self, target: Request) -> dict | None:
+        """On the engine's follow-up pass, the last snapshot described from the index.
+
+        Nothing is collected: the pass exists because the previous one admitted
+        pages that are indexed now.
+        """
+
+        if not getattr(self, "following_up", False):
+            return None
+        record = gtm_collections.load(self.state, self.source.name)
+        snapshot = record.get("snapshot") or {}
+        if not snapshot.get("describe_pending") or snapshot.get("target_key") != _target_key(
+            target
+        ):
+            return None
+        self._single_projection(target, snapshot)
+        gtm_collections.save(self.state, self.source.name, {**record, "snapshot": snapshot})
+        return snapshot
+
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
+        if revision := item.metadata.get("sources_of"):
+            saved = gtm_catalog.publication(
+                self.state, self.source.name, item.metadata["company_id"], revision
+            )
+            text = json.loads(saved.get("evidence_json") or "{}").get("sources_markdown")
+            if text is None:
+                raise ConnectorUnavailable("Prepared GTM sources are missing")
+            return ConnectorPayload(
+                item, text.encode("utf-8"), mime_type=item.mime_type, sha256=item.sha256
+            )
+        if item.metadata.get("sources_document"):
+            return ConnectorPayload(
+                item,
+                self._snapshot["sources_markdown"].encode("utf-8"),
+                mime_type=item.mime_type,
+                sha256=item.sha256,
+            )
         if observation := item.metadata.get("observation"):
             url, digest = observation
             text = observations.read(

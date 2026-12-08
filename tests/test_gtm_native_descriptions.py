@@ -1,0 +1,389 @@
+"""GTM narrative fields answered by the region's own workflow over indexed pages.
+
+* The crawl registers pages; the description is **asked of the knowledge base**,
+  scoped to that company's pages, with ms-decision-1 judging and the catalog's
+  writer writing. A page is indexed only by the pass that admits it, so the
+  first pass asks the engine for **one** follow-up pass, which collects
+  nothing and answers from the index.
+* The search wording names no company, so **one embedding per field serves
+  every company** and is kept across processes (``gtm_query_vectors``).
+* A rejected answer is asked once of **gpt-6.1-terra**, within a per-pass cap.
+* A region with no writer model, or with native answers off, behaves exactly
+  as before: no follow-up pass and the packet writer's description.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+pytest.importorskip("pheasant_gtm")
+
+from fastapi.testclient import TestClient  # noqa: E402
+from pheasant_gtm import (  # noqa: E402
+    collection_service,
+    connector,
+    enrichment,
+    native_description,
+    runtime,
+    worker,
+)
+from pheasant_gtm.catalog import Enrichment  # noqa: E402
+
+from pheasant.api.app import create_app  # noqa: E402
+from pheasant.config.schema import PheasantConfig  # noqa: E402
+from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
+from pheasant.registry.source_registry import SourceRegistry  # noqa: E402
+
+SITE = "https://native-fixture.example/"
+QUOTE = "Acme builds warehouse software with barcode scanning and stock tracking."
+ANSWER = (
+    "Acme is a warehouse software company whose platform handles barcode scanning "
+    "and stock tracking for distributors [1].\n\n"
+    "### Customers\n\n"
+    "- It sells that platform to regional distributors and retailers [1]."
+)
+LISTED = (
+    "Acme sells these:\n\n"
+    "- Barcode scanning: the platform reads barcodes at receiving and picking [1].\n"
+    "- **Stock tracking** - it keeps inventory counts current for distributors [1].\n"
+    "- Barcode scanning: repeated by the writer, kept once [1].\n"
+    "- The sources do not name a price for either."
+)
+BASE = "/gtm/catalogs/native-test/companies/acme"
+
+
+def _catalog(config) -> Any:
+    return PheasantConfig.model_validate(
+        {
+            "models": {
+                "chat": [
+                    {"id": "luna", "provider": "azure", "model": "gpt-6-luna"},
+                    {"id": "terra", "provider": "azure", "model": "gpt-6.1-terra"},
+                ],
+                "default_chat": "luna",
+                "decisions": [
+                    {"id": "luna-decisions", "api": "decisions", "model": "gpt-6-luna"},
+                    {"id": "ms-decision-1", "api": "systemone", "model": "ms-decision-1"},
+                ],
+                "default_decision": "luna-decisions",
+                # People may not pick per question here; GTM still picks its own.
+                "selectable": False,
+            }
+        }
+    ).models
+
+
+class Region:
+    """The answer service as GTM sees it, recording every question."""
+
+    def __init__(self) -> None:
+        self.asked: list[Any] = []
+        self.reject: set[str | None] = set()
+
+    def __call__(self, context, request) -> dict:
+        self.asked.append(request)
+        prefix = request.path_prefix
+        rows = context.state.rows(
+            "SELECT relative_path FROM artifacts WHERE source_id=? "
+            "AND substr(relative_path,1,?)=? ORDER BY relative_path",
+            (request.source_name, len(prefix) + 1, f"{prefix}/"),
+        )
+        assert rows, "a question is asked only once the company's pages are indexed"
+        rejected = request.model in self.reject
+        itemized = request.question.endswith(native_description._LISTED)
+        return {
+            "answer": LISTED if itemized else ANSWER,
+            "citations": [
+                {"index": 1, "relative_path": rows[0]["relative_path"], "snippet": QUOTE}
+            ],
+            "models": {"chat": request.model, "decision": request.decision_model},
+            "decisions": {"accepted": not rejected},
+            "degraded": rejected,
+            "steps": [{"name": "retrieve"}, {"name": "accept"}],
+        }
+
+
+@pytest.fixture()
+def region(monkeypatch, loaded_config):
+    monkeypatch.setattr(loaded_config.sync.scheduler, "enabled", False)
+    monkeypatch.setattr(loaded_config.sync.scheduler, "startup_sync", False)
+    monkeypatch.setattr(loaded_config, "models", _catalog(loaded_config))
+    monkeypatch.setattr(
+        runtime,
+        "_parse",
+        lambda operation, payload: worker._dispatch({"operation": operation, **payload}),
+    )
+    monkeypatch.setattr(collection_service, "refresh", lambda *_args: {})
+    # The packet writer has no model here: what a description says is the answer's.
+    monkeypatch.setattr(enrichment, "resolve_llm", lambda *_args, **_kw: None)
+    monkeypatch.setattr(native_description, "writer_available", lambda *_args: True)
+    answers = Region()
+    monkeypatch.setattr(native_description, "_ask", answers)
+    fetched: list[str] = []
+
+    def fetch(address, _robots, **_options):
+        fetched.append(address)
+        return (
+            address,
+            "text/html",
+            '<title>Acme</title><script type="application/ld+json">'
+            f'{{"@type":"Organization","name":"Acme","url":"{SITE}"}}</script>'
+            f"<main><h1>About us</h1><p>{QUOTE}</p></main>",
+        )
+
+    monkeypatch.setattr(connector, "fetch", fetch)
+    tools = PheasantTools(loaded_config)
+    client = TestClient(create_app(loaded_config), base_url="http://localhost:8765")
+    with client:
+        response = client.post(
+            "/gtm/collections",
+            json={
+                "name": "native-test",
+                "company_id": "acme",
+                "sync_now": False,
+                "target": {"company": "Acme", "website": SITE, "search": False},
+            },
+        )
+        assert response.status_code == 200, response.text
+        SourceRegistry(loaded_config, tools.state).adopt("native-test")
+        yield tools, client, answers, fetched
+
+
+def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(region):
+    tools, client, answers, fetched = region
+
+    result = tools.engine.sync_source("native-test", "incremental")
+
+    # The first pass admitted the pages; the follow-up described from them.
+    first = result.details["follow_up"]["first_pass"]
+    assert first["indexed_artifacts"] >= 2
+    crawled = len(fetched)
+    assert answers.asked, "the follow-up pass must ask the region"
+    profile = client.get(BASE).json()
+    description = profile["fields"]["description"]
+    assert description["detail"]["method"] == "answer"
+    # The answer whole, as prose: no keyword-list lead, no markers, no Markdown.
+    assert description["value"] == (
+        "Acme is a warehouse software company whose platform handles barcode scanning "
+        "and stock tracking for distributors. It sells that platform to regional "
+        "distributors and retailers."
+    )
+    assert description["detail"]["statements"][0]["evidence_ids"]
+    describer = profile["enrichment"]["describer"]
+    assert describer["method"] == "answer" and "description" in describer["fields"]
+    assert describer["models"] == ["luna", "ms-decision-1"]
+
+    for request in answers.asked:
+        # Judged by ms-decision-1 even though the region's default is another.
+        assert request.decision_model == "ms-decision-1"
+        assert request.model == "luna"
+        assert request.options["decisions"] == "beta"
+        assert request.path_prefix == "acme/pages"
+        assert request.save is False and request.channel == "gtm"
+        assert "Acme" in request.question
+        assert "Acme" not in request.options["search_question"]
+    searched = [request.options["search_question"] for request in answers.asked]
+    assert native_description.TEMPLATES["description"].search in searched
+    assert len(searched) == len(set(searched))  # one question per field
+
+    # Unchanged pages, unchanged models: nothing is asked or collected again
+    # and no second pass runs.
+    asked = len(answers.asked)
+    again = tools.engine.sync_source("native-test", "incremental")
+    assert "follow_up" not in again.details
+    assert len(answers.asked) == asked and len(fetched) == crawled
+    assert client.get(BASE).json()["fields"]["description"]["value"] == description["value"]
+
+
+def test_a_rejected_description_is_asked_of_the_stronger_model_within_its_cap(region):
+    tools, client, answers, _fetched = region
+    answers.reject = {"luna"}
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    description_asks = [
+        request
+        for request in answers.asked
+        if request.options["search_question"] == native_description.TEMPLATES["description"].search
+    ]
+    assert [request.model for request in description_asks] == ["luna", "terra"]
+    # Only description escalates by default; the other rejected fields do not.
+    escalated = [request for request in answers.asked if request.model == "terra"]
+    assert len(escalated) == 1
+    profile = client.get(BASE).json()
+    assert profile["fields"]["description"]["detail"]["method"] == "answer"
+    assert profile["enrichment"]["describer"]["escalated"] == ["description"]
+    assert profile["fields"]["about"].get("detail", {}).get("method") != "answer"
+
+
+def test_the_escalation_budget_is_shared_and_spent_once():
+    budget = native_description.Budget(2)
+    assert [budget.take() for _ in range(4)] == [True, True, False, False]
+    assert budget.used == 2
+
+
+def test_without_a_writer_model_nothing_waits_and_no_follow_up_runs(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    monkeypatch.setattr(native_description, "writer_available", lambda *_args: False)
+
+    result = tools.engine.sync_source("native-test", "incremental")
+
+    assert "follow_up" not in result.details
+    assert not answers.asked
+    assert (
+        client.get(BASE).json()["fields"]["description"].get("detail", {}).get("method") != "answer"
+    )
+
+
+def test_native_answers_can_be_turned_off_per_target(region):
+    tools, _client, answers, _fetched = region
+    row = tools.state.rows(
+        "SELECT settings_json FROM gtm_catalog_companies WHERE company_id='acme'"
+    )[0]
+    settings = json.loads(row["settings_json"])
+    settings["target"]["enrichment"] = {"enabled": True, "native": False}
+    tools.state.execute(
+        "UPDATE gtm_catalog_companies SET settings_json=?, checked_at=NULL WHERE company_id='acme'",
+        (json.dumps(settings, sort_keys=True, separators=(",", ":")),),
+    )
+
+    result = tools.engine.sync_source("native-test", "incremental")
+
+    assert "follow_up" not in result.details
+    assert not answers.asked
+
+
+class _Vectors:
+    def __init__(self, space=("openai", "", "text-embedding-3-small", 3)) -> None:
+        self.space = space
+        self.cache: dict[str, list[float]] = {}
+        self.embedded: list[list[str]] = []
+
+    def embedding_identity(self):
+        return self.space
+
+    def cached_query_vector(self, query):
+        return self.cache.get(query)
+
+    def seed_query_vector(self, query, vector):
+        self.cache[query] = vector
+
+    def embed_queries(self, queries):
+        self.embedded.append(list(queries))
+        return [[float(len(query)), 0.0, 1.0] for query in queries]
+
+
+class _Searcher:
+    def __init__(self, vectors) -> None:
+        self.vector = vectors
+
+
+def test_template_vectors_are_embedded_once_and_outlive_the_process(loaded_config):
+    tools = PheasantTools(loaded_config)
+    searches = [template.search for template in native_description.TEMPLATES.values()]
+
+    first = _Vectors()
+    assert native_description.seed_vectors(tools.state, _Searcher(first), searches) == len(searches)
+    assert first.embedded == [searches]  # one provider request for every template
+    assert native_description.seed_vectors(tools.state, _Searcher(first), searches) == 0
+
+    # A new process (a sync child) reads them back and embeds nothing.
+    later = _Vectors()
+    assert native_description.seed_vectors(tools.state, _Searcher(later), searches) == 0
+    assert later.embedded == [] and later.cache == first.cache
+
+    # Another embedding space is another set of vectors.
+    other = _Vectors(space=("openai", "", "text-embedding-3-large", 3))
+    native_description.seed_vectors(tools.state, _Searcher(other), searches[:1])
+    assert other.embedded == [searches[:1]]
+
+
+def test_the_vector_searchers_seeded_query_is_the_one_a_search_reuses():
+    from pheasant.search.vector_store import VectorSearcher
+
+    class Embedder:
+        provider, base_url, model, dimensions = "openai", "", "m", 3
+        calls: list[list[str]] = []
+
+        def embed(self, texts):
+            self.calls.append(list(texts))
+            return [[1.0, 0.0, 0.0] for _ in texts]
+
+    embedder = Embedder()
+    searcher = VectorSearcher(embedder, store=None, state=None)
+    assert searcher.embedding_identity() == ("openai", "", "m", 3)
+    searcher.seed_query_vector("what the company does", [0.0, 1.0, 0.0])
+    assert searcher.embed_query("what the company does") == [0.0, 1.0, 0.0]
+    assert embedder.calls == []
+    assert searcher.cached_query_vector("something else") is None
+
+
+def test_model_selection_prefers_the_named_models_and_honours_explicit_choices(loaded_config):
+    catalog = _catalog(loaded_config)
+    view = type("View", (), {"models": catalog})()
+    chosen = native_description.models(view, Enrichment())
+    assert (chosen.writer, chosen.decision, chosen.escalation) == (
+        "luna",
+        "ms-decision-1",
+        "terra",
+    )
+    pinned = native_description.models(
+        view,
+        Enrichment(decision_model="luna-decisions", escalation_model="off", model="terra"),
+    )
+    assert (pinned.writer, pinned.decision, pinned.escalation) == (
+        "terra",
+        "luna-decisions",
+        None,
+    )
+    missing = native_description.models(view, Enrichment(decision_model="nope"))
+    assert missing.decision is None  # the region's default judge, never a guess
+
+
+def test_a_field_of_several_values_is_asked_as_items_and_filled_by_them(region):
+    tools, client, answers, _fetched = region
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    profile = client.get(BASE).json()
+    listed = {
+        key
+        for key, row in profile["fields"].items()
+        if row["definition"]["multiple"] and row["definition"]["type"] == "text"
+    }
+    questions = {request.options["search_question"]: request.question for request in answers.asked}
+    products = native_description.TEMPLATES["products_services"].search
+    assert questions[products].endswith(native_description._LISTED)
+    description = native_description.TEMPLATES["description"].search
+    assert questions[description].endswith(native_description._PLAIN)
+    filled = [
+        key
+        for key in listed
+        if profile["fields"][key].get("detail", {}).get("method") == "answer"
+        and profile["fields"][key]["value"] == ["Barcode scanning", "Stock tracking"]
+    ]
+    # The fixture's one page names no products by heading: the items fill it.
+    assert "products_services" in filled
+    row = profile["fields"]["products_services"]
+    assert row["status"] == "observed" and "reason" not in row
+    assert [item["text"] for item in row["detail"]["statements"]][:2] == [
+        "Barcode scanning: the platform reads barcodes at receiving and picking.",
+        "Stock tracking - it keeps inventory counts current for distributors.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "item"),
+    [
+        ("Supply chain advisory: assessments and roadmaps.", "Supply chain advisory"),
+        ("ERP selection — choosing a system that fits.", "ERP selection"),
+        ("Managed services - ongoing support after go-live.", "Managed services"),
+        ("It also offers training to customers' staff.", None),
+        ("Co-located teams: x", "Co-located teams"),
+    ],
+)
+def test_an_item_is_named_by_the_words_before_its_separator(line, item):
+    assert native_description._item(line) == item

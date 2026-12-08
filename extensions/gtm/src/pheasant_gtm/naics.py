@@ -164,10 +164,17 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     (
         "221122",
         r"electric (?:utility|cooperative|distribution company)|"
-        r"(?:transmission|distribution) system operator|independent system operator|"
-        r"regional transmission organization|power grid operator|electric (?:service|power) to",
+        r"distribution system operator|electric (?:service|power) to",
     ),
-    ("221121", r"electric (?:transmission|grid) (?:company|owner)|bulk power system"),
+    (
+        # Operating or controlling transmission is 221121's own definition:
+        # grid operators (ISOs, RTOs, TSOs) are classified here, not as
+        # distribution utilities.
+        "221121",
+        r"electric (?:transmission|grid) (?:company|owner)|bulk power system|"
+        r"transmission system operator|independent system operator|"
+        r"regional transmission organi[sz]ation|(?:power|electric) grid operator",
+    ),
     ("522110", r"\b(?:commercial|community|retail) bank\b|member fdic|banking services"),
     ("524126", r"(?:property|casualty) insurance (?:company|carrier|provider)|insurance carrier"),
     ("524210", r"insurance (?:agency|brokerage|broker)"),

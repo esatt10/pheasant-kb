@@ -441,6 +441,15 @@ def answer_question(
         else:
             search_question, how = question, None
     rewrite_seconds = time.perf_counter() - rewrite_started
+    # A caller may word the first search apart from the question the writer
+    # answers (`options.search_question`). GTM asks one company-agnostic search
+    # per field, scoped by path to one company, so every company's search reuses
+    # one query embedding. A conversational rewrite, when there is one, wins.
+    worded = merged_options.get("search_question")
+    worded = worded.strip() if isinstance(worded, str) else ""
+    caller_worded = bool(worded) and not how and not deterministic
+    if caller_worded:
+        search_question = worded
     if asked is None and how and turns and search_question != f"{turns[-1].question} {question}":
         # The model resolved a follow-up ("and which of those are PDFs?") into
         # a standalone question, which may be one about the index.
@@ -457,6 +466,8 @@ def answer_question(
                 if asked is not None
                 else "skipped: @search lists the hits for the words as typed"
                 if directives.search
+                else f"searched as the caller worded it: {worded}"
+                if caller_worded
                 else "no conversational rewrite needed"
             ),
             duration_seconds=rewrite_seconds,
@@ -496,7 +507,7 @@ def answer_question(
         on_step=on_step,
         on_draft=on_draft,
         history=turns,
-        search_question=search_question if how else None,
+        search_question=search_question if how or caller_worded else None,
         decider=decider.with_deadline(budget.deadline) if decider is not None else None,
     )
 
@@ -689,7 +700,7 @@ def answer_question(
         payload["decisions"] = judged
         # An answer the acceptance gate rejected is returned, and said to be.
         payload["degraded"] = payload["degraded"] or judged.get("accepted") is False
-    if search_question and how:
+    if search_question and (how or caller_worded):
         payload["search_question"] = search_question
     if directives.used or directives.unknown:
         payload["keywords"] = directives.as_dict()

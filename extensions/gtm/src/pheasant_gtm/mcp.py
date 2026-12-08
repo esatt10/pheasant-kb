@@ -8,6 +8,7 @@ from pydantic import Field, WithJsonSchema
 
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
+from pheasant_gtm import research_inputs
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm import telemetry as gtm_telemetry_service
 from pheasant_gtm.catalog import (
@@ -77,9 +78,17 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
-        """Register a company as a managed GTM source (target: company, website, URLs).
+        """Add a company to a GTM catalog: one source, one folder per company.
 
-        company_id groups profiles in one catalog; input_source reuses a web collection.
+        For several companies, register each into ONE catalog source: leave
+        name unset (the general "gtm-research" catalog) or reuse one name, and
+        give each a company_id (derived from target.company when name is unset).
+        One catalog lets query_gtm_catalog compare and filter the companies,
+        and their descriptions share cached searches, so later companies cost
+        less. Do not create a source per company. Recommended target settings:
+        dns_signals true and acquisition.registries true (public DNS records,
+        and SEC EDGAR / Wikidata / GLEIF). industry_pack is any id from
+        list_gtm_playbooks, else chosen from the NAICS sector.
         Syncs on demand unless refresh_interval_seconds is set. Then call wait_for_sync.
         """
         return gtm_collections.register(tools.services, request, knowledge_base)
@@ -96,6 +105,17 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         return gtm_catalog.query(
             tools.services, source_name, criteria or gtm_catalog.CatalogQuery(), knowledge_base
         )
+
+    @mcp.tool()
+    @anticipated
+    def list_gtm_playbooks(knowledge_base: str) -> dict:
+        """List the industry playbooks (one per NAICS sector, plus a few narrower ones).
+
+        Pass an id as target.industry_pack to choose one; unset, a playbook is
+        chosen from the company's NAICS code or industry. Same as GET /gtm/playbooks.
+        """
+        tools.services.knowledge_base(knowledge_base)
+        return research_inputs.listing()
 
     @mcp.tool()
     @anticipated
@@ -183,7 +203,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def sync_gtm_collection(knowledge_base: str, source_name: str) -> dict:
-        """Start a regular incremental sync and refresh the company's public evidence."""
+        """Start an incremental sync of a GTM source; for a catalog, every company due."""
         return gtm_collections.refresh(tools.services, source_name, knowledge_base)
 
     @mcp.tool()

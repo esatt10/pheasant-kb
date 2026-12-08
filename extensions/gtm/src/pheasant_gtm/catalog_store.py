@@ -75,6 +75,22 @@ def outdated_reports(state: Any, source: str, version: int) -> list[dict]:
     )
 
 
+def describe_pending(state: Any, source: str) -> list[dict]:
+    """Companies whose descriptions wait on pages an earlier pass indexed."""
+
+    return state.rows(
+        "SELECT company_id,settings_json,state_json,requested_at "
+        "FROM gtm_catalog_companies WHERE source_id=? AND checked_at IS NOT NULL "
+        "AND requested_at IS NULL "
+        "AND NOT jsonb_exists(state_json::jsonb, 'pending') "
+        "AND NOT jsonb_exists(state_json::jsonb, 'failed') "
+        "AND jsonb_exists(state_json::jsonb->'snapshot','web_pages') "
+        "AND jsonb_exists(state_json::jsonb->'snapshot','describe_pending') "
+        "ORDER BY company_id LIMIT ?",
+        (source, BATCH_SIZE),
+    )
+
+
 def needs_publication(
     state: Any, source: str, company: str, *, indexed_revision: str | None = None
 ) -> bool:
@@ -241,9 +257,15 @@ def set_overrides(
 
 
 def listings(state: Any, source: str) -> list[dict]:
+    # The sources file's digest is read out of the publication's compact JSON
+    # text rather than parsed, so listing a large catalog parses nothing.
     return state.rows(
-        "SELECT company_id,revision FROM gtm_catalog_companies WHERE source_id=? "
-        "AND revision IS NOT NULL ORDER BY company_id",
+        "SELECT c.company_id,c.revision,(SELECT substring(p.evidence_json FROM "
+        '\'"sources_sha256":"([0-9a-f]{64})"\') FROM gtm_catalog_publications p '
+        "WHERE p.source_id=c.source_id AND p.company_id=c.company_id "
+        "AND p.revision=c.revision) AS sources_sha256 "
+        "FROM gtm_catalog_companies c WHERE c.source_id=? "
+        "AND c.revision IS NOT NULL ORDER BY c.company_id",
         (source,),
     )
 

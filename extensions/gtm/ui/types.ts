@@ -12,6 +12,17 @@ export interface GtmCatalogQuery {
   limit?: number;
 }
 
+/** An industry playbook research can use (GET /gtm/playbooks). */
+export interface GtmPlaybook {
+  id: string;
+  name: string;
+  version: string;
+  naics: { code: string; title: string | null }[];
+  keywords: string[];
+  slots: string[];
+  technologies: number;
+}
+
 export interface GtmIndustry {
   edition: number;
   code: string;

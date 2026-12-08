@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
+from pheasant_gtm import research_inputs
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm import telemetry as gtm_telemetry
 from pheasant_gtm.catalog import (
@@ -48,6 +49,10 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
     @app.get("/gtm/naics")
     def naics_codes() -> dict:
         return naics_reference()
+
+    @app.get("/gtm/playbooks")
+    def playbooks() -> dict:
+        return research_inputs.listing()
 
     @app.get("/gtm/technology-taxonomy")
     def technology_taxonomy(format: Literal["json", "skos"] = "json") -> Response:

@@ -616,6 +616,26 @@ def test_publisher_retry_window_is_checkpointed_and_can_be_paused():
     assert run["request"]["page_limit"] == 8
 
 
+def test_a_transient_failure_is_asked_again_after_a_pause_not_at_once():
+    run = workflow.initialize(Request(website=SITE, search=False, urls=[ABOUT]))
+    calls = []
+
+    def read(address, _robots):
+        calls.append(address)
+        if address == ABOUT and calls.count(ABOUT) == 1:
+            raise sources.FetchError("network read failed", retryable=True)
+        return address, "text/html", html("<p>Acme Systems.</p>")
+
+    for _ in range(4):
+        workflow.advance(run, reader=read, now=100)
+    # No Retry-After and no configured delay: the retry still waits, while
+    # other pages (the sitemap) are read.
+    assert calls.count(ABOUT) == 1 and len(calls) > 2
+    assert run["next_step_at"] >= 100 + workflow.TRANSIENT_RETRY_SECONDS
+    workflow.advance(run, reader=read, now=100 + workflow.TRANSIENT_RETRY_SECONDS + 1)
+    assert calls.count(ABOUT) == 2
+
+
 def test_operator_can_add_a_verified_public_board_after_identity():
     calls = []
     reader = sample_reader(calls)

@@ -2,6 +2,7 @@ import { request, qs } from "@pheasant/ui/api/client";
 import type {
   GtmCatalogQuery,
   GtmIndustry,
+  GtmPlaybook,
   GtmCompanyProfile,
   GtmCompanyRow,
   GtmFieldEvidence,
@@ -33,6 +34,7 @@ export const gtmApi = {
   /** GTM research for an operator (Admin); the Admin page's GTM tab. */
   gtmTelemetry: (windowHours = 168) => request<GtmTelemetry>(`/gtm/telemetry${qs({ window_hours: windowHours })}`),
   gtmNaics: () => request<{ edition: number; codes: GtmIndustry[] }>("/gtm/naics"),
+  gtmPlaybooks: () => request<{ playbooks: GtmPlaybook[] }>("/gtm/playbooks"),
   gtmTechnologyTaxonomy: () => request<GtmTechnologyTaxonomy>("/gtm/technology-taxonomy"),
   gtmTechnologyFamilies: () => request<GtmTechnologyFamilies>("/gtm/technologies"),
   gtmTechnologies: (family: string, query = "", limit = 500) =>

@@ -51,12 +51,24 @@ Use the same research inputs in `start_gtm_run.request` or
 
 ## Add or refresh a company (on /mcp/gtm or /mcp)
 
-1. `register_gtm_collection(knowledge_base, request)` with `name` (the catalog
-   source), `company_id` (one folder per company in the catalog) and `target`
-   (`company`, `website`, `urls`, `naics_code`, `search`). Registering the
-   same company id again updates it.
-2. Refresh one company with `sync_gtm_company`, or a whole collection with
+Put every company in **one catalog source**, not a source per company: one
+catalog is what `query_gtm_catalog` compares and filters, and its companies'
+descriptions share cached searches, so each one after the first is cheaper.
+
+1. `register_gtm_collection(knowledge_base, request)` with `target`
+   (`company`, `website`, `urls`, `naics_code`, `search`). Leave `name` unset
+   to use the general `gtm-research` catalog (the folder is derived from the
+   company name), or set `name` to one catalog and a `company_id` per company.
+   Set `dns_signals: true` and `acquisition: {"registries": true}` unless
+   told otherwise (public DNS records; SEC EDGAR, Wikidata, GLEIF).
+   Registering the same company id again updates it. For a bulk list,
+   register each company into the same catalog, then wait once.
+2. Refresh one company with `sync_gtm_company`, or a whole catalog with
    `sync_gtm_collection`.
+
+An industry playbook is chosen from the company's NAICS code or industry;
+`list_gtm_playbooks` lists them (one per NAICS sector) and
+`target.industry_pack` pins one.
 3. Adding content is not instant. Before relying on it, call `wait_for_sync`
    with `since` set to the source's `last_indexed_at` from `describe_source`
    taken before the write, and call it again while `timed_out` is true

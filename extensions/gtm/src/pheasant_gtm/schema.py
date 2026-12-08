@@ -77,4 +77,15 @@ CREATE INDEX IF NOT EXISTS idx_gtm_observations_status
     # (registration, a refresh request, or a full sync). Existing rows keep
     # the interval they were registered with.
     ("ALTER TABLE gtm_catalog_companies ALTER COLUMN refresh_seconds DROP NOT NULL",),
+    # Each description question's search wording, embedded once per embedding
+    # space and reused for every company (`native_description.seed_vectors`).
+    (
+        """
+CREATE TABLE IF NOT EXISTS gtm_query_vectors (
+  space TEXT NOT NULL,
+  query TEXT NOT NULL,
+  vector_json TEXT NOT NULL,
+  PRIMARY KEY (space, query)
+)""",
+    ),
 )

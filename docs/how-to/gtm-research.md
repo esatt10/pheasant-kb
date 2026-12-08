@@ -39,7 +39,7 @@ Register programmatically with `POST /gtm/collections` or `register_gtm_collecti
 | Trigger an incremental refresh | `POST /gtm/collections/{source_name}/sync` | `sync_gtm_collection` |
 | Download full evidence for an analyst | `GET /gtm/collections/{source_name}/evidence` | |
 
-When a refresh is queued, follow `wait_for_sync` or `GET /sources/{source_name}/wait` using the previous `last_indexed_at`. Then verify the new indexed revision and query `search_context` with `source_name` set to the collection name. During a refresh, `describe_gtm_collection` reports the crawler phase and page attempts. Interrupted refreshes retain their private checkpoint. An unresolved identity or exhausted transient fetch failure leaves the previous indexed revision available.
+When a refresh is queued, follow `wait_for_sync` or `GET /sources/{source_name}/wait` using the previous `last_indexed_at`. Then verify the new indexed revision and query `search_context` with `source_name` set to the collection name. During a refresh, `describe_gtm_collection` reports the crawler phase and page attempts. Interrupted refreshes retain their private checkpoint. An unresolved identity leaves the previous indexed revision available, and so does an exhausted transient fetch failure (a timeout or 5xx that outlasted its retries) unless the company was verified and such pages are no more than a fifth of the pages attempted. A large site seen from a datacentre network always has a few; the refresh then publishes, keeps any earlier copy of those pages, and lists their errors in the report's exceptions. A transient retry waits 5 seconds per attempt made unless `retry_delay_seconds` or the publisher's `Retry-After` names a delay, and other pages are read meanwhile.
 
 ### Point-in-time evidence
 
@@ -56,24 +56,34 @@ A version that is not its company's current page is indexed under `<company>/his
 
 When a catalog company cannot be refreshed, its row keeps `failure` with the reason (`identity_unresolved`, `identity_ambiguous`, `unresolved_transient_reads` or `invalid_target`), the failed reads, the page attempts and the last errors. The sync's `gtm_catalog.failures` names each failed company's reason.
 
-The curated company document contains code-defined technology, business activity, and capability terms, operator-configured enum values, selected firmographics reported by official sources, corroborated numeric or Boolean facts, and opaque source references. Browse or search publisher text separately under the source's `pages/` directory. Exact field extracts and model proposals are available in the analyst evidence workflow.
+The curated company document contains code-defined technology, business activity, and capability terms, operator-configured enum values, selected firmographics reported by official sources, corroborated numeric or Boolean facts, with no evidence digests in its text. Where each statement comes from is in `company-sources.md` beside it (`<company>/company-sources.md`, or `company-sources.md` for a single-company source): one entry per cited statement, linking the saved page files under `pages/` and naming a filing or registry reference that has no page. Browse or search publisher text separately under the source's `pages/` directory. Exact field extracts and model proposals are available in the analyst evidence workflow.
 
 ## Group companies under a single source
 
-Set `company_id` when registering a managed target to create or reuse a company catalog. The catalog is one source, and each stable company ID gets its own directory. The **Companies** action in Sources opens the catalog in **GTM**, and **Taxonomy** opens its company folders.
+Research many companies in **one catalog source**, not a source per company. The catalog is one source, and each stable company ID gets its own directory. One catalog is what lets `query_gtm_catalog` compare and filter the companies, and descriptions answered from the index share their cached searches, so each company after the first costs fewer embedding calls. The **Companies** action in Sources opens the catalog in **GTM**, and **Taxonomy** opens its company folders.
+
+A registration that names no source files the company in the general catalog, `gtm-research`, under a folder named after the company (or its website's host). Set `name` to use another catalog, and `company_id` to choose the folder. A request that sets `name` but no `company_id` still registers a single-company source, as before.
 
 ```json
 {
-  "name": "gtm-companies",
   "company_id": "acme",
-  "target": {"company": "Acme", "website": "https://acme.example", "naics_code": "513210", "search": false},
+  "target": {
+    "company": "Acme",
+    "website": "https://acme.example",
+    "naics_code": "513210",
+    "dns_signals": true,
+    "acquisition": {"registries": true},
+    "search": false
+  },
   "sync_now": true
 }
 ```
 
+The registration form defaults to the `gtm-research` catalog and turns on **Check public company registries** (SEC EDGAR, Wikidata, GLEIF) and **Check public DNS records** for a new company; the catalog name can be changed to any existing catalog (offered as you type) or a new one. Over HTTP and MCP both stay off unless the target sets them, so set them as above.
+
 The source publishes `acme/company-context.md`. Use the same source name and a different company ID to add another directory. Register the same company ID to update its target or field definitions. Single-company sources keep their existing names and paths. A catalog's company targets and checkpoints live in the region's PostgreSQL backup.
 
-GTM shows the NAICS sector as **Industry** and the selected more specific classification as **Sub-industry**. The code and titles come from the offline 2022 U.S. Census structure. Set `target.naics_code` when registering an account. Otherwise Pheasant uses a valid code explicitly reported by an attributable source. Without either, the sector and industry are **inferred** from what the company says it does on its own home, about, product and service pages and filings. Customer-story and industry pages are excluded because they name the customers' industries. A confident Decisions proposal is used when review is enabled; otherwise deterministic activity rules apply ("ERP implementation" points to 541512, "supply chain advisory" to 541614). The `classification` object carries `source` (`operator`, `reported`, `proposed` or `inferred`), a `confidence` from 0 to 1 for the sector, industry group and industry, a `confidence_label`, the matched phrases and their pages in `basis`, and the other codes that fit in `alternatives`. The Industry, Industry group and NAICS fields of an inferred classification have the status `inferred` and carry the confidence of their own level. An account stays unclassified only when it describes no activity at all. An operator-assigned code represents a sales classification. Multi-industry companies can be classified at sector level until the account scope warrants more precision. Existing API clients can still query their legacy `segment` labels. [U.S. Census Bureau NAICS reference](https://www.census.gov/naics/)
+GTM shows the NAICS sector as **Industry** and the selected more specific classification as **Sub-industry**. The code and titles come from the offline 2022 U.S. Census structure. Set `target.naics_code` when registering an account. Otherwise Pheasant uses a valid code explicitly reported by an attributable source. Without either, the sector and industry are **inferred** from what the company says it does on its own home, about, product and service pages and filings. Customer-story and industry pages are excluded because they name the customers' industries. A confident Decisions proposal is used when review is enabled; otherwise deterministic activity rules apply ("ERP implementation" points to 541512, "supply chain advisory" to 541614, and an independent system operator or regional transmission organization to 221121, transmission control, rather than 221122, distribution). The `classification` object carries `source` (`operator`, `reported`, `proposed` or `inferred`), a `confidence` from 0 to 1 for the sector, industry group and industry, a `confidence_label`, the matched phrases and their pages in `basis`, and the other codes that fit in `alternatives`. The Industry, Industry group and NAICS fields of an inferred classification have the status `inferred` and carry the confidence of their own level. An account stays unclassified only when it describes no activity at all. An operator-assigned code represents a sales classification. Multi-industry companies can be classified at sector level until the account scope warrants more precision. Existing API clients can still query their legacy `segment` labels. [U.S. Census Bureau NAICS reference](https://www.census.gov/naics/)
 
 ### Regulatory evidence by NAICS
 
@@ -112,6 +122,7 @@ The catalog sync checks up to 20 due companies per pass and lists every prepared
 | Add or update a company | `POST /gtm/collections` with `company_id` | `register_gtm_collection` |
 | Query indexed companies | `POST /gtm/catalogs/{source_name}/query` | `query_gtm_catalog` |
 | List NAICS codes and labels | `GET /gtm/naics` | |
+| List industry playbooks | `GET /gtm/playbooks` | `list_gtm_playbooks` |
 | Discover technology categories | `GET /gtm/technology-taxonomy` | `get_gtm_technology_taxonomy` |
 | Browse catalogued technologies by family | `GET /gtm/technologies` | `list_gtm_technologies` |
 | Read a company or a named field | `GET /gtm/catalogs/{source_name}/companies/{company_id}` with optional `field` | `get_gtm_company` |
@@ -155,7 +166,31 @@ GTM first extracts the company's structured facts and then enriches its human-re
 
 Set `target.enrichment` at registration through HTTP or MCP. In the UI, use **Enrich descriptions with a model**. For an existing catalog company, open **Description settings** and choose **Update descriptions**. The corresponding HTTP operation is `POST /gtm/catalogs/{source_name}/companies/{company_id}/sync?enrichment_enabled=true&enrichment_model=auto`. With MCP, call `sync_gtm_company` with `enrichment: {"enabled": true, "model": "auto"}`. A description-only update reuses the existing archive when available. Disable it with `enabled: false` or `enrichment_enabled=false`.
 
-Built-in long text covers the company overview, mission and activities, offerings, customers, support, technology, initiatives, and qualified service hypotheses. Declare `rich_text: true` on a custom text field to include it. The model receives bounded passages per field and exact supporting quotes are checked before a separate claim verification pass. Validated prose keeps a citation per statement. Typed facts, filters, field eligibility, and CRM promotion continue to use deterministic evidence rules. The profile reports the model and provider-reported token counts. Pheasant reuses verified results for matching evidence and model selection.
+#### Descriptions answered from the knowledge base
+
+Once a company's pages are indexed, each long-text field is answered the way a person asking the knowledge base would get it answered: Pheasant's own answering workflow is asked the field's question, scoped to that company's `pages/` folder. It searches, reads whole documents, judges whether the evidence is sufficient and whether the answer is grounded, and writes with citations. Defaults, set under `target.enrichment`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `native` | `true` | Answer long-text fields this way. `false` keeps the passage-packet writer below. |
+| `native_fields` | all | Restrict it to some fields. |
+| `model` | `auto` | The writer. Auto prefers a catalog entry serving `gpt-6-luna`. |
+| `decision_model` | `auto` | The judge. Auto prefers `ms-decision-1`, whatever the region's default judge is. |
+| `escalation_model` | `auto` | Asked once more when the judge rejects an answer. Auto prefers `gpt-6.1-terra`; `off` never escalates. |
+| `escalate_fields` | `["description"]` | Fields that may escalate. |
+| `max_escalations` | `3` | Escalations per sync pass, across every company it describes. |
+
+A field that holds several values (products and services, customer segments, business activities, and any custom free-text field with `multiple: true`) is asked for a list: one cited line per item, a name then what it is. The lines are the field's statements. When the pages yielded no values of their own (no headings or list entries naming them), the items' names become the field's value, so the field is `observed` rather than `missing`. Values extracted from the pages are kept when there are some.
+
+GTM picks these models itself; the catalog's `selectable` switch governs only what people pick per question. Model calls are counted under the `gtm` usage channel and stop at the region's spend limit.
+
+The first search for a field names no company (the folder scope already does), so its embedding is computed once per embedding model and reused for every company, across processes (`gtm_query_vectors`). An answer is asked again only when the company's indexed pages, the models or the field definition change.
+
+A page is indexed by the same sync that admits it, after the company has been researched. So a company researched for the first time, or whose pages changed, is published with its previous answers (or the packet writer's text), and the sync runs one follow-up pass that collects nothing and answers from the index. The sync result reports it under `details.follow_up`. A region with no chat model publishes the extracted profile as before and runs no follow-up pass.
+
+#### The passage-packet writer
+
+Built-in long text covers the company overview, mission and activities, offerings, customers, support, technology, initiatives, and qualified service hypotheses. Declare `rich_text: true` on a custom text field to include it. A field the knowledge base did not answer, or an answer the judge rejected, falls back to this writer. The model receives bounded passages per field and exact supporting quotes are checked before a separate claim verification pass. Validated prose keeps a citation per statement. Typed facts, filters, field eligibility, and CRM promotion continue to use deterministic evidence rules. The profile reports the model and provider-reported token counts. Pheasant reuses verified results for matching evidence and model selection.
 
 **Sales briefing** shows documented customer segments, dated changes, and questions for a first call. The company brief can recover explicit offerings and buyer facts from pages already in the archive. The briefing cites the announcement date and labels discovery questions as questions. Use a planned change as a reason to qualify the account and verify its current status during discovery.
 
@@ -298,9 +333,9 @@ The `acquisition` object accepts the following settings on an individual run or 
 | `job_board_urls` | `[]` | Prioritize public Greenhouse, Lever, or Ashby boards whose employer attribution the operator has confirmed. The run verifies the company's own website before querying these boards and records the operator-supplied provenance. |
 | `identity_fallback_urls` | `[]` | Try up to five operator-confirmed official URLs in order after the primary site cannot establish identity. Requires the company name and primary website. Each alternative follows the same public URL, robots, redirect and parser checks, and the first verified source establishes the profile's domain. Add these in the GTM registration form or send them under `acquisition`. |
 | `max_attempts` | `2` | Bound attempts per transiently failing URL to one through four. |
-| `retry_delay_seconds` | `0` | Add a minimum delay between transient retries. Publisher `Retry-After` takes precedence if it is longer. |
+| `retry_delay_seconds` | `0` | Delay between transient retries. `0` waits 5 seconds per attempt made. Publisher `Retry-After` takes precedence if it is longer. |
 | `rendered_pages` | `12` standard, `3` deep | Bound script-built HTTPS pages read through the optional renderer. Set `0` to disable rendering. A collection render consumes three page attempts. |
-| `allow_partial` | `false` | Let a managed sync publish partial coverage after a transient failure if it verified the company. The default retains the last published revision. Individual runs always expose their partial results. |
+| `allow_partial` | `false` | Let a managed sync publish partial coverage after any number of transient failures if it verified the company. By default it publishes when those failures are at most a fifth of the pages attempted, and otherwise retains the last published revision. Individual runs always expose their partial results. |
 
 Post to `/gtm/runs/{run_id}/control`, call `control_gtm_run`, or run `pheasant gtm control RUN_ID update.yaml`. A control update can set `paused`, patch `acquisition`, adjust `page_limit`, `job_limit`, or the deep run's `excerpt_limit`, add `add_urls`, or requeue `retry_urls` with transient failures and attempts remaining. Apply acquisition changes before collection finishes. A pause takes effect between checkpoints. When `next_step_at` is present, use that Unix timestamp to schedule the next step. An HTTP 429 from a publisher ends collection on that host for the run.
 
@@ -334,7 +369,7 @@ also accepts these inputs as JSON.
 
 | Key | What it controls |
 | --- | --- |
-| `industry_pack` | Select `utilities`, `aviation`, or `public_company`. GTM can select a pack from attributable industry or classification evidence when this key is omitted. |
+| `industry_pack` | Select an industry playbook by id (`GET /gtm/playbooks`, MCP `list_gtm_playbooks`). There is one per NAICS sector (`agriculture`, `energy_and_mining`, `construction`, `manufacturing`, `wholesale_distribution`, `retail`, `transportation_logistics`, `technology_media`, `financial_services`, `real_estate`, `professional_services`, `business_services`, `education`, `healthcare`, `arts_entertainment`, `hospitality_food`, `other_services`, `public_sector`) and three narrower ones (`utilities`, `aviation` with its technology watch list, `public_company`). When the key is omitted, GTM picks the playbook whose NAICS prefix matches the company's code most specifically, else the first whose keywords the industry names, else `public_company` for a listed company. A playbook's slot terms add to the default evidence terms rather than replacing them, so a playbook never finds less than none. |
 | `playbook` | Supply a name, version, optional field definitions, and slot-specific search terms and source requirements. |
 | `seller_profile` | Supply a name, offering, and criteria for needs, ICP fit, or disqualification. Each criterion supplies evidence terms and a discovery question. A buyer role is a hypothesis supplied by the seller profile. |
 | `watch_list` | Supply technology names, aliases, positive and negative context, a category, and optional external catalog IDs. Unresolved aliases can be sent to the region's configured Decisions model when review and decisions are enabled. |

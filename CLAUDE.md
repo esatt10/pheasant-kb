@@ -274,7 +274,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 259 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 261 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -793,6 +793,23 @@ it). Attachments are SharePoint REST, a second audience: a sign-in's refresh
 token redeemed for the host (`oauth.token_for_scopes`). A link that cannot be
 read is an `_unreadable/` item and makes that pass not a complete listing, so
 nothing is pruned; a 401 fails the source. `tests/test_sharepoint_connector.py`.
+
+**A connector can read the index and ask for one more pass**
+(`SourceConnector.region_searcher`, `follow_up`, `following_up`;
+`SyncEngine.region_searcher`). The engine hands every connector the region's
+text and vector search (one per engine, no graph arm, unobserved), and a
+connector that sets `follow_up` during a pass gets exactly one incremental
+pass more once it has committed, told so by `following_up`; the follow-up
+never chains, and the result reports the first pass under
+`details.follow_up`. GTM uses it to describe a company **from its indexed
+pages** (`extensions/gtm/.../native_description.py`): each narrative field is
+`services.assistant.answer` scoped by `path_prefix` to `<company>/pages`, with
+ms-decision-1 judging, gpt-6-luna writing and gpt-6.1-terra as a capped
+escalation (`target.enrichment`). Its first search is worded without the
+company (`options.search_question`, a core answering option: the first
+search's wording when there is no history rewrite), so one embedding per field
+serves every company, kept in `gtm_query_vectors`.
+`tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
 
 ### Where the graph lives
 

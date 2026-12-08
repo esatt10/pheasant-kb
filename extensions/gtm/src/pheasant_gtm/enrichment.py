@@ -124,8 +124,21 @@ def _model(config, state, requested: str):
 
 
 def validate_model(config, state, policy: Enrichment) -> None:
-    if policy.enabled and policy.model != "auto":
-        models.resolve(models.effective_config(config, state), policy.model)
+    if not policy.enabled:
+        return
+    config = models.effective_config(config, state)
+    if policy.model != "auto":
+        models.resolve(config, policy.model)
+    if policy.native:
+        from pheasant_gtm.native_description import selectable
+
+        # GTM picks its own judge and escalation: the catalog's selection
+        # switch governs what people pick per question, not this.
+        config = selectable(config)
+        if policy.decision_model not in {"auto", "off"}:
+            models.resolve(config, None, policy.decision_model)
+        if policy.escalation_model not in {"auto", "off"}:
+            models.resolve(config, policy.escalation_model)
 
 
 def _packet(specs: list[FieldSpec], report: dict, publication: dict, pages: dict) -> dict:
@@ -378,6 +391,38 @@ def enrich(
     }
 
 
+def combined(packet: dict, native: dict | None) -> dict:
+    """The packet writer's result with the fields answered from the index laid over it."""
+
+    if not native or not native.get("fields"):
+        return packet
+    answers = native.get("answers") or {}
+    merged = {
+        **packet,
+        "fields": {**packet.get("fields", {}), **native["fields"]},
+        "native_fields": sorted(native["fields"]),
+        "describer": {
+            "method": "answer",
+            "fields": sorted(native["fields"]),
+            "models": sorted(
+                {
+                    model
+                    for trace in answers.values()
+                    for model in (trace.get("models") or {}).values()
+                    if model
+                }
+            ),
+            "escalated": sorted(key for key, trace in answers.items() if trace.get("escalated")),
+        },
+    }
+    if merged.get("status") in {None, "disabled", "model_unavailable", "no_evidence"} or (
+        merged.get("status") == "no_verified_claims"
+    ):
+        merged["status"] = "enriched"
+    merged.setdefault("model", native.get("model"))
+    return merged
+
+
 def apply(publication: dict, result: dict) -> None:
     # A cached draft can predate the overview quality rules.
     for field in _OVERVIEW & result["fields"].keys():
@@ -393,8 +438,9 @@ def apply(publication: dict, result: dict) -> None:
     if result["status"] == "enriched" and not result["fields"]:
         result["status"] = "no_verified_claims"
     publication["enrichment"] = {
-        key: result[key] for key in ("status", "model", "usage") if key in result
+        key: result[key] for key in ("status", "model", "usage", "describer") if key in result
     }
+    answered = set(result.get("native_fields") or ())
     publication["enrichment"]["fields"] = sorted(result["fields"])
     evidence = {row["id"]: row for row in publication["evidence"]}
     activity = publication["fields"].get("business_activities", {}).get("detail") or {}
@@ -430,7 +476,9 @@ def apply(publication: dict, result: dict) -> None:
             and activity.get("statements")
             else detail
         )
-        if field in _OVERVIEW and (baseline := lead.get("summary")):
+        if field in answered:
+            pass  # The region's own answer stands whole: no keyword baseline before it.
+        elif field in _OVERVIEW and (baseline := lead.get("summary")):
             baseline_terms = set(words(baseline).split())
             claim_terms = [set(words(text).split()) for text in paragraphs]
             if not any(baseline_terms <= terms for terms in claim_terms):
@@ -441,7 +489,7 @@ def apply(publication: dict, result: dict) -> None:
                 ]
                 paragraphs = [baseline, *(item["text"] for item in statements)]
                 statements = [*lead.get("statements", []), *statements]
-        if field == "description" and (profile := detail.get("profile")):
+        if field == "description" and field not in answered and (profile := detail.get("profile")):
             # The functional statement composed from resolved fields leads.
             paragraphs = [profile, *(text for text in paragraphs if text != profile)]
         summary = " ".join(paragraphs)
@@ -449,7 +497,7 @@ def apply(publication: dict, result: dict) -> None:
             **detail,
             "summary": summary,
             "statements": statements,
-            "method": "model",
+            "method": "answer" if field in answered else "model",
         }
         refs = {ref for item in statements for ref in item["evidence_ids"]}
         for ref in refs:
@@ -458,5 +506,16 @@ def apply(publication: dict, result: dict) -> None:
         entry["evidence_ids"] = sorted(set(entry["evidence_ids"]) | refs)
         if not entry["definition"]["multiple"]:
             entry.update(value=summary, status="observed", withheld=False)
+            entry.pop("reason", None)
+        elif (
+            field in answered
+            and not entry.get("value")
+            and entry.get("status") not in _BLOCKED
+            and (items := [claim["item"] for claim in claims if claim.get("item")])
+        ):
+            # Nothing on the pages was a value by itself (a heading, a list
+            # entry); the answer's cited items are, so the field is not empty
+            # while its own summary describes it.
+            entry.update(value=items, status="observed", withheld=False)
             entry.pop("reason", None)
     publication["evidence"] = sorted(evidence.values(), key=lambda row: row["id"])

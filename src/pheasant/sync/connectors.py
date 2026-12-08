@@ -90,6 +90,15 @@ class SourceConnector(ABC):
         self.region_config: PheasantConfig | None = None
         self.sync_mode: str | None = None
         self.listing_progress: Callable[[str, int, int | None, str], None] | None = None
+        #: The region's search over what is already indexed, set by the engine:
+        #: a callable returning a ``HybridSearch`` (text and vector arms).
+        self.region_searcher: Callable[[], Any] | None = None
+        #: Set during a pass when some item can be finished only from what this
+        #: pass commits (GTM describes a company from its indexed pages). The
+        #: engine then runs one incremental pass more, and never chains them.
+        self.follow_up = False
+        #: True on the pass the engine ran because the previous one asked.
+        self.following_up = False
         self._previous_cursor: dict[str, Any] | None = None
         self._previous_watermark: dict[str, Any] | None = None
 
@@ -102,6 +111,7 @@ class SourceConnector(ABC):
         "no validator cached", i.e. a normal fetch.
         """
         self.sync_mode = mode
+        self.follow_up = False
         self._previous_cursor = None
         self._previous_watermark = None
         if mode != "incremental":

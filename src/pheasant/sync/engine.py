@@ -297,6 +297,12 @@ class SyncEngine:
         # deterministic stub.
         self.captioner = captioner_from_config(config) if initialize_indexing_components else None
         self.media_store = media_store_for_config(config)
+        # What a connector may read of the region while it lists
+        # (`region_searcher`), and the sources whose connector asked for one
+        # more pass once this one committed (`SourceConnector.follow_up`).
+        self._region_searcher: Any = None
+        self._region_searcher_lock = threading.Lock()
+        self._follow_ups: set[str] = set()
         # Multi-modal audio ingestion (Synapse 25.4 session B): None unless a
         # source's include globs admit audio extensions — same opt-in,
         # zero-network-when-absent contract as the image captioner above.
@@ -1961,7 +1967,8 @@ class SyncEngine:
         # asked for it: a background entry point names its own channel.
         with channel("indexing"):
             embedding_selection.ensure_space(self)  # re-embed first if the model was switched
-            return traced(
+            self._follow_ups.discard(source_name)
+            result = traced(
                 source_name,
                 mode,
                 on_progress,
@@ -1975,6 +1982,62 @@ class SyncEngine:
                     enrich=enrich,
                 ),
             )
+            if source_name not in self._follow_ups:
+                return result
+            self._follow_ups.discard(source_name)
+            # A connector that needs what this pass committed in order to
+            # finish its own items (GTM describes a company from its indexed
+            # pages) gets one incremental pass more, never a chain of them.
+            # Unchanged items cost nothing, so it rewrites only what changed.
+            follow = traced(
+                source_name,
+                "incremental",
+                on_progress,
+                lambda hook: self._sync_source(
+                    source_name, "incremental", on_progress=hook, enrich=enrich, _follow_up=True
+                ),
+            )
+            self._follow_ups.discard(source_name)
+            return replace(
+                follow,
+                indexed_artifacts=follow.indexed_artifacts + result.indexed_artifacts,
+                details={
+                    **follow.details,
+                    "follow_up": {
+                        "first_pass": {
+                            "mode": mode,
+                            "status": result.status,
+                            "indexed_artifacts": result.indexed_artifacts,
+                            "skipped_artifacts": result.skipped_artifacts,
+                        }
+                    },
+                },
+            )
+
+    def region_searcher(self) -> Any:
+        """The region's text and vector search, for a connector reading what is indexed.
+
+        One per engine, so its query-embedding cache spans every connector and
+        every company a sync describes. No graph arm: a connector reads the
+        passages of the documents it owns, while this process may be writing
+        the graph.
+        """
+
+        with self._region_searcher_lock:
+            if self._region_searcher is None:
+                from pheasant.search.hybrid import HybridSearch
+                from pheasant.search.ranking import resolver_for
+                from pheasant.search.text_store import SearchStore
+
+                self._region_searcher = HybridSearch(
+                    SearchStore(self.state, ranking=resolver_for(self.config, self.state)),
+                    vector=self.vector_searcher(),
+                    wasm_relationship_search=self.config.search.wasm_relationship_search,
+                    usage_tracking=False,
+                    # Nobody asked these: they must not move the stage rates.
+                    observed=False,
+                )
+            return self._region_searcher
 
     def _sync_source(
         self,
@@ -1986,6 +2049,7 @@ class SyncEngine:
         on_progress: ProgressHook | None = None,
         _resume_interrupted_full: bool = False,
         enrich: str = "now",
+        _follow_up: bool = False,
     ) -> SyncResult:
         """Sync one source.
 
@@ -2084,6 +2148,8 @@ class SyncEngine:
             connector = connector_for_source(source, self.state)
             connector.media_store = self.media_store
             connector.region_config = self.config
+            connector.region_searcher = self.region_searcher
+            connector.following_up = _follow_up
             if mode == "validate_only":
                 health = connector.validate()
                 status = "validated" if health.ok else health.status
@@ -2516,6 +2582,9 @@ class SyncEngine:
             capacity = self._graph_capacity_notice()
             if capacity:
                 details_extra = {**details_extra, "capacity": capacity}
+            if getattr(connector, "follow_up", False):
+                # Read by `sync_source` once this pass has released the source.
+                self._follow_ups.add(source.name)
             graph_nodes, graph_edges = self._graph_counts()
             return SyncResult(
                 source.name,

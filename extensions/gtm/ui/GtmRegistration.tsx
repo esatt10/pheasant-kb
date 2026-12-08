@@ -10,6 +10,9 @@ import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControl
 import { GtmTechnologySelection, selectionPayload, technologySelection } from "./GtmTechnologySelection";
 import type { GtmEnrichmentSettings } from "./types";
 
+/** The catalog new companies are filed in unless the person names another. */
+export const DEFAULT_CATALOG = "gtm-research";
+
 interface Props {
   source?: SourceRecord;
   catalogName?: string;
@@ -22,7 +25,8 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const queryClient = useQueryClient();
   const editing = Boolean(source);
   const initial = sourceConfig(source);
-  const [name, setName] = useState(String(initial.name ?? catalogName ?? ""));
+  // A new registration files the company in the general catalog unless another is named.
+  const [name, setName] = useState(String(initial.name ?? catalogName ?? (editing ? "" : DEFAULT_CATALOG)));
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [syncNow, setSyncNow] = useState(!editing);
   // "" keeps what the source has (on demand for a new one); a number turns on automatic refresh.
@@ -37,6 +41,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const gtmTarget = (gtmSettings.target ?? {}) as Record<string, unknown>;
   const [naicsCode, setNaicsCode] = useState(String(gtmTarget.naics_code ?? ""));
   const naics = useQuery({ queryKey: ["gtm-naics"], queryFn: gtmApi.gtmNaics, staleTime: Infinity });
+  const playbooks = useQuery({ queryKey: ["gtm-playbooks"], queryFn: gtmApi.gtmPlaybooks, staleTime: Infinity });
   const gtmAcquisition = (gtmTarget.acquisition ?? {}) as Record<string, unknown>;
   const [company, setCompany] = useState(String(gtmTarget.company ?? ""));
   const folder = directory.trim() || company.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
@@ -44,8 +49,9 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [fallbackUrls, setFallbackUrls] = useState(lines(gtmAcquisition.identity_fallback_urls));
   const [inputSource, setInputSource] = useState(String(gtmSettings.input_source ?? ""));
   const [discover, setDiscover] = useState(Boolean(gtmTarget.search ?? false));
-  const [registries, setRegistries] = useState(Boolean(gtmAcquisition.registries));
-  const [dnsSignals, setDnsSignals] = useState(Boolean(gtmTarget.dns_signals));
+  // Public registries and DNS records are on for a new company; an edit keeps what it has.
+  const [registries, setRegistries] = useState(editing ? Boolean(gtmAcquisition.registries) : true);
+  const [dnsSignals, setDnsSignals] = useState(editing ? Boolean(gtmTarget.dns_signals) : true);
   const [pack, setPack] = useState(String(gtmTarget.industry_pack ?? ""));
   const [researchInputs, setResearchInputs] = useState(() => JSON.stringify({
     playbook: gtmTarget.playbook, seller_profile: gtmTarget.seller_profile,
@@ -147,11 +153,16 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
             <label className="field">
               <span>Industry playbook</span>
               <select className="text-input" value={pack} onChange={(event) => setPack(event.target.value)}>
-                <option value="">Automatically select</option>
-                <option value="utilities">Utilities and grid operators</option>
-                <option value="aviation">Airlines</option>
-                <option value="public_company">Public companies</option>
+                <option value="">Automatically, from the industry</option>
+                {(playbooks.data?.playbooks ?? []).map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}{entry.naics.length ? ` (NAICS ${entry.naics.map((row) => row.code).join(", ")})` : ""}
+                  </option>
+                ))}
+                {pack && playbooks.data && !playbooks.data.playbooks.some((entry) => entry.id === pack)
+                  ? <option value={pack}>{pack}</option> : null}
               </select>
+              <span className="muted small">One playbook per industry sector. Automatic uses the NAICS code above, else the industry research finds.</span>
             </label>
             <label className="checkbox">
               <input type="checkbox" checked={registries} onChange={(event) => setRegistries(event.target.checked)} />
@@ -186,7 +197,13 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
           <div className="wizard__col wizard__col--form">
             <label className="field">
               <span>{grouped ? "Catalog source name" : "Source name"}</span>
-              <input className="text-input" disabled={editing || Boolean(catalogName)} value={name} onChange={(e) => setName(e.target.value)} placeholder={grouped ? "gtm-companies" : "example-gtm"} aria-invalid={nameTaken || !!name && !nameValid} />
+              <input className="text-input" disabled={editing} value={name} onChange={(e) => setName(e.target.value)} list={grouped ? "gtm-registration-catalogs" : undefined} placeholder={grouped ? DEFAULT_CATALOG : "example-gtm"} aria-invalid={nameTaken || !!name && !nameValid} />
+              {grouped ? <datalist id="gtm-registration-catalogs">
+                {(known.data ?? []).filter(isGtmCatalog).map((entry) => <option key={entry.name} value={entry.name} />)}
+              </datalist> : null}
+              {grouped && !editing ? <span className="muted small">{knownSource && isGtmCatalog(knownSource)
+                ? "Adds this company to the existing catalog."
+                : "Creates a new catalog. Keep many companies in one catalog to compare and filter them together."}</span> : null}
               {nameTaken ? <span className="error small">This source name is already taken.</span> : null}
             </label>
             {!editing && !catalogName && !catalogOnly ? <label className="checkbox">

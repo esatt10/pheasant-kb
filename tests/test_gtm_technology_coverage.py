@@ -534,6 +534,7 @@ def test_catalog_researches_companies_in_parallel_and_reports_in_due_order(monke
 
     store = gtm_connector.gtm_catalog
     monkeypatch.setattr(store, "outdated_reports", lambda *a, **k: [])
+    monkeypatch.setattr(store, "describe_pending", lambda *a, **k: [])
     monkeypatch.setattr(store, "due", lambda *a, **k: due)
     monkeypatch.setattr(store, "page_inventory", lambda *a, **k: {})
     monkeypatch.setattr(store, "listings", lambda *a, **k: [])

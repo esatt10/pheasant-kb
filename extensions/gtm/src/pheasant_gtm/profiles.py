@@ -133,7 +133,14 @@ def descriptions(
         for name, terms in _DEFAULT_TERMS.items()
     }
     if playbook:
-        rules.update((rule.slot, rule) for rule in playbook.slots)
+        # A playbook widens a slot: its terms join the defaults, and its
+        # sources replace theirs, so an industry never finds less than none.
+        for rule in playbook.slots:
+            base = rules.get(rule.slot)
+            terms = [*base.terms, *rule.terms] if base else list(rule.terms)
+            rules[rule.slot] = SlotRule.model_construct(
+                slot=rule.slot, terms=list(dict.fromkeys(terms)), sources=rule.sources
+            )
     found = defaultdict(list)
     for doc in docs:
         if not doc.attributed or doc.quarantined or doc.kind not in {"official", "filing", "news"}:

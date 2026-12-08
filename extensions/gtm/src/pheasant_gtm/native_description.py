@@ -1,0 +1,550 @@
+"""Company descriptions written by the region's own answering workflow.
+
+GTM's crawl finds raw evidence and registers it: each admitted page is an
+ordinary document of the GTM source (``<company>/pages/...``). Once those pages
+are indexed, a narrative field is answered the way a person asking the
+knowledge base would get it answered: ``services.assistant.answer`` with the
+field's question, scoped by ``path_prefix`` to that company's pages. The
+workflow searches, reads whole documents, judges the evidence and the answer
+(the Decisions API: ``ms-decision-1`` when the catalog lists it) and writes
+with the region's chat model, citing each claim. A field whose answer the
+acceptance gate rejects is asked once more of a stronger model
+(``gpt-6.1-terra`` when listed), and only while a per-pass budget lasts.
+
+Three things keep it cheap across a catalog:
+
+* **One search wording per field, for every company.** The question the writer
+  answers names the company; the first search does not
+  (``options.search_question``), because the path scope already says which
+  company. So each field's query embedding is computed once and reused.
+* **Those vectors outlive the process** (``gtm_query_vectors``): a sync child
+  seeds them into the searcher's cache before asking, so a catalog's syncs
+  embed each template once per embedding model, ever.
+* **An unchanged company is not asked again.** A field's answer is keyed by the
+  template, the models, the field's definition and the indexed pages' digests.
+
+Pages are indexed by the same sync that admits them, after the connector has
+listed them, so a company researched for the first time is described by the
+earlier (packet) method and the connector asks the engine for one follow-up
+pass (``SourceConnector.follow_up``), which describes it from the index.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import re
+import threading
+from dataclasses import dataclass, field, replace
+from hashlib import sha256
+from typing import Any
+
+from pheasant_gtm import enrichment
+from pheasant_gtm.catalog import Enrichment, FieldSpec
+from pheasant_gtm.guard import suspicious
+
+logger = logging.getLogger(__name__)
+
+#: Bumped when a template's wording or the claim conversion changes, so every
+#: cached answer is asked again.
+VERSION = 2
+#: The share of a company's current pages that must be indexed, at the digest
+#: the crawl admitted, before its fields are answered from the index.
+READY_SHARE = 0.8
+DECISION_MODEL = "ms-decision-1"
+WRITER_MODEL = "gpt-6-luna"
+ESCALATION_MODEL = "gpt-6.1-terra"
+_PAGE_KEY = re.compile(r"-([0-9a-f]{24})\.txt$")
+_MARKER = re.compile(r"\[(\d{1,3})\]")
+_FIGURE = re.compile(r"\[fig:\d+\]")
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s.*$", re.M)
+_BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+", re.M)
+_PLAIN = (
+    " Answer from the cited sources only, in plain prose for a sales team: no headings, "
+    "no lists, no links. If the sources do not say, say so in one sentence."
+)
+#: A field holding several values is answered one line per value, so its values
+#: come from the answer, not only from headings the pages happen to have.
+_LISTED = (
+    " Answer from the cited sources only, for a sales team, as a list: one line per "
+    "item, each starting with '- ', then the item's short name, a colon, and one "
+    "sentence on what it is, citing its sources. No headings, no links, at most 10 "
+    "items. If the sources do not say, say so in one sentence."
+)
+#: An item line's name: "Name: what it is" or "Name - what it is".
+_ITEM = re.compile(r"^(?P<name>[^:–—]{2,80}?)\s*(?::|\s[-–—]\s)\s*\S")
+_ITEM_LIMIT = 12
+
+
+@dataclass(frozen=True)
+class Template:
+    #: What is searched. Names no company: the path scope does.
+    search: str
+    #: What the writer answers, with ``{company}``.
+    question: str
+    words: int = 150
+
+
+#: The built-in narrative fields, worded the way a person asks the knowledge
+#: base. A custom field is asked its own definition (:func:`template`).
+TEMPLATES = {
+    "description": Template(
+        "what the company does: its core business, main products and services, "
+        "customers, and how it makes money",
+        "What does {company} do? Describe its core business, its main products, services "
+        "or operations, who it serves and how it makes money, in one or two paragraphs.",
+        words=220,
+    ),
+    "about": Template(
+        "company overview: history, size, headquarters, operating divisions, locations, "
+        "ownership and scale",
+        "Give an overview of {company} beyond what it sells: its history, scale, "
+        "headquarters, operating divisions or footprint, and ownership where sourced.",
+        words=200,
+    ),
+    "business_activities": Template(
+        "business activities and operations the company carries out",
+        "What business activities and operations does {company} carry out?",
+    ),
+    "products_services": Template(
+        "products, services, platforms and offerings the company sells",
+        "Which products, services or platforms does {company} itself offer? "
+        "Name them and say what each is for.",
+        words=200,
+    ),
+    "customer_segments": Template(
+        "customers, industries, markets and segments the company serves",
+        "Which customers, industries and market segments does {company} serve? "
+        "Label any named customer as an example.",
+    ),
+    "support_services": Template(
+        "support, implementation, training, professional and managed services offered",
+        "What support, implementation, training or managed services does {company} offer?",
+    ),
+    "technology_stack": Template(
+        "technology, software platforms and systems the company uses or builds on",
+        "Which technologies, platforms and systems does {company} use, build on or "
+        "integrate with, and for what? Distinguish internal use, product architecture, "
+        "integrations and hiring.",
+        words=200,
+    ),
+    "capabilities_in_development": Template(
+        "new capabilities, initiatives, investments and products in development",
+        "What capabilities, initiatives or products is {company} developing or investing in?",
+    ),
+    "service_need_hypotheses": Template(
+        "challenges, initiatives, hiring and changes that could create a need for outside services",
+        "Based only on documented initiatives, hiring or changes at {company}, what needs for "
+        "outside services might it have? Phrase each as a qualified possibility and name the "
+        "evidence that suggests it.",
+    ),
+}
+
+
+def listed(spec: FieldSpec) -> bool:
+    """Whether a field is answered as items: free text holding several values."""
+
+    return bool(spec.multiple) and spec.type == "text" and not spec.options
+
+
+def template(spec: FieldSpec) -> Template:
+    built_in = TEMPLATES.get(spec.key)
+    if built_in is not None:
+        return built_in
+    definition = " ".join(spec.definition.split())
+    return Template(definition, f"For {{company}}: {definition}")
+
+
+@dataclass
+class Budget:
+    """Escalations to the stronger model left in this sync pass, across threads."""
+
+    remaining: int
+    used: int = 0
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def take(self) -> bool:
+        with self._lock:
+            if self.remaining <= 0:
+                return False
+            self.remaining -= 1
+            self.used += 1
+            return True
+
+
+@dataclass(frozen=True)
+class Models:
+    writer: str | None
+    decision: str | None
+    escalation: str | None
+
+    def key(self) -> list:
+        return [self.writer, self.decision, self.escalation]
+
+
+def _catalog_id(entries, requested: str | None, model: str) -> str | None:
+    """A catalog entry by id, or the one serving ``model`` when ``auto``."""
+
+    if requested in (None, "off"):
+        return None
+    if requested != "auto":
+        return requested if any(entry.id == requested for entry in entries) else None
+    wanted = model.casefold()
+    for entry in entries:
+        if wanted in {str(entry.model).casefold(), str(entry.id).casefold()}:
+            return entry.id
+    return None
+
+
+def models(config, policy: Enrichment) -> Models:
+    catalog = getattr(config, "models", None)
+    chat = list(getattr(catalog, "chat", ()) or ())
+    decisions = list(getattr(catalog, "decisions", ()) or ())
+    escalation = _catalog_id(chat, policy.escalation_model, ESCALATION_MODEL)
+    return Models(
+        writer=_catalog_id(chat, policy.model, WRITER_MODEL),
+        decision=_catalog_id(decisions, policy.decision_model, DECISION_MODEL),
+        escalation=escalation,
+    )
+
+
+def selectable(config) -> Any:
+    """GTM picks its own models: the catalog's selection switch is for people."""
+
+    catalog = getattr(config, "models", None)
+    if catalog is None or getattr(catalog, "selectable", True):
+        return config
+    view = copy.copy(config)
+    view.models = replace(catalog, selectable=True)
+    return view
+
+
+def writer_available(config, writer: str | None) -> bool:
+    """Whether the answer workflow would write with a model, not extractively.
+
+    Without one it quotes passages, which is not a description.
+    """
+
+    from pheasant.assistant.answering import resolve_llm
+    from pheasant.connections import environment
+    from pheasant.services import models as model_catalog
+
+    assistant = getattr(config, "assistant", None)
+    if assistant is None or not getattr(assistant, "enabled", True):
+        return False
+    try:
+        llm = resolve_llm(model_catalog.config_for(config, writer), env=environment())
+    except (model_catalog.UnknownModel, model_catalog.ModelSelectionDisabled):
+        return False
+    return llm is not None and llm.available()
+
+
+# --------------------------------------------------------------- readiness
+
+
+def page_prefix(company: str | None) -> str:
+    return f"{company}/pages" if company else "pages"
+
+
+def indexed_pages(state, source: str, prefix: str) -> dict[str, str]:
+    """``{page key: sha256}`` for the pages this source has indexed under ``prefix``."""
+
+    rows = state.rows(
+        "SELECT relative_path, sha256 FROM artifacts "
+        "WHERE source_id=? AND substr(relative_path,1,?)=?",
+        (source, len(prefix) + 1, f"{prefix}/"),
+    )
+    found = {}
+    for row in rows:
+        if match := _PAGE_KEY.search(row["relative_path"] or ""):
+            found[match.group(1)] = row["sha256"] or ""
+    return found
+
+
+def ready(pages: dict, indexed: dict[str, str]) -> bool:
+    """Whether enough of the crawl's current pages are indexed as admitted."""
+
+    if not pages:
+        return False
+    current = sum(indexed.get(key) == page["sha256"] for key, page in pages.items())
+    return current >= max(1, READY_SHARE * len(pages))
+
+
+# ------------------------------------------------------- template vectors
+
+
+def seed_vectors(state, searcher, searches: list[str]) -> int:
+    """Put each search wording's vector in the searcher's cache; embed only new ones.
+
+    Returns how many were embedded now. A store that cannot be read or written
+    costs a re-embedding, never the description.
+    """
+
+    vector = getattr(searcher, "vector", None)
+    if vector is None or not searches:
+        return 0
+    space = json.dumps(list(vector.embedding_identity()), separators=(",", ":"))
+    wanted = [text for text in dict.fromkeys(searches) if vector.cached_query_vector(text) is None]
+    if not wanted:
+        return 0
+    stored: dict[str, list[float]] = {}
+    try:
+        rows = state.rows(
+            "SELECT query, vector_json FROM gtm_query_vectors WHERE space=?", (space,)
+        )
+        stored = {row["query"]: json.loads(row["vector_json"]) for row in rows}
+    except Exception:  # noqa: BLE001 - a cache read never fails a description
+        logger.debug("GTM query vectors unavailable", exc_info=True)
+    for text in wanted:
+        if text in stored:
+            vector.seed_query_vector(text, stored[text])
+    missing = [text for text in wanted if text not in stored]
+    if not missing:
+        return 0
+    embedded = vector.embed_queries(missing)  # one provider request for all of them
+    for text, values in zip(missing, embedded, strict=True):
+        try:
+            state.execute(
+                "INSERT INTO gtm_query_vectors(space, query, vector_json) VALUES(?,?,?) "
+                "ON CONFLICT DO NOTHING",
+                (space, text, json.dumps(values, separators=(",", ":"))),
+            )
+        except Exception:  # noqa: BLE001 - see above
+            logger.debug("GTM query vector not stored", exc_info=True)
+    return len(missing)
+
+
+# ------------------------------------------------------------ the answers
+
+
+def _rejected(payload: dict) -> bool:
+    judged = payload.get("decisions") or {}
+    return bool(payload.get("degraded") or judged.get("accepted") is False)
+
+
+def _ask(context, request) -> dict | None:
+    """One answer, or ``None`` when the region refused it (busy, spend limit...)."""
+
+    from pheasant.services.assistant import answer
+    from pheasant.services.errors import ServiceError
+
+    try:
+        return answer(context, request)
+    except ServiceError as exc:
+        logger.warning("GTM description not answered: %s", exc)
+        return None
+
+
+def _item(text: str) -> str | None:
+    """An item line's name, or ``None`` for a sentence that names no item."""
+
+    match = _ITEM.match(text)
+    name = match.group("name") if match else ""
+    name = " ".join(name.split()).strip(" .;,'\"")
+    return name if 2 <= len(name) <= 80 else None
+
+
+def _units(text: str, as_items: bool) -> list[str]:
+    """The answer's paragraphs or, for an itemized answer, its bulleted lines."""
+
+    if as_items and (lines := [line for line in text.splitlines() if _BULLET.match(line)]):
+        return lines
+    return re.split(r"\n\s*\n", text)
+
+
+def _claims(
+    payload: dict,
+    pages: dict,
+    outcomes: dict[str, dict],
+    company: str,
+    *,
+    as_items: bool = False,
+) -> list[dict]:
+    """The answer's paragraphs (or items) as GTM claims, each citing its pages.
+
+    An itemized claim also carries ``item``, the value it names, once per name.
+    """
+
+    by_index = {
+        int(cite["index"]): cite
+        for cite in payload.get("citations") or []
+        if isinstance(cite, dict) and isinstance(cite.get("index"), int)
+    }
+    text = _FIGURE.sub("", str(payload.get("answer") or ""))
+    text = _HEADING.sub("", text).replace("**", "")
+    claims = []
+    names: set[str] = set()
+    for paragraph in _units(text, as_items):
+        paragraph = " ".join(_BULLET.sub("", paragraph).split())
+        cites, seen = [], set()
+        for number in _MARKER.findall(paragraph):
+            cite = by_index.get(int(number))
+            match = _PAGE_KEY.search(str((cite or {}).get("relative_path") or ""))
+            if not match or match.group(1) not in pages or match.group(1) in seen:
+                continue
+            seen.add(match.group(1))
+            url = pages[match.group(1)]["url"]
+            outcome = outcomes.get(url, {})
+            cites.append(
+                {
+                    "url": url,
+                    "source": outcome.get("kind") or "official",
+                    "published": outcome.get("published"),
+                    "quote": " ".join(str(cite.get("snippet") or "").split())[:400],
+                }
+            )
+        clean = " ".join(_MARKER.sub("", paragraph).split()).replace(" .", ".")
+        if len(clean) < 24 or not cites or suspicious(clean):
+            continue
+        claim = {"text": clean, "citations": cites}
+        name = _item(clean) if as_items else None
+        if name and not suspicious(name) and name.lower() not in names:
+            if len(names) < _ITEM_LIMIT:
+                names.add(name.lower())
+                claim["item"] = name
+        claims.append(claim)
+    return claims
+
+
+def _nothing() -> dict:
+    return {"status": "not_applicable", "fields": {}, "native_fields": [], "answers": {}}
+
+
+def describe(
+    config,
+    state,
+    searcher,
+    policy: Enrichment,
+    specs: list[FieldSpec],
+    report: dict,
+    publication: dict,
+    pages: dict,
+    cache: dict,
+    *,
+    source: str,
+    company_id: str | None,
+    budget: Budget,
+) -> dict | None:
+    """Answer each narrative field from the indexed pages.
+
+    ``None`` means one thing only: the company's current pages are not indexed
+    yet, so a later pass can answer them (the connector asks for one).
+
+    The result is the shape :func:`pheasant_gtm.enrichment.apply` takes, plus
+    ``answers`` (the per-field trace) and ``native_fields``.
+    """
+
+    if not policy.enabled or not policy.native or searcher is None or config is None:
+        return _nothing()
+    from pheasant.services import ServiceContext
+    from pheasant.services import models as model_catalog
+    from pheasant.services.assistant import AnswerRequest
+
+    config = selectable(model_catalog.effective_config(config, state))
+    chosen = models(config, policy)
+    company = publication.get("company") or report.get("company") or company_id or ""
+    wanted = [
+        spec
+        for spec in specs
+        if enrichment.narrative(spec)
+        and (not policy.native_fields or spec.key in policy.native_fields)
+        and (report["fields"].get(spec.key) or {}).get("status") not in {"not_applicable"}
+    ]
+    # Checked before readiness: what can never be answered must not wait for it.
+    if not wanted or not company or suspicious(company):
+        return _nothing()
+    if not writer_available(config, chosen.writer):
+        return _nothing()
+    prefix = page_prefix(company_id)
+    indexed = indexed_pages(state, source, prefix)
+    if not ready(pages, indexed):
+        return None
+    digest = sha256(json.dumps(sorted(indexed.items())).encode()).hexdigest()
+    keys = {
+        spec.key: sha256(
+            json.dumps(
+                [VERSION, chosen.key(), spec.model_dump(mode="json"), company, digest],
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        for spec in wanted
+    }
+    previous = cache.get("native") or {}
+    fields: dict[str, list] = {}
+    answers: dict[str, dict] = {}
+    for spec in wanted:
+        if previous.get("field_keys", {}).get(spec.key) == keys[spec.key]:
+            if claims := previous.get("fields", {}).get(spec.key):
+                fields[spec.key] = claims
+            answers[spec.key] = previous.get("answers", {}).get(spec.key, {"cached": True})
+    todo = [spec for spec in wanted if spec.key not in answers]
+    outcomes = {row["url"]: row for row in report.get("source_outcomes", [])}
+    context = ServiceContext(config=config, state=state, searcher=searcher)
+    embedded = seed_vectors(state, searcher, [template(spec).search for spec in todo])
+    for spec in todo:
+        asked = template(spec)
+        escalate = spec.key in set(policy.escalate_fields)
+        as_items = listed(spec)
+        request = AnswerRequest(
+            question=asked.question.replace("{company}", company)
+            + (_LISTED if as_items else _PLAIN),
+            knowledge_base=config.knowledge_base_id,
+            source_name=source,
+            path_prefix=prefix,
+            depth="short",
+            intent="knowledge",
+            visual="none",
+            save=False,
+            artifacts="exclude",
+            channel="gtm",
+            model=chosen.writer,
+            decision_model=chosen.decision,
+            options={
+                # The judge is asked even where the region's chat runs without
+                # one: what decides an answer is publishable here is the
+                # acceptance gate, and the sufficiency grade stops a thin round.
+                **({"decisions": "beta"} if chosen.decision else {}),
+                "search_question": asked.search,
+                "answer_max_words": {"short": asked.words},
+                "output_tokens_by_depth": {"short": max(512, asked.words * 4)},
+            },
+        )
+        payload = _ask(context, request)
+        trace: dict[str, Any] = {}
+        if payload is not None:
+            trace = {
+                "models": payload.get("models"),
+                "accepted": not _rejected(payload),
+                "steps": [step.get("name") for step in payload.get("steps") or []][:16],
+            }
+        if (
+            escalate
+            and chosen.escalation
+            and (payload is None or _rejected(payload))
+            and budget.take()
+        ):
+            stronger = _ask(context, replace(request, model=chosen.escalation))
+            if stronger is not None and (payload is None or not _rejected(stronger)):
+                payload = stronger
+                trace = {
+                    "models": stronger.get("models"),
+                    "accepted": not _rejected(stronger),
+                    "escalated": True,
+                }
+        if payload is None:
+            continue  # Refused, not answered: asked again on the next pass.
+        answers[spec.key] = trace
+        if _rejected(payload):
+            continue  # The earlier method's claims stand for this field.
+        if claims := _claims(payload, pages, outcomes, company, as_items=as_items):
+            fields[spec.key] = claims
+    return {
+        "status": "enriched" if fields else "no_verified_claims",
+        "model": chosen.writer or WRITER_MODEL,
+        "fields": fields,
+        "native_fields": sorted(fields),
+        "answers": answers,
+        "field_keys": {key: value for key, value in keys.items() if key in answers},
+        "embedded_queries": embedded,
+    }

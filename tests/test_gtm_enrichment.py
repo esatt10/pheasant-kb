@@ -304,7 +304,8 @@ def test_default_grounded_descriptions_can_be_republished_without_crawling(
         registry.adopt("luna-test")
         tools.engine.sync_source("luna-test", "incremental")
         profile = client.get(base).json()
-        assert profile["enrichment"]["settings"] == {"enabled": True, "model": "auto"}
+        settings = profile["enrichment"]["settings"]
+        assert {"enabled": True, "model": "auto"}.items() <= settings.items()
         assert profile["enrichment"]["model"] == "gpt-6-luna"
         assert profile["fields"]["about"]["value"] == PRODUCT
         assert profile["fields"]["warehouse_operations"]["detail"]["summary"] == PRODUCT
