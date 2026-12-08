@@ -52,7 +52,7 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, limits
+from pheasant.sync import archived, follow_up, limits
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
@@ -297,12 +297,7 @@ class SyncEngine:
         # deterministic stub.
         self.captioner = captioner_from_config(config) if initialize_indexing_components else None
         self.media_store = media_store_for_config(config)
-        # What a connector may read of the region while it lists
-        # (`region_searcher`), and the sources whose connector asked for one
-        # more pass once this one committed (`SourceConnector.follow_up`).
-        self._region_searcher: Any = None
-        self._region_searcher_lock = threading.Lock()
-        self._follow_ups: set[str] = set()
+        self._follow_ups: set[str] = set()  # sources owed one more pass (`sync.follow_up`)
         # Multi-modal audio ingestion (Synapse 25.4 session B): None unless a
         # source's include globs admit audio extensions — same opt-in,
         # zero-network-when-absent contract as the image captioner above.
@@ -1984,60 +1979,11 @@ class SyncEngine:
             )
             if source_name not in self._follow_ups:
                 return result
-            self._follow_ups.discard(source_name)
-            # A connector that needs what this pass committed in order to
-            # finish its own items (GTM describes a company from its indexed
-            # pages) gets one incremental pass more, never a chain of them.
-            # Unchanged items cost nothing, so it rewrites only what changed.
-            follow = traced(
-                source_name,
-                "incremental",
-                on_progress,
-                lambda hook: self._sync_source(
-                    source_name, "incremental", on_progress=hook, enrich=enrich, _follow_up=True
-                ),
-            )
-            self._follow_ups.discard(source_name)
-            return replace(
-                follow,
-                indexed_artifacts=follow.indexed_artifacts + result.indexed_artifacts,
-                details={
-                    **follow.details,
-                    "follow_up": {
-                        "first_pass": {
-                            "mode": mode,
-                            "status": result.status,
-                            "indexed_artifacts": result.indexed_artifacts,
-                            "skipped_artifacts": result.skipped_artifacts,
-                        }
-                    },
-                },
-            )
+            return follow_up.run(self, source_name, mode, result, on_progress, enrich, traced)
 
     def region_searcher(self) -> Any:
-        """The region's text and vector search, for a connector reading what is indexed.
-
-        One per engine, so its query-embedding cache spans every connector and
-        every company a sync describes. No graph arm: a connector reads the
-        passages of the documents it owns, while this process may be writing
-        the graph.
-        """
-
-        with self._region_searcher_lock:
-            if self._region_searcher is None:
-                from pheasant.search.hybrid import HybridSearch
-                from pheasant.search.ranking import resolver_for
-                from pheasant.search.text_store import SearchStore
-
-                self._region_searcher = HybridSearch(
-                    SearchStore(self.state, ranking=resolver_for(self.config, self.state)),
-                    vector=self.vector_searcher(),
-                    wasm_relationship_search=self.config.search.wasm_relationship_search,
-                    usage_tracking=False,
-                    # Nobody asked these: they must not move the stage rates.
-                    observed=False,
-                )
-            return self._region_searcher
+        """The region's search for a connector reading the index (`sync.follow_up`)."""
+        return follow_up.region_searcher(self)
 
     def _sync_source(
         self,

@@ -12,11 +12,13 @@ from pheasant_gtm import research_inputs
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm import telemetry as gtm_telemetry_service
 from pheasant_gtm.catalog import (
+    Acquisition,
     Enrichment,
     ExcerptLimit,
     FieldSpec,
     PageLimit,
     ProductPageLimit,
+    RegistryIds,
     Request,
     ResearchPlaybook,
     RunControl,
@@ -27,6 +29,19 @@ from pheasant_gtm.catalog import (
 from pheasant_gtm.collection_service import CollectionRequest
 from pheasant_gtm.tech_taxonomy import taxonomy
 from pheasant_gtm.technology_selection import listing as technology_listing
+
+
+class _Acquisition(Acquisition):
+    registry_ids: Annotated[
+        RegistryIds,
+        WithJsonSchema(
+            {
+                "type": "object",
+                "description": "Known ids, else looked up: wikidata (Q...), lei, cik, ein, "
+                "companies_house.",
+            }
+        ),
+    ] = Field(default_factory=RegistryIds)
 
 
 class _ResearchRequest(Request):
@@ -68,6 +83,17 @@ class _ResearchRequest(Request):
             }
         ),
     ] = None
+    enrichment: Annotated[
+        Enrichment,
+        WithJsonSchema(
+            {
+                "type": "object",
+                "description": "Describer models and limits (model, decision_model, "
+                "escalation_model, max_escalations); the defaults suit most companies.",
+            }
+        ),
+    ] = Field(default_factory=Enrichment)
+    acquisition: _Acquisition = Field(default_factory=_Acquisition)
 
 
 class _CollectionRequest(CollectionRequest):
@@ -80,16 +106,13 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
         """Add a company to a GTM catalog: one source, one folder per company.
 
-        For several companies, register each into ONE catalog source: leave
-        name unset (the general "gtm-research" catalog) or reuse one name, and
-        give each a company_id (derived from target.company when name is unset).
-        One catalog lets query_gtm_catalog compare and filter the companies,
-        and their descriptions share cached searches, so later companies cost
-        less. Do not create a source per company. Recommended target settings:
-        dns_signals true and acquisition.registries true (public DNS records,
-        and SEC EDGAR / Wikidata / GLEIF). industry_pack is any id from
-        list_gtm_playbooks, else chosen from the NAICS sector.
-        Syncs on demand unless refresh_interval_seconds is set. Then call wait_for_sync.
+        Register several companies into ONE catalog, never a source each:
+        leave name unset ("gtm-research") or reuse one, with a company_id per
+        company (derived from target.company when unset). query_gtm_catalog
+        then compares them, and cached searches make later companies cheaper.
+        Recommended: target.dns_signals and target.acquisition.registries true.
+        industry_pack: an id from list_gtm_playbooks, else from the NAICS sector.
+        Syncs on demand unless refresh_interval_seconds is set; then wait_for_sync.
         """
         return gtm_collections.register(tools.services, request, knowledge_base)
 
@@ -111,8 +134,8 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def list_gtm_playbooks(knowledge_base: str) -> dict:
         """List the industry playbooks (one per NAICS sector, plus a few narrower ones).
 
-        Pass an id as target.industry_pack to choose one; unset, a playbook is
-        chosen from the company's NAICS code or industry. Same as GET /gtm/playbooks.
+        Pass an id as target.industry_pack; unset, one is chosen from the NAICS
+        code or industry. Same as GET /gtm/playbooks.
         """
         tools.services.knowledge_base(knowledge_base)
         return research_inputs.listing()

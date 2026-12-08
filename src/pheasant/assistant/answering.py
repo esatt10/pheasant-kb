@@ -441,10 +441,8 @@ def answer_question(
         else:
             search_question, how = question, None
     rewrite_seconds = time.perf_counter() - rewrite_started
-    # A caller may word the first search apart from the question the writer
-    # answers (`options.search_question`). GTM asks one company-agnostic search
-    # per field, scoped by path to one company, so every company's search reuses
-    # one query embedding. A conversational rewrite, when there is one, wins.
+    # `options.search_question` words the first search apart from the question
+    # (GTM: one embedding serves every company); a history rewrite wins.
     worded = merged_options.get("search_question")
     worded = worded.strip() if isinstance(worded, str) else ""
     caller_worded = bool(worded) and not how and not deterministic
