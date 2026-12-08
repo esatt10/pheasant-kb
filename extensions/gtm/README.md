@@ -42,6 +42,12 @@ it spans every caller's runs and every catalog).
   sources, recent runs and the raw `pheasant_gtm_*` series. The latest 200 runs'
   checkpoints are read; `runs.read` says how many of `runs.total` that was. The
   person who started a run is never shown.
+* **Cost per catalog company** (`company_costs`, operator only): every research
+  (`refresh`) and description (`describe`) pass adds what its model calls cost,
+  priced by the region's meter, to `gtm_catalog_costs` by company and UTC day.
+  A catalog sync runs in the indexer's sync child, whose GTM spans reach no
+  collector, so this table is where the per-company figure lives. Embeddings of
+  the indexed pages are the sync's own (`indexing` channel) and are not in it.
 * **Spans**: `pheasant.gtm.step` around each run step (run id, phase before and
   after, and the pages, issues, tokens and judgements it added), and
   `pheasant.gtm.refresh` / `pheasant.gtm.describe` around a connector's company

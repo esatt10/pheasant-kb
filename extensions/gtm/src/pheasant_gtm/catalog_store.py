@@ -33,6 +33,64 @@ def register(state: Any, source: str, company: str, settings: dict, interval: in
     )
 
 
+def add_cost(
+    state: Any,
+    source: str,
+    company: str,
+    kind: str,
+    *,
+    micros: int,
+    calls: int,
+    unpriced: int,
+    day: str,
+) -> None:
+    """Add one research or describe pass's model cost to the company's day."""
+
+    state.execute(
+        "INSERT INTO gtm_catalog_costs"
+        "(source_id,company_id,day,kind,micros,model_calls,unpriced_calls) "
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_id,company_id,day,kind) DO UPDATE SET "
+        "micros=gtm_catalog_costs.micros+excluded.micros, "
+        "model_calls=gtm_catalog_costs.model_calls+excluded.model_calls, "
+        "unpriced_calls=gtm_catalog_costs.unpriced_calls+excluded.unpriced_calls",
+        (source, company, day, kind, int(micros), int(calls), int(unpriced)),
+    )
+
+
+def company_costs(state: Any, kb_id: str, since_day: str) -> list[dict]:
+    """Each catalog company's cost from ``since_day`` on, research and
+    descriptions apart, most expensive first."""
+
+    rows = state.rows(
+        "SELECT k.source_id AS source, k.company_id AS company_id, k.kind AS kind, "
+        "SUM(k.micros) AS micros, SUM(k.model_calls) AS calls, "
+        "SUM(k.unpriced_calls) AS unpriced "
+        "FROM gtm_catalog_costs k JOIN sources s ON s.id=k.source_id "
+        "WHERE s.knowledge_base_id=? AND k.day>=? "
+        "GROUP BY k.source_id, k.company_id, k.kind",
+        (kb_id, since_day),
+    )
+    companies: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        entry = companies.setdefault(
+            (row["source"], row["company_id"]),
+            {
+                "source": row["source"],
+                "company_id": row["company_id"],
+                "micros": 0,
+                "model_calls": 0,
+                "unpriced_calls": 0,
+                "by_kind": {},
+            },
+        )
+        micros, calls, unpriced = (int(row[key] or 0) for key in ("micros", "calls", "unpriced"))
+        entry["micros"] += micros
+        entry["model_calls"] += calls
+        entry["unpriced_calls"] += unpriced
+        entry["by_kind"][row["kind"]] = {"micros": micros, "model_calls": calls}
+    return sorted(companies.values(), key=lambda entry: (-entry["micros"], entry["company_id"]))
+
+
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at "
