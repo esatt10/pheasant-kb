@@ -260,6 +260,8 @@ def test_default_grounded_descriptions_can_be_republished_without_crawling(
     chat = Chat()
     monkeypatch.setattr(enrichment, "resolve_llm", lambda *_args, **_kw: chat)
     monkeypatch.setattr(collection_service, "refresh", lambda *_args: {})
+    # A one-page fixture; the evidence floor has its own test.
+    monkeypatch.setattr(enrichment, "MIN_PAGES", 1)
     requested = []
 
     def fetch(address, _robots, **_options):

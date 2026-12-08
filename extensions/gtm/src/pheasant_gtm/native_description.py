@@ -36,6 +36,7 @@ import json
 import logging
 import re
 import threading
+import time
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import Any
@@ -245,6 +246,35 @@ def writer_available(config, writer: str | None) -> bool:
     except (model_catalog.UnknownModel, model_catalog.ModelSelectionDisabled):
         return False
     return llm is not None and llm.available()
+
+
+def classifier(config, state, policy: Enrichment) -> Any:
+    """The describer's judge (ms-decision-1), for the NAICS question a catalog asks.
+
+    ``None`` when GTM describes nothing here or the judge cannot be reached:
+    the activity rules classify then, and only when they are confident.
+    """
+
+    if config is None or not policy.enabled or not policy.native:
+        return None
+    from pheasant.assistant.answering import resolve_llm
+    from pheasant.assistant.decisions import resolve_decider
+    from pheasant.connections import environment
+    from pheasant.services import models as model_catalog
+
+    try:
+        config = selectable(model_catalog.effective_config(config, state))
+        chosen = models(config, policy)
+        if chosen.decision is None:
+            return None
+        view = model_catalog.config_for(config, chosen.writer, chosen.decision)
+        env = environment()
+        llm = resolve_llm(view, env=env)
+        decider = resolve_decider(view.assistant, llm, env) if llm is not None else None
+    except Exception:  # noqa: BLE001 - the rules still classify, more cautiously
+        logger.warning("GTM could not reach the NAICS judge", exc_info=True)
+        return None
+    return decider.with_deadline(time.monotonic() + 60) if decider is not None else None
 
 
 # --------------------------------------------------------------- readiness

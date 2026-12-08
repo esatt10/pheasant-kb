@@ -1874,7 +1874,7 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
         "source_urls": sorted({row["url"] for row in evidence}),
     }
     run["naics_review"] = review
-    if decider is None or not run["request"].get("decisions"):
+    if decider is None:
         return
     question = choice(
         "naics",
@@ -2143,8 +2143,13 @@ def advance(
     now: float | None = None,
     llm: LLM | None = None,
     decider: Decider | None = None,
+    classifier: Decider | None = None,
 ) -> dict:
-    """Advance one bounded checkpoint. Side effects are public reads and optional inference."""
+    """Advance one bounded checkpoint. Side effects are public reads and optional inference.
+
+    ``classifier`` asks the NAICS question alone, for a caller (a catalog sync)
+    that asks no other: a guessed industry code is the error it prevents.
+    """
     if run.get("paused"):
         return run
     now = time.time() if now is None else now
@@ -2275,8 +2280,12 @@ def advance(
             return run
         run["candidates"] = _extract_fields(run, fields, deep=request.depth == "deep")
         _review_technology(run, decider)
-        if request.acquisition.registries:
-            _review_naics(run, fields, decider)
+        if request.acquisition.registries or classifier is not None:
+            _review_naics(
+                run,
+                fields,
+                classifier if classifier is not None else decider if request.decisions else None,
+            )
         if "regulatory" not in run:
             _plan_regulatory(run, request, fields, run["candidates"])
             if "regulatory" in run and _regulatory_step(
@@ -2359,10 +2368,16 @@ def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str
     return passages
 
 
+#: The sector confidence an activity-rule classification needs to be published
+#: (`naics.infer`'s "medium" band).
+MIN_INFERRED_CONFIDENCE = 0.55
+
+
 def inferred_classification(run: dict, description_slots: dict) -> dict | None:
-    """Sector and industry are always answered when the company describes any
-    activity: a decision call's proposal when one was confident, otherwise the
-    activity rules. Either way the confidence and its basis are published."""
+    """Sector and industry from a decision call's proposal when one was
+    confident, otherwise from the activity rules when they reach
+    ``MIN_INFERRED_CONFIDENCE``; otherwise none. The confidence and its basis
+    are published with either."""
 
     review = run.get("naics_review", {})
     if review.get("status") == "proposed" and review.get("code") in naics_titles():
@@ -2389,7 +2404,13 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
                 option for option in review.get("options", []) if option.get("code") != code
             ][:5],
         }
-    return naics_infer(activity_passages(run, description_slots))
+    inferred = naics_infer(activity_passages(run, description_slots))
+    # A low-confidence rule match is a guess (prod, 2026-12-08: a pharma
+    # company and a SaaS company as colleges, a bank as the postal service,
+    # 0.36 and below). No code is better than a wrong one.
+    if inferred and inferred["confidence"]["sector"] < MIN_INFERRED_CONFIDENCE:
+        return None
+    return inferred
 
 
 def profile(run: dict) -> dict:

@@ -48,6 +48,11 @@ it spans every caller's runs and every catalog).
   A catalog sync runs in the indexer's sync child, whose GTM spans reach no
   collector, so this table is where the per-company figure lives. Embeddings of
   the indexed pages are the sync's own (`indexing` channel) and are not in it.
+* **Companies that need attention**: `describe_gtm_collection` lists each
+  catalog company's status, a failed one with its reason and last errors. A
+  company with too little to read (fewer than 6 pages and under 64,000
+  characters) is published without a description, saying why, and the
+  catalog page lists both with a Retry button.
 * **Spans**: `pheasant.gtm.step` around each run step (run id, phase before and
   after, and the pages, issues, tokens and judgements it added), and
   `pheasant.gtm.refresh` / `pheasant.gtm.describe` around a connector's company

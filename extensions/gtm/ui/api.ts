@@ -5,6 +5,7 @@ import type {
   GtmPlaybook,
   GtmCompanyProfile,
   GtmCompanyRow,
+  GtmCollectionStatus,
   GtmFieldEvidence,
   GtmEnrichmentSettings,
   GtmTechnologyFamilies,
@@ -27,6 +28,9 @@ export const gtmApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** Each catalog company's standing, failed ones with their reason. */
+  readGtmCollection: (source: string) =>
+    request<GtmCollectionStatus>(`/gtm/collections/${encodeURIComponent(source)}`),
   queryGtmCatalog: (source: string, criteria: GtmCatalogQuery) =>
     request<{ companies: GtmCompanyRow[]; has_more: boolean }>(`/gtm/catalogs/${encodeURIComponent(source)}/query`, {
       method: "POST", body: JSON.stringify(criteria),

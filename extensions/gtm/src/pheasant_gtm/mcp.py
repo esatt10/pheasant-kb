@@ -220,7 +220,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def describe_gtm_collection(knowledge_base: str, source_name: str) -> dict:
-        """Read progress, coverage, and the curated and indexed revisions."""
+        """Read progress, coverage, revisions, and each catalog company's status or failure."""
         return gtm_collections.describe(tools.services, source_name, knowledge_base)
 
     @mcp.tool()

@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("pheasant_gtm")
 
-from pheasant_gtm import context, naics, offerings, profiles, sales  # noqa: E402
+from pheasant_gtm import context, naics, offerings, profiles, sales, workflow  # noqa: E402
 from pheasant_gtm.evidence import extract  # noqa: E402
 from pheasant_gtm.sources import logo_label, parse  # noqa: E402
 from pheasant_gtm.technology import logo_technology  # noqa: E402
@@ -241,3 +241,14 @@ def test_a_clause_is_not_an_audience_and_every_coordinated_verb_agrees():
         "Pathfinder Advisors helps align people, processes, technology, and data, then provides "
         "practical recommendations and implements solutions that reduce bottlenecks."
     )
+
+
+@pytest.mark.parametrize(("sector", "published"), [(0.36, False), (0.54, False), (0.55, True)])
+def test_a_low_confidence_industry_guess_is_not_published(monkeypatch, sector, published):
+    # Prod, 2026-12-08: a pharma company and a SaaS company published as
+    # colleges and a bank as the postal service, each at 0.36 or below.
+    guess = {"code": "611310", "confidence": {"sector": sector}}
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
+    slots = {"activity": [{"quote": "We offer degree programs.", "url": SITE}]}
+    run = {"documents": {}, "website": SITE}
+    assert (workflow.inferred_classification(run, slots) is guess) is published

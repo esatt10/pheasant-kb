@@ -29,6 +29,7 @@ from pheasant_gtm import (  # noqa: E402
     native_description,
     runtime,
     worker,
+    workflow,
 )
 from pheasant_gtm.catalog import Enrichment  # noqa: E402
 
@@ -120,6 +121,8 @@ def region(monkeypatch, loaded_config):
     monkeypatch.setattr(collection_service, "refresh", lambda *_args: {})
     # The packet writer has no model here: what a description says is the answer's.
     monkeypatch.setattr(enrichment, "resolve_llm", lambda *_args, **_kw: None)
+    # The fixture site is a few short pages; the evidence floor has its own test.
+    monkeypatch.setattr(enrichment, "MIN_PAGES", 1)
     monkeypatch.setattr(native_description, "writer_available", lambda *_args: True)
     answers = Region()
     monkeypatch.setattr(native_description, "_ask", answers)
@@ -299,6 +302,82 @@ def test_without_a_writer_model_nothing_waits_and_no_follow_up_runs(region, monk
     assert (
         client.get(BASE).json()["fields"]["description"].get("detail", {}).get("method") != "answer"
     )
+
+
+def test_a_company_with_too_little_to_read_is_not_described(region, monkeypatch):
+    # A bot wall or a maintenance page left a few short pages: ~32 model calls
+    # bought a description of them on prod. Neither writer runs, and the
+    # profile says why.
+    tools, client, answers, _fetched = region
+    monkeypatch.setattr(enrichment, "MIN_PAGES", 6)
+
+    result = tools.engine.sync_source("native-test", "incremental")
+
+    assert "follow_up" not in result.details
+    assert not answers.asked
+    profile = client.get(BASE).json()
+    assert profile["enrichment"]["status"] == "too_little_evidence"
+    assert "page(s)" in profile["enrichment"]["reason"]
+    assert profile["fields"]["description"].get("detail", {}).get("method") != "answer"
+
+    # The collection says so beside each company, failed ones with their reason.
+    standing = client.get("/gtm/collections/native-test").json()
+    (acme,) = standing["companies"]
+    assert acme["status"] == "published" and acme["description"]["status"] == "too_little_evidence"
+    assert standing["company_counts"] == {"published": 1}
+    record = json.loads(
+        tools.state.rows("SELECT state_json FROM gtm_catalog_companies WHERE company_id='acme'")[0][
+            "state_json"
+        ]
+    )
+    record.update(
+        failed=True,
+        failure={
+            "at": 1.0,
+            "reason": "identity_unresolved",
+            "identity": "unresolved",
+            "failed_reads": ["https://a", "https://b"],
+            "errors": [{"stage": f"s{i}", "target": "t", "reason": f"r{i}"} for i in range(5)],
+        },
+    )
+    tools.state.execute(
+        "UPDATE gtm_catalog_companies SET state_json=? WHERE company_id='acme'",
+        (json.dumps(record),),
+    )
+    (acme,) = client.get("/gtm/collections/native-test").json()["companies"]
+    assert acme["status"] == "failed" and acme["published"] is True
+    assert acme["failure"]["reason"] == "identity_unresolved"
+    assert acme["failure"]["failed_reads"] == 2
+    assert [error["stage"] for error in acme["failure"]["last_errors"]] == ["s2", "s3", "s4"]
+
+
+def test_a_catalog_sync_asks_its_judge_the_industry_question_alone(region, monkeypatch):
+    # Catalog collection asks no review questions, so the NAICS question used
+    # to go unasked and a rule guess was published. The describer's judge
+    # (ms-decision-1) is handed to that one question.
+    tools, _client, _answers, _fetched = region
+    judge, judged = object(), []
+    monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)
+    monkeypatch.setattr(
+        workflow, "_review_naics", lambda _run, _fields, decider: judged.append(decider)
+    )
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    assert judged == [judge]
+
+
+@pytest.mark.parametrize(
+    ("pages", "thin"),
+    [
+        ({"a": {"text": "x" * 100}}, True),
+        ({str(i): {"text": "x" * 10} for i in range(6)}, False),
+        ({"a": {"text": "x" * 64_000}}, False),
+        ({}, True),
+    ],
+)
+def test_the_evidence_floor_is_pages_or_text(pages, thin):
+    assert (enrichment.too_little_evidence(pages) is not None) is thin
 
 
 def test_native_answers_can_be_turned_off_per_target(region):

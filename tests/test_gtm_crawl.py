@@ -592,3 +592,25 @@ def test_pages_in_another_language_are_not_read_for_the_company_profile():
         (SITE + "us-en/services", "official"),
         (SITE + "de-de/careers", "jobs"),
     ]
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 410, 451])
+def test_an_unavailable_robots_file_is_no_rules(publisher, status):
+    # RFC 9309 2.3.1.3: a bot wall answering 403 for robots.txt said nothing
+    # about the pages, and the first version read it as "disallow everything".
+    calls, pages = publisher
+    pages[SITE + "robots.txt"] = (status, {}, "Access Denied")
+    pages[SITE + "about"] = response(page())
+    final, _content, text = sources.fetch(SITE + "about", {})
+    assert final == SITE + "about" and "Example Power" in text
+    assert [address for address, _ in calls] == [SITE + "robots.txt", SITE + "about"]
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_an_unreachable_robots_file_reads_no_page(publisher, status):
+    calls, pages = publisher
+    pages[SITE + "robots.txt"] = (status, {}, "")
+    pages[SITE + "about"] = response(page())
+    with pytest.raises(sources.FetchError):
+        sources.fetch(SITE + "about", {})
+    assert [address for address, _ in calls] == [SITE + "robots.txt"]

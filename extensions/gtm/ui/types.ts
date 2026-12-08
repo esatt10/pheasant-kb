@@ -49,6 +49,33 @@ export interface GtmCompanyRow {
   revision: string;
 }
 
+/** One catalog company's standing (`describe_gtm_collection`'s `companies`). */
+export interface GtmCatalogCompanyStatus {
+  company_id: string;
+  status: "published" | "waiting" | "collecting" | "failed";
+  published: boolean;
+  checked_at: number | null;
+  refresh_requested: boolean;
+  description?: { status: string; reason?: string };
+  failure?: {
+    reason?: string;
+    at?: number;
+    error?: string;
+    identity?: string;
+    failed_reads?: number;
+    page_attempts?: number;
+    last_errors?: { stage?: string; target?: string; reason?: string }[];
+  };
+}
+
+export interface GtmCollectionStatus {
+  source_name: string;
+  catalog: boolean;
+  companies?: GtmCatalogCompanyStatus[];
+  company_counts?: Record<string, number>;
+  companies_truncated?: boolean;
+}
+
 export interface GtmTechnologyTaxonomy {
   id: string;
   version: number;

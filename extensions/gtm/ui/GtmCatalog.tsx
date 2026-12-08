@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { gtmApi } from "./api";
 import type { SourceRecord } from "@pheasant/ui/api/types";
-import type { GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
+import type { GtmCatalogCompanyStatus, GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
 import { useSession } from "@pheasant/ui/state/session";
 import { classificationLabel, classificationTitle, GtmAccountBrief } from "./GtmAccountBrief";
 import { GtmResearchFields } from "./GtmResearchFields";
@@ -61,6 +61,43 @@ function DescriptionSettings({ profile, pending, update }: {
   </details>;
 }
 
+const FAILURE_REASONS: Record<string, string> = {
+  invalid_target: "The registration could not be used",
+  unresolved_transient_reads: "Pages kept failing to load",
+  identity_unresolved: "No page could be read to confirm the company's website",
+  identity_ambiguous: "More than one website could be the company's",
+  identity_pending: "The company's website was never reached",
+};
+
+/** Why a company failed, in words: the reason, then the last error it hit. */
+export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failure"]>): string {
+  const reason = failure.reason ? FAILURE_REASONS[failure.reason] ?? failure.reason.replace(/_/g, " ") : "Research failed";
+  const last = failure.last_errors?.[failure.last_errors.length - 1];
+  const detail = failure.error ?? (last?.reason ? `${last.reason}${last.target ? ` (${last.target})` : ""}` : "");
+  return detail ? `${reason}: ${detail}` : reason;
+}
+
+/** Companies that failed, or were published without a description, and why. */
+function CatalogAttention({ companies, pending, retry }: {
+  companies: GtmCatalogCompanyStatus[]; pending: boolean; retry: (company: string) => void;
+}) {
+  const rows = companies.filter((row) => row.status === "failed" || row.description?.status === "too_little_evidence");
+  if (!rows.length) return null;
+  return <details className="gtm-attention" open>
+    <summary>{rows.length} {rows.length === 1 ? "company needs" : "companies need"} attention</summary>
+    <ul>
+      {rows.map((row) => <li key={row.company_id}>
+        <strong>{row.company_id}</strong>{" "}
+        <span className="muted small">{row.status === "failed"
+          ? `${row.published ? "Failed to refresh; the last profile stands" : "Not published"} · ${row.failure ? failureText(row.failure) : "Research failed"}`
+          : `Published without a description · ${row.description?.reason ?? "too little was read"}`}</span>{" "}
+        <button className="btn btn--small" data-permission="sources.manage" disabled={pending || row.refresh_requested}
+          onClick={() => retry(row.company_id)}>{row.refresh_requested ? "Retry requested" : "Retry"}</button>
+      </li>)}
+    </ul>
+  </details>;
+}
+
 export function isGtmCatalog(source: SourceRecord): boolean {
   if (source.type !== "gtm_research" || !source.config_json) return false;
   try { const config = JSON.parse(source.config_json); return (config.extension_settings ?? config.gtm)?.catalog === true; }
@@ -93,6 +130,11 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
     queryKey: ["gtm-catalog", source, "query", criteria],
     queryFn: () => gtmApi.queryGtmCatalog(source, criteria),
     refetchInterval: 8000,
+  });
+  const standing = useQuery({
+    queryKey: ["gtm-catalog", source, "standing"],
+    queryFn: () => gtmApi.readGtmCollection(source),
+    refetchInterval: 15000,
   });
   const profile = useQuery({
     queryKey: ["gtm-catalog", source, "company", selected],
@@ -188,6 +230,8 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
           </details>
         </form>
         {filterError || companies.error ? <p className="error" role="alert">{filterError || companies.error?.message}</p> : null}
+        <CatalogAttention companies={standing.data?.companies ?? []} pending={refresh.isPending}
+          retry={(company) => refresh.mutate({ company })} />
         <div className={`gtm-workspace${selected ? " gtm-workspace--split" : ""}`}>
           <section aria-label="Indexed companies">
             {companies.isLoading ? <p className="muted">Loading companies…</p> : null}

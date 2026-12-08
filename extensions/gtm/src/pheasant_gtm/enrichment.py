@@ -301,6 +301,30 @@ def _batch(llm, company: str, packet: dict) -> dict:
     return result
 
 
+#: Below both, a company's pages are too little to describe it from: a bot
+#: wall or a maintenance page left two or three short pages, and ~32 model
+#: calls bought a description of those (measured on prod, 2026-12-08: the
+#: three thin companies held 3-5 pages and 3.5-33 KB; the smallest full
+#: profile 25 pages and 2.5 MB).
+MIN_PAGES = 6
+MIN_TEXT_CHARS = 64_000
+
+
+def too_little_evidence(pages: dict) -> dict | None:
+    """Why a company should not be described from ``pages``, or ``None``."""
+
+    texts = [page.get("text") or "" for page in pages.values() if isinstance(page, dict)]
+    count, characters = len(texts), sum(map(len, texts))
+    if count >= MIN_PAGES or characters >= MIN_TEXT_CHARS:
+        return None
+    return {
+        "status": "too_little_evidence",
+        "fields": {},
+        "reason": f"only {count} page(s), {characters:,} characters, were read; "
+        f"describing needs {MIN_PAGES} pages or {MIN_TEXT_CHARS:,} characters",
+    }
+
+
 def enrich(
     config,
     state,
@@ -438,7 +462,9 @@ def apply(publication: dict, result: dict) -> None:
     if result["status"] == "enriched" and not result["fields"]:
         result["status"] = "no_verified_claims"
     publication["enrichment"] = {
-        key: result[key] for key in ("status", "model", "usage", "describer") if key in result
+        key: result[key]
+        for key in ("status", "model", "usage", "describer", "reason")
+        if key in result
     }
     answered = set(result.get("native_fields") or ())
     publication["enrichment"]["fields"] = sorted(result["fields"])

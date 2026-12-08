@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from hashlib import sha256
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -197,6 +198,14 @@ def describe(context: ServiceContext, name: str, knowledge_base: str | None = No
     snapshot = state.get("snapshot") or {}
     settings = gtm_settings(json.loads(row["config_json"]))
     revision = (checkpoint.get("cursor") or {}).get("revision")
+    catalog = {}
+    if settings.get("catalog"):
+        companies, truncated = gtm_catalog.statuses(context.state, name)
+        catalog = {
+            "companies": companies,
+            "company_counts": dict(Counter(row["status"] for row in companies)),
+            **({"companies_truncated": True} if truncated else {}),
+        }
     return {
         "knowledge_base": kb_id,
         "source_name": name,
@@ -218,6 +227,7 @@ def describe(context: ServiceContext, name: str, knowledge_base: str | None = No
         "acquisition": snapshot.get("acquisition"),
         "token_usage": snapshot.get("token_usage"),
         "enrichment": snapshot.get("enrichment"),
+        **catalog,
     }
 
 

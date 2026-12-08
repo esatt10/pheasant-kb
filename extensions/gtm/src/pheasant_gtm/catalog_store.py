@@ -91,6 +91,88 @@ def company_costs(state: Any, kb_id: str, since_day: str) -> list[dict]:
     return sorted(companies.values(), key=lambda entry: (-entry["micros"], entry["company_id"]))
 
 
+#: Companies a collection's description lists, enough for any catalog run by hand.
+STATUS_LIMIT = 1000
+
+
+def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
+    """Each company's standing: published, waiting, collecting or failed, and why.
+
+    A failed company was never published (or keeps an earlier publication), so
+    the catalog's query does not list it; this is where its reason is read.
+    """
+
+    rows = state.rows(
+        "SELECT c.company_id,c.revision,c.checked_at,c.requested_at,"
+        "jsonb_exists(c.state_json::jsonb,'failed') AS failed,"
+        "jsonb_exists(c.state_json::jsonb,'pending') AS collecting,"
+        "c.state_json::jsonb->'failure' AS failure,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'status' AS described,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'reason' AS described_reason "
+        "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
+        "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
+        'WHERE c.source_id=? ORDER BY c.company_id COLLATE "C" LIMIT ?',
+        (source, STATUS_LIMIT + 1),
+    )
+    companies = []
+    for row in rows[:STATUS_LIMIT]:
+        failure = row["failure"]
+        failure = json.loads(failure) if isinstance(failure, str) else failure
+        entry = {
+            "company_id": row["company_id"],
+            "status": "failed"
+            if row["failed"]
+            else "collecting"
+            if row["collecting"]
+            else "published"
+            if row["revision"]
+            else "waiting",
+            "published": bool(row["revision"]),
+            "checked_at": row["checked_at"],
+            "refresh_requested": row["requested_at"] is not None,
+        }
+        if row["described"]:
+            entry["description"] = {
+                key: value
+                for key, value in (
+                    ("status", row["described"]),
+                    ("reason", row["described_reason"]),
+                )
+                if value
+            }
+        if row["failed"] and isinstance(failure, dict):
+            entry["failure"] = failure_summary(failure)
+        companies.append(entry)
+    return companies, len(rows) > STATUS_LIMIT
+
+
+def failure_summary(failure: dict) -> dict:
+    """Why a company failed, without the run's whole error log."""
+
+    errors = [error for error in failure.get("errors") or [] if isinstance(error, dict)]
+    return {
+        key: value
+        for key, value in {
+            "reason": failure.get("reason"),
+            "at": failure.get("at"),
+            "error": failure.get("error"),
+            "identity": failure.get("identity"),
+            "failed_reads": len(failure.get("failed_reads") or []) or None,
+            "page_attempts": failure.get("page_attempts"),
+            "last_errors": [
+                {
+                    "stage": error.get("stage"),
+                    "target": error.get("target"),
+                    "reason": error.get("reason"),
+                }
+                for error in errors[-3:]
+            ]
+            or None,
+        }.items()
+        if value is not None
+    }
+
+
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at "

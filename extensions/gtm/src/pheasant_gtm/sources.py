@@ -272,10 +272,12 @@ def fetch(
                 robots_url = destination
             if code == 200:
                 robots_cache[base] = body[:ROBOTS_LIMIT].decode("utf-8-sig", errors="replace")
-            elif code in {404, 410}:
+            elif 400 <= code < 500 and code != 429:
+                # RFC 9309 2.3.1.3: an unavailable robots.txt (any 4xx, 401 and
+                # 403 included) means no rules. A bot wall answering 403 for
+                # robots.txt says nothing about the pages; if it blocks them
+                # too, each page fetch is refused on its own.
                 robots_cache[base] = ""
-            elif code in {401, 403}:
-                robots_cache[base] = "User-agent: *\nDisallow: /"
             else:
                 raise _http_error(
                     code, headers, message="robots.txt unavailable", publisher_url=robots_url

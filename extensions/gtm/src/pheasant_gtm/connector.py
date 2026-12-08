@@ -494,18 +494,25 @@ class GTMConnector(SourceConnector):
             documents, report["website"], report.get("company") or target.company
         )
         profile = curated(fields, report, target.company, pages, inventory, overrides)
-        native = self._describe(target, fields, report, profile, pages, snapshot, company_id)
-        answered = set((native or {}).get("fields", ()))
-        result = enrichment.enrich(
-            self.region_config,
-            self.state,
-            target.enrichment,
-            [spec for spec in fields if spec.key not in answered],
-            report,
-            profile,
-            pages,
-            snapshot.get("enrichment_cache", {}),
-        )
+        thin = enrichment.too_little_evidence(pages) if target.enrichment.enabled else None
+        if thin is not None:
+            # Neither writer runs: the deterministic profile is published, saying why.
+            native, result = None, thin
+            snapshot.pop("describe_pending", None)
+            snapshot.pop("native_cache", None)
+        else:
+            native = self._describe(target, fields, report, profile, pages, snapshot, company_id)
+            answered = set((native or {}).get("fields", ()))
+            result = enrichment.enrich(
+                self.region_config,
+                self.state,
+                target.enrichment,
+                [spec for spec in fields if spec.key not in answered],
+                report,
+                profile,
+                pages,
+                snapshot.get("enrichment_cache", {}),
+            )
         snapshot["enrichment_cache"] = result
         enrichment.apply(profile, enrichment.combined(result, native))
         profile["enrichment"]["settings"] = target.enrichment.model_dump(mode="json")
@@ -677,12 +684,20 @@ class GTMConnector(SourceConnector):
             responses[final_url] = (response_type, body)
             return result
 
+        classifier = None
         while run["phase"] != "complete":
             cancel_scope.check()
+            if run["phase"] == "extract" and classifier is None:
+                classifier = native_description.classifier(
+                    self.region_config, self.state, target.enrichment
+                )
             with reuse_parsed(old_parsed, parsed):
                 try:
                     workflow.advance(
-                        run, scoped_reader=reader, renderer=renderer if configured else None
+                        run,
+                        scoped_reader=reader,
+                        renderer=renderer if configured else None,
+                        classifier=classifier,
                     )
                 except IsolationUnavailable as exc:
                     raise ConnectorUnavailable(str(exc)) from exc
