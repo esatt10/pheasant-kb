@@ -28,8 +28,8 @@ from pheasant.security.url_policy import _addresses, _is_public
 from pheasant_gtm import crawl
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Kind, now_iso
 from pheasant_gtm.guard import suspicious
-from pheasant_gtm.robots import AGENT as _AGENT
 from pheasant_gtm.robots import ROBOTS_LIMIT
+from pheasant_gtm.robots import USER_AGENT as _USER_AGENT
 from pheasant_gtm.robots import allowed as _allowed
 from pheasant_gtm.runtime import parse_in_sandbox
 from pheasant_gtm.technology import technical_link, website_markers
@@ -219,7 +219,11 @@ def _request(target: str, deadline: float, headers: dict | None = None) -> tuple
         connection.request(
             "GET",
             path,
-            headers={"User-Agent": _AGENT, "Accept-Encoding": "gzip, deflate", **(headers or {})},
+            headers={
+                "User-Agent": _USER_AGENT,
+                "Accept-Encoding": "gzip, deflate",
+                **(headers or {}),
+            },
         )
         response = connection.getresponse()
         metadata = dict((k.lower(), v) for k, v in response.getheaders())
@@ -254,8 +258,15 @@ def fetch(
     *,
     allowed_site: str | None = None,
     accept: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[str, str, str]:
+    """Read one public page robots.txt admits, following same-site redirects.
+
+    ``headers`` are sent with the page request (not with robots.txt): the
+    workflow's careful reading of a host that refused it (``workflow._careful``).
+    """
     deadline = time.monotonic() + 14
+    extra = {**(headers or {}), **({"Accept": accept} if accept else {})}
     for _ in range(5):
         if allowed_site is not None and not same_site(target, allowed_site):
             raise FetchError("redirect left the verified company site")
@@ -263,10 +274,10 @@ def fetch(
         if base not in robots_cache:
             robots_url = url("/robots.txt", base)
             for _redirect in range(3):
-                code, headers, body = _request(robots_url, deadline)
-                if code not in _REDIRECTS or not headers.get("location"):
+                code, metadata, body = _request(robots_url, deadline)
+                if code not in _REDIRECTS or not metadata.get("location"):
                     break
-                destination = url(headers["location"], robots_url)
+                destination = url(metadata["location"], robots_url)
                 if host(destination) != host(base):
                     break
                 robots_url = destination
@@ -280,19 +291,19 @@ def fetch(
                 robots_cache[base] = ""
             else:
                 raise _http_error(
-                    code, headers, message="robots.txt unavailable", publisher_url=robots_url
+                    code, metadata, message="robots.txt unavailable", publisher_url=robots_url
                 )
         if not _allowed(robots_cache[base], target):
             raise FetchError("robots.txt disallows this page")
-        code, headers, body = (
-            _request(target, deadline, {"Accept": accept}) if accept else _request(target, deadline)
+        code, metadata, body = (
+            _request(target, deadline, extra) if extra else _request(target, deadline)
         )
-        if code in _REDIRECTS and headers.get("location"):
-            target = url(headers["location"], target)
+        if code in _REDIRECTS and metadata.get("location"):
+            target = url(metadata["location"], target)
             continue
         if code != 200:
-            raise _http_error(code, headers, publisher_url=target)
-        content = headers.get("content-type", "").lower()
+            raise _http_error(code, metadata, publisher_url=target)
+        content = metadata.get("content-type", "").lower()
         if urlsplit(target).path.casefold().endswith(".xml.gz"):
             if body.startswith(b"\x1f\x8b"):
                 body = _decode_content(body, "gzip")

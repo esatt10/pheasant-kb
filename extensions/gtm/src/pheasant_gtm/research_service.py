@@ -17,8 +17,17 @@ indexed yet waits for the sync that indexes it and is described afterwards,
 again outside the writer. One process per knowledge base researches (a lease),
 so a standby indexer never collects the company the leader is collecting.
 
+A ``full`` or ``repair`` sync asks for every company to be researched again
+and re-indexes what is published, so it too returns the writer at once.
+
+The syncs the service asks for give way to other sources' syncs
+(`_others_waiting`): while another source is syncing or waiting to, a catalog
+sync is held, up to YIELD_SECONDS, so a person's sync of their own documents
+never waits behind a catalog's (prod, 2026-12-09: eleven catalog syncs asked
+for back to back while research ran).
+
 Off by default: standalone and every existing test research inside the sync
-exactly as before. A ``full`` or ``repair`` sync still researches inline.
+exactly as before.
 """
 
 from __future__ import annotations
@@ -43,6 +52,11 @@ LEASE = "__gtm_research__"
 #: gather before asking for the sync that indexes them.
 POLL_SECONDS = 5.0
 SETTLE_SECONDS = 3.0
+#: The longest a ready catalog waits for other sources' syncs before it asks
+#: for its own anyway, which then waits its turn like any other.
+YIELD_SECONDS = 15 * 60
+#: How long one reading of "are other sources syncing?" stands while held.
+BUSY_RECHECK_SECONDS = 10.0
 
 
 def enabled() -> bool:
@@ -50,9 +64,10 @@ def enabled() -> bool:
 
 
 def handles(mode: str | None) -> bool:
-    """Whether a catalog sync in ``mode`` leaves research to the service."""
+    """Whether a catalog sync in ``mode`` leaves research to the service:
+    every mode (a ``full`` or ``repair`` sync asks it to research everyone)."""
 
-    return enabled() and (mode or "incremental") == "incremental"
+    return enabled() and (mode or "incremental") in {"incremental", "full", "repair"}
 
 
 def catalog_sources(state: Any) -> list[Any]:
@@ -109,6 +124,29 @@ def _already_queued(state: Any, name: str, task_id: str) -> bool:
     )
 
 
+def _others_waiting(engine: Any) -> bool:
+    """Whether a source other than a GTM catalog is syncing or queued to.
+
+    Read as the scheduler's ``yield_to_content`` reads it
+    (`pipeline.content_busy`), with every catalog excluded so two catalogs
+    never wait on each other. Unknown reads as idle.
+    """
+
+    from pheasant.sync.pipeline import content_busy
+    from pheasant.sync.queue import queue_from_config
+
+    try:
+        catalogs = {source.name for source in catalog_sources(engine.state)}
+        queue = queue_from_config(engine.config, engine.state)
+    except Exception:  # noqa: BLE001 - unknown is idle, never a catalog held forever
+        return False
+    try:
+        return content_busy(engine.state, queue, catalogs)
+    finally:
+        if queue is not None:
+            queue.close()
+
+
 def _publish_sync(engine: Any, name: str) -> None:
     """Ask the writer to index ``name``: a queued task, or a sync here."""
 
@@ -150,6 +188,9 @@ class ResearchService:
         self._pool: ThreadPoolExecutor | None = None
         self._running: dict[tuple[str, str], Future] = {}
         self._ready: dict[str, float] = {}
+        #: When each source first had a sync to ask for that it held back.
+        self._holding: dict[str, float] = {}
+        self._busy: tuple[float, bool] | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -279,15 +320,27 @@ class ResearchService:
         with self._lock:
             self._ready.setdefault(name, time.monotonic())
 
+    def _others_busy(self, now: float) -> bool:
+        if self._busy is None or now - self._busy[0] >= BUSY_RECHECK_SECONDS:
+            self._busy = (now, _others_waiting(self.engine))
+        return self._busy[1]
+
     def _flush(self) -> None:
-        """Ask for one sync per source once its completions have settled."""
+        """Ask for one sync per source once its completions have settled,
+        unless other sources' syncs are running or waiting (YIELD_SECONDS)."""
 
         now = time.monotonic()
         with self._lock:
             due = [name for name, at in self._ready.items() if now - at >= SETTLE_SECONDS]
-            for name in due:
-                del self._ready[name]
+        if not due:
+            return
         for name in due:
+            held = self._holding.setdefault(name, now)
+            if now - held < YIELD_SECONDS and self._others_busy(now):
+                continue
+            with self._lock:
+                self._ready.pop(name, None)
+            self._holding.pop(name, None)
             try:
                 _publish_sync(self.engine, name)
             except Exception:  # noqa: BLE001 - the beat's sync still indexes it

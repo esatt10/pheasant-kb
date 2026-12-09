@@ -3,10 +3,18 @@
 from urllib.parse import urlsplit
 
 AGENT = "PheasantResearch"
+#: What every request says it is: the product token robots.txt groups match,
+#: in the form crawlers conventionally identify themselves. It names no
+#: browser and is the same on every request, refused or not.
+USER_AGENT = f"Mozilla/5.0 (compatible; {AGENT}/1.0)"
 ROBOTS_LIMIT = 192_000
+#: The longest Crawl-delay honoured as written; a longer one is read as this.
+#: A research run waits at most two minutes for a host (workflow.MAX_STEP_DELAY),
+#: so a host asking for more is read at this pace until that budget ends it.
+MAX_CRAWL_DELAY = 120.0
 
 
-def allowed(robots: str, target: str) -> bool:
+def _groups(robots: str) -> list[tuple[list[str], list[tuple[str, str]]]]:
     groups: list[tuple[list[str], list[tuple[str, str]]]] = []
     agents: list[str] = []
     rules: list[tuple[str, str]] = []
@@ -18,18 +26,49 @@ def allowed(robots: str, target: str) -> bool:
                 groups.append((agents, rules))
                 agents, rules = [], []
             agents.append(value.lower())
-        elif key in {"allow", "disallow"} and agents:
+        elif key in {"allow", "disallow", "crawl-delay"} and agents:
             rules.append((key, value))
     groups.append((agents, rules))
+    return groups
+
+
+def _matching(robots: str) -> list[list[tuple[str, str]]]:
+    """The rules of the groups naming this crawler, else of the ``*`` groups."""
+
+    groups = _groups(robots)
     matching = [r for a, r in groups if AGENT.lower() in a]
-    if not matching:
-        matching = [r for a, r in groups if "*" in a]
+    return matching or [r for a, r in groups if "*" in a]
+
+
+def crawl_delay(robots: str) -> float | None:
+    """Seconds this crawler is asked to leave between requests, or ``None``.
+
+    ``Crawl-delay`` is not in RFC 9309, but sites that write it mean it; the
+    largest value in the matching groups is honoured, up to MAX_CRAWL_DELAY.
+    """
+
+    delays = []
+    for group in _matching(robots):
+        for key, value in group:
+            if key != "crawl-delay":
+                continue
+            try:
+                seconds = float(value)
+            except ValueError:
+                continue
+            if seconds == seconds and seconds > 0:  # not NaN
+                delays.append(min(seconds, MAX_CRAWL_DELAY))
+    return max(delays) if delays else None
+
+
+def allowed(robots: str, target: str) -> bool:
+    matching = _matching(robots)
     parts = urlsplit(target)
     path = parts.path + ("?" + parts.query if parts.query else "")
     best = (0, True)
     for group in matching:
         for key, pattern in group:
-            if not pattern:
+            if key == "crawl-delay" or not pattern:
                 continue
             end = pattern.endswith("$")
             pieces = pattern.removesuffix("$").split("*")

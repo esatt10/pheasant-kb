@@ -78,27 +78,39 @@ export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failur
   return detail ? `${reason}: ${detail}` : reason;
 }
 
-/** Companies that failed, or were published without a description, and why. */
+/** Companies that failed, were described from little evidence, or were published
+ * without a description, and why. */
 function CatalogAttention({ source, companies, pending, retry }: {
   source: string; companies: GtmCatalogCompanyStatus[]; pending: boolean; retry: (company: string) => void;
 }) {
-  const rows = companies.filter((row) => row.status === "failed" || row.description?.status === "too_little_evidence" || row.superseded_fields?.length);
+  const undescribed = (row: GtmCatalogCompanyStatus) => row.description?.status === "too_little_evidence";
+  const low = (row: GtmCatalogCompanyStatus) => row.description?.confidence === "low";
+  const rows = companies.filter((row) => row.status === "failed" || undescribed(row) || low(row) || row.superseded_fields?.length);
   if (!rows.length) return null;
   return <details className="gtm-attention" open>
     <summary>{rows.length} {rows.length === 1 ? "company needs" : "companies need"} attention</summary>
     <ul>
-      {rows.map((row) => <li key={row.company_id}>
-        <strong>{row.published ? <Link to={gtmLocation(source, row.company_id)}>{row.company_id}</Link> : row.company_id}</strong>{" "}
-        <span className="muted small">{row.status === "failed"
-          ? `${row.published ? "Failed to refresh; the last profile stands" : "Not published"} · ${row.failure ? failureText(row.failure) : "Research failed"}`
-          : row.description?.status === "too_little_evidence"
-            ? `Published without a description · ${row.description?.reason ?? "too little was read"}`
-            : ""}
-          {row.superseded_fields?.length ? `${row.status === "failed" || row.description?.status === "too_little_evidence" ? " · " : ""}A refresh replaced manual values for ${row.superseded_fields.map((key) => key.replaceAll("_", " ")).join(", ")}; open the company to restore or accept them` : ""}</span>{" "}
-        {row.status === "failed" || row.description?.status === "too_little_evidence" ? <button className="btn btn--small" data-permission="sources.manage" disabled={pending || row.refresh_requested}
-          onClick={() => retry(row.company_id)}>{row.refresh_requested ? "Retry requested" : "Retry"}</button> : null}
-        {row.status === "failed" && !row.published ? <ManualEntry source={source} company={row.company_id} /> : null}
-      </li>)}
+      {rows.map((row) => {
+        const notes = [
+          row.status === "failed"
+            ? `${row.published ? "Failed to refresh; the last profile stands" : "Not published"} · ${row.failure ? failureText(row.failure) : "Research failed"}`
+            : undescribed(row)
+              ? `Published without a description · ${row.description?.reason ?? "nothing was read"}`
+              : low(row)
+                ? `Low confidence · ${row.description?.confidence_reason ?? "described from little evidence"}`
+                : "",
+          row.superseded_fields?.length
+            ? `A refresh replaced manual values for ${row.superseded_fields.map((key) => key.replaceAll("_", " ")).join(", ")}; open the company to restore or accept them`
+            : "",
+        ].filter(Boolean);
+        return <li key={row.company_id}>
+          <strong>{row.published ? <Link to={gtmLocation(source, row.company_id)}>{row.company_id}</Link> : row.company_id}</strong>{" "}
+          <span className="muted small">{notes.join(" · ")}</span>{" "}
+          {row.status === "failed" || undescribed(row) || low(row) ? <button className="btn btn--small" data-permission="sources.manage" disabled={pending || row.refresh_requested}
+            onClick={() => retry(row.company_id)}>{row.refresh_requested ? "Retry requested" : "Retry"}</button> : null}
+          {row.status === "failed" && !row.published ? <ManualEntry source={source} company={row.company_id} /> : null}
+        </li>;
+      })}
     </ul>
   </details>;
 }

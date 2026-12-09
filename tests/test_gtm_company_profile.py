@@ -243,19 +243,37 @@ def test_a_clause_is_not_an_audience_and_every_coordinated_verb_agrees():
     )
 
 
-@pytest.mark.parametrize(("sector", "published"), [(0.36, False), (0.54, False), (0.55, True)])
-def test_a_low_confidence_industry_guess_is_not_published(monkeypatch, sector, published):
+@pytest.mark.parametrize("sector", [0.36, 0.54, 0.55])
+def test_a_low_confidence_industry_guess_is_published_as_a_low_confidence_sector(
+    monkeypatch, sector
+):
     # Prod, 2026-12-08: a pharma company and a SaaS company published as
-    # colleges and a bank as the postal service, each at 0.36 or below.
+    # colleges and a bank as the postal service, each at 0.36 or below. Such a
+    # guess used to be withheld; it is published as the sector alone, labelled
+    # low confidence and saying why (2026-12-09).
     guess = {
         "code": "611310",
         "sector_code": "61",
         "confidence": {"sector": sector, "industry_group": sector, "industry": sector},
+        "confidence_label": "low" if sector < 0.55 else "medium",
     }
     monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
     slots = {"activity": [{"quote": "We offer degree programs.", "url": SITE}]}
     run = {"documents": {}, "website": SITE}
-    assert (workflow.inferred_classification(run, slots) is guess) is published
+    published = workflow.inferred_classification(run, slots)
+    if sector >= workflow.MIN_INFERRED_CONFIDENCE:
+        assert published is guess
+        return
+    assert published["code"] == "61"
+    assert published["confidence_label"] == "low"
+    assert str(sector) in published["low_confidence"]
+    assert published["narrowed_from"]["code"] == "611310"
+
+
+def test_no_industry_is_published_when_no_activity_wording_matched(monkeypatch):
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: None)
+    slots = {"activity": [{"quote": "Welcome.", "url": SITE}]}
+    assert workflow.inferred_classification({"documents": {}, "website": SITE}, slots) is None
 
 
 @pytest.mark.parametrize(

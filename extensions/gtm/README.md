@@ -50,9 +50,10 @@ it spans every caller's runs and every catalog).
   the indexed pages are the sync's own (`indexing` channel) and are not in it.
 * **Companies that need attention**: `describe_gtm_collection` lists each
   catalog company's status, a failed one with its reason and last errors. A
-  company with too little to read (fewer than 6 pages and under 64,000
-  characters) is published without a description, saying why, and the
-  catalog page lists both with a Retry button. A failed company can take
+  company with little to read (fewer than 6 pages and under 64,000
+  characters) is described from it and published with low confidence,
+  saying how little was read; only one with no page of text is published
+  without a description. The catalog page lists these with a Retry button. A failed company can take
   manual values there (**Enter values**); they publish with it.
 * **Manual values that meet new research**: a manual short fact is kept until a
   refresh finds a different value with high confidence (`keep:

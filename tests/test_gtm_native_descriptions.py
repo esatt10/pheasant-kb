@@ -179,6 +179,8 @@ def test_descriptions_are_answered_from_the_index_after_one_follow_up_pass(regio
     describer = profile["enrichment"]["describer"]
     assert describer["method"] == "answer" and "description" in describer["fields"]
     assert describer["models"] == ["luna", "ms-decision-1"]
+    # Enough was read (the fixture's floor is one page): no low-confidence label.
+    assert "confidence" not in profile["enrichment"]
 
     for request in answers.asked:
         # Judged by ms-decision-1 even though the region's default is another.
@@ -304,12 +306,31 @@ def test_without_a_writer_model_nothing_waits_and_no_follow_up_runs(region, monk
     )
 
 
-def test_a_company_with_too_little_to_read_is_not_described(region, monkeypatch):
-    # A bot wall or a maintenance page left a few short pages: ~32 model calls
-    # bought a description of them on prod. Neither writer runs, and the
-    # profile says why.
+def test_a_company_with_little_to_read_is_described_with_low_confidence(region, monkeypatch):
+    # A bot wall or a maintenance page left a few short pages (prod,
+    # 2026-12-08). They used to go undescribed; a description of what little
+    # was read is still worth having, so it is written and published with low
+    # confidence saying how little that was (2026-12-09).
     tools, client, answers, _fetched = region
     monkeypatch.setattr(enrichment, "MIN_PAGES", 6)
+
+    result = tools.engine.sync_source("native-test", "incremental")
+
+    assert result.details.get("follow_up"), "the description is answered from the index"
+    assert answers.asked
+    profile = client.get(BASE).json()
+    assert profile["enrichment"]["confidence"] == "low"
+    assert "page(s)" in profile["enrichment"]["confidence_reason"]
+    assert profile["fields"]["description"].get("detail", {}).get("method") == "answer"
+    (acme,) = client.get("/gtm/collections/native-test").json()["companies"]
+    assert acme["description"]["confidence"] == "low"
+    assert "page(s)" in acme["description"]["confidence_reason"]
+
+
+def test_a_company_with_nothing_to_read_is_not_described(region, monkeypatch):
+    # No page with any text: neither writer has anything to cite.
+    tools, client, answers, _fetched = region
+    monkeypatch.setattr(enrichment, "_read_volume", lambda _pages: (0, 0))
 
     result = tools.engine.sync_source("native-test", "incremental")
 
@@ -317,7 +338,6 @@ def test_a_company_with_too_little_to_read_is_not_described(region, monkeypatch)
     assert not answers.asked
     profile = client.get(BASE).json()
     assert profile["enrichment"]["status"] == "too_little_evidence"
-    assert "page(s)" in profile["enrichment"]["reason"]
     assert profile["fields"]["description"].get("detail", {}).get("method") != "answer"
 
     # The collection says so beside each company, failed ones with their reason.
@@ -368,16 +388,18 @@ def test_a_catalog_sync_asks_its_judge_the_industry_question_alone(region, monke
 
 
 @pytest.mark.parametrize(
-    ("pages", "thin"),
+    ("pages", "low", "nothing"),
     [
-        ({"a": {"text": "x" * 100}}, True),
-        ({str(i): {"text": "x" * 10} for i in range(6)}, False),
-        ({"a": {"text": "x" * 64_000}}, False),
-        ({}, True),
+        ({"a": {"text": "x" * 100}}, True, False),
+        ({str(i): {"text": "x" * 10} for i in range(6)}, False, False),
+        ({"a": {"text": "x" * 64_000}}, False, False),
+        ({"a": {"text": "  "}}, True, True),
+        ({}, True, True),
     ],
 )
-def test_the_evidence_floor_is_pages_or_text(pages, thin):
-    assert (enrichment.too_little_evidence(pages) is not None) is thin
+def test_the_evidence_floor_is_pages_or_text(pages, low, nothing):
+    assert (enrichment.low_evidence(pages) is not None) is low
+    assert (enrichment.too_little_evidence(pages) is not None) is nothing
 
 
 def test_native_answers_can_be_turned_off_per_target(region):

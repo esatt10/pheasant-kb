@@ -204,6 +204,88 @@ def test_off_by_default_and_only_where_state_is_written(monkeypatch, loaded_conf
 
     monkeypatch.setenv(research_service.MODE_ENV, "service")
     assert research_service.handles("incremental")
-    # A full or repair sync still researches inline.
-    assert not research_service.handles("full") and not research_service.handles("repair")
+    # A full or repair sync asks the service too (see the full-sync test).
+    assert research_service.handles("full") and research_service.handles("repair")
     assert plugin.background(SimpleNamespace(engine=None, indexes_locally=False)) is None
+
+
+def test_a_full_sync_asks_the_service_to_research_everyone_and_returns_the_writer(
+    monkeypatch, loaded_config, service_mode
+):
+    tools, client, fetches = _region(
+        monkeypatch, loaded_config, {"page": PAGE}, {"acme": "Acme", "acme-two": "Acme"}
+    )
+    service = _service(tools.engine)
+    try:
+        _drive(service)
+        assert all(_standing(client, c)["published"] for c in ("acme", "acme-two"))
+        fetches.clear()
+
+        # Used to research all seventeen inline and hold the writer for it.
+        result = tools.engine.sync_source(SOURCE, "full")
+        assert fetches == [], "the writer's pass collects nothing"
+        assert result.details["gtm_catalog"]["attempted"] == 0
+        assert all(_standing(client, c)["refresh_requested"] for c in ("acme", "acme-two"))
+        assert all(_standing(client, c)["published"] for c in ("acme", "acme-two"))
+
+        _drive(service)
+        assert fetches
+        assert not any(_standing(client, c)["refresh_requested"] for c in ("acme", "acme-two"))
+    finally:
+        service.stop()
+        client.__exit__(None, None, None)
+
+
+def test_a_ready_catalog_gives_way_to_other_sources_syncs(monkeypatch, loaded_config):
+    service = research_service.ResearchService(SimpleNamespace(state=None), workers=1)
+    published: list[str] = []
+    others = {"busy": True}
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(research_service, "SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(research_service, "BUSY_RECHECK_SECONDS", 0.0)
+    monkeypatch.setattr(research_service.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(research_service, "_others_waiting", lambda _engine: others["busy"])
+    monkeypatch.setattr(
+        research_service, "_publish_sync", lambda _engine, name: published.append(name)
+    )
+    service._ready[SOURCE] = clock["now"]
+
+    # Another source is syncing or queued: the catalog's sync is held.
+    service._flush()
+    assert published == [] and SOURCE in service._ready
+
+    # Once nothing else waits, it is asked for at once.
+    others["busy"] = False
+    clock["now"] += 30
+    service._flush()
+    assert published == [SOURCE] and not service._ready and not service._holding
+
+    # A catalog held for YIELD_SECONDS asks anyway and waits its turn in line.
+    others["busy"] = True
+    service._ready[SOURCE] = clock["now"]
+    service._flush()
+    clock["now"] += research_service.YIELD_SECONDS
+    service._flush()
+    assert published == [SOURCE, SOURCE]
+
+
+def test_other_sources_are_read_as_the_scheduler_reads_them(monkeypatch, loaded_config):
+    from pheasant.sync import pipeline
+
+    seen = {}
+
+    def busy(_state, _queue, exclude):
+        seen["exclude"] = exclude
+        return True
+
+    monkeypatch.setattr(pipeline, "content_busy", busy)
+    catalogs = [SimpleNamespace(name=SOURCE)]
+    monkeypatch.setattr(research_service, "catalog_sources", lambda _state: catalogs)
+    monkeypatch.setattr("pheasant.sync.queue.queue_from_config", lambda *_: None)
+    engine = SimpleNamespace(state=object(), config=object())
+    assert research_service._others_waiting(engine) is True
+    # Catalogs never wait on each other, or two would hold each other forever.
+    assert seen["exclude"] == {SOURCE}
+
+    monkeypatch.setattr(research_service, "catalog_sources", lambda _state: 1 / 0)
+    assert research_service._others_waiting(engine) is False  # unknown is idle

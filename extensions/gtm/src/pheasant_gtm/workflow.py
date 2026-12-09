@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
+import hashlib
 import html
 import json
 import logging
@@ -67,6 +69,7 @@ from pheasant_gtm.naics import search_scope as naics_search_scope
 from pheasant_gtm.naics import shortlist as naics_shortlist
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.render import renderer as configured_renderer
+from pheasant_gtm.robots import crawl_delay
 from pheasant_gtm.runtime import parse_in_sandbox
 from pheasant_gtm.sources import (
     Document,
@@ -99,6 +102,78 @@ IDENTITY_ROLES = {"anchor", "candidate", "identity_fallback"}
 _INVENTORY_LIMIT = 48
 _INVENTORY_HOST_LIMIT = 12
 _ROBOTS_TTL = 24 * 60 * 60
+
+#: A host that refuses a page (HTTP 403) robots.txt admits is read carefully
+#: from then on, the way a person reads a site: one page at a time, seconds
+#: apart, each arriving from the page that linked it. The refused page is asked
+#: again once, after COOLDOWN seconds per refusal; a host that refuses
+#: REFUSALS careful requests in a row is left alone for the rest of the run.
+#: Chevron, Caterpillar and Mayo Clinic answered every request 403 (prod,
+#: 2026-12-09); the run used to give each page up at its first refusal and
+#: read the next one at once, and never slowed down.
+CAREFUL_COOLDOWN_SECONDS = 60
+CAREFUL_GAP_SECONDS = (8, 20)
+CAREFUL_REFUSALS = 2
+_CAREFUL_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+_REFERRER_LIMIT = 4000
+#: The instant `advance` is working at, for the reads its helpers make.
+_CLOCK: contextvars.ContextVar[float | None] = contextvars.ContextVar("gtm_clock", default=None)
+
+
+def _now() -> float:
+    clock = _CLOCK.get()
+    return time.time() if clock is None else clock
+
+
+def _gap(target: str) -> int:
+    """Seconds between careful requests: CAREFUL_GAP_SECONDS, varied per page
+    (not by a clock, so a checkpointed run replays the same wait)."""
+
+    low, high = CAREFUL_GAP_SECONDS
+    return low + int(hashlib.sha256(target.encode()).hexdigest()[:4], 16) % (high - low + 1)
+
+
+def _careful_headers(run: dict, target: str) -> dict[str, str] | None:
+    """What a careful request sends beyond the crawler's own identity: the
+    page that linked it as Referer (the site's home for a page reached from a
+    sitemap), and the Accept headers a reader asking for a page sends."""
+
+    if host(target) not in run.get("careful_hosts", {}):
+        return None
+    headers = {"Accept": _CAREFUL_ACCEPT, "Accept-Language": "en-US,en;q=0.8"}
+    referrer = run.get("referrers", {}).get(target) or root(target)
+    if referrer != target:
+        headers["Referer"] = referrer
+    return headers
+
+
+def _after_read(run: dict, target: str, error: Exception | None) -> None:
+    """Space the next request to ``target``'s host: its robots.txt Crawl-delay,
+    and a careful host's gap or, after a refusal, its cooldown."""
+
+    name = host(target)
+    careful = run.setdefault("careful_hosts", {}) if name else {}
+    status = getattr(error, "status", None)
+    delay = crawl_delay(run.get("robots", {}).get(root(target), "")) or 0
+    if status == 403 and name not in run.get("refused_hosts", {}):
+        state = careful.setdefault(name, {"since": _now(), "refusals": 0, "reads": 0})
+        state["refusals"] += 1
+        if state["refusals"] >= CAREFUL_REFUSALS:
+            run.setdefault("refused_hosts", {})[name] = target
+        delay = max(delay, CAREFUL_COOLDOWN_SECONDS * state["refusals"])
+    elif name in careful:
+        if error is None:
+            careful[name].update(refusals=0, reads=careful[name]["reads"] + 1)
+        delay = max(delay, _gap(target))
+    if not careful and "careful_hosts" in run:
+        del run["careful_hosts"]
+    if delay:
+        until = run.setdefault("host_not_before", {})
+        until[name] = max(until.get(name, 0), _now() + delay)
+
+
+def _refused(run: dict, target: str) -> bool:
+    return host(target) in run.get("refused_hosts", {})
 
 
 def _queue(
@@ -576,6 +651,9 @@ def _expand(run: dict, doc: Document, policy: Acquisition) -> None:
             _queue(run, endpoint, "verified_board", 84)
         if not policy.follow_links or not same_site(link, run["website"]) or link == doc.url:
             continue
+        referrers = run.setdefault("referrers", {})
+        if link not in referrers and len(referrers) < _REFERRER_LIMIT:
+            referrers[link] = doc.url
         _discover_origin(run, link)
         if run["request"].get("depth") == "deep":
             query = {
@@ -595,19 +673,29 @@ def _read(
     reader: Callable,
     scoped_reader: Callable | None,
     target: str,
-    robots: dict,
+    run: dict,
     *,
     allowed_site: str | None = None,
     accept: str | None = None,
     optional: bool = False,
 ) -> tuple[str, str, str]:
-    if scoped_reader is not None:
-        return scoped_reader(
-            target, robots, allowed_site=allowed_site, accept=accept, optional=optional
-        )
-    if reader is fetch:
-        return fetch(target, robots, allowed_site=allowed_site, accept=accept)
-    return reader(target, robots)
+    robots = run["robots"]
+    careful = _careful_headers(run, target)
+    extra = {"headers": careful} if careful else {}
+    try:
+        if scoped_reader is not None:
+            result = scoped_reader(
+                target, robots, allowed_site=allowed_site, accept=accept, optional=optional, **extra
+            )
+        elif reader is fetch:
+            result = fetch(target, robots, allowed_site=allowed_site, accept=accept, **extra)
+        else:
+            result = reader(target, robots)
+    except FetchError as exc:
+        _after_read(run, target, exc)
+        raise
+    _after_read(run, target, None)
+    return result
 
 
 def _inventory(run: dict, task: dict, reader: Callable, scoped_reader: Callable | None) -> None:
@@ -624,7 +712,7 @@ def _inventory(run: dict, task: dict, reader: Callable, scoped_reader: Callable 
             reader,
             scoped_reader,
             address,
-            run["robots"],
+            run,
             allowed_site=run["website"],
             optional=True,
         )
@@ -822,7 +910,7 @@ def _page(
             reader,
             scoped_reader,
             target,
-            run["robots"],
+            run,
             allowed_site=allowed_site,
             optional=bool(posting) or role == "regulatory",
         )
@@ -948,6 +1036,15 @@ def _page(
         if getattr(exc, "status", None) in {404, 410} and role == "jobs":
             task["outcome"] = "posting gone" if task.get("page_type") == "posting" else "skipped"
             _error(run, "fetch", target, str(exc), retrying=False, status=exc.status)
+            return
+        if getattr(exc, "status", None) == 403:
+            # `_read` has made the host careful and set its cooldown. The page
+            # is asked once more, carefully; a refused host is not asked again.
+            again = not _refused(run, target) and not task.get("refused")
+            task["refused"] = task.get("refused", 0) + 1
+            task["done"] = not again
+            task["outcome"] = "refused; reading again carefully" if again else "publisher refused"
+            _error(run, "fetch", target, str(exc), retrying=again, status=403)
             return
         now += time.monotonic() - started
         hint = getattr(exc, "retry_after", None)
@@ -1110,7 +1207,7 @@ def _read_confirmed_posting_data(
             reader,
             scoped_reader,
             data_url,
-            run["robots"],
+            run,
             allowed_site=data_url,
             accept="application/json",
             optional=True,
@@ -1147,7 +1244,7 @@ def _posting_json_step(
             reader,
             scoped_reader,
             address,
-            run["robots"],
+            run,
             allowed_site=run["website"],
             accept="application/json",
             optional=True,
@@ -1195,7 +1292,7 @@ def _render(
     # stays a coverage gap without spending the budget.
     if renderer is None or urlsplit(target).scheme != "https":
         return None
-    if host(target) in run.get("rate_limited_hosts", {}):
+    if host(target) in run.get("rate_limited_hosts", {}) or _refused(run, target):
         return None
     if run.get("rendered_pages", 0) >= policy.rendered_pages:
         return None
@@ -2130,6 +2227,9 @@ def _available(run: dict, tasks: list[dict], now: float) -> list[dict]:
         if host(task["url"]) in run.get("rate_limited_hosts", {}):
             task.update(done=True, outcome="publisher rate limited")
             continue
+        if _refused(run, task["url"]):
+            task.update(done=True, outcome="publisher refused")
+            continue
         eta = max(
             task.get("available_at", 0), run.get("host_not_before", {}).get(host(task["url"]), 0)
         )
@@ -2168,6 +2268,24 @@ def advance(
     if run.get("paused"):
         return run
     now = time.time() if now is None else now
+    token = _CLOCK.set(now)
+    try:
+        return _advance(run, now, reader, scoped_reader, renderer, env, llm, decider, classifier)
+    finally:
+        _CLOCK.reset(token)
+
+
+def _advance(
+    run: dict,
+    now: float,
+    reader: Callable,
+    scoped_reader: Callable | None,
+    renderer: Callable | None | object,
+    env: dict | None,
+    llm: LLM | None,
+    decider: Decider | None,
+    classifier: Decider | None,
+) -> dict:
     robots_checked = run.setdefault("robots_checked", {})
     for origin in list(run["robots"]):
         if now - robots_checked.setdefault(origin, now) >= _ROBOTS_TTL:
@@ -2393,9 +2511,10 @@ NAICS_LINE_CHARS = 40
 
 def inferred_classification(run: dict, description_slots: dict) -> dict | None:
     """Sector and industry from a decision call's proposal when one was
-    confident, otherwise from the activity rules when they reach
-    ``MIN_INFERRED_CONFIDENCE``; otherwise none. The confidence and its basis
-    are published with either."""
+    confident, otherwise from the activity rules: as deep as their confidence
+    reaches when it reaches ``MIN_INFERRED_CONFIDENCE``, otherwise the sector
+    alone labelled low confidence; none when no activity wording matched. The
+    confidence and its basis are published with either."""
 
     review = run.get("naics_review", {})
     if review.get("status") == "proposed" and review.get("code") in naics_titles():
@@ -2423,14 +2542,25 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
             ][:5],
         }
     inferred = naics_infer(activity_passages(run, description_slots))
-    # A low-confidence rule match is a guess (prod, 2026-12-08: a pharma
-    # company and a SaaS company as colleges, a bank as the postal service,
-    # 0.36 and below). No code is better than a wrong one, and a sector is
-    # better than a 6-digit guess within it (2026-12-09: three companies as
-    # 541512 at 0.29-0.44 within sectors read at 0.58-0.73).
-    if not inferred or inferred["confidence"]["sector"] < MIN_INFERRED_CONFIDENCE:
+    if not inferred:
         return None
-    return _confident_depth(inferred)
+    # A sector is better than a 6-digit guess within it (2026-12-09: three
+    # companies as 541512 at 0.29-0.44 within sectors read at 0.58-0.73).
+    published = _confident_depth(inferred)
+    if inferred["confidence"]["sector"] >= MIN_INFERRED_CONFIDENCE:
+        return published
+    # Below it the sector itself is a guess (prod, 2026-12-08: a pharma company
+    # and a SaaS company as colleges, a bank as the postal service, 0.36 and
+    # below). It used to be withheld; it is published as the sector alone,
+    # labelled low confidence, so a reader sees the guess and how weak it is.
+    return {
+        **published,
+        "confidence_label": "low",
+        "low_confidence": (
+            f"the company's own descriptions name this sector at {inferred['confidence']['sector']}"
+            f", below the {MIN_INFERRED_CONFIDENCE} a confident classification needs"
+        ),
+    }
 
 
 def _confident_depth(inferred: dict) -> dict:
@@ -2645,6 +2775,8 @@ def profile(run: dict) -> dict:
                 )
             ),
             "rate_limited_hosts": run.get("rate_limited_hosts", {}),
+            "careful_hosts": run.get("careful_hosts", {}),
+            "refused_hosts": run.get("refused_hosts", {}),
         },
         "exceptions": run["errors"],
         **({"registry": registries.report(run)} if "registry" in run else {}),

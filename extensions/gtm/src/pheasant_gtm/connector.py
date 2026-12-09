@@ -204,6 +204,10 @@ class GTMConnector(SourceConnector):
         # the service has already collected and described (`research_service`):
         # the writer is never held for a crawl or a model call.
         elsewhere = research_service.handles(self.sync_mode)
+        if elsewhere and self.sync_mode in {"full", "repair"}:
+            # Every company is researched again, by the service; this pass
+            # re-indexes what is published now and returns the writer.
+            gtm_catalog.request_all(self.state, name)
         if self.sync_mode == "incremental" and not elsewhere:
             # Companies the last pass admitted pages for, now indexed: their
             # descriptions are answered from the index without collecting.
@@ -507,7 +511,7 @@ class GTMConnector(SourceConnector):
         profile = curated(fields, report, target.company, pages, inventory, overrides)
         thin = enrichment.too_little_evidence(pages) if target.enrichment.enabled else None
         if thin is not None:
-            # Neither writer runs: the deterministic profile is published, saying why.
+            # Nothing was read to cite: the deterministic profile is published, saying why.
             native, result = None, thin
             snapshot.pop("describe_pending", None)
             snapshot.pop("native_cache", None)
@@ -526,6 +530,9 @@ class GTMConnector(SourceConnector):
             )
         snapshot["enrichment_cache"] = result
         enrichment.apply(profile, enrichment.combined(result, native))
+        if thin is None and (low := enrichment.low_evidence(pages)):
+            # Described from what little was read, and saying so.
+            profile["enrichment"].update(low)
         profile["enrichment"]["settings"] = target.enrichment.model_dump(mode="json")
         return report, profile, offering_traces
 

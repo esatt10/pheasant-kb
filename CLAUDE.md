@@ -825,8 +825,19 @@ hour. With `PHEASANT_GTM_RESEARCH=service` the GTM extension's
 `__gtm_research__` lease (uuid owner), `catalog_workers()` at a time, and
 publishes an incremental sync a few seconds after they finish; that sync
 lists only what is ready (`research_service.handles`), so the indexer holds
-the writer to commit. `full` and `repair` still research inline, and the
-default is unchanged. `tests/test_gtm_research_service.py`.
+the writer to commit. `full` and `repair` ask the service to research every
+company (`catalog_store.request_all`) and re-index what is published. The
+syncs it asks for give way to other sources (`_others_waiting`, the
+scheduler's `content_busy` with every catalog excluded) for up to 15 minutes,
+so a person's sync never waits behind a catalog's. The default is unchanged.
+`tests/test_gtm_research_service.py`. A GTM host that answers 403 is read
+*carefully* for the rest of its run (`workflow._after_read`: one page every
+8-20 s with its linking page as Referer, the refused page once more after a
+minute, the host left alone after two careful refusals), and robots.txt
+`Crawl-delay` spaces every request; both are waits in the checkpointed run
+(`host_not_before`), never sleeps inside `fetch`. A thin company is described
+and labelled low confidence, and a NAICS sector below 0.55 is published
+labelled `low` rather than withheld. `tests/test_gtm_crawl.py`.
 
 ### Where the graph lives
 

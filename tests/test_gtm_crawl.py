@@ -614,3 +614,121 @@ def test_an_unreachable_robots_file_reads_no_page(publisher, status):
     with pytest.raises(sources.FetchError):
         sources.fetch(SITE + "about", {})
     assert [address for address, _ in calls] == [SITE + "robots.txt"]
+
+
+def drive_clock(run, *, start=100.0):
+    """Drive a run whose waits pass: the clock moves to each retry window."""
+    now = start
+    for _ in range(400):
+        workflow.advance(run, reader=sources.fetch, renderer=None, env={}, now=now)
+        if run["phase"] == "complete":
+            return run
+        now = max(now, run.get("next_step_at") or now)
+        run = json.loads(json.dumps(run))
+    pytest.fail("offline crawl did not finish")
+
+
+@pytest.fixture
+def clocked(monkeypatch, publisher):
+    """The publisher fixture, with the run's clock recorded beside each request."""
+    calls, pages = publisher
+    timed = []
+    original = sources._request
+
+    def request(address, deadline, headers=None):
+        timed.append((address, headers or {}, workflow._now()))
+        return original(address, deadline, headers)
+
+    monkeypatch.setattr(sources, "_request", request)
+    return timed, pages
+
+
+@pytest.mark.parametrize(
+    ("robots", "delay"),
+    [
+        ("User-agent: *\nCrawl-delay: 5\nDisallow: /private\n", 5.0),
+        ("User-agent: PheasantResearch\nCrawl-delay: 2\n\nUser-agent: *\nCrawl-delay: 30\n", 2.0),
+        ("User-agent: *\nCrawl-delay: soon\n", None),
+        ("User-agent: *\nCrawl-delay: 9000\n", 120.0),
+        ("User-agent: other\nCrawl-delay: 5\n", None),
+        ("", None),
+    ],
+)
+def test_crawl_delay_is_read_from_the_group_that_names_this_crawler(robots, delay):
+    from pheasant_gtm import robots as policy
+
+    assert policy.crawl_delay(robots) == delay
+    # The delay line is not a rule: what it sits beside still decides access.
+    assert policy.allowed(robots, SITE + "private/x") is ("/private" not in robots)
+
+
+def test_a_site_crawl_delay_spaces_every_request_to_it(clocked):
+    timed, pages = clocked
+    pages.update(
+        {
+            SITE + "robots.txt": response("User-agent: *\nCrawl-delay: 7\n", "text/plain"),
+            SITE: response(page(f'<a href="{SITE}about">About</a><a href="{SITE}team">Team</a>')),
+            SITE + "about": response(page(body="Example Power is a utility.")),
+            SITE + "team": response(page(body="Our leadership team.")),
+        }
+    )
+    drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+    times = [at for address, _headers, at in timed if not address.endswith("robots.txt")]
+    assert len(times) >= 3
+    assert all(later - earlier >= 7 for earlier, later in zip(times, times[1:], strict=False))
+
+
+def test_a_refused_page_is_asked_again_carefully_from_the_page_that_linked_it(clocked):
+    timed, pages = clocked
+    about = SITE + "about"
+    refusals = iter([(403, {}, "")])
+
+    def refuse_once(_headers):
+        return next(refusals, response(page(body="Example Power is a utility.")))
+
+    pages.update(
+        {
+            SITE: response(page(f'<a href="{about}">About us</a>')),
+            about: refuse_once,
+        }
+    )
+    run = drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+
+    asked = [(headers, at) for address, headers, at in timed if address == about]
+    assert len(asked) == 2
+    (first, refused_at), (second, again_at) = asked
+    assert "Referer" not in first and "User-Agent" not in first
+    # A person's second look: a minute later, arriving from the home page.
+    assert again_at - refused_at >= workflow.CAREFUL_COOLDOWN_SECONDS
+    assert second["Referer"] == SITE
+    assert second["Accept-Language"].startswith("en")
+    assert run["documents"][about]["attributed"]
+    task = next(task for task in run["tasks"] if task["url"] == about)
+    assert task["outcome"] != "publisher refused"
+    assert "example-power.test" not in run.get("refused_hosts", {})
+    # The host stays careful: whatever it is asked next is spaced like a reader.
+    later = [at for address, _h, at in timed if at > again_at and "robots" not in address]
+    assert all(at - again_at >= workflow.CAREFUL_GAP_SECONDS[0] for at in later)
+
+
+def test_a_site_that_refuses_every_request_is_left_alone_after_one_careful_try(clocked):
+    timed, pages = clocked
+    pages.update({SITE: (403, {}, "")})
+
+    run = drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+
+    asked = [at for address, _headers, at in timed if address == SITE]
+    assert len(asked) == 2, "the home page is asked once, and once more carefully"
+    assert asked[1] - asked[0] >= workflow.CAREFUL_COOLDOWN_SECONDS
+    assert run["refused_hosts"] == {"example-power.test": SITE}
+    home = next(task for task in run["tasks"] if task["url"] == SITE)
+    assert home["outcome"] == "publisher refused"
+    coverage = workflow.profile(run)["crawl_coverage"]
+    assert coverage["refused_hosts"] == {"example-power.test": SITE}
+
+
+def test_every_request_names_the_crawler_the_robots_rules_address(monkeypatch):
+    from pheasant_gtm import robots as policy
+
+    assert policy.AGENT in policy.USER_AGENT
+    assert "compatible" in policy.USER_AGENT and "Chrome" not in policy.USER_AGENT

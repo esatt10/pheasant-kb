@@ -56,7 +56,9 @@ export interface GtmCatalogCompanyStatus {
   published: boolean;
   checked_at: number | null;
   refresh_requested: boolean;
-  description?: { status: string; reason?: string };
+  description?: { status: string; reason?: string; confidence?: string; confidence_reason?: string };
+  /** The inferred industry's confidence band, when one is published. */
+  industry_confidence?: string;
   /** How many manual values are stored, and which a refresh replaced. */
   manual_values?: number;
   superseded_fields?: string[];

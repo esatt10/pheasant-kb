@@ -114,6 +114,11 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         "c.state_json::jsonb->'failure' AS failure,"
         "CAST(p.profile_json AS jsonb)->'enrichment'->>'status' AS described,"
         "CAST(p.profile_json AS jsonb)->'enrichment'->>'reason' AS described_reason,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'confidence' AS described_confidence,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'confidence_reason' "
+        "AS described_confidence_reason,"
+        "CAST(p.profile_json AS jsonb)->'classification'->>'confidence_label' "
+        "AS industry_confidence,"
         "(SELECT count(*) FROM jsonb_object_keys("
         "COALESCE(c.state_json::jsonb->'overrides','{}'::jsonb))) AS manual_values,"
         "(SELECT jsonb_agg(f.key ORDER BY f.key) FROM "
@@ -147,9 +152,13 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
                 for key, value in (
                     ("status", row["described"]),
                     ("reason", row["described_reason"]),
+                    ("confidence", row["described_confidence"]),
+                    ("confidence_reason", row["described_confidence_reason"]),
                 )
                 if value
             }
+        if row["industry_confidence"]:
+            entry["industry_confidence"] = row["industry_confidence"]
         if row["failed"] and isinstance(failure, dict):
             entry["failure"] = failure_summary(failure)
         if row["manual_values"]:
@@ -309,6 +318,21 @@ def checked(state: Any, source: str, row: dict, now: float, *, failed: bool = Fa
             row["settings_json"],
             row["requested_at"],
         ),
+    )
+
+
+def request_all(state: Any, source: str) -> int:
+    """Ask for every company of ``source`` to be researched again: what a
+    ``full`` or ``repair`` sync means when the research service collects
+    (`research_service`). An earlier request keeps its place in line."""
+
+    return len(
+        state.execute_returning(
+            "UPDATE gtm_catalog_companies SET checked_at=NULL, "
+            "requested_at=COALESCE(requested_at,EXTRACT(EPOCH FROM clock_timestamp())) "
+            "WHERE source_id=? RETURNING company_id",
+            (source,),
+        )
     )
 
 

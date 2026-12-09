@@ -932,6 +932,9 @@ def _render(
         lines.append("Identity source: operator-supplied official fallback")
     if label:
         lines.append(f"Configured company: {label}")
+    described = publication.get("enrichment") or {}
+    if described.get("confidence") == "low":
+        lines.append(f"Confidence: low ({described.get('confidence_reason') or 'little was read'})")
     activity = publication["fields"].get("business_activities", {})
     overview = activity.get("detail", {}).get("summary")
     if overview:
@@ -947,7 +950,9 @@ def _render(
         stated = " (set manually)" if classification["source"] == "manual" else ""
         if classification["source"] in {"inferred", "proposed"}:
             score = (classification.get("confidence") or {}).get("industry")
-            stated = f" (inferred from the company's own descriptions; confidence {score})"
+            band = classification.get("confidence_label")
+            band = f"{band} confidence, " if band else "confidence "
+            stated = f" (inferred from the company's own descriptions; {band}{score})"
         lines.append(
             f"NAICS {classification['edition']}: {classification['code']} · "
             f"{classification['industry']}{stated}"

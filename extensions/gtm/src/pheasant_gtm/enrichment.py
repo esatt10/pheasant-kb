@@ -301,27 +301,46 @@ def _batch(llm, company: str, packet: dict) -> dict:
     return result
 
 
-#: Below both, a company's pages are too little to describe it from: a bot
-#: wall or a maintenance page left two or three short pages, and ~32 model
-#: calls bought a description of those (measured on prod, 2026-12-08: the
-#: three thin companies held 3-5 pages and 3.5-33 KB; the smallest full
-#: profile 25 pages and 2.5 MB).
+#: Below both, a company is described from few pages: a bot wall or a
+#: maintenance page left two or three short ones (prod, 2026-12-08: the three
+#: thin companies held 3-5 pages and 3.5-33 KB; the smallest full profile 25
+#: pages and 2.5 MB). It is described anyway, because a description of what
+#: little was read is still worth having, and published with low confidence
+#: saying how little that was.
 MIN_PAGES = 6
 MIN_TEXT_CHARS = 64_000
 
 
-def too_little_evidence(pages: dict) -> dict | None:
-    """Why a company should not be described from ``pages``, or ``None``."""
-
+def _read_volume(pages: dict) -> tuple[int, int]:
     texts = [page.get("text") or "" for page in pages.values() if isinstance(page, dict)]
-    count, characters = len(texts), sum(map(len, texts))
-    if count >= MIN_PAGES or characters >= MIN_TEXT_CHARS:
+    return sum(bool(text.strip()) for text in texts), sum(map(len, texts))
+
+
+def too_little_evidence(pages: dict) -> dict | None:
+    """Why a company cannot be described from ``pages`` at all, or ``None``:
+    no page with any text was read, so neither writer has anything to cite."""
+
+    count, _characters = _read_volume(pages)
+    if count:
         return None
     return {
         "status": "too_little_evidence",
         "fields": {},
-        "reason": f"only {count} page(s), {characters:,} characters, were read; "
-        f"describing needs {MIN_PAGES} pages or {MIN_TEXT_CHARS:,} characters",
+        "reason": "no page with any text was read",
+    }
+
+
+def low_evidence(pages: dict) -> dict | None:
+    """The low confidence a description of ``pages`` carries, or ``None``
+    when they reach MIN_PAGES or MIN_TEXT_CHARS."""
+
+    count, characters = _read_volume(pages)
+    if count >= MIN_PAGES or characters >= MIN_TEXT_CHARS:
+        return None
+    return {
+        "confidence": "low",
+        "confidence_reason": f"described from only {count} page(s), {characters:,} characters; "
+        f"a confident description reads {MIN_PAGES} pages or {MIN_TEXT_CHARS:,} characters",
     }
 
 
