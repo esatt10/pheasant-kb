@@ -295,8 +295,18 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
         monkeypatch.setattr(RowWorkingSet, "out_edges", tracked)
         (workspace / "note-1.md").write_text("# Note 1\n\nChanged.\n")
         walked.clear()
-        okf.apply_source(row.graph_builder, "docs")
-        assert walked == ["source:parity:docs"], "walked each document for OKF output"
+        read = okf._source_artifacts
+
+        def unread(*_args):
+            raise AssertionError("read the source's documents to plan nothing")
+
+        # Prod pre.12: planning from one batched read of 3,162 documents was
+        # still ~10 s a catalog sync; with no document carrying OKF
+        # frontmatter there is nothing to plan, and one scan says so.
+        monkeypatch.setattr(okf, "_source_artifacts", unread)
+        assert okf.apply_source(row.graph_builder, "docs")["edges"] == 0
+        assert walked == [], "walked the source for OKF output"
+        monkeypatch.setattr(okf, "_source_artifacts", read)
 
         # A bundle arrives: drawn as the resident writer draws it.
         write_bundle(workspace / "bundle")
@@ -319,6 +329,8 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
         assert not any(
             node.startswith("okf_") for node, _ in row.graph_store.rows.iter_nodes("parity")
         )
+        monkeypatch.setattr(okf, "_source_artifacts", unread)
+        assert okf.apply_source(row.graph_builder, "docs")["edges"] == 0
     finally:
         resident.close()
         row.close()

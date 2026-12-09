@@ -167,6 +167,25 @@ class RowWorkingSet(SimpleMultiDiGraph):
         super().remove_nodes_from(nodes)
         self._deleted.update(nodes)
 
+    def source_carries(self, source_id: str, key: str) -> bool:
+        """Whether any node of a source holds ``key`` as an object, as the
+        delta leaves it: one indexed scan of the source's rows in the
+        database, never a node of it carried into Python. The attributes are
+        encoded with ``(",", ":")`` separators, so ``"key":{`` is the key
+        holding an object and ``"key":null`` (a reading cleared) is not."""
+
+        changed = self._pending_nodes | self._deleted
+        for node in self._pending_nodes - self._deleted:
+            attrs = self._nodes.get(node) or {}
+            if attrs.get("source_id") == source_id and isinstance(attrs.get(key), dict):
+                return True
+        pattern = '%"' + key.replace("%", "").replace("_", "\\_") + '":{%'
+        rows = self.rows.state.rows(
+            "SELECT node_id FROM graph_nodes WHERE kb_id=? AND source_id=? AND attrs LIKE ?",
+            (self.kb_id, source_id, pattern),
+        )
+        return any(str(row["node_id"]) not in changed for row in rows)
+
     def linked_targets(self, targets) -> set[str]:
         """Which of ``targets`` an edge still points at, as the delta leaves it.
 

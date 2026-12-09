@@ -188,7 +188,11 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
         r"transmission system operator|independent system operator|"
         r"regional transmission organi[sz]ation|(?:power|electric) grid operator",
     ),
-    ("522110", r"\b(?:commercial|community|retail) bank\b|member fdic|banking services"),
+    (
+        "522110",
+        r"\b(?:commercial|community|retail|regional|national) bank\b|member fdic|"
+        r"banking (?:services|company)|bank holding company",
+    ),
     ("524126", r"(?:property|casualty) insurance (?:company|carrier|provider)|insurance carrier"),
     ("524210", r"insurance (?:agency|brokerage|broker)"),
     (
@@ -199,9 +203,15 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     ("622110", r"\bhospital\b|medical center|health system"),
     ("621111", r"(?:physician|medical|primary care) (?:practice|group|clinic)"),
     ("611310", r"\buniversity\b|\bcollege\b"),
+    (
+        "611699",
+        r"educational (?:organi[sz]ation|non-?profit|platform)|"
+        r"online (?:learning|education) (?:platform|provider|company)",
+    ),
     ("611430", r"(?:professional|corporate|management) training (?:company|provider|services)"),
     ("531210", r"real estate (?:brokerage|agency|agents?)|commercial real estate services"),
     ("236220", r"(?:commercial|general) contractor|construction management|design-build"),
+    ("237990", r"engineering,? procurement,? (?:and )?construction|\bepc (?:contractor|company)"),
     ("238210", r"electrical contractor"),
     ("211120", r"oil and (?:natural )?gas (?:exploration|production)|upstream (?:oil|energy)"),
     ("325412", r"pharmaceutical (?:company|manufacturer|manufacturing)|drug (?:developer|maker)"),
@@ -219,6 +229,11 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     ),
     ("424210", r"pharmaceutical (?:wholesaler|distributor)"),
     ("445110", r"grocery (?:store|chain|retailer)|supermarkets?"),
+    (
+        "458110",
+        r"(?:clothing|apparel) (?:retailer|store)s?|"
+        r"retailer of (?:[a-z-]+ ){0,3}(?:clothing|apparel)",
+    ),
     ("722511", r"\brestaurants?\b|dining"),
     ("481111", r"\bairlines?\b|air carrier"),
     ("336411", r"aircraft manufactur\w*|aerospace manufactur\w*"),

@@ -126,11 +126,17 @@ def _wikidata_entities(packet: dict, domain: str) -> list[dict]:
         # A Wikidata label is an operating label. Keep its description as a cited lead.
         description = entity.get("descriptions", {}).get("en", {}).get("value")
         label = entity.get("labels", {}).get("en", {}).get("value")
+        aliases = [
+            row["value"][:200]
+            for row in (entity.get("aliases", {}).get("en") or [])[:20]
+            if isinstance(row, dict) and isinstance(row.get("value"), str)
+        ]
         article = entity.get("sitelinks", {}).get("enwiki", {}).get("title")
         result.append(
             {
                 "qid": key,
                 **({"label": label[:200]} if isinstance(label, str) and label else {}),
+                **({"aliases": aliases} if aliases else {}),
                 **({"wikipedia": article[:300]} if isinstance(article, str) and article else {}),
                 "ids": ids,
                 "identifier_conflicts": conflicts,
@@ -368,7 +374,9 @@ def parse(body: str, source: str, expected: str, as_of: str) -> dict:
                 r"https?://www\.wikidata\.org/entity/Q[1-9][0-9]{0,11}", item
             ):
                 ids.append(item.rsplit("/", 1)[-1])
-        return {"ids": sorted(set(ids))[:8]}
+        # In the order asked for: most Wikipedia articles first, so a parent
+        # company comes before the products and subsidiaries sharing its site.
+        return {"ids": list(dict.fromkeys(ids))[:8]}
     if source == "wikidata":
         return {"items": _wikidata_entities(packet, expected)}
     if source == "wikipedia":
@@ -448,7 +456,8 @@ def _crosswalk_task(domain: str) -> dict:
         for slash in ("", "/")
     ]
     query = "SELECT DISTINCT ?item WHERE { VALUES ?site { " + " ".join(websites) + " } "
-    query += "?item wdt:P856 ?site . } LIMIT 8"
+    query += "?item wdt:P856 ?site . OPTIONAL { ?item wikibase:sitelinks ?links } } "
+    query += "ORDER BY DESC(?links) LIMIT 8"
     target = "https://query.wikidata.org/sparql?" + urlencode({"query": query, "format": "json"})
     return _task("wikidata_search", domain, target)
 
@@ -459,7 +468,7 @@ def _wikidata_task(domain: str, ids: list[str]) -> dict:
             "action": "wbgetentities",
             "format": "json",
             "ids": "|".join(ids),
-            "props": "claims|descriptions|labels|sitelinks",
+            "props": "aliases|claims|descriptions|labels|sitelinks",
             "languages": "en",
             "sitefilter": "enwiki",
         }
@@ -702,7 +711,11 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
         else:
             _followups(state, [])
     elif source == "wikidata":
-        items = packet.get("items", [])
+        items = chosen_items(
+            packet.get("items", []),
+            run.get("company"),
+            run.get("registry_identity", {}).get("qid"),
+        )
         _followups(state, items)
         if _entity_ids(items) is not None:
             for item in items:
@@ -767,6 +780,37 @@ def _article(run: dict, article: dict) -> None:
         run["documents"][address] = doc.dump()
 
 
+def _names(item: dict) -> set[str]:
+    return {name_key(value) for value in (item.get("label", ""), *item.get("aliases", ())) if value}
+
+
+def chosen_items(items: list[dict], company: str | None, qid: str | None = None) -> list[dict]:
+    """The Wikidata items that are the company, among those naming its
+    website as theirs (P856). A site is shared: microsoft.com is the official
+    website of Windows Mail and MSX BASIC as well as of Microsoft, and
+    chevron.com of Chevron's subsidiaries in four countries. The item already
+    settled on, else those whose label or an alias is the company's name;
+    else one item alone, unless its label is the company's name with a
+    qualifier, which is how Wikidata names a national subsidiary ("Tyson
+    Foods (United Kingdom)"); else all of them, which the crosswalk then
+    reports as a conflict rather than guessing."""
+
+    if qid and (settled := [item for item in items if item["qid"] == qid]):
+        return settled
+    wanted = name_key(company) if company else ""
+    if not wanted:
+        return items
+    named = [item for item in items if wanted in _names(item)]
+    if named:
+        return named
+    if len(items) == 1:
+        label = items[0].get("label", "")
+        qualified = re.fullmatch(r"(.+?)\s*\([^()]+\)", label)
+        if qualified and name_key(qualified[1]) == wanted:
+            return []
+    return items
+
+
 def identity_step(run: dict, website: str, company: str | None) -> bool:
     """Settle a company's identity from Wikidata when its website would not
     be read (refused, disallowed to this crawler by robots.txt, or down).
@@ -787,9 +831,8 @@ def identity_step(run: dict, website: str, company: str | None) -> bool:
         state["tasks"].append(_wikidata_task(domain, packet["ids"]))
     elif task["source"] == "wikidata":
         items = packet.get("items", [])
-        wanted = name_key(company) if company else ""
-        named = [item for item in items if wanted and name_key(item.get("label", "")) == wanted]
-        chosen = items[0] if len(items) == 1 else named[0] if len(named) == 1 else None
+        named = chosen_items(items, company)
+        chosen = named[0] if len(named) == 1 else None
         if chosen is None:
             state["candidates"] = [item["qid"] for item in items]
         else:

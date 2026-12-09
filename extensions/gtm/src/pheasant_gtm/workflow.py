@@ -71,6 +71,7 @@ from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.render import renderer as configured_renderer
 from pheasant_gtm.robots import crawl_delay
 from pheasant_gtm.runtime import parse_in_sandbox
+from pheasant_gtm.sic import naics as sic_naics
 from pheasant_gtm.sources import (
     Document,
     FetchError,
@@ -1989,6 +1990,9 @@ def _extract_fields(run: dict, fields: list[FieldSpec], *, deep: bool) -> list[d
 def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -> None:
     if "naics_review" in run or run["request"].get("naics_code"):
         return
+    if registry_classification(run):
+        # The SEC's own industry code answers it; no call is spent.
+        return
     result = resolve(fields, run["candidates"], run["as_of"])
     if result.get("naics_code", {}).get("status") == "observed":
         return
@@ -1997,8 +2001,11 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
         field = result.get(key, {})
         if field.get("status") == "observed":
             evidence.extend(field["evidence"][:2])
-    passages = list(dict.fromkeys(row["quote"] for row in evidence))
-    urls = {row["url"] for row in evidence}
+    reference = reference_passages(run)
+    passages = list(
+        dict.fromkeys([*(text for text, _ in reference), *(row["quote"] for row in evidence)])
+    )
+    urls = {row["url"] for row in evidence} | {address for _, address in reference}
     options = naics_shortlist(" ".join(passages))
     if not options:
         # No observed field states the activity: what the company's own
@@ -2164,6 +2171,8 @@ def _plan_regulatory(
         code, basis = request.naics_code, "operator"
     elif reported.get("status") == "observed":
         code, basis = reported["value"], "reported"
+    elif registered := registry_classification(run):
+        code, basis = registered["code"], "registry"
     elif review.get("status") == "proposed":
         code, basis = review["code"], "proposed"
     elif infer:
@@ -2528,6 +2537,7 @@ def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str
             continue
         lines = [doc.title, *doc.text.splitlines()[:200]]
         passages.extend((line, doc.url) for line in lines if line and line.strip())
+    passages.extend(reference_passages(run))
     for rows in description_slots.values():
         passages.extend(
             (row["quote"], row.get("url", ""))
@@ -2535,6 +2545,123 @@ def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str
             if isinstance(row, dict) and row.get("quote")
         )
     return passages
+
+
+#: How much of a Wikipedia article's opening is read as what the company is.
+WIKIPEDIA_LEAD_LINES = 2
+#: Confidence in an EDGAR SIC code mapped to NAICS: the SIC is the SEC's
+#: own assignment, the mapping one industry where the concordance has several.
+REGISTRY_CONFIDENCE = {"industry": 0.85, "sector": 0.95}
+#: The most a reference summary's activity phrases can carry.
+REFERENCE_CONFIDENCE = 0.8
+
+
+def reference_passages(run: dict) -> list[tuple[str, str]]:
+    """What reference works say the company is: Wikidata's description of
+    the item that names the company's website as its own, and the opening of
+    the company's Wikipedia article. Each is a sentence or two written to say
+    what the whole company does, where its own pages each say what one
+    product, campaign or audience is about."""
+
+    passages: list[tuple[str, str]] = []
+    for record in (run.get("registry") or {}).get("records", []):
+        if record.get("source") != "wikidata":
+            continue
+        for fact in record.get("facts", []):
+            if fact.get("field") == "about" and isinstance(fact.get("value"), str):
+                passages.append((fact["value"], record["url"]))
+    for doc in docs(run) if run.get("documents") else ():
+        if doc.acquisition != "registry" or doc.origin != "en.wikipedia.org" or doc.quarantined:
+            continue
+        lead = [line for line in doc.text.splitlines() if line.strip()][:WIKIPEDIA_LEAD_LINES]
+        passages.extend((line, doc.url) for line in lead)
+    return passages
+
+
+def registry_classification(run: dict) -> dict | None:
+    """The NAICS industry the SEC's SIC code for this filer points to."""
+
+    for record in (run.get("registry") or {}).get("records", []):
+        if record.get("source") != "edgar" or not (mapped := sic_naics(record.get("sic"))):
+            continue
+        code, depth = mapped
+        title = next(
+            (
+                fact["value"]
+                for fact in record.get("facts", [])
+                if fact.get("field") == "industry" and isinstance(fact.get("value"), str)
+            ),
+            None,
+        )
+        industry = REGISTRY_CONFIDENCE[depth]
+        return {
+            **classification(code, "registry"),
+            "industry_group": naics_titles().get(code[:4]) if len(code) >= 4 else None,
+            "confidence": {
+                "sector": REGISTRY_CONFIDENCE["sector"],
+                "industry_group": industry,
+                "industry": industry,
+            },
+            "confidence_label": "high",
+            "method": "sec_sic",
+            "basis": [
+                {
+                    "code": code,
+                    "title": naics_titles()[code],
+                    "sic": record["sic"],
+                    **({"sic_title": title} if title else {}),
+                    "evidence_urls": [record["url"]],
+                }
+            ],
+            "alternatives": [],
+        }
+    return None
+
+
+def reference_classification(run: dict) -> dict | None:
+    """The activity rules over the reference summaries alone, when their
+    phrases put most of the weight in one sector: as deep as the summaries
+    agree, never above ``REFERENCE_CONFIDENCE``."""
+
+    passages = reference_passages(run)
+    inferred = naics_infer(passages) if passages else None
+    if not inferred:
+        return None
+    phrased = {
+        entry["code"]: max(1, len(entry["evidence_urls"]))
+        for entry in inferred.get("basis") or []
+        if entry.get("phrases")
+    }
+    sector = inferred["sector_code"]
+    in_sector = {code: count for code, count in phrased.items() if naics_sector(code) == sector}
+    if not in_sector:
+        return None
+    total = sum(phrased.values())
+    best = max(in_sector.items(), key=lambda item: (item[1], len(item[0])))[0]
+    # Wikidata and Wikipedia agreeing is two statements; one alone is medium.
+    ceiling = REFERENCE_CONFIDENCE * (1.0 if in_sector[best] >= 2 else 0.85)
+    industry = round(ceiling * in_sector[best] / total, 2)
+    confidence = {
+        "sector": round(ceiling * sum(in_sector.values()) / total, 2),
+        "industry_group": industry,
+        "industry": industry,
+    }
+    if confidence["sector"] < MIN_INFERRED_CONFIDENCE:
+        return None
+    return _confident_depth(
+        {
+            **inferred,
+            **classification(best, "inferred"),
+            "industry_group": naics_titles().get(best[:4]) if len(best) >= 4 else None,
+            "confidence": confidence,
+            "confidence_label": "high" if confidence["sector"] >= 0.8 else "medium",
+            "method": "reference",
+        }
+    )
+
+
+def naics_sector(code: str) -> str:
+    return classification(code, "reference")["sector_code"]
 
 
 #: The sector confidence an activity-rule classification needs to be published
@@ -2551,8 +2678,13 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
     reaches when it reaches ``MIN_INFERRED_CONFIDENCE``, otherwise the sector
     alone labelled low confidence when an activity phrase matched; none when
     only the vocabulary shortlist scored or nothing did. The confidence and its
-    basis are published with either."""
+    basis are published with either. Before either: the SEC's industry code
+    for a filer, then what Wikidata and Wikipedia say the company is."""
 
+    if registered := registry_classification(run):
+        return registered
+    if referenced := reference_classification(run):
+        return referenced
     review = run.get("naics_review", {})
     if review.get("status") == "proposed" and review.get("code") in naics_titles():
         probability = round(float(review.get("probability") or 0), 2)

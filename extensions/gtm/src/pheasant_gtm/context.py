@@ -113,6 +113,11 @@ def _classification_confidence(classification: dict, key: str) -> dict:
             "method": classification.get("method"),
             "phrases": phrases,
             "alternatives": classification.get("alternatives", [])[:3],
+            **(
+                {"sic": basis[0]["sic"], "sic_title": basis[0].get("sic_title")}
+                if basis and basis[0].get("sic")
+                else {}
+            ),
         },
     }
 
@@ -563,8 +568,11 @@ def curated(
             ]
             if label:
                 values, status = [label], "derived"
-                if classification["source"] in {"inferred", "proposed"}:
-                    status = "inferred"
+                if classification["source"] in {"inferred", "proposed", "registry"}:
+                    # A registry's SIC code mapped to NAICS is derived; the
+                    # mapping still carries a confidence and its filing.
+                    if classification["source"] != "registry":
+                        status = "inferred"
                     confidence = _classification_confidence(classification, spec.key)
                     citations.update(
                         address
@@ -948,11 +956,20 @@ def _render(
         classification = naics_classification(naics_entry["value"], "manual")
     if classification:
         stated = " (set manually)" if classification["source"] == "manual" else ""
-        if classification["source"] in {"inferred", "proposed"}:
+        if classification["source"] == "registry":
+            basis = (classification.get("basis") or [{}])[0]
+            named = f" {basis['sic_title']}" if basis.get("sic_title") else ""
+            stated = f" (from the SEC's industry code, SIC {basis.get('sic')}{named})"
+        elif classification["source"] in {"inferred", "proposed"}:
             score = (classification.get("confidence") or {}).get("industry")
             band = classification.get("confidence_label")
             band = f"{band} confidence, " if band else "confidence "
-            stated = f" (inferred from the company's own descriptions; {band}{score})"
+            read = (
+                "Wikidata's and Wikipedia's descriptions"
+                if classification.get("method") == "reference"
+                else "the company's own descriptions"
+            )
+            stated = f" (inferred from {read}; {band}{score})"
         lines.append(
             f"NAICS {classification['edition']}: {classification['code']} · "
             f"{classification['industry']}{stated}"

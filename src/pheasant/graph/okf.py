@@ -186,6 +186,13 @@ def apply_source(builder: Any, source_name: str) -> dict[str, Any]:
         # was ~2 minutes of every 3,162-document GTM catalog sync on prod. A
         # source the last pass left owning nothing has nothing to retract, so
         # only its plan is needed, and that reads the artifacts in one batch.
+        # Every bundle needs a document carrying OKF frontmatter (a concept,
+        # or an index listing), so a source with none has no plan to make,
+        # and that is one indexed scan: reading its 3,162 nodes to find out
+        # was still ~10 s of each catalog sync on prod (pre.12).
+        carries = getattr(builder.graph, "source_carries", None)
+        if carries is not None and not carries(source_name, "okf"):
+            return _NOTHING.copy()
         plan = _plan(builder, source_name, _source_artifacts(builder.graph, source_node))
         if not (plan.nodes or plan.edges):
             return _NOTHING.copy()
