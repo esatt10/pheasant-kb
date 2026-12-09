@@ -49,6 +49,9 @@ logger = logging.getLogger(__name__)
 #: Bumped when a template's wording or the claim conversion changes, so every
 #: cached answer is asked again.
 VERSION = 3
+#: How an answer is judged publishable (`_thin`). A cached answer rejected
+#: under an earlier rule is asked once more; every other one is reused.
+JUDGED = 2
 #: The share of a company's current pages that must be indexed, at the digest
 #: the crawl admitted, before its fields are answered from the index.
 READY_SHARE = 0.8
@@ -361,6 +364,24 @@ def _rejected(payload: dict) -> bool:
     return bool(payload.get("degraded") or judged.get("accepted") is False)
 
 
+def _thin(payload: dict) -> bool:
+    """An answer the judge accepted although the evidence fell short of all it
+    asked: published, labelled low confidence, rather than thrown away.
+
+    Prod pre.12: Chevron's description was correct and accepted (grounded
+    p=0.78, responsive p=0.99), but its Wikipedia article does not say who
+    Chevron sells to or how it prices, so sufficiency read p=0.005 and the
+    company was published with no description. Only thin evidence qualifies:
+    an error, a failed retrieval arm or a rejection still discards it."""
+
+    judged = payload.get("decisions") or {}
+    return (
+        payload.get("termination_reason") == "insufficient_evidence"
+        and not payload.get("retrieval_arm_failures")
+        and judged.get("accepted") is True
+    )
+
+
 def _ask(context, request) -> dict | None:
     """One answer, or ``None`` when the region refused it (busy, spend limit...)."""
 
@@ -528,10 +549,12 @@ def describe(
     fields: dict[str, list] = {}
     answers: dict[str, dict] = {}
     for spec in wanted:
-        if previous.get("field_keys", {}).get(spec.key) == keys[spec.key]:
+        trace = previous.get("answers", {}).get(spec.key, {"cached": True})
+        stale = trace.get("accepted") is False and trace.get("judged") != JUDGED
+        if previous.get("field_keys", {}).get(spec.key) == keys[spec.key] and not stale:
             if claims := previous.get("fields", {}).get(spec.key):
                 fields[spec.key] = claims
-            answers[spec.key] = previous.get("answers", {}).get(spec.key, {"cached": True})
+            answers[spec.key] = trace
     todo = [spec for spec in wanted if spec.key not in answers]
     outcomes = {row["url"]: row for row in report.get("source_outcomes", [])}
     context = ServiceContext(config=config, state=state, searcher=searcher)
@@ -570,6 +593,7 @@ def describe(
             trace = {
                 "models": payload.get("models"),
                 "accepted": not _rejected(payload),
+                "judged": JUDGED,
                 "steps": [step.get("name") for step in payload.get("steps") or []][:16],
             }
         if (
@@ -584,12 +608,15 @@ def describe(
                 trace = {
                     "models": stronger.get("models"),
                     "accepted": not _rejected(stronger),
+                    "judged": JUDGED,
                     "escalated": True,
                 }
         if payload is None:
             continue  # Refused, not answered: asked again on the next pass.
         answers[spec.key] = trace
-        if _rejected(payload):
+        if _rejected(payload) and _thin(payload):
+            trace["thin"] = True
+        elif _rejected(payload):
             # The last accepted answer stands while the pages it cites are
             # still the company's; otherwise the earlier method's claims do.
             if kept := _still_cited(previous.get("fields", {}).get(spec.key), pages):
@@ -603,6 +630,7 @@ def describe(
         "model": chosen.writer or WRITER_MODEL,
         "fields": fields,
         "native_fields": sorted(fields),
+        "thin_fields": sorted(key for key in fields if (answers.get(key) or {}).get("thin")),
         "answers": answers,
         "field_keys": {key: value for key, value in keys.items() if key in answers},
         "embedded_queries": embedded,

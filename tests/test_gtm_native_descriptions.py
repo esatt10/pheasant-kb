@@ -84,6 +84,8 @@ class Region:
     def __init__(self) -> None:
         self.asked: list[Any] = []
         self.reject: set[str | None] = set()
+        #: Models whose answer is accepted from evidence judged insufficient.
+        self.thin: set[str | None] = set()
 
     def __call__(self, context, request) -> dict:
         self.asked.append(request)
@@ -95,6 +97,7 @@ class Region:
         )
         assert rows, "a question is asked only once the company's pages are indexed"
         rejected = request.model in self.reject
+        thin = request.model in self.thin
         itemized = request.question.endswith(native_description._LISTED)
         return {
             "answer": LISTED if itemized else ANSWER,
@@ -103,7 +106,8 @@ class Region:
             ],
             "models": {"chat": request.model, "decision": request.decision_model},
             "decisions": {"accepted": not rejected},
-            "degraded": rejected,
+            "degraded": rejected or thin,
+            **({"termination_reason": "insufficient_evidence"} if thin else {}),
             "steps": [{"name": "retrieve"}, {"name": "accept"}],
         }
 
@@ -253,6 +257,55 @@ def test_a_rejected_answer_keeps_the_one_accepted_before(region, monkeypatch):
     kept = client.get(BASE).json()["fields"]["description"]
     assert kept["value"] == accepted["value"]
     assert kept["detail"]["method"] == "answer"
+
+
+def test_an_accepted_answer_from_thin_evidence_is_published_with_low_confidence(region):
+    # Prod pre.12: Chevron's description was right and accepted, but its
+    # sources did not say who it sells to, so sufficiency judged the evidence
+    # thin and the company was published with no description at all.
+    tools, client, answers, _fetched = region
+    answers.thin = {"luna", "terra"}
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    profile = client.get(BASE).json()
+    assert profile["fields"]["description"]["detail"]["method"] == "answer"
+    assert profile["enrichment"]["confidence"] == "low"
+    reason = profile["enrichment"]["confidence_reason"]
+    assert reason.startswith("the sources did not cover everything") and "description" in reason
+
+
+def test_a_thin_answer_from_a_failed_search_is_still_discarded(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    answers.thin = {"luna", "terra"}
+
+    def failed_arm(context, request):
+        return {**answers(context, request), "retrieval_arm_failures": ["vector"]}
+
+    monkeypatch.setattr(native_description, "_ask", failed_arm)
+    tools.engine.sync_source("native-test", "incremental")
+    profile = client.get(BASE).json()
+    assert profile["fields"]["description"].get("detail", {}).get("method") != "answer"
+
+
+def test_an_answer_rejected_under_an_earlier_rule_is_asked_once_more(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    answers.reject = {"luna", "terra"}
+    tools.engine.sync_source("native-test", "incremental")
+    asked = len(answers.asked)
+
+    # Unchanged pages, same rule: a rejected answer is not asked again.
+    monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
+    tools.engine.sync_source("native-test", "incremental")
+    assert len(answers.asked) == asked
+
+    # A new rule for what is publishable: each rejected answer is asked once more.
+    monkeypatch.setattr(native_description, "JUDGED", native_description.JUDGED + 1)
+    monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 2)
+    answers.reject = set()
+    tools.engine.sync_source("native-test", "incremental")
+    assert len(answers.asked) > asked
+    assert client.get(BASE).json()["fields"]["description"]["detail"]["method"] == "answer"
 
 
 def test_kept_claims_need_every_cited_page():

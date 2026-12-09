@@ -842,7 +842,8 @@ publishes none). A host that refuses every read is identified through
 Wikidata's official-website claim instead (`registries.identity_step`, with
 `acquisition.registries`; `PHEASANT_GTM_REGISTRIES=on` turns that on for
 every target), and a Wikidata item's English Wikipedia article is published
-as an `external` page the descriptions read. A page's revision is its
+as an `external` page the descriptions read. An answer the judge accepted from evidence it called
+insufficient is published labelled low confidence (`native_description._thin`). A page's revision is its
 indexed text, not its HTML (`web_archive.admitted`), so a refresh re-indexes
 only what changed; a source that owns no OKF output skips the per-document
 OKF walk on the fleet writer (`okf-owned:` fingerprint); and each enrichment

@@ -541,6 +541,12 @@ class GTMConnector(SourceConnector):
         if thin is None and (low := enrichment.low_evidence(pages)):
             # Described from what little was read, and saying so.
             profile["enrichment"].update(low)
+        elif thin is None and (short := (native or {}).get("thin_fields")):
+            profile["enrichment"].update(
+                confidence="low",
+                confidence_reason="the sources did not cover everything asked for "
+                + ", ".join(short),
+            )
         profile["enrichment"]["settings"] = target.enrichment.model_dump(mode="json")
         return report, profile, offering_traces
 
