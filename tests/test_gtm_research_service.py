@@ -158,6 +158,44 @@ def test_one_process_per_knowledge_base_researches(monkeypatch, loaded_config, s
         client.__exit__(None, None, None)
 
 
+def test_a_waiting_sync_is_not_asked_for_again(monkeypatch, loaded_config, service_mode):
+    from pheasant.sync import request_ledger
+    from pheasant.sync.queue import IndexTask
+
+    tools, client, _ = _region(monkeypatch, loaded_config, {"page": PAGE})
+    published: list = []
+
+    class Queue:
+        def publish(self, task):
+            published.append(task)
+            request_ledger.record(tools.state, task)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("pheasant.sync.queue.queue_from_config", lambda *_: Queue())
+    try:
+        research_service._publish_sync(tools.engine, SOURCE)
+        research_service._publish_sync(tools.engine, SOURCE)
+        # The first is still waiting and will list what is ready when claimed.
+        assert len(published) == 1
+        task_id = published[0].id
+        assert task_id == research_service._sync_task_id(tools.engine.config, SOURCE)
+
+        # Claimed, it may have listed the catalog already: ask again.
+        claimed = IndexTask(id=task_id, source_id=SOURCE, mode="incremental", payload={})
+        claimed.payload[request_ledger.PAYLOAD_KEY] = published[0].payload["request_id"]
+        assert request_ledger.admit(tools.state, claimed, "indexer").verdict == "run"
+        research_service._publish_sync(tools.engine, SOURCE)
+        assert len(published) == 2
+
+        # Another source's waiting sync is no reason to skip this one.
+        research_service._publish_sync(tools.engine, "other-catalog")
+        assert len(published) == 3
+    finally:
+        client.__exit__(None, None, None)
+
+
 def test_off_by_default_and_only_where_state_is_written(monkeypatch, loaded_config):
     monkeypatch.delenv(research_service.MODE_ENV, raising=False)
     assert not research_service.handles("incremental")

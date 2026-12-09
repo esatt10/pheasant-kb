@@ -78,10 +78,39 @@ def catalog_sources(state: Any) -> list[Any]:
     return found
 
 
-def _publish_sync(engine: Any, name: str) -> None:
-    """Ask the writer to index ``name``: a queued task, or a sync here."""
+def _sync_task_id(config: Any, name: str) -> str:
+    """The id the scheduler's beat gives an incremental sync of ``name``, so they fold."""
 
     import hashlib
+
+    digest = hashlib.sha256(f"{config.knowledge_base_id}\0{name}\0incremental".encode())
+    return f"idx-{digest.hexdigest()[:24]}"
+
+
+def _already_queued(state: Any, name: str, task_id: str) -> bool:
+    """Whether an unclaimed request for this sync is waiting.
+
+    It lists the catalog when an indexer claims it, so it will carry what is
+    ready now; another would only fold into it. A claimed one does not count:
+    its listing may have been read before this research finished.
+    """
+
+    from pheasant.sync import request_ledger
+
+    try:
+        waiting = request_ledger.open_requests(state, name, limit=200)
+    except Exception:  # noqa: BLE001 - publishing again is the safe answer
+        return False
+    return any(
+        row["task_id"] == task_id
+        and row["state"] == request_ledger.QUEUED
+        and not row["cancel_requested_at"]
+        for row in waiting
+    )
+
+
+def _publish_sync(engine: Any, name: str) -> None:
+    """Ask the writer to index ``name``: a queued task, or a sync here."""
 
     from pheasant.sync.queue import IndexTask, queue_from_config
 
@@ -91,13 +120,12 @@ def _publish_sync(engine: Any, name: str) -> None:
         engine.sync_source(name)
         return
     try:
-        # The id the scheduler's beat gives the same sync, so they fold.
-        digest = hashlib.sha256(
-            f"{config.knowledge_base_id}\0{name}\0incremental".encode()
-        ).hexdigest()[:24]
+        task_id = _sync_task_id(config, name)
+        if _already_queued(engine.state, name, task_id):
+            return
         queue.publish(
             IndexTask(
-                id=f"idx-{digest}",
+                id=task_id,
                 source_id=name,
                 mode="incremental",
                 payload={"max_depth": None, "full_scan": False},
