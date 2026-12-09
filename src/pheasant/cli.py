@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -255,11 +256,17 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         log_drainer.start()
     if refresher is not None:
         refresher.start()
+    background = _extension_background(app_obj, cfg, config_path, policy)
     if not policy.is_default:
         print(f"role: {policy.name}")
     try:
         uvicorn.run(app_obj, host=cfg.server.host, port=cfg.server.port)
     finally:
+        for service in background:
+            try:
+                service.stop()
+            except Exception:  # noqa: BLE001 - shutdown goes on
+                logging.getLogger(__name__).warning("extension service did not stop", exc_info=True)
         if log_drainer is not None:
             log_drainer.stop()
         if refresher is not None:
@@ -276,6 +283,34 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         close_writers()
         app_obj.state.jobs.close()
         app_obj.state.engine.close()
+
+
+def _extension_background(app_obj, cfg, config_path: str, policy) -> list:
+    """Start every installed extension's background service for this process."""
+
+    from pheasant.extensions import BackgroundContext, installed_extensions
+
+    context = BackgroundContext(
+        config=cfg,
+        config_path=config_path,
+        engine=app_obj.state.engine,
+        role=policy.name,
+        indexes_locally=bool(policy.indexes_locally),
+    )
+    started = []
+    for extension in installed_extensions():
+        if extension.background is None:
+            continue
+        try:
+            service = extension.background(context)
+            if service is not None:
+                service.start()
+                started.append(service)
+        except Exception:  # noqa: BLE001 - an extension never stops the region serving
+            logging.getLogger(__name__).warning(
+                "extension %s background service did not start", extension.id, exc_info=True
+            )
+    return started
 
 
 class _OrchestrationSupervisor:

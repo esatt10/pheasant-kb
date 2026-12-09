@@ -814,6 +814,20 @@ search's wording when there is no history rewrite), so one embedding per field
 serves every company, kept in `gtm_query_vectors`.
 `tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
 
+**An extension can run beside the writer rather than inside it**
+(`Extension.background`, started by `cli._serve_app` with a
+`BackgroundContext` on every serving role; `indexes_locally` says whether
+this process writes state). A catalog's research used to run in its sync's
+`list_items`, and a fleet has one writer per knowledge base, so seventeen
+companies crawled and described held every other source's commit for the
+hour. With `PHEASANT_GTM_RESEARCH=service` the GTM extension's
+`research_service.py` researches due companies under one
+`__gtm_research__` lease (uuid owner), `catalog_workers()` at a time, and
+publishes an incremental sync a few seconds after they finish; that sync
+lists only what is ready (`research_service.handles`), so the indexer holds
+the writer to commit. `full` and `repair` still research inline, and the
+default is unchanged. `tests/test_gtm_research_service.py`.
+
 ### Where the graph lives
 
 The graph is **rows** (`graph_nodes`, `graph_edges`; `storage.graph_format`

@@ -248,6 +248,18 @@ A catalog sync researches up to four due companies at once. Each company's run r
 
 Nothing is indexed until every due company in the batch is researched, so a 20-company batch publishes together.
 
+#### Research outside the sync
+
+By default a catalog's research runs inside its sync, and in a fleet the sync is the indexer's one writer: while seventeen companies are crawled, read and described, no other source in the knowledge base is committed. Set `PHEASANT_GTM_RESEARCH=service` on the api and indexer to move the research beside it:
+
+- The process that writes state (`--role all` or `--role indexer`) runs a research service. One process per knowledge base holds its `__gtm_research__` lease, so a second indexer stands by.
+- The service researches each catalog's due companies, `PHEASANT_GTM_CATALOG_WORKERS` at a time, and republishes a description written by an older release once the company's pages are indexed. A company that was requested or never collected is researched whatever the source's schedule. A scheduled re-check waits for a pipeline that runs automatically.
+- When companies finish, it publishes one incremental sync of the catalog a few seconds later. That sync only lists what is ready, so the indexer holds its writer for the commit and nothing else.
+- A per-company refresh answers `sync.status: "researching"` rather than publishing a sync.
+- A `full` or `repair` sync still researches inline, as before.
+
+The research's model calls are counted under the `gtm` usage channel either way.
+
 ## Start and monitor a run
 
 Use an installed checkout and its existing PostgreSQL region. Install GTM with `python -m pip install -e ./extensions/gtm`. The operator CLI resolves the usual Pheasant config and database.

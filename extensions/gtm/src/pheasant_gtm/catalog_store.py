@@ -187,7 +187,7 @@ def failure_summary(failure: dict) -> dict:
 
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
-        "SELECT company_id,settings_json,state_json,requested_at "
+        "SELECT company_id,settings_json,state_json,requested_at,checked_at "
         "FROM gtm_catalog_companies WHERE source_id=? "
         "AND (? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
         "(revision IS NOT NULL AND NOT jsonb_exists(state_json::jsonb,'failed') AND "
@@ -240,6 +240,19 @@ def describe_pending(state: Any, source: str) -> list[dict]:
         "AND jsonb_exists(state_json::jsonb->'snapshot','describe_pending') "
         "ORDER BY company_id LIMIT ?",
         (source, BATCH_SIZE),
+    )
+
+
+def indexed(state: Any, source: str, company: str) -> bool:
+    """Whether the company's current publication, and so its pages, is indexed."""
+
+    return bool(
+        state.rows(
+            "SELECT 1 FROM gtm_catalog_companies c JOIN artifacts a ON a.source_id=c.source_id "
+            "AND a.relative_path=c.company_id||'/'||? AND a.sha256=c.revision "
+            "WHERE c.source_id=? AND c.company_id=?",
+            (DOCUMENT, source, company),
+        )
     )
 
 

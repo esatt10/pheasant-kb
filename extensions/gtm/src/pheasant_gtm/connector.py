@@ -30,6 +30,7 @@ from pheasant_gtm import (
     observations,
     offerings,
     presentation,
+    research_service,
     runbook,
     telemetry,
     web_archive,
@@ -199,7 +200,11 @@ class GTMConnector(SourceConnector):
     def _catalog_items(self) -> list[ConnectorItem]:
         name = self.source.name
         republished = []
-        if self.sync_mode == "incremental":
+        # With the research service on, an incremental pass only indexes what
+        # the service has already collected and described (`research_service`):
+        # the writer is never held for a crawl or a model call.
+        elsewhere = research_service.handles(self.sync_mode)
+        if self.sync_mode == "incremental" and not elsewhere:
             # Companies the last pass admitted pages for, now indexed: their
             # descriptions are answered from the index without collecting.
             outdated = [
@@ -208,20 +213,12 @@ class GTMConnector(SourceConnector):
             ]
             for row in {row["company_id"]: row for row in outdated}.values():
                 cancel_scope.check()
-                settings = json.loads(row["settings_json"])
-                try:
-                    target = effective_target(self.state, settings, settings["urls"])
-                except ValueError:
-                    continue
-                snapshot = json.loads(row["state_json"])["snapshot"]
-                if snapshot.get("target_key") != _target_key(target):
-                    continue
-                self._publish(row, settings, target, snapshot)
-                republished.append(row["company_id"])
+                if self.republish(row):
+                    republished.append(row["company_id"])
         due = (
             []
             # A follow-up pass describes; collecting waits for the next pass.
-            if getattr(self, "following_up", False)
+            if getattr(self, "following_up", False) or elsewhere
             else gtm_catalog.due(
                 self.state, name, time.time(), refresh_all=self.sync_mode in {"full", "repair"}
             )
@@ -309,6 +306,20 @@ class GTMConnector(SourceConnector):
                     )
                 )
         return items
+
+    def republish(self, row: dict) -> bool:
+        """Publish ``row`` again from the pages it already holds (no collecting)."""
+
+        settings = json.loads(row["settings_json"])
+        try:
+            target = effective_target(self.state, settings, settings["urls"])
+        except ValueError:
+            return False
+        snapshot = json.loads(row["state_json"])["snapshot"]
+        if snapshot.get("target_key") != _target_key(target):
+            return False
+        self._publish(row, settings, target, snapshot)
+        return True
 
     def _research_company(self, row: dict, index: int, total: int) -> str | None:
         """Research and publish one catalog company. Returns its failure, if any."""

@@ -1,0 +1,171 @@
+"""Catalog research beside the writer (`pheasant_gtm.research_service`).
+
+Seventeen company refreshes held prod's one indexer for sixteen minutes while
+every other source's sync waited (2026-12-09). With the service on, a catalog
+sync only indexes what is ready, research runs in the indexer's process in
+parallel, and each finished company asks for the short sync that indexes it.
+"""
+# ruff: noqa: E402
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("pheasant_gtm")
+
+from fastapi.testclient import TestClient
+from pheasant_gtm import connector as gtm_connector
+from pheasant_gtm import plugin, research_service
+
+from pheasant.api.app import create_app
+from pheasant.mcp_server.tools import PheasantTools
+from pheasant.registry.source_registry import SourceRegistry
+
+SITE = "https://acme.example/"
+SOURCE = "acme-research"
+PREFIX = f"/gtm/catalogs/{SOURCE}"
+PAGE = (
+    "<title>Acme</title>"
+    '<script type="application/ld+json">{"@type": "Organization", "name": "Acme", '
+    '"url": "https://acme.example/", "address": {"@type": "PostalAddress", '
+    '"addressLocality": "Lafayette", "addressRegion": "IN"}}</script>'
+    "<p>Acme provides analytics for warehouse operations.</p>"
+)
+
+
+def _region(monkeypatch, loaded_config, site: dict, companies=None):
+    monkeypatch.setattr(loaded_config.sync.scheduler, "enabled", False)
+    monkeypatch.setattr(loaded_config.sync.scheduler, "startup_sync", False)
+    fetches: list[str] = []
+
+    def fetch(target, _robots, **_options):
+        fetches.append(target)
+        return target, "text/html", site["page"]
+
+    monkeypatch.setattr(gtm_connector, "fetch", fetch)
+    from pheasant_gtm import runtime, worker
+
+    monkeypatch.setattr(
+        runtime,
+        "_parse",
+        lambda operation, payload: worker._dispatch({"operation": operation, **payload}),
+    )
+    tools = PheasantTools(loaded_config)
+    client = TestClient(create_app(loaded_config), base_url="http://localhost:8765")
+    client.__enter__()
+    for company, name in (companies or {"acme": "Acme"}).items():
+        reply = client.post(
+            "/gtm/collections",
+            json={
+                "name": SOURCE,
+                "company_id": company,
+                "sync_now": False,
+                "target": {
+                    "company": name,
+                    "website": SITE,
+                    "urls": [],
+                    "search": False,
+                    "acquisition": {"follow_links": False, "max_attempts": 1},
+                },
+            },
+        )
+        assert reply.status_code == 200, reply.text
+    SourceRegistry(loaded_config, tools.state).adopt(SOURCE)
+    return tools, client, fetches
+
+
+def _standing(client: TestClient, company: str) -> dict:
+    companies = client.get(f"/gtm/collections/{SOURCE}").json()["companies"]
+    return next(row for row in companies if row["company_id"] == company)
+
+
+def _drive(service: research_service.ResearchService, rounds: int = 12) -> None:
+    """Run rounds until nothing is running or waiting to be indexed."""
+
+    for _ in range(rounds):
+        busy = service.step()
+        for future in list(service._running.values()):
+            future.result(timeout=120)
+        if not busy and not service._running and not service._ready:
+            return
+    raise AssertionError("the research service did not settle")
+
+
+@pytest.fixture
+def service_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(research_service.MODE_ENV, "service")
+    monkeypatch.setattr(research_service, "SETTLE_SECONDS", 0.0)
+
+
+def _service(engine, workers: int = 2) -> research_service.ResearchService:
+    service = research_service.ResearchService(engine, workers=workers)
+    service._pool = ThreadPoolExecutor(workers)
+    return service
+
+
+def test_a_catalog_sync_indexes_what_the_service_researched(
+    monkeypatch, loaded_config, service_mode
+):
+    tools, client, fetches = _region(
+        monkeypatch, loaded_config, {"page": PAGE}, {"acme": "Acme", "acme-two": "Acme"}
+    )
+    service = _service(tools.engine)
+    try:
+        # The writer's pass collects nothing and publishes nothing.
+        tools.engine.sync_source(SOURCE, "incremental")
+        assert fetches == []
+        assert not _standing(client, "acme")["published"]
+
+        # Both due companies go to the pool in one round, side by side.
+        service.step()
+        assert {company for _, company in service._running} == {"acme", "acme-two"}
+        _drive(service)
+        assert fetches
+        for company in ("acme", "acme-two"):
+            assert _standing(client, company)["published"]
+            body = client.get(f"{PREFIX}/companies/{company}").json()
+            assert body["fields"]["city"]["value"] == "Lafayette"
+            assert not body["publication_pending"]
+
+        # A refresh is a request the service answers, not a queued sync.
+        fetches.clear()
+        reply = client.post(f"{PREFIX}/companies/acme/sync")
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["sync"] == {"status": "researching", "by": "research_service"}
+        assert _standing(client, "acme")["refresh_requested"]
+        _drive(service)
+        assert fetches and not _standing(client, "acme")["refresh_requested"]
+    finally:
+        service.stop()
+        client.__exit__(None, None, None)
+
+
+def test_one_process_per_knowledge_base_researches(monkeypatch, loaded_config, service_mode):
+    tools, client, _ = _region(monkeypatch, loaded_config, {"page": PAGE})
+    first, second = _service(tools.engine), _service(tools.engine)
+    try:
+        assert first._held()
+        assert not second._held()
+        assert second.step() is False and not second._running
+        first.stop()
+        # Released on stop, so a standby takes over without waiting it out.
+        assert second._held()
+    finally:
+        second.stop()
+        client.__exit__(None, None, None)
+
+
+def test_off_by_default_and_only_where_state_is_written(monkeypatch, loaded_config):
+    monkeypatch.delenv(research_service.MODE_ENV, raising=False)
+    assert not research_service.handles("incremental")
+    context = SimpleNamespace(engine=None, indexes_locally=True)
+    assert plugin.background(context) is None
+
+    monkeypatch.setenv(research_service.MODE_ENV, "service")
+    assert research_service.handles("incremental")
+    # A full or repair sync still researches inline.
+    assert not research_service.handles("full") and not research_service.handles("repair")
+    assert plugin.background(SimpleNamespace(engine=None, indexes_locally=False)) is None

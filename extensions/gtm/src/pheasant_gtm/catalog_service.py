@@ -16,7 +16,7 @@ from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.services.inventory import ARTIFACT_SCOPE, reader
 from pheasant_gtm import catalog_store as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
-from pheasant_gtm import enrichment
+from pheasant_gtm import enrichment, research_service
 from pheasant_gtm.catalog import (
     MAX_RESEARCH_LIMIT,
     Enrichment,
@@ -515,4 +515,13 @@ def refresh(
         enrichment=descriptions.model_dump(mode="json") if descriptions is not None else None,
     ):
         raise SourceNotFound(f"{source}/{company_id}")
+    if research_service.enabled():
+        # The indexer's research service picks the request up within seconds
+        # and asks for the sync that indexes it once the company is ready.
+        return {
+            "knowledge_base": _assert_catalog(context, source, knowledge_base),
+            "source_name": source,
+            "company_id": company_id,
+            "sync": {"status": "researching", "by": "research_service"},
+        }
     return {**gtm_collections.refresh(context, source, knowledge_base), "company_id": company_id}
