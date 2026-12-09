@@ -7,6 +7,11 @@ from typing import Any
 
 DOCUMENT = "company-context.md"
 BATCH_SIZE = 20
+# A failed company is checked again this long after the failure, whether or not
+# it has an interval. Without one its interval is NULL, and the old arithmetic
+# (now - (NULL - 900)) left checked_at NULL, which reads as never checked: every
+# catalog sync, and the research service every few seconds, tried it again.
+FAILURE_RETRY_SECONDS = 900
 
 
 def path(company_id: str) -> str:
@@ -190,10 +195,12 @@ def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> li
         "SELECT company_id,settings_json,state_json,requested_at,checked_at "
         "FROM gtm_catalog_companies WHERE source_id=? "
         "AND (? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
+        "(refresh_seconds IS NULL AND jsonb_exists(state_json::jsonb,'failed') "
+        "AND checked_at+?<=?) OR "
         "(revision IS NOT NULL AND NOT jsonb_exists(state_json::jsonb,'failed') AND "
         "NOT jsonb_exists(state_json::jsonb->'snapshot','web_pages'))) "
         "ORDER BY requested_at NULLS LAST,checked_at NULLS FIRST,company_id LIMIT ?",
-        (source, refresh_all, now, BATCH_SIZE),
+        (source, refresh_all, now, FAILURE_RETRY_SECONDS, now, BATCH_SIZE),
     )
 
 
@@ -289,10 +296,19 @@ def checkpoint(state: Any, source: str, row: dict, record: dict) -> None:
 def checked(state: Any, source: str, row: dict, now: float, *, failed: bool = False) -> None:
     state.execute(
         "UPDATE gtm_catalog_companies SET checked_at="
-        "?-CASE WHEN ? THEN refresh_seconds-900 ELSE 0 END,requested_at=NULL "
+        "?-CASE WHEN ? AND refresh_seconds IS NOT NULL THEN refresh_seconds-? ELSE 0 END,"
+        "requested_at=NULL "
         "WHERE source_id=? AND company_id=? AND settings_json=? "
         "AND requested_at IS NOT DISTINCT FROM CAST(? AS double precision)",
-        (now, failed, source, row["company_id"], row["settings_json"], row["requested_at"]),
+        (
+            now,
+            failed,
+            FAILURE_RETRY_SECONDS,
+            source,
+            row["company_id"],
+            row["settings_json"],
+            row["requested_at"],
+        ),
     )
 
 

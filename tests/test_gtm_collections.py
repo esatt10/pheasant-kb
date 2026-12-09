@@ -749,6 +749,18 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
     asked = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 1)]
     assert asked == ["acme"]
 
+    # A failed check is tried again after FAILURE_RETRY_SECONDS, interval or
+    # not; never at once (an on-demand company's NULL interval once made it so).
+    retry = catalog_store.FAILURE_RETRY_SECONDS
+    for row in catalog_store.due(tools.state, "companies", now + 7200, refresh_all=True):
+        catalog_store.checkpoint(
+            tools.state, "companies", row, {**json.loads(row["state_json"] or "{}"), "failed": True}
+        )
+        catalog_store.checked(tools.state, "companies", row, now + 7200, failed=True)
+    assert catalog_store.due(tools.state, "companies", now + 7201) == []
+    again = catalog_store.due(tools.state, "companies", now + 7200 + retry)
+    assert sorted(row["company_id"] for row in again) == ["acme", "bravo"]
+
 
 def test_a_verified_refresh_tolerates_a_few_unresolved_transient_reads():
     def run(attempted: int) -> dict:

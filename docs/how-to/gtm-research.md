@@ -115,7 +115,7 @@ record scope and citations. Dataset guides also appear with search disabled.
 These routes read public HTML. Agency bulk data, PDFs and specialized API
 feeds remain available through their source guides.
 
-The catalog sync checks up to 20 due companies per pass and lists every prepared document for the normal indexer. A company is due when it is new, its settings changed, its last refresh failed, a refresh was requested, or (only if it was registered with `refresh_interval_seconds`) its interval has passed. A company registered without an interval is never refreshed by the clock, so syncing a catalog to add one company does not re-research the others. A per-company refresh requests an earlier check, and a failed refresh retains the prior indexed profile and graph evidence.
+The catalog sync checks up to 20 due companies per pass and lists every prepared document for the normal indexer. A company is due when it is new, its settings changed, its last refresh failed 15 minutes ago or more, a refresh was requested, or (only if it was registered with `refresh_interval_seconds`) its interval has passed. A company registered without an interval is never refreshed by the clock, so syncing a catalog to add one company does not re-research the others. A per-company refresh requests an earlier check, and a failed refresh retains the prior indexed profile and graph evidence.
 
 | Operation | HTTP | MCP |
 | --- | --- | --- |
