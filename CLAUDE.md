@@ -695,7 +695,10 @@ so every published sync is a `sync_requests` row (`sync/request_ledger.py`,
 opened by `NatsQueue.publish`, closed by `ack`/`nack`), and every delivery is
 admitted against it (`SyncEngine._admit_index_task`): a cancelled request is
 acknowledged unread -- on the redelivery after an indexer died too -- and a
-finished one whose ack was lost is not run twice. The ledger is also how
+finished one whose ack was lost is not run twice. A claim also folds every
+other request for the same task id still queued into its run
+(`request_ledger.fold`), so seventeen refreshes of one GTM catalog are one
+sync, not one and sixteen no-ops in line. The ledger is also how
 `/queue` lists a NATS queue (`listing: "ledger"`). *Inside an item:* the run's
 watch thread (the heartbeat's own connection, every second) sets a
 `cancel_scope.StopSignal`; pacing slots, the worker pool's backoff, PDF page
