@@ -143,6 +143,52 @@ def test_a_catalog_sync_indexes_what_the_service_researched(
         client.__exit__(None, None, None)
 
 
+def test_a_refresh_whose_pages_read_the_same_reindexes_none_of_them(
+    monkeypatch, loaded_config, service_mode
+):
+    # Prod pre.10: a page's revision was its HTML's digest, which moves on
+    # every fetch (a nonce, a cache-busting query string), so each refresh
+    # re-indexed every page of every company -- 408 and 452 per catalog sync.
+    site = {"page": PAGE.replace("<p>", '<script nonce="first"></script><p>')}
+    tools, client, _ = _region(monkeypatch, loaded_config, site)
+    service = _service(tools.engine)
+
+    def pages():
+        return {
+            row["relative_path"]: row["sha256"]
+            for row in tools.state.rows(
+                "SELECT relative_path, sha256 FROM artifacts "
+                "WHERE source_id=? AND relative_path LIKE 'acme/pages/%'",
+                (SOURCE,),
+            )
+        }
+
+    try:
+        _drive(service)
+        before = pages()
+        assert before
+        path = next(iter(before))
+        snapshot = client.get("/documents/page", params={"path": path, "source_name": SOURCE})
+        assert snapshot.status_code == 200 and b'nonce="first"' in snapshot.content
+
+        site["page"] = PAGE.replace("<p>", '<script nonce="second"></script><p>')
+        assert client.post(f"{PREFIX}/companies/acme/sync").status_code == 200
+        _drive(service)
+        assert pages() == before
+        # The viewer still shows the HTML the indexed text was read from.
+        again = client.get("/documents/page", params={"path": path, "source_name": SOURCE})
+        assert again.status_code == 200 and b"<p>Acme provides" in again.content
+
+        # Changed words are a new revision.
+        site["page"] = PAGE.replace("warehouse", "port")
+        assert client.post(f"{PREFIX}/companies/acme/sync").status_code == 200
+        _drive(service)
+        assert pages() != before
+    finally:
+        service.stop()
+        client.__exit__(None, None, None)
+
+
 def test_one_process_per_knowledge_base_researches(monkeypatch, loaded_config, service_mode):
     tools, client, _ = _region(monkeypatch, loaded_config, {"page": PAGE})
     first, second = _service(tools.engine), _service(tools.engine)

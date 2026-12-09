@@ -44,6 +44,8 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -79,6 +81,7 @@ class SyncTrace:
         self._phase: str | None = None
         self._phase_start = self.start
         self._stages: list[tuple[str, float, float]] = []
+        self._measures: dict[str, float] = {}
         self._token: contextvars.Token | None = None
         self._otel_token: Any = None
         from pheasant.telemetry.interactions import current_trace_flags
@@ -126,6 +129,13 @@ class SyncTrace:
             if self._phase is not None:
                 self._stages.append((self._phase, self._phase_start, now))
             self._phase, self._phase_start = name, now
+
+    def measure(self, name: str, seconds: float) -> None:
+        """Add ``seconds`` to measure ``name``: a step inside a stage, reported
+        on the run span as ``pheasant.sync.<name>``."""
+
+        with self._lock:
+            self._measures[name] = round(self._measures.get(name, 0.0) + seconds, 3)
 
     def stage_seconds(self) -> list[list[Any]]:
         """``[stage, seconds]`` in the order entered, the current one up to now.
@@ -175,6 +185,7 @@ class SyncTrace:
                 self._stages.append((self._phase, self._phase_start, end))
                 self._phase = None
             stages = list(self._stages)
+            measures = dict(self._measures)
         failed = status in ("failed", "timeout", "limit_exceeded") or error is not None
         run = _span(
             name="pheasant.sync",
@@ -191,6 +202,7 @@ class SyncTrace:
                 "pheasant.sync.mode": self.mode,
                 "pheasant.sync.status": status,
                 **{f"pheasant.sync.{k}": v for k, v in attributes.items() if v is not None},
+                **{f"pheasant.sync.{k}": v for k, v in measures.items()},
             },
         )
         run["trace_flags"] = self.trace_flags
@@ -250,6 +262,18 @@ def traced(source_name: str, mode: str, on_progress: Any, run: Any) -> Any:
     else:
         emit(spans)
     return result
+
+
+@contextmanager
+def timed(name: str) -> Iterator[None]:
+    """Time the block as measure ``name`` of the sync this thread is inside."""
+
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        if (trace := _CURRENT.get()) is not None:
+            trace.measure(name, time.monotonic() - started)
 
 
 def current() -> SyncTrace | None:

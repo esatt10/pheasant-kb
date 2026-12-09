@@ -167,6 +167,36 @@ class RowWorkingSet(SimpleMultiDiGraph):
         super().remove_nodes_from(nodes)
         self._deleted.update(nodes)
 
+    def linked_targets(self, targets) -> set[str]:
+        """Which of ``targets`` an edge still points at, as the delta leaves it.
+
+        The committed rows still hold every edge the pending delta removed --
+        a vanished document's `mentions` and `references` among them -- and
+        the commit deletes them. Read alone, they kept each shared node that
+        document detached, where the resident graph drops it."""
+
+        targets = set(targets)
+        if not targets:
+            return set()
+        gone = self._deleted | self._pending_removed_nodes
+        changed = self._pending_pairs | self._pending_removed_pairs
+        clause, params = self.rows.state.dialect.in_clause("target", sorted(targets))
+        linked: set[str] = set()
+        for row in self.rows.state.rows(
+            f"SELECT DISTINCT source, target FROM graph_edges WHERE kb_id=? AND {clause}",
+            (self.kb_id, *params),
+        ):
+            pair = (str(row["source"]), str(row["target"]))
+            if gone.intersection(pair) or (pair in changed and not self._edges.get(pair)):
+                continue
+            linked.add(pair[1])
+        linked.update(
+            target
+            for (_source, target) in self._pending_pairs
+            if target in targets and self._edges.get((_source, target))
+        )
+        return linked
+
     def node_map(self):
         return self.nodes
 

@@ -68,6 +68,7 @@ from pheasant.graph.okf_detect import (  # noqa: F401 - re-exported for callers
     detect_bundles,
 )
 from pheasant.ingestion.okf import INDEX_FILENAME, LOG_FILENAME
+from pheasant.ingestion.pipeline import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -176,13 +177,20 @@ def apply_source(builder: Any, source_name: str) -> dict[str, Any]:
 
     source_node = f"source:{builder.kb_id}:{source_name}"
     if source_node not in builder.graph:
-        return {"bundles": [], "edges": 0, "removed_edges": 0, "removed_nodes": 0}
+        return _NOTHING.copy()
+    state = _row_state(builder.graph)
+    owned_scope = OWNED_SCOPE.format(kb=builder.kb_id, source=source_name)
+    if state is not None and state.get_fingerprint(owned_scope) == OWNS_NOTHING:
+        # A row-backed writer reads each artifact's out-edges from Postgres to
+        # find what this pass drew before: two round trips per document, which
+        # was ~2 minutes of every 3,162-document GTM catalog sync on prod. A
+        # source the last pass left owning nothing has nothing to retract, so
+        # only its plan is needed, and that reads the artifacts in one batch.
+        plan = _plan(builder, source_name, _source_artifacts(builder.graph, source_node))
+        if not (plan.nodes or plan.edges):
+            return _NOTHING.copy()
     artifacts, owned_edges, owned_nodes = _source_inputs(builder.graph, source_node)
-    plan = (
-        plan_source(builder.kb_id, source_name, artifacts)
-        if builder.config.graph.okf_bundles
-        else OkfPlan()
-    )
+    plan = _plan(builder, source_name, artifacts)
     for node in plan.nodes:
         builder.upsert_node(node.id, node.type, node.label, dict(node.attrs))
     for edge in plan.edges:
@@ -214,12 +222,66 @@ def apply_source(builder: Any, source_name: str) -> dict[str, Any]:
             bundle["type_counts"],
             bundle["trust_counts"],
         )
+    if state is not None:
+        # Everything this pass owned is now exactly what the plan wanted.
+        owns = OWNS_SOMETHING if (plan.nodes or plan.edges) else OWNS_NOTHING
+        state.set_fingerprint(owned_scope, owns, utc_now())
     return {
         "bundles": plan.bundles,
         "edges": len(plan.edges),
         "removed_edges": removed_edges,
         "removed_nodes": len(stale_nodes),
     }
+
+
+#: Per source, what the OKF pass left in a row-backed graph: ``none`` lets the
+#: next pass skip the walk for its own earlier output. A source never marked
+#: (every source before this existed) is walked once, which retracts anything
+#: an earlier pass drew and records the answer.
+OWNED_SCOPE = "okf-owned:{kb}:{source}"
+OWNS_NOTHING = "none"
+OWNS_SOMETHING = "some"
+_NOTHING = {"bundles": [], "edges": 0, "removed_edges": 0, "removed_nodes": 0}
+
+
+def _row_state(graph: Any) -> Any:
+    """The state store behind a row-backed working set, else ``None``."""
+
+    if not getattr(graph, "is_row_working_set", False):
+        return None
+    return getattr(getattr(graph, "rows", None), "state", None)
+
+
+def _plan(builder: Any, source_name: str, artifacts: list[SourceArtifact]) -> OkfPlan:
+    if not builder.config.graph.okf_bundles:
+        return OkfPlan()
+    return plan_source(builder.kb_id, source_name, artifacts)
+
+
+def _artifact_ids(graph: Any, source_node: str) -> list[str]:
+    return [
+        target
+        for _, target, edge_map in graph.out_edges(source_node)
+        if any(data.get("type") == "indexes" for data in edge_map.values())
+    ]
+
+
+def _source_artifacts(graph: Any, source_node: str) -> list[SourceArtifact]:
+    """The source's artifacts with their paths and OKF frontmatter, in one read."""
+
+    with graph.reading():
+        artifact_ids = _artifact_ids(graph, source_node)
+        prefetch = getattr(graph, "prefetch_nodes", None)
+        if prefetch is not None:
+            prefetch(artifact_ids)
+        artifacts = []
+        for artifact_id in artifact_ids:
+            attrs = graph.nodes.get(artifact_id) or {}
+            if relative_path := attrs.get("relative_path"):
+                artifacts.append(
+                    SourceArtifact(artifact_id, str(relative_path), attrs.get("okf") or None)
+                )
+    return artifacts
 
 
 def _source_inputs(
@@ -248,10 +310,10 @@ def _source_inputs(
         return targets
 
     with graph.reading():
-        artifact_ids: list[str] = []
-        for _, target, edge_map in graph.out_edges(source_node):
-            if any(data.get("type") == "indexes" for data in edge_map.values()):
-                artifact_ids.append(target)
+        artifact_ids = _artifact_ids(graph, source_node)
+        prefetch = getattr(graph, "prefetch_nodes", None)
+        if prefetch is not None:
+            prefetch(artifact_ids)
         frontier = collect(source_node)
         while frontier:
             node_id = frontier.pop()
