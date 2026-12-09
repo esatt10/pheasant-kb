@@ -2513,8 +2513,9 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
     """Sector and industry from a decision call's proposal when one was
     confident, otherwise from the activity rules: as deep as their confidence
     reaches when it reaches ``MIN_INFERRED_CONFIDENCE``, otherwise the sector
-    alone labelled low confidence; none when no activity wording matched. The
-    confidence and its basis are published with either."""
+    alone labelled low confidence when an activity phrase matched; none when
+    only the vocabulary shortlist scored or nothing did. The confidence and its
+    basis are published with either."""
 
     review = run.get("naics_review", {})
     if review.get("status") == "proposed" and review.get("code") in naics_titles():
@@ -2549,6 +2550,11 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
     published = _confident_depth(inferred)
     if inferred["confidence"]["sector"] >= MIN_INFERRED_CONFIDENCE:
         return published
+    if not any(entry.get("phrases") for entry in inferred.get("basis") or []):
+        # Only the vocabulary shortlist scored: word overlap with NAICS titles,
+        # no activity phrase. Published low, that guess called a bank a
+        # transportation company (prod pre.10, Fifth Third, 0.54).
+        return None
     # Below it the sector itself is a guess (prod, 2026-12-08: a pharma company
     # and a SaaS company as colleges, a bank as the postal service, 0.36 and
     # below). It used to be withheld; it is published as the sector alone,

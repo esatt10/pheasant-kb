@@ -837,7 +837,10 @@ minute, the host left alone after two careful refusals), and robots.txt
 `Crawl-delay` spaces every request; both are waits in the checkpointed run
 (`host_not_before`), never sleeps inside `fetch`. A thin company is described
 and labelled low confidence, and a NAICS sector below 0.55 is published
-labelled `low` rather than withheld. `tests/test_gtm_crawl.py`.
+labelled `low` when an activity phrase matched (title-word overlap alone
+publishes none). A catalog's next sync is held while its last one runs, so
+another source's sync published meanwhile is claimed first.
+`tests/test_gtm_crawl.py`.
 
 ### Where the graph lives
 

@@ -256,6 +256,7 @@ def test_a_low_confidence_industry_guess_is_published_as_a_low_confidence_sector
         "sector_code": "61",
         "confidence": {"sector": sector, "industry_group": sector, "industry": sector},
         "confidence_label": "low" if sector < 0.55 else "medium",
+        "basis": [{"code": "611310", "phrases": ["degree programs"], "evidence_urls": [SITE]}],
     }
     monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
     slots = {"activity": [{"quote": "We offer degree programs.", "url": SITE}]}
@@ -274,6 +275,30 @@ def test_no_industry_is_published_when_no_activity_wording_matched(monkeypatch):
     monkeypatch.setattr(workflow, "naics_infer", lambda _passages: None)
     slots = {"activity": [{"quote": "Welcome.", "url": SITE}]}
     assert workflow.inferred_classification({"documents": {}, "website": SITE}, slots) is None
+
+
+def test_a_weak_guess_from_the_vocabulary_shortlist_alone_is_not_published(monkeypatch):
+    # Prod pre.10: Fifth Third Bank published as 48-49 (transportation) at
+    # 0.54, with no activity phrase behind it, only word overlap with titles.
+    guess = {
+        "code": "491",
+        "sector_code": "48-49",
+        "confidence": {"sector": 0.54, "industry_group": 0.54, "industry": 0.54},
+        "confidence_label": "low",
+        "basis": [{"code": "491", "phrases": [], "evidence_urls": []}],
+    }
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
+    slots = {"activity": [{"quote": "Banking, mortgages and payment services.", "url": SITE}]}
+    assert workflow.inferred_classification({"documents": {}, "website": SITE}, slots) is None
+
+    # The same score with an activity phrase behind it is published, labelled low.
+    guess["basis"][0]["phrases"] = ["mail delivery"]
+    assert (
+        workflow.inferred_classification({"documents": {}, "website": SITE}, slots)[
+            "confidence_label"
+        ]
+        == "low"
+    )
 
 
 @pytest.mark.parametrize(
