@@ -838,7 +838,15 @@ minute, the host left alone after two careful refusals), and robots.txt
 (`host_not_before`), never sleeps inside `fetch`. A thin company is described
 and labelled low confidence, and a NAICS sector below 0.55 is published
 labelled `low` when an activity phrase matched (title-word overlap alone
-publishes none). A catalog's next sync is held while its last one runs, so
+publishes none). A host that refuses every read is identified through
+Wikidata's official-website claim instead (`registries.identity_step`, with
+`acquisition.registries`; `PHEASANT_GTM_REGISTRIES=on` turns that on for
+every target), and a Wikidata item's English Wikipedia article is published
+as an `external` page the descriptions read. A page's revision is its
+indexed text, not its HTML (`web_archive.admitted`), so a refresh re-indexes
+only what changed; a source that owns no OKF output skips the per-document
+OKF walk on the fleet writer (`okf-owned:` fingerprint); and each enrichment
+pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. A catalog's next sync is held while its last one runs, so
 another source's sync published meanwhile is claimed first.
 `tests/test_gtm_crawl.py`.
 

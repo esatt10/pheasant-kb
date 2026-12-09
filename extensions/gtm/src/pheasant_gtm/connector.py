@@ -81,6 +81,9 @@ def tolerable(failed_reads: set[str], run: dict) -> bool:
 
 
 CATALOG_WORKERS = "PHEASANT_GTM_CATALOG_WORKERS"
+#: Read the public registries for every target that does not set
+#: `acquisition.registries` itself.
+REGISTRIES_ENV = "PHEASANT_GTM_REGISTRIES"
 
 
 def catalog_workers() -> int:
@@ -125,6 +128,11 @@ def effective_target(state, settings: dict, seeds: list[str]) -> Request:
         seeds = [*seeds, *json.loads(row["config_json"]).get("urls", [])]
     config["urls"] = list(dict.fromkeys(seeds))
     config["review"], config["decisions"] = False, False
+    if os.getenv(REGISTRIES_ENV, "").strip().lower() in {"1", "on", "true"}:
+        # A region that reaches the public registries reads them for every
+        # target that does not say otherwise: Wikidata, Wikipedia, EDGAR and
+        # GLEIF, and through them a company whose own site refuses crawlers.
+        config["acquisition"] = {"registries": True, **(config.get("acquisition") or {})}
     return Request.model_validate(config)
 
 

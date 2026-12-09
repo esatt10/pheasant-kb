@@ -15,11 +15,12 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from threading import Lock
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from xml.etree import ElementTree
 
 from pheasant_gtm import sources
 from pheasant_gtm.catalog import Acquisition, now_iso
+from pheasant_gtm.evidence import name_key
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.robots import AGENT
 from pheasant_gtm.runtime import parse_in_sandbox
@@ -48,7 +49,16 @@ _REGISTRY_HOSTS = {
     "companies_house": "api.company-information.service.gov.uk",
     "wikidata_search": "query.wikidata.org",
     "wikidata": "www.wikidata.org",
+    "wikipedia": "en.wikipedia.org",
 }
+#: How much of a Wikipedia article a company keeps: its lead and the sections
+#: before the reference matter, which is where an article says what a company
+#: does, where, and for whom.
+WIKIPEDIA_CHARS = 24_000
+_WIKIPEDIA_TAIL = re.compile(
+    r"\n\s*(?:See also|References|Notes|Footnotes|Citations|Bibliography|"
+    r"Further reading|External links)\s*\n"
+)
 _SEC_PACING = Lock()
 _next_sec_read = 0.0
 
@@ -115,9 +125,13 @@ def _wikidata_entities(packet: dict, domain: str) -> list[dict]:
                 conflicts.append({"identifier": kind, "values": options})
         # A Wikidata label is an operating label. Keep its description as a cited lead.
         description = entity.get("descriptions", {}).get("en", {}).get("value")
+        label = entity.get("labels", {}).get("en", {}).get("value")
+        article = entity.get("sitelinks", {}).get("enwiki", {}).get("title")
         result.append(
             {
                 "qid": key,
+                **({"label": label[:200]} if isinstance(label, str) and label else {}),
+                **({"wikipedia": article[:300]} if isinstance(article, str) and article else {}),
                 "ids": ids,
                 "identifier_conflicts": conflicts,
                 "facts": _facts(
@@ -126,6 +140,18 @@ def _wikidata_entities(packet: dict, domain: str) -> list[dict]:
             }
         )
     return result
+
+
+def _wikipedia(packet: dict) -> dict:
+    pages = (packet.get("query") or {}).get("pages") or []
+    page = pages[0] if pages and isinstance(pages[0], dict) else {}
+    text, title = page.get("extract"), page.get("title")
+    if page.get("missing") or not isinstance(text, str) or not isinstance(title, str):
+        return {}
+    if tail := _WIKIPEDIA_TAIL.search(text):
+        text = text[: tail.start()]
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()[:WIKIPEDIA_CHARS]
+    return {"article": {"title": title[:300], "text": text}} if text else {}
 
 
 def _edgar(packet: dict, expected: str) -> dict:
@@ -345,6 +371,8 @@ def parse(body: str, source: str, expected: str, as_of: str) -> dict:
         return {"ids": sorted(set(ids))[:8]}
     if source == "wikidata":
         return {"items": _wikidata_entities(packet, expected)}
+    if source == "wikipedia":
+        return _wikipedia(packet)
     if source == "edgar":
         return _edgar(packet, expected)
     if source == "edgar_revenue":
@@ -431,11 +459,28 @@ def _wikidata_task(domain: str, ids: list[str]) -> dict:
             "action": "wbgetentities",
             "format": "json",
             "ids": "|".join(ids),
-            "props": "claims|descriptions",
+            "props": "claims|descriptions|labels|sitelinks",
             "languages": "en",
+            "sitefilter": "enwiki",
         }
     )
     return _task("wikidata", domain, "https://www.wikidata.org/w/api.php?" + query)
+
+
+def _wikipedia_task(title: str) -> dict:
+    query = urlencode(
+        {
+            "action": "query",
+            "format": "json",
+            "formatversion": "2",
+            "prop": "extracts",
+            "explaintext": "1",
+            "exsectionformat": "plain",
+            "redirects": "1",
+            "titles": title,
+        }
+    )
+    return _task("wikipedia", title, "https://en.wikipedia.org/w/api.php?" + query)
 
 
 def _site_ids(organizations: list[dict]) -> dict[str, set[str]]:
@@ -557,7 +602,10 @@ def _get(task: dict) -> str:
         if not secret:
             raise ValueError(f"{_CH_KEY} is required")
         headers["Authorization"] = "Basic " + base64.b64encode((secret + ":").encode()).decode()
-    status, _, body = sources._request(target, time.monotonic() + 10, headers)
+    # The query service runs a SPARQL query per call: a large company's
+    # official-website lookup took 11 s on 2026-12-09 (caterpillar.com).
+    budget = 30 if source == "wikidata_search" else 10
+    status, _, body = sources._request(target, time.monotonic() + budget, headers)
     if status != 200:
         raise sources.FetchError(f"registry HTTP {status}", status=status, publisher_url=target)
     return body.decode("utf-8-sig")
@@ -569,6 +617,53 @@ def _edgar_financial_task(cik: str, index: int) -> dict:
     return {**_task("edgar_revenue", cik, endpoint), "concept": index}
 
 
+def _fetch(state: dict, task: dict, as_of: str) -> dict:
+    """Read one registry task, parse it in the sandbox and settle its status."""
+    source, target = task["source"], task["url"]
+    expected = task["expected"]
+    packet: dict = {}
+    try:
+        if sources.host(target) in state["blocked"]:
+            raise ValueError("registry host rate limited the run")
+        if source == "irs_eo_bmf":
+            snapshot = os.getenv(_IRS_BMF)
+            if not snapshot:
+                raise ValueError(f"{_IRS_BMF} snapshot is required")
+            packet = _irs_file(Path(snapshot), expected, as_of)
+        elif source == "irs_990":
+            directory = os.getenv(_IRS_990)
+            if not directory:
+                raise ValueError(f"{_IRS_990} with public Form 990 snapshots is required")
+            path = Path(directory) / f"{expected}.xml"
+            if not path.is_file() or path.stat().st_size > 3_000_000:
+                raise ValueError("IRS Form 990 snapshot unavailable or exceeds the size limit")
+            packet = parse_in_sandbox(
+                "registry",
+                body=path.read_text(encoding="utf-8-sig"),
+                source=source,
+                expected=expected,
+                as_of=as_of,
+            )
+        else:
+            packet = parse_in_sandbox(
+                "registry", body=_get(task), source=source, expected=expected, as_of=as_of
+            )
+        task["status"] = (
+            "read"
+            if any(packet.get(key) for key in ("facts", "items", "ids", "article"))
+            else "empty"
+        )
+    except (sources.FetchError, ValueError, UnicodeError, OSError, csv.Error) as exc:
+        task.update(
+            status="unavailable",
+            reason=str(exc) if not isinstance(exc, OSError) else "snapshot read failed",
+        )
+        if getattr(exc, "status", None) == 429:
+            state["blocked"].append(sources.host(target))
+
+    return packet
+
+
 def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
     """Run at most one registry operation and checkpoint its bounded result."""
     domain = sources.host(run["website"])
@@ -577,6 +672,8 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
         qids = seed_ids.pop("wikidata", set())
         if settings.registry_ids.wikidata:
             qids.add(settings.registry_ids.wikidata)
+        if found := run.get("registry_identity", {}).get("qid"):
+            qids.add(found)
         for kind, raw in settings.registry_ids.model_dump(exclude_none=True).items():
             if value := identifier(kind, raw):
                 seed_ids[kind].add(value)
@@ -596,43 +693,7 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
         return False
     source, target = task["source"], task["url"]
     expected = task["expected"]
-    packet = {}
-    try:
-        if sources.host(target) in state["blocked"]:
-            raise ValueError("registry host rate limited the run")
-        if source == "irs_eo_bmf":
-            snapshot = os.getenv(_IRS_BMF)
-            if not snapshot:
-                raise ValueError(f"{_IRS_BMF} snapshot is required")
-            packet = _irs_file(Path(snapshot), expected, run["as_of"])
-        elif source == "irs_990":
-            directory = os.getenv(_IRS_990)
-            if not directory:
-                raise ValueError(f"{_IRS_990} with public Form 990 snapshots is required")
-            path = Path(directory) / f"{expected}.xml"
-            if not path.is_file() or path.stat().st_size > 3_000_000:
-                raise ValueError("IRS Form 990 snapshot unavailable or exceeds the size limit")
-            packet = parse_in_sandbox(
-                "registry",
-                body=path.read_text(encoding="utf-8-sig"),
-                source=source,
-                expected=expected,
-                as_of=run["as_of"],
-            )
-        else:
-            packet = parse_in_sandbox(
-                "registry", body=_get(task), source=source, expected=expected, as_of=run["as_of"]
-            )
-        task["status"] = (
-            "read" if packet.get("facts") or packet.get("items") or packet.get("ids") else "empty"
-        )
-    except (sources.FetchError, ValueError, UnicodeError, OSError, csv.Error) as exc:
-        task.update(
-            status="unavailable",
-            reason=str(exc) if not isinstance(exc, OSError) else "snapshot read failed",
-        )
-        if getattr(exc, "status", None) == 429:
-            state["blocked"].append(sources.host(target))
+    packet = _fetch(state, task, run["as_of"])
 
     if source == "wikidata_search":
         ids = packet.get("ids", [])
@@ -646,6 +707,17 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
         if _entity_ids(items) is not None:
             for item in items:
                 _record(run, "wikidata", "https://www.wikidata.org/wiki/" + item["qid"], item)
+            chosen = run.get("registry_identity", {}).get("qid")
+            articles = {
+                item["wikipedia"]
+                for item in items
+                if item.get("wikipedia") and (not chosen or item["qid"] == chosen)
+            }
+            if len(articles) == 1:
+                state["tasks"].append(_wikipedia_task(next(iter(articles))))
+    elif source == "wikipedia":
+        if article := packet.get("article"):
+            _article(run, article)
     else:
         if packet:
             _record(run, source, target, packet)
@@ -660,6 +732,69 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
             missing_concept = task["status"] == "empty" or task.get("reason") == "registry HTTP 404"
             if index < len(_REVENUE) and missing_concept:
                 state["tasks"].append(_edgar_financial_task(expected, index))
+    return True
+
+
+def _article(run: dict, article: dict) -> None:
+    """A company's Wikipedia article, reached through its Wikidata item's
+    sitelink, as a cited third-party page: what a reader would check first
+    when the company's own site will not answer, or says little."""
+    title, text = article["title"], article["text"]
+    address = "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"))
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    observed = now_iso()
+    run["registry"]["records"].append(
+        {
+            "source": "wikipedia",
+            "url": address,
+            "facts": [],
+            "observed_at": observed,
+            "content_sha256": digest,
+        }
+    )
+    doc = sources.Document(
+        address,
+        f"{title} - Wikipedia",
+        "external",
+        text,
+        fetched_at=observed,
+        attributed=True,
+        origin="en.wikipedia.org",
+        acquisition="registry",
+        content_sha256=digest,
+    ).screened()
+    if not doc.quarantined:
+        run["documents"][address] = doc.dump()
+
+
+def identity_step(run: dict, website: str, company: str | None) -> bool:
+    """Settle a company's identity from Wikidata when its website would not
+    be read (refused, disallowed to this crawler by robots.txt, or down).
+
+    The operator supplied the website; Wikidata says which entity names that
+    domain as its official website (P856). One such entity, or the one whose
+    label is the company's name, is the company. Nothing is read from the
+    site itself. One registry operation per call; False once settled, with
+    ``run["registry_identity"]["qid"]`` set when an entity was chosen."""
+
+    domain = sources.host(website)
+    state = run.setdefault("registry_identity", {"blocked": [], "tasks": [_crosswalk_task(domain)]})
+    task = next((item for item in state["tasks"] if item["status"] == "pending"), None)
+    if task is None:
+        return False
+    packet = _fetch(state, task, run["as_of"])
+    if task["source"] == "wikidata_search" and packet.get("ids"):
+        state["tasks"].append(_wikidata_task(domain, packet["ids"]))
+    elif task["source"] == "wikidata":
+        items = packet.get("items", [])
+        wanted = name_key(company) if company else ""
+        named = [item for item in items if wanted and name_key(item.get("label", "")) == wanted]
+        chosen = items[0] if len(items) == 1 else named[0] if len(named) == 1 else None
+        if chosen is None:
+            state["candidates"] = [item["qid"] for item in items]
+        else:
+            state["qid"] = chosen["qid"]
+            state["label"] = chosen.get("label")
     return True
 
 

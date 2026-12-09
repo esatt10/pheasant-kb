@@ -422,3 +422,14 @@ def test_a_foreign_edgar_address_does_not_supply_a_country_code_as_its_region():
         fact["field"]: fact["value"] for fact in registries._edgar(packet, "0001467373")["facts"]
     }
     assert facts["region"] == "IN" and facts["postal_code"] == "46032"
+
+
+def test_a_region_switch_turns_registries_on_for_targets_that_do_not_say(monkeypatch):
+    from pheasant_gtm import connector
+
+    unset = {"target": {"company": NAME, "website": SITE}}
+    declined = {"target": {**unset["target"], "acquisition": {"registries": False}}}
+    assert not connector.effective_target(None, unset, []).acquisition.registries
+    monkeypatch.setenv(connector.REGISTRIES_ENV, "on")
+    assert connector.effective_target(None, unset, []).acquisition.registries
+    assert not connector.effective_target(None, declined, []).acquisition.registries

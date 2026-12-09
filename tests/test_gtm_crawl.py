@@ -13,9 +13,11 @@ pytest.importorskip("pheasant_gtm")
 from pheasant_gtm import (  # noqa: E402
     crawl,
     presentation,
+    registries,
     regulatory,
     sources,
     technology,
+    web_archive,
     worker,
     workflow,
 )
@@ -725,6 +727,140 @@ def test_a_site_that_refuses_every_request_is_left_alone_after_one_careful_try(c
     assert home["outcome"] == "publisher refused"
     coverage = workflow.profile(run)["crawl_coverage"]
     assert coverage["refused_hosts"] == {"example-power.test": SITE}
+
+
+ARTICLE = (
+    "Example Power is an American electricity market operator headquartered in Carmel, "
+    "Indiana. It runs the wholesale power market for fifteen states.\n\n\n"
+    "History\n\nThe company was founded in 1998 by a group of utilities.\n\n"
+    "References\n\nA citation the description must not read."
+)
+
+
+def registry_network(monkeypatch, entities, *, article=ARTICLE):
+    """Wikidata and Wikipedia answering beside a publisher fixture."""
+    from urllib.parse import parse_qs, urlsplit
+
+    publisher = sources._request
+    asked = []
+    monkeypatch.setattr(
+        registries,
+        "parse_in_sandbox",
+        lambda op, **data: worker._dispatch({"operation": op, **data}),
+    )
+
+    def network(address, deadline, headers=None):
+        parts = urlsplit(address)
+        if parts.hostname in {"query.wikidata.org", "www.wikidata.org", "en.wikipedia.org"}:
+            asked.append((parts.hostname, parse_qs(parts.query)))
+            assert headers["User-Agent"].startswith("PheasantResearch/1.0 (")
+        if parts.hostname == "query.wikidata.org":
+            rows = [{"item": {"value": "http://www.wikidata.org/entity/" + q}} for q in entities]
+            packet = {"results": {"bindings": rows}}
+        elif parts.hostname == "www.wikidata.org":
+            wanted = parse_qs(parts.query)["ids"][0].split("|")
+            packet = {"entities": {q: entities[q] for q in wanted if q in entities}}
+        elif parts.hostname == "en.wikipedia.org":
+            title = parse_qs(parts.query)["titles"][0]
+            packet = {"query": {"pages": [{"title": title, "extract": article}]}}
+        else:
+            return publisher(address, deadline, headers)
+        return 200, {"content-type": "application/json"}, json.dumps(packet).encode()
+
+    monkeypatch.setattr(sources, "_request", network)
+    return asked
+
+
+def wikidata(label, site=SITE, article=None):
+    return {
+        "claims": {
+            "P856": [{"rank": "normal", "mainsnak": {"datavalue": {"value": site}}}],
+        },
+        "labels": {"en": {"value": label}},
+        "descriptions": {"en": {"value": "electricity market operator"}},
+        **({"sitelinks": {"enwiki": {"title": article}}} if article else {}),
+    }
+
+
+def test_a_site_that_refuses_crawlers_is_identified_and_read_from_its_registries(
+    clocked, monkeypatch
+):
+    """Prod pre.10: Caterpillar, Chevron and Mayo Clinic answered 403, C.H.
+    Robinson's robots.txt disallowed the crawler, and each was left
+    unresolved and described from nothing. Wikidata says whose official
+    website the domain is; its Wikipedia article is the page to read."""
+
+    timed, pages = clocked
+    pages.update({SITE: (403, {}, "")})
+    asked = registry_network(
+        monkeypatch,
+        {
+            "Q42": wikidata("Example Power", article="Example Power"),
+            "Q43": wikidata("Example Power Foundation", article="Example Power Foundation"),
+        },
+    )
+    target = Request(
+        company="Example Power",
+        website=SITE,
+        search=False,
+        acquisition={"registries": True, "follow_links": False},
+    )
+    run = drive_clock(workflow.initialize(target))
+
+    assert len([address for address, _h, _at in timed if address == SITE]) == 2
+    assert run["identity"]["status"] == "matched"
+    selected = run["identity"]["selected"]
+    assert selected["evidence"] == "official website on Wikidata"
+    assert selected["registry"] == "https://www.wikidata.org/wiki/Q42"
+    assert run["website"] == SITE
+    article = run["documents"]["https://en.wikipedia.org/wiki/Example_Power"]
+    assert article["attributed"] and article["acquisition"] == "registry"
+    assert "headquartered in Carmel" in article["text"]
+    assert "must not read" not in article["text"] and "\n\n\n" not in article["text"]
+    # The label chose between the two items naming the domain; only its article is read.
+    assert [query["titles"] for host, query in asked if host == "en.wikipedia.org"] == [
+        ["Example Power"]
+    ]
+    published = {page["url"] for page in web_archive.admitted(workflow.docs(run), {}).values()}
+    assert "https://en.wikipedia.org/wiki/Example_Power" in published
+    assert SITE not in published, "nothing was read from the site"
+
+
+@pytest.mark.parametrize(
+    "entities",
+    [
+        {},
+        {"Q42": wikidata("Example Power", site="https://other.test/")},
+        {"Q42": wikidata("Example Grid"), "Q43": wikidata("Example Wires")},
+    ],
+)
+def test_a_refused_site_stays_unresolved_without_one_registry_entity_for_it(
+    clocked, monkeypatch, entities
+):
+    _timed, pages = clocked
+    pages.update({SITE: (403, {}, "")})
+    registry_network(monkeypatch, entities)
+    target = Request(
+        company="Example Power", website=SITE, search=False, acquisition={"registries": True}
+    )
+    run = drive_clock(workflow.initialize(target))
+    assert run["identity"]["status"] == "unresolved"
+    assert not any("wikipedia.org" in address for address in run["documents"])
+
+
+def test_registries_read_wikipedia_for_a_company_whose_site_answers(clocked, monkeypatch):
+    _timed, pages = clocked
+    pages.update({SITE: response(page())})
+    registry_network(monkeypatch, {"Q42": wikidata("Example Power", article="Example Power")})
+    target = Request(
+        company="Example Power",
+        website=SITE,
+        search=False,
+        acquisition={"registries": True, "follow_links": False},
+    )
+    run = drive_clock(workflow.initialize(target))
+    assert run["identity"]["selected"]["evidence"] == "supplied website"
+    assert "https://en.wikipedia.org/wiki/Example_Power" in run["documents"]
 
 
 def test_every_request_names_the_crawler_the_robots_rules_address(monkeypatch):

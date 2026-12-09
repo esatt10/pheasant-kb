@@ -552,6 +552,40 @@ def _identity(run: dict, doc: Document, task: dict) -> None:
     )
 
 
+def _registry_identity(run: dict, request: Request) -> bool:
+    """The supplied website could not be read: ask Wikidata whose official
+    website it is (`registries.identity_step`). True while that takes a step.
+
+    A company that answers a crawler with 403 or a robots.txt disallow (prod
+    pre.10: Caterpillar, Chevron, Mayo Clinic, C.H. Robinson) was left
+    unresolved and described from nothing. Its registry record and its
+    Wikipedia article stand in for the homepage; the site itself is still
+    never read against its wishes."""
+
+    if run["identity"]["candidates"] or not request.website or not request.acquisition.registries:
+        return False
+    address = root(url(request.website))
+    if registries.identity_step(run, address, request.company):
+        return True
+    found = run["registry_identity"]
+    if not found.get("qid"):
+        return False
+    run["documents"].setdefault(
+        address,
+        Document(address, found.get("label") or "", "official", "", origin=host(address)).dump(),
+    )
+    run["identity"]["candidates"].append(
+        {
+            "url": address,
+            "name": request.company or found.get("label"),
+            "evidence": "official website on Wikidata",
+            "rank": 2,
+            "registry": "https://www.wikidata.org/wiki/" + found["qid"],
+        }
+    )
+    return False
+
+
 def _choose_identity(run: dict, request: Request) -> None:
     possible = run["identity"]["candidates"]
     if not possible:
@@ -2326,6 +2360,8 @@ def _advance(
         elif fallback := _next_identity_fallback(run, request, now):
             _page(run, fallback, request, reader, now, renderer, scoped_reader)
         elif run.get("next_step_at"):
+            return run
+        elif _registry_identity(run, request):
             return run
         else:
             if queries and not search_key:
