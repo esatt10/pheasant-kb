@@ -185,9 +185,14 @@ def test_a_waiting_sync_is_not_asked_for_again(monkeypatch, loaded_config, servi
         # Claimed, it may have listed the catalog already: ask again.
         claimed = IndexTask(id=task_id, source_id=SOURCE, mode="incremental", payload={})
         claimed.payload[request_ledger.PAYLOAD_KEY] = published[0].payload["request_id"]
+        assert not research_service._sync_running(tools.engine, SOURCE)
         assert request_ledger.admit(tools.state, claimed, "indexer").verdict == "run"
+        # Claimed is running: the service holds its next sync until it ends.
+        assert research_service._sync_running(tools.engine, SOURCE)
         research_service._publish_sync(tools.engine, SOURCE)
         assert len(published) == 2
+        request_ledger.close(tools.state, published[0].payload["request_id"], "finished")
+        assert not research_service._sync_running(tools.engine, "other-catalog")
 
         # Another source's waiting sync is no reason to skip this one.
         research_service._publish_sync(tools.engine, "other-catalog")
@@ -262,6 +267,52 @@ def test_a_ready_catalog_gives_way_to_other_sources_syncs(monkeypatch, loaded_co
 
     # A catalog held for YIELD_SECONDS asks anyway and waits its turn in line.
     others["busy"] = True
+    service._ready[SOURCE] = clock["now"]
+    service._flush()
+    clock["now"] += research_service.YIELD_SECONDS
+    service._flush()
+    assert published == [SOURCE, SOURCE]
+
+
+def test_a_catalog_sync_is_not_queued_behind_its_own_running_one(monkeypatch, loaded_config):
+    """Queued while its last sync runs, a catalog's next sync would be claimed
+    ahead of every other source's sync published after it (prod pre.10)."""
+
+    service = research_service.ResearchService(SimpleNamespace(state=None), workers=1)
+    published: list[str] = []
+    running = {SOURCE: True}
+    others = {"busy": False}
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(research_service, "SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(research_service, "BUSY_RECHECK_SECONDS", 0.0)
+    monkeypatch.setattr(research_service.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(research_service, "_others_waiting", lambda _engine: others["busy"])
+    monkeypatch.setattr(
+        research_service, "_sync_running", lambda _engine, name: running.get(name, False)
+    )
+    monkeypatch.setattr(
+        research_service, "_publish_sync", lambda _engine, name: published.append(name)
+    )
+    service._ready[SOURCE] = clock["now"]
+
+    service._flush()
+    assert published == [] and SOURCE in service._ready
+
+    # It ends while another source's sync waits: that one goes first.
+    running[SOURCE] = False
+    others["busy"] = True
+    clock["now"] += 60
+    service._flush()
+    assert published == []
+
+    others["busy"] = False
+    clock["now"] += 60
+    service._flush()
+    assert published == [SOURCE]
+
+    # A run that never ends (a claim left by a dead indexer) holds it no longer
+    # than YIELD_SECONDS.
+    running[SOURCE] = True
     service._ready[SOURCE] = clock["now"]
     service._flush()
     clock["now"] += research_service.YIELD_SECONDS

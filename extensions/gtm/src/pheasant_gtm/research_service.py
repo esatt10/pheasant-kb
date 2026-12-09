@@ -24,7 +24,10 @@ The syncs the service asks for give way to other sources' syncs
 (`_others_waiting`): while another source is syncing or waiting to, a catalog
 sync is held, up to YIELD_SECONDS, so a person's sync of their own documents
 never waits behind a catalog's (prod, 2026-12-09: eleven catalog syncs asked
-for back to back while research ran).
+for back to back while research ran). Nor is a catalog's next sync queued
+while its last one still runs (`_sync_running`): queued then, it would be
+claimed ahead of any source's sync published after it (prod pre.10: a web
+collection waited behind two catalog syncs).
 
 Off by default: standalone and every existing test research inside the sync
 exactly as before.
@@ -102,26 +105,35 @@ def _sync_task_id(config: Any, name: str) -> str:
     return f"idx-{digest.hexdigest()[:24]}"
 
 
-def _already_queued(state: Any, name: str, task_id: str) -> bool:
-    """Whether an unclaimed request for this sync is waiting.
+def _open_states(state: Any, name: str, task_id: str) -> set[str]:
+    """The states (queued, claimed) of this catalog's open sync requests.
 
-    It lists the catalog when an indexer claims it, so it will carry what is
-    ready now; another would only fold into it. A claimed one does not count:
-    its listing may have been read before this research finished.
+    A queued one lists the catalog when an indexer claims it, so it will carry
+    what is ready now; another would only fold into it. A claimed one is
+    running: its listing may have been read before this research finished, so
+    the next sync is held until it ends rather than queued behind it, where it
+    would be claimed before any other source's sync published meanwhile.
+    Unknown reads as none, which publishes.
     """
 
     from pheasant.sync import request_ledger
 
     try:
-        waiting = request_ledger.open_requests(state, name, limit=200)
+        rows = request_ledger.open_requests(state, name, limit=200)
     except Exception:  # noqa: BLE001 - publishing again is the safe answer
-        return False
-    return any(
-        row["task_id"] == task_id
-        and row["state"] == request_ledger.QUEUED
-        and not row["cancel_requested_at"]
-        for row in waiting
-    )
+        return set()
+    return {
+        row["state"] for row in rows if row["task_id"] == task_id and not row["cancel_requested_at"]
+    }
+
+
+def _sync_running(engine: Any, name: str) -> bool:
+    """Whether a sync of catalog ``name`` is claimed by an indexer now."""
+
+    from pheasant.sync import request_ledger
+
+    task_id = _sync_task_id(engine.config, name)
+    return request_ledger.CLAIMED in _open_states(engine.state, name, task_id)
 
 
 def _others_waiting(engine: Any) -> bool:
@@ -150,6 +162,7 @@ def _others_waiting(engine: Any) -> bool:
 def _publish_sync(engine: Any, name: str) -> None:
     """Ask the writer to index ``name``: a queued task, or a sync here."""
 
+    from pheasant.sync import request_ledger
     from pheasant.sync.queue import IndexTask, queue_from_config
 
     config = engine.config
@@ -159,7 +172,7 @@ def _publish_sync(engine: Any, name: str) -> None:
         return
     try:
         task_id = _sync_task_id(config, name)
-        if _already_queued(engine.state, name, task_id):
+        if request_ledger.QUEUED in _open_states(engine.state, name, task_id):
             return
         queue.publish(
             IndexTask(
@@ -191,6 +204,7 @@ class ResearchService:
         #: When each source first had a sync to ask for that it held back.
         self._holding: dict[str, float] = {}
         self._busy: tuple[float, bool] | None = None
+        self._running_seen: dict[str, tuple[float, bool]] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -320,6 +334,16 @@ class ResearchService:
         with self._lock:
             self._ready.setdefault(name, time.monotonic())
 
+    def _own_sync_running(self, name: str, now: float) -> bool:
+        seen = self._running_seen.get(name)
+        if seen is None or now - seen[0] >= BUSY_RECHECK_SECONDS:
+            try:
+                seen = (now, _sync_running(self.engine, name))
+            except Exception:  # noqa: BLE001 - unknown is not running
+                seen = (now, False)
+            self._running_seen[name] = seen
+        return seen[1]
+
     def _others_busy(self, now: float) -> bool:
         if self._busy is None or now - self._busy[0] >= BUSY_RECHECK_SECONDS:
             self._busy = (now, _others_waiting(self.engine))
@@ -327,7 +351,8 @@ class ResearchService:
 
     def _flush(self) -> None:
         """Ask for one sync per source once its completions have settled,
-        unless other sources' syncs are running or waiting (YIELD_SECONDS)."""
+        unless its own sync is still running or other sources' syncs are
+        running or waiting (each held at most YIELD_SECONDS)."""
 
         now = time.monotonic()
         with self._lock:
@@ -336,11 +361,14 @@ class ResearchService:
             return
         for name in due:
             held = self._holding.setdefault(name, now)
-            if now - held < YIELD_SECONDS and self._others_busy(now):
+            if now - held < YIELD_SECONDS and (
+                self._own_sync_running(name, now) or self._others_busy(now)
+            ):
                 continue
             with self._lock:
                 self._ready.pop(name, None)
             self._holding.pop(name, None)
+            self._running_seen.pop(name, None)
             try:
                 _publish_sync(self.engine, name)
             except Exception:  # noqa: BLE001 - the beat's sync still indexes it
