@@ -247,8 +247,61 @@ def test_a_clause_is_not_an_audience_and_every_coordinated_verb_agrees():
 def test_a_low_confidence_industry_guess_is_not_published(monkeypatch, sector, published):
     # Prod, 2026-12-08: a pharma company and a SaaS company published as
     # colleges and a bank as the postal service, each at 0.36 or below.
-    guess = {"code": "611310", "confidence": {"sector": sector}}
+    guess = {
+        "code": "611310",
+        "sector_code": "61",
+        "confidence": {"sector": sector, "industry_group": sector, "industry": sector},
+    }
     monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
     slots = {"activity": [{"quote": "We offer degree programs.", "url": SITE}]}
     run = {"documents": {}, "website": SITE}
     assert (workflow.inferred_classification(run, slots) is guess) is published
+
+
+@pytest.mark.parametrize(
+    ("confidence", "code", "industry_group"),
+    [
+        ({"sector": 0.7, "industry_group": 0.34, "industry": 0.34}, "54", None),
+        ({"sector": 0.9, "industry_group": 0.6, "industry": 0.4}, "5415", "5415"),
+        ({"sector": 0.9, "industry_group": 0.9, "industry": 0.86}, "541512", "5415"),
+    ],
+)
+def test_an_inferred_code_is_only_as_specific_as_its_confidence(
+    monkeypatch, confidence, code, industry_group
+):
+    # Prod, 2026-12-09: three companies published as 541512 at 0.29-0.44
+    # within sectors read at 0.58-0.73. The sector was right; the code was not.
+    from pheasant_gtm import naics
+
+    guess = {**naics.classification("541512", "inferred"), "confidence": confidence}
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
+    slots = {"activity": [{"quote": "We design computer systems.", "url": SITE}]}
+    published = workflow.inferred_classification({"documents": {}, "website": SITE}, slots)
+    assert published["code"] == code
+    assert published["sector_code"] == "54"
+    assert (published.get("sub_industry") is None) is (code == "54")
+    if industry_group:
+        assert published["code"].startswith(industry_group)
+    if code != "541512":
+        assert published["narrowed_from"]["code"] == "541512"
+        level = "sector" if code == "54" else "industry_group"
+        assert published["confidence"]["industry"] == confidence[level]
+
+
+def test_the_naics_review_reads_the_company_pages_when_no_field_states_its_activity(
+    monkeypatch,
+):
+    # Prod, 2026-12-09: two companies were never asked about, because no
+    # observed field stated their activity, and the rules guessed instead.
+    monkeypatch.setattr(workflow, "resolve", lambda *_args: {})
+    lines = [
+        ("We discover, develop and manufacture pharmaceutical medicines for diabetes.", SITE),
+        ("Short line", SITE),
+    ]
+    monkeypatch.setattr(workflow, "activity_passages", lambda _run, _slots: lines)
+    run = {"request": {}, "candidates": [], "as_of": "2026-12-09", "company": "Novo"}
+    workflow._review_naics(run, [], None)
+    review = run["naics_review"]
+    assert review["status"] == "shortlisted" and review["options"]
+    assert any(option["code"].startswith("3254") for option in review["options"])
+    assert review["source_urls"] == [SITE]

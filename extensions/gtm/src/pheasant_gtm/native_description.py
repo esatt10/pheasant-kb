@@ -36,7 +36,6 @@ import json
 import logging
 import re
 import threading
-import time
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import Any
@@ -274,7 +273,9 @@ def classifier(config, state, policy: Enrichment) -> Any:
     except Exception:  # noqa: BLE001 - the rules still classify, more cautiously
         logger.warning("GTM could not reach the NAICS judge", exc_info=True)
         return None
-    return decider.with_deadline(time.monotonic() + 60) if decider is not None else None
+    # Each question is bounded by the judge's own timeout; an absolute deadline
+    # here started before a long extract phase and expired before the question.
+    return decider
 
 
 # --------------------------------------------------------------- readiness

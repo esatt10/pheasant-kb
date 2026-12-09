@@ -108,7 +108,12 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         "jsonb_exists(c.state_json::jsonb,'pending') AS collecting,"
         "c.state_json::jsonb->'failure' AS failure,"
         "CAST(p.profile_json AS jsonb)->'enrichment'->>'status' AS described,"
-        "CAST(p.profile_json AS jsonb)->'enrichment'->>'reason' AS described_reason "
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'reason' AS described_reason,"
+        "(SELECT count(*) FROM jsonb_object_keys("
+        "COALESCE(c.state_json::jsonb->'overrides','{}'::jsonb))) AS manual_values,"
+        "(SELECT jsonb_agg(f.key ORDER BY f.key) FROM "
+        "jsonb_each(CAST(p.profile_json AS jsonb)->'fields') f "
+        "WHERE f.value->'manual'->>'outcome'='superseded') AS superseded "
         "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
         "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
         'WHERE c.source_id=? ORDER BY c.company_id COLLATE "C" LIMIT ?',
@@ -142,6 +147,13 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
             }
         if row["failed"] and isinstance(failure, dict):
             entry["failure"] = failure_summary(failure)
+        if row["manual_values"]:
+            entry["manual_values"] = int(row["manual_values"])
+        superseded = row["superseded"]
+        superseded = json.loads(superseded) if isinstance(superseded, str) else superseded
+        if superseded:
+            # A refresh replaced these manual values; each can be restored.
+            entry["superseded_fields"] = superseded
         companies.append(entry)
     return companies, len(rows) > STATUS_LIMIT
 
@@ -364,6 +376,15 @@ def prepare(
         "c.company_id=p.company_id AND c.revision=p.revision)",
         (source, company, revision, path(company)),
     )
+
+
+def settings(state: Any, source: str, company: str) -> dict | None:
+    """The company's registered settings, or None when it is not in the catalog."""
+    rows = state.rows(
+        "SELECT settings_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+        (source, company),
+    )
+    return json.loads(rows[0]["settings_json"]) if rows else None
 
 
 def overrides(state: Any, source: str, company: str) -> dict | None:

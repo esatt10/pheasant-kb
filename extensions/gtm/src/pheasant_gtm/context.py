@@ -9,6 +9,7 @@ from pheasant_gtm import field_report, sales, web_archive
 from pheasant_gtm.catalog import DEFAULT_FIELDS, FieldSpec, Scalar, words
 from pheasant_gtm.evidence import _ACTIVITIES, _THEMES, business_activity_statement, normalize
 from pheasant_gtm.guard import suspicious
+from pheasant_gtm.naics import classification as naics_classification
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.sources import date_value, host, root
 from pheasant_gtm.tech_taxonomy import canonical_category, technology_labels
@@ -186,18 +187,62 @@ def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> lis
 
 
 _reference = field_report.evidence_id
-# Identity and classification have their own paths (the configured company,
-# the matched site, NAICS review); derived fields follow what they derive from.
-NOT_OVERRIDABLE = frozenset(
-    {"name", "domain", "website", "industry", "industry_group", "naics_code"}
-)
+# Identity has its own path (the configured company, the matched site); derived
+# fields, and the industry a NAICS code names, follow what they derive from.
+NOT_OVERRIDABLE = frozenset({"name", "domain", "website", "industry", "industry_group"})
+
+#: How an operator's value meets a later research pass. ``until_confident``
+#: stands until research finds a different value with high confidence;
+#: ``always`` stands until it is cleared. A value stored before the choice
+#: existed was set under the promise of ``always``.
+KEEP = ("until_confident", "always")
+HIGH_CONFIDENCE = 0.8
+# Short facts a later pass can contradict. Prose and lists are the operator's
+# wording: research rewords them every pass, which is not a contradiction.
+_FACT_TEXT = frozenset({"naics_code", "country_code", "tax_status", "ntee_code", "timezone"})
+
+
+def settable(spec: FieldSpec) -> bool:
+    return spec.key not in NOT_OVERRIDABLE and not spec.derive_from
+
+
+def supersedable(spec: FieldSpec) -> bool:
+    return not spec.multiple and (
+        spec.type != "text" or spec.key in _PUBLIC_TEXT or spec.key in _FACT_TEXT
+    )
+
+
+def confident(entry: dict) -> bool:
+    """Whether research's value for a field is one a manual value yields to:
+    observed or derived with citations, or inferred at high confidence."""
+
+    if entry.get("value") in (None, []) or entry.get("withheld"):
+        return False
+    if entry.get("status") in {"observed", "derived"}:
+        return bool(entry.get("evidence_ids"))
+    confidence = entry.get("confidence")
+    return (
+        entry.get("status") == "inferred"
+        and isinstance(confidence, int | float)
+        and (confidence >= HIGH_CONFIDENCE)
+    )
+
+
+def research_value(entry: dict) -> Any:
+    """The value research publishes for a field, under any manual value."""
+
+    if entry.get("status") == "manual":
+        return (entry.get("research") or {}).get("value")
+    return None if entry.get("withheld") else entry.get("value")
 
 
 def override_value(spec: FieldSpec, value: Any) -> Any:
     """An operator's value in its field's own type, or ValueError saying why not."""
 
-    if spec.key in NOT_OVERRIDABLE or spec.derive_from:
+    if not settable(spec):
         raise ValueError(f"{spec.key} cannot be set manually")
+    if spec.key == "naics_code" and str(value).strip() not in naics_titles():
+        raise ValueError("naics_code takes a 2022 NAICS code, such as 541512")
     if spec.multiple != isinstance(value, list):
         raise ValueError(f"{spec.key} takes {'a list' if spec.multiple else 'a single value'}")
     items = value if spec.multiple else [value]
@@ -215,7 +260,14 @@ def override_value(spec: FieldSpec, value: Any) -> Any:
 
 def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> None:
     """Lay an operator's values over the researched ones. What research found
-    stays beside each one as ``research``, so a disagreement stays visible."""
+    stays beside each one as ``research``, so a disagreement stays visible.
+
+    A value kept ``until_confident`` yields when research now holds a value
+    it is confident of that differs from what research held when the value
+    was set: the field publishes research's value, and ``manual`` keeps the
+    operator's with ``outcome`` ``superseded`` (or ``confirmed`` when the two
+    agree), so it can be restored. Research saying what it said before, or
+    saying it without confidence, never displaces it."""
 
     by_key = {spec.key: spec for spec in specs}
     applied = set()
@@ -227,9 +279,31 @@ def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> No
         except (ValueError, KeyError, TypeError):
             continue
         entry = fields[key]
+        keep = override.get("keep") if override.get("keep") in KEEP else "always"
+        manual = {
+            **{
+                name: override[name]
+                for name in ("note", "set_at", "restored_at")
+                if override.get(name)
+            },
+            "keep": keep,
+        }
+        found = entry.get("value")
+        if (
+            keep == "until_confident"
+            and supersedable(by_key[key])
+            and confident(entry)
+            and found != override.get("research")
+        ):
+            entry["manual"] = {
+                **manual,
+                "value": value,
+                "outcome": "confirmed" if found == value else "superseded",
+            }
+            continue
         entry["research"] = {
             name: entry[name]
-            for name in ("status", "value", "estimate", "evidence_ids")
+            for name in ("status", "value", "estimate", "evidence_ids", "confidence")
             if entry.get(name) not in (None, [])
         }
         for name in ("reason", "estimate", "confidence", "confidence_label", "inference"):
@@ -239,9 +313,26 @@ def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> No
             value=value,
             withheld=False,
             evidence_ids=[],
-            manual={name: override[name] for name in ("note", "set_at") if override.get(name)},
+            manual=manual,
         )
         applied.add(key)
+    if "naics_code" in applied:
+        named = naics_classification(fields["naics_code"]["value"], "manual")
+        for key, label in (
+            ("industry", named["industry"]),
+            ("industry_group", named["sub_industry"]),
+        ):
+            if key not in fields:
+                continue
+            entry = fields[key]
+            for name in ("reason", "estimate", "confidence", "confidence_label", "inference"):
+                entry.pop(name, None)
+            entry.update(
+                status="derived" if label else "missing",
+                value=label,
+                withheld=False,
+                evidence_ids=[],
+            )
     for spec in specs:
         upstream = fields.get(spec.derive_from or "")
         if spec.key not in fields or not upstream or spec.derive_from not in applied:
@@ -848,8 +939,12 @@ def _render(
         statements = activity["detail"]["statements"]
         refs = (ref for item in statements for ref in item["evidence_ids"])
         cite("What they do", "Overview", refs)
-    if classification := profile.get("classification"):
-        stated = ""
+    classification = profile.get("classification")
+    naics_entry = publication["fields"].get("naics_code") or {}
+    if naics_entry.get("status") == "manual":
+        classification = naics_classification(naics_entry["value"], "manual")
+    if classification:
+        stated = " (set manually)" if classification["source"] == "manual" else ""
         if classification["source"] in {"inferred", "proposed"}:
             score = (classification.get("confidence") or {}).get("industry")
             stated = f" (inferred from the company's own descriptions; confidence {score})"
@@ -881,6 +976,8 @@ def _render(
         status = {"manual": "set manually"}.get(entry["status"], entry["status"])
         if estimate := entry.get("estimate"):
             status = f"estimate; the company states {estimate['stated']}"
+        if (entry.get("manual") or {}).get("outcome") == "superseded":
+            status = f"{status}; replaces a manual value"
         lines.append(f"- {field_label} ({status}): {safely_rendered}")
         cite("Sourced facts and research signals", field_label, entry["evidence_ids"])
     if categories := technology_labels(named_technology):

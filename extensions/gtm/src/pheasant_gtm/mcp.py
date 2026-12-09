@@ -192,11 +192,10 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         excerpt_limit: ExcerptLimit | None = None,
         overrides: dict[str, Any] | None = None,
     ) -> dict:
-        """Refresh a company. Optionally set general page or company excerpt limits up to 250.
+        """Refresh a company; page and excerpt limits go up to 250 (excerpts alone reuse pages).
 
-        An excerpt-only change can reuse saved pages.
-        Set enrichment alone to reprocess descriptions.
-        overrides: {field: value | {value, note} | null} sets manual values.
+        enrichment alone reprocesses descriptions.
+        overrides: {field: value | {value, note, keep} | {revert: true} | null}; keep=always pins.
         """
         options = (product_page_limit, enrichment, page_limit, excerpt_limit)
         if overrides is not None:

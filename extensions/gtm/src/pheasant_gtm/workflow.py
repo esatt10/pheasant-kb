@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import html
 import json
+import logging
 import os
 import re
 import time
@@ -86,6 +87,7 @@ from pheasant_gtm.sources import (
 )
 from pheasant_gtm.technology import watch_index, watch_matches
 
+logger = logging.getLogger(__name__)
 CHECKPOINT_VERSION = 3
 MAX_STEP_DELAY = 120
 #: Seconds before a transiently failed page is asked again, per attempt made,
@@ -1865,13 +1867,25 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
         if field.get("status") == "observed":
             evidence.extend(field["evidence"][:2])
     passages = list(dict.fromkeys(row["quote"] for row in evidence))
+    urls = {row["url"] for row in evidence}
     options = naics_shortlist(" ".join(passages))
+    if not options:
+        # No observed field states the activity: what the company's own
+        # pages say it does, the lines the activity rules read.
+        lines = [
+            (text, address)
+            for text, address in activity_passages(run, {})
+            if len(text) >= NAICS_LINE_CHARS
+        ][:NAICS_REVIEW_LINES]
+        passages = list(dict.fromkeys(text for text, _ in lines))
+        urls = {address for _, address in lines}
+        options = naics_shortlist(" ".join(passages))
     if not options:
         return
     review = {
         "status": "shortlisted",
         "options": [{"code": code, "title": title} for code, title in options],
-        "source_urls": sorted({row["url"] for row in evidence}),
+        "source_urls": sorted(urls),
     }
     run["naics_review"] = review
     if decider is None:
@@ -1890,8 +1904,9 @@ def _review_naics(run: dict, fields: list[FieldSpec], decider: Decider | None) -
                 + json.dumps(passages, ensure_ascii=False),
                 [question],
             ).choice("naics")
-    except (DecisionUnavailable, DeadlineExceeded, SpendLimitReached):
-        review["status"] = "decision_unavailable"
+    except (DecisionUnavailable, DeadlineExceeded, SpendLimitReached) as error:
+        review.update(status="decision_unavailable", error=f"{type(error).__name__}: {error}"[:300])
+        logger.warning("GTM NAICS review for %s could not ask its judge: %s", run["company"], error)
         return
     if decider.mode == "shadow":
         return
@@ -2371,6 +2386,9 @@ def activity_passages(run: dict, description_slots: dict) -> list[tuple[str, str
 #: The sector confidence an activity-rule classification needs to be published
 #: (`naics.infer`'s "medium" band).
 MIN_INFERRED_CONFIDENCE = 0.55
+#: What the NAICS review reads when no observed field states the activity.
+NAICS_REVIEW_LINES = 40
+NAICS_LINE_CHARS = 40
 
 
 def inferred_classification(run: dict, description_slots: dict) -> dict | None:
@@ -2407,10 +2425,42 @@ def inferred_classification(run: dict, description_slots: dict) -> dict | None:
     inferred = naics_infer(activity_passages(run, description_slots))
     # A low-confidence rule match is a guess (prod, 2026-12-08: a pharma
     # company and a SaaS company as colleges, a bank as the postal service,
-    # 0.36 and below). No code is better than a wrong one.
-    if inferred and inferred["confidence"]["sector"] < MIN_INFERRED_CONFIDENCE:
+    # 0.36 and below). No code is better than a wrong one, and a sector is
+    # better than a 6-digit guess within it (2026-12-09: three companies as
+    # 541512 at 0.29-0.44 within sectors read at 0.58-0.73).
+    if not inferred or inferred["confidence"]["sector"] < MIN_INFERRED_CONFIDENCE:
         return None
-    return inferred
+    return _confident_depth(inferred)
+
+
+def _confident_depth(inferred: dict) -> dict:
+    """The inferred code cut to the deepest level its confidence reaches:
+    the 6-digit industry, its 4-digit group, or the sector."""
+
+    confidence = inferred["confidence"]
+    code = inferred["code"]
+    if confidence["industry"] >= MIN_INFERRED_CONFIDENCE:
+        return inferred
+    grouped = confidence["industry_group"] >= MIN_INFERRED_CONFIDENCE
+    level = "industry_group" if grouped else "sector"
+    shorter = code[:4] if level == "industry_group" else inferred["sector_code"]
+    if shorter not in naics_titles():
+        shorter, level = inferred["sector_code"], "sector"
+    if shorter == code:
+        return inferred
+    score = confidence[level]
+    return {
+        **inferred,
+        **classification(shorter, "inferred"),
+        "industry_group": naics_titles().get(shorter[:4]) if len(shorter) >= 4 else None,
+        # What is published is only as specific as its confidence reaches.
+        "confidence": {
+            "sector": confidence["sector"],
+            "industry_group": score if level == "sector" else confidence["industry_group"],
+            "industry": score,
+        },
+        "narrowed_from": {"code": code, "confidence": dict(confidence)},
+    }
 
 
 def profile(run: dict) -> dict:

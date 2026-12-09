@@ -52,7 +52,15 @@ it spans every caller's runs and every catalog).
   catalog company's status, a failed one with its reason and last errors. A
   company with too little to read (fewer than 6 pages and under 64,000
   characters) is published without a description, saying why, and the
-  catalog page lists both with a Retry button.
+  catalog page lists both with a Retry button. A failed company can take
+  manual values there (**Enter values**); they publish with it.
+* **Manual values that meet new research**: a manual short fact is kept until a
+  refresh finds a different value with high confidence (`keep:
+  until_confident`), or until cleared (`keep: always`, and every description or
+  list field). A replaced value stays stored as `superseded`, the company is
+  listed under attention, and **Restore manual value** (HTTP `.../revert`, MCP
+  `{"revert": true}`) publishes it again. A manual NAICS code sets the
+  industry it names.
 * **Spans**: `pheasant.gtm.step` around each run step (run id, phase before and
   after, and the pages, issues, tokens and judgements it added), and
   `pheasant.gtm.refresh` / `pheasant.gtm.describe` around a connector's company

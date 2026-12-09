@@ -17,8 +17,17 @@ from pheasant.services.inventory import ARTIFACT_SCOPE, reader
 from pheasant_gtm import catalog_store as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
 from pheasant_gtm import enrichment
-from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Enrichment, FieldSpec, Key, Model, Scalar
-from pheasant_gtm.context import override_value
+from pheasant_gtm.catalog import (
+    MAX_RESEARCH_LIMIT,
+    Enrichment,
+    FieldSpec,
+    Key,
+    Model,
+    Scalar,
+    ordered_fields,
+)
+from pheasant_gtm.connector import effective_target
+from pheasant_gtm.context import KEEP, override_value, research_value, settable, supersedable
 from pheasant_gtm.naics import titles
 from pheasant_gtm.plugin import PROVENANCE, gtm_settings
 from pheasant_gtm.tech_taxonomy import canonical_category, category_products
@@ -198,6 +207,7 @@ def company(
     require_permission("knowledge.use")
     kb, row = _indexed(context, source, company_id, knowledge_base)
     profile = json.loads(row["profile_json"])
+    pages = _page_paths(context, source, company_id)
     if field is not None:
         if field not in profile["fields"]:
             raise InvalidRequest(f"Unknown GTM field: {field}")
@@ -224,9 +234,29 @@ def company(
         "indexed_at": row["last_indexed_at"],
         "markdown": row["markdown"] if field is None else None,
         "evidence": [
-            {**entry, "graph_node_id": PROVENANCE.node_id(row["id"], entry["id"])}
+            {
+                **entry,
+                "graph_node_id": PROVENANCE.node_id(row["id"], entry["id"]),
+                **({"path": pages[entry["id"]]} if entry["id"] in pages else {}),
+            }
             for entry in profile["evidence"]
         ],
+    }
+
+
+def _page_paths(context: ServiceContext, source: str, company_id: str) -> dict[str, str]:
+    """Each indexed page of the company by its evidence id, so a citation opens
+    the page in the taxonomy view. A page's file ends ``-<evidence id>.txt``."""
+
+    prefix = f"{company_id}/pages/"
+    rows = context.state.rows(
+        "SELECT relative_path FROM artifacts WHERE source_id=? "
+        "AND substr(relative_path,1,?)=? AND relative_path LIKE '%.txt'",
+        (source, len(prefix), prefix),
+    )
+    return {
+        row["relative_path"].rsplit("-", 1)[-1].removesuffix(".txt"): row["relative_path"]
+        for row in rows
     }
 
 
@@ -307,6 +337,59 @@ MAX_OVERRIDES = 40
 class FieldOverride(Model):
     value: Scalar | list[Scalar]
     note: str | None = Field(default=None, max_length=500)
+    keep: Literal["until_confident", "always"] | None = None
+
+
+def _field_specs(
+    context: ServiceContext, source: str, company_id: str, knowledge_base: str | None
+) -> tuple[dict[str, FieldSpec], dict]:
+    """The company's field definitions and its published fields. A company
+    that has not published (it failed, or waits) takes its definitions from
+    its settings, so a value can be entered before research finds one."""
+
+    try:
+        _, row = _indexed(context, source, company_id, knowledge_base)
+    except SourceNotFound:
+        settings = gtm_catalog.settings(context.state, source, company_id)
+        if settings is None:
+            raise
+        try:
+            target = effective_target(context.state, settings, settings.get("urls") or [])
+        except ValueError as error:
+            raise InvalidRequest(str(error)) from error
+        return {spec.key: spec for spec in ordered_fields(target)}, {}
+    published = json.loads(row["profile_json"])["fields"]
+    return {
+        key: FieldSpec.model_validate(entry["definition"]) for key, entry in published.items()
+    }, published
+
+
+def manual_fields(
+    context: ServiceContext, source: str, company_id: str, knowledge_base: str | None = None
+) -> dict:
+    """The fields an operator can set for a company, published or not, how a
+    value set there meets a later refresh, and the values already stored.
+
+    HTTP only: the panel that sets values reads it. An agent sets values
+    through ``sync_gtm_company``, whose refusal names a field it cannot set."""
+
+    require_permission("sources.manage")
+    specs, published = _field_specs(context, source, company_id, knowledge_base)
+    fields = {}
+    for key, spec in specs.items():
+        if not settable(spec):
+            continue
+        fields[key] = {
+            "definition": spec.model_dump(mode="json"),
+            "keep": "until_confident" if supersedable(spec) else "always",
+            **({"status": published[key]["status"]} if key in published else {}),
+        }
+    return {
+        "company_id": company_id,
+        "published": bool(published),
+        "fields": fields,
+        "overrides": gtm_catalog.overrides(context.state, source, company_id) or {},
+    }
 
 
 def set_field_overrides(
@@ -316,41 +399,69 @@ def set_field_overrides(
     overrides: dict[str, Any],
     knowledge_base: str | None = None,
 ) -> dict:
-    """Set or clear an operator's values for a company's fields.
+    """Set, restore or clear an operator's values for a company's fields.
 
-    ``overrides`` maps a field key to its value, to ``{"value": ..., "note": ...}``,
+    ``overrides`` maps a field key to its value, to ``{"value", "note",
+    "keep"}``, to ``{"revert": true}`` to restore a value a refresh replaced,
     or to None to clear it. A manual value is published as status ``manual``,
-    with what research found beside it, until it is cleared. The change is
-    republished by an incremental sync from the saved pages: nothing is
-    collected again."""
+    with what research found beside it. ``keep`` ``until_confident`` (the
+    default for short facts: counts, codes, places, identifiers) lets a later
+    refresh replace it with a different value research is confident of; the
+    value stays stored, marked ``superseded``, and ``revert`` publishes it
+    again over that research. ``always``, and every prose or list field,
+    stands until cleared. A company that has not published takes values too;
+    they apply at its first publication. A change is republished by an
+    incremental sync from the saved pages: nothing is collected again."""
 
     require_permission("sources.manage")
     if not isinstance(overrides, dict) or not 1 <= len(overrides) <= MAX_OVERRIDES:
         raise InvalidRequest(f"Name 1 to {MAX_OVERRIDES} fields to set or clear")
-    _, row = _indexed(context, source, company_id, knowledge_base)
-    published = json.loads(row["profile_json"])["fields"]
+    specs, published = _field_specs(context, source, company_id, knowledge_base)
+    current = gtm_catalog.overrides(context.state, source, company_id) or {}
     values, cleared = {}, []
     identity = current_identity()
+    now = datetime.now(UTC).isoformat(timespec="seconds")
     for key, raw in overrides.items():
-        if key not in published:
+        if key not in specs:
             raise InvalidRequest(f"Unknown GTM field: {key}")
         if raw is None:
             cleared.append(key)
             continue
-        entry = raw if isinstance(raw, dict) and "value" in raw else {"value": raw}
-        note = entry.get("note")
-        if set(entry) - {"value", "note"} or not (
+        entry = (
+            raw if isinstance(raw, dict) and {"value", "revert"} & raw.keys() else {"value": raw}
+        )
+        note, keep = entry.get("note"), entry.get("keep")
+        if keep not in (None, *KEEP):
+            raise InvalidRequest(f"{key}: keep is until_confident or always")
+        spec = specs[key]
+        if keep is not None and not supersedable(spec):
+            keep = "always"  # Prose and lists are the operator's wording until cleared.
+        found = research_value(published.get(key) or {})
+        if entry.get("revert") is not None:
+            if entry["revert"] is not True or set(entry) - {"revert", "keep"}:
+                raise InvalidRequest(f"{key}: revert takes true and an optional keep")
+            if key not in current:
+                raise InvalidRequest(f"{key} has no manual value to restore")
+            values[key] = {
+                **current[key],
+                "research": found,
+                "restored_at": now,
+                **({"keep": keep} if keep else {}),
+            }
+            continue
+        if set(entry) - {"value", "note", "keep"} or not (
             note is None or (isinstance(note, str) and len(note) <= 500)
         ):
             raise InvalidRequest(f"{key}: give a value and an optional note of 500 characters")
-        spec = FieldSpec.model_validate(published[key]["definition"])
         try:
             value = override_value(spec, entry["value"])
         except ValueError as error:
             raise InvalidRequest(f"{key}: {error}") from error
         values[key] = {
             "value": value,
-            "set_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "set_at": now,
+            "keep": keep or ("until_confident" if supersedable(spec) else "always"),
+            "research": found,
             **({"note": " ".join(note.split())} if note else {}),
             **({"set_by": identity.principal} if identity and identity.principal else {}),
         }

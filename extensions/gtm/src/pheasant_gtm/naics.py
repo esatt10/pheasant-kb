@@ -43,8 +43,20 @@ def catalog() -> dict:
     return {"edition": EDITION, "codes": [classification(code, "reference") for code in titles()]}
 
 
+_SUFFIXES = ("ing", "ers", "er", "es", "ed", "s", "e")
+
+
+def _stem(word: str) -> str:
+    """One word form for title matching: "manufacture", "manufacturing" and
+    "manufacturers" are one term, as are "medicine" and "medicines"."""
+    for suffix in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
 def _terms(text: str) -> set[str]:
-    return set(re.findall(r"[a-z]{3,}", text.casefold())) - {
+    words = set(re.findall(r"[a-z]{3,}", text.casefold())) - {
         "and",
         "the",
         "for",
@@ -55,6 +67,7 @@ def _terms(text: str) -> set[str]:
         "company",
         "services",
     }
+    return {_stem(word) for word in words}
 
 
 @cache

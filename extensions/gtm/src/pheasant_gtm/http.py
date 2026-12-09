@@ -125,6 +125,26 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             services, source_name, company_id, {field: override.model_dump(exclude_none=True)}
         )
 
+    @app.get("/gtm/catalogs/{source_name}/companies/{company_id}/fields")
+    def manual_fields(source_name: str, company_id: str) -> dict:
+        """The fields a value can be set for, published or not, and those set."""
+        return gtm_catalog.manual_fields(services, source_name, company_id)
+
+    @app.post("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}/revert")
+    def revert_field_override(
+        source_name: str,
+        company_id: str,
+        field: str,
+        keep: Literal["until_confident", "always"] | None = None,
+    ) -> dict:
+        """Publish an operator's value again over the research that replaced it."""
+        return gtm_catalog.set_field_overrides(
+            services,
+            source_name,
+            company_id,
+            {field: {"revert": True, **({"keep": keep} if keep else {})}},
+        )
+
     @app.delete("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
     def clear_field_override(source_name: str, company_id: str, field: str) -> dict:
         """Clear an operator's value; the researched value is published again."""

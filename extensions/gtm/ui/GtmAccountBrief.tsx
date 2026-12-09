@@ -75,9 +75,10 @@ function values(profile: GtmCompanyProfile, field: string): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
-export function GtmAccountBrief({ profile, openGraph }: {
+export function GtmAccountBrief({ profile, openDocument }: {
   profile: GtmCompanyProfile;
-  openGraph: (id: string) => void;
+  /** Open an indexed document of this source in the taxonomy view. */
+  openDocument: (path: string) => void;
 }) {
   const [relationship, setRelationship] = useState("");
   const evidence = new Map(profile.evidence.map((item) => [item.id, item]));
@@ -120,7 +121,7 @@ export function GtmAccountBrief({ profile, openGraph }: {
     return ids.map((id) => {
       const item = evidence.get(id);
       if (!item) return null;
-      return <button key={id} className="gtm-evidence-link" onClick={() => openGraph(item.graph_node_id)}>
+      return <button key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
         {item.publisher} · {item.kind}{item.published ? ` · ${item.published}` : " · undated"}
       </button>;
     });

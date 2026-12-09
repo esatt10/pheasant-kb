@@ -26,6 +26,10 @@ HTTP = {
     ("DELETE", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}"): (
         "sources.manage"
     ),
+    ("GET", "/gtm/catalogs/{source_name}/companies/{company_id}/fields"): "sources.manage",
+    ("POST", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}/revert"): (
+        "sources.manage"
+    ),
     ("POST", "/gtm/collections/{source_name}/sync"): "sources.manage",
     ("POST", "/gtm/runs"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/step"): "sources.manage",
