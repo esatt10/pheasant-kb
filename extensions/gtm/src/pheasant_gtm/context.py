@@ -964,11 +964,10 @@ def _render(
             score = (classification.get("confidence") or {}).get("industry")
             band = classification.get("confidence_label")
             band = f"{band} confidence, " if band else "confidence "
-            read = (
-                "Wikidata's and Wikipedia's descriptions"
-                if classification.get("method") == "reference"
-                else "the company's own descriptions"
-            )
+            read = {
+                "reference": "Wikidata's and Wikipedia's descriptions",
+                "answer": "what the company's indexed pages and reference works say it does",
+            }.get(str(classification.get("method")), "the company's own descriptions")
             stated = f" (inferred from {read}; {band}{score})"
         lines.append(
             f"NAICS {classification['edition']}: {classification['code']} · "

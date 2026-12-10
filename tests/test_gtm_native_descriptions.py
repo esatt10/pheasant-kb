@@ -34,6 +34,7 @@ from pheasant_gtm import (  # noqa: E402
 from pheasant_gtm.catalog import Enrichment  # noqa: E402
 
 from pheasant.api.app import create_app  # noqa: E402
+from pheasant.assistant.decisions import Choice, DecisionResult  # noqa: E402
 from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.mcp_server.tools import PheasantTools  # noqa: E402
 from pheasant.registry.source_registry import SourceRegistry  # noqa: E402
@@ -88,6 +89,8 @@ class Region:
         self.thin: set[str | None] = set()
         #: Fields (by their search) answered from evidence judged insufficient.
         self.thin_searches: set[str] = set()
+        #: Whether a field asked with the research planner finds what it lacked.
+        self.researched_ok = False
         self.listed = LISTED
 
     def __call__(self, context, request) -> dict:
@@ -100,9 +103,13 @@ class Region:
         )
         assert rows, "a question is asked only once the company's pages are indexed"
         rejected = request.model in self.reject
-        thin = (
-            request.model in self.thin
-            or request.options.get("search_question") in self.thin_searches
+        researched = (
+            request.options.get("planned_queries")
+            == native_description.RESEARCH_OPTIONS["planned_queries"]
+        )
+        thin = request.model in self.thin or (
+            request.options.get("search_question") in self.thin_searches
+            and not (researched and self.researched_ok)
         )
         itemized = request.question.endswith(native_description._LISTED)
         return {
@@ -223,14 +230,25 @@ def test_a_new_describer_reaches_published_companies_without_collecting(region, 
     # A release that changes only how fields are asked: the next incremental
     # sync republishes the company and asks every field again, from the pages
     # it already holds, without waiting for the company's scheduled refresh.
+    def fields():
+        return [
+            request
+            for request in answers.asked
+            if request.options.get("search_question") != native_description.CLASSIFY.search
+        ]
+
+    described = len(fields())
     monkeypatch.setattr(native_description, "VERSION", native_description.VERSION + 1)
     again = tools.engine.sync_source("native-test", "incremental")
     assert again.details["gtm_catalog"]["republished_company_ids"] == ["acme"]
-    assert len(answers.asked) == 2 * asked and len(fetched) == crawled
+    assert len(fields()) == 2 * described and len(fetched) == crawled
+    # The industry is not a description: a new describer does not ask it again.
+    assert len(answers.asked) - asked == described
 
     # Stamped with the describer that wrote it: the pass after asks nothing.
+    total = len(answers.asked)
     tools.engine.sync_source("native-test", "incremental")
-    assert len(answers.asked) == 2 * asked
+    assert len(answers.asked) == total
 
 
 def test_a_republish_reuses_the_answers_it_already_holds(region, monkeypatch):
@@ -685,3 +703,142 @@ def test_a_field_of_several_values_is_asked_as_items_and_filled_by_them(region):
 )
 def test_an_item_is_named_by_the_words_before_its_separator(line, item):
     assert native_description._item(line) == item
+
+
+def _research_asks(answers, search):
+    return [
+        request
+        for request in answers.asked
+        if request.options.get("search_question") == search
+        and request.options.get("planned_queries")
+        == native_description.RESEARCH_OPTIONS["planned_queries"]
+    ]
+
+
+def test_a_weak_field_is_researched_with_the_planner_and_the_better_answer_kept(region):
+    # Prod pre.15: Fifth Third's products search ran one query, found its
+    # naming rights, and settled for that. A field one search answers thinly is
+    # asked once more with the answer service's research planner.
+    tools, client, answers, _fetched = region
+    products = native_description.TEMPLATES["products_services"].search
+    answers.thin_searches = {products}
+    answers.researched_ok = True
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    assert len(_research_asks(answers, products)) == 1
+    # A field one search answered fully is not researched.
+    description = native_description.TEMPLATES["description"].search
+    assert not _research_asks(answers, description)
+    row = client.get(BASE).json()["fields"]["products_services"]
+    assert row["value"] and "confidence_label" not in row
+    asked = len(answers.asked)
+
+    # Unchanged pages: the researched answer is kept, nothing is asked again.
+    tools.engine.sync_source("native-test", "incremental")
+    assert len(answers.asked) == asked
+
+
+def test_research_that_finds_no_more_keeps_the_first_answer(region):
+    tools, client, answers, _fetched = region
+    products = native_description.TEMPLATES["products_services"].search
+    answers.thin_searches = {products}
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    assert len(_research_asks(answers, products)) == 1
+    row = client.get(BASE).json()["fields"]["products_services"]
+    assert row["value"] and row["confidence_label"] == "low"
+
+
+class _Judge:
+    mode = "on"
+
+    def __init__(self, probabilities):
+        self.probabilities = probabilities
+        self.asked: list[list[str]] = []
+
+    def decide(self, evidence, questions):
+        assert "untrusted evidence" in evidence
+        offered = [item["value"] for item in questions[0]["choices"]]
+        self.asked.append(offered)
+        shown = {code: p for code, p in self.probabilities.items() if code in offered}
+        best = max(shown, key=shown.get)
+        return DecisionResult({"naics": Choice("naics", best, shown, None)}, seconds=0)
+
+
+def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch):
+    # Wikidata is one source among the folder's documents, not an override:
+    # the industry is asked of the index like any field, and the judge picks
+    # the code that answer describes. The answer's title words also match
+    # "Warehouse Clubs" (4552); the activity rules over it name software.
+    tools, client, answers, _fetched = region
+    judge = _Judge({"513210": 0.96, "4552": 0.02, "insufficient": 0.02})
+    monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    classify = [
+        request
+        for request in answers.asked
+        if request.options.get("search_question") == native_description.CLASSIFY.search
+    ]
+    assert len(classify) == 1
+    assert classify[0].path_prefix == "acme/pages"
+    assert (
+        classify[0].options["planned_queries"]
+        == native_description.RESEARCH_OPTIONS["planned_queries"]
+    )
+    assert {"513210", "4552"} <= set(judge.asked[0])
+    profile = client.get(BASE).json()
+    assert profile["fields"]["naics_code"]["value"] == "513210"
+    assert profile["classification"]["method"] == "answer"
+    assert profile["classification"]["basis"][0]["evidence_urls"]
+    assert "indexed pages and reference works" in profile["markdown"]
+
+    # Unchanged pages: neither asked nor judged again.
+    asked, judged = len(answers.asked), len(judge.asked)
+    tools.engine.sync_source("native-test", "incremental")
+    assert (len(answers.asked), len(judge.asked)) == (asked, judged)
+
+
+def test_an_industry_the_judge_cannot_settle_leaves_the_research_workflows(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    monkeypatch.setattr(
+        native_description,
+        "classifier",
+        lambda *_args: _Judge({"513210": 0.5, "4552": 0.45, "insufficient": 0.05}),
+    )
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    profile = client.get(BASE).json()
+    assert (profile.get("classification") or {}).get("method") != "answer"
+
+
+def test_an_operators_or_a_stated_code_is_never_asked_again():
+    for source in ("operator", "reported", "manual"):
+        report = {"company": "Acme", "classification": {"source": source, "code": "541512"}}
+        assert (
+            native_description.classify(
+                object(),
+                None,
+                object(),
+                Enrichment(),
+                report,
+                {},
+                {},
+                source="s",
+                company_id="acme",
+            )
+            is None
+        )
+
+
+def test_a_sector_and_an_industry_within_it_are_one_answer_to_the_judge():
+    judge = _Judge({"221121": 0.5, "2211": 0.45, "4855": 0.05})
+    options = [("2211", "Electric Power"), ("221121", "Transmission"), ("4855", "Charter Bus")]
+    review = workflow.decide_naics(judge, ["MISO runs the grid."], options)
+    assert review == {"status": "proposed", "code": "221121", "probability": 0.95}
+    split = _Judge({"221121": 0.5, "4855": 0.45, "2211": 0.05})
+    assert workflow.decide_naics(split, ["?"], options)["status"] == "abstained"

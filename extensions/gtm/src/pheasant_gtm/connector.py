@@ -395,6 +395,44 @@ class GTMConnector(SourceConnector):
                 self._escalation_budget = budget
             return budget
 
+    def _searcher(self, policy):
+        if not (policy.enabled and policy.native and self.region_searcher is not None):
+            return None
+        try:
+            return self.region_searcher()
+        except Exception:  # noqa: BLE001 - the packet writer still describes it
+            logger.warning("GTM could not open the region's search", exc_info=True)
+            return None
+
+    def _classify(
+        self, target: Request, report: dict, pages: dict, snapshot: dict, company_id: str | None
+    ) -> dict | None:
+        """The industry answered from the company's indexed folder, or ``None``
+        to publish the research workflow's (`native_description.classify`)."""
+
+        searcher = self._searcher(target.enrichment)
+        if searcher is None:
+            return None
+        try:
+            kept = native_description.classify(
+                self.region_config,
+                self.state,
+                searcher,
+                target.enrichment,
+                report,
+                pages,
+                snapshot.get("classification_cache") or {},
+                source=self.source.name,
+                company_id=company_id,
+            )
+        except Exception:  # noqa: BLE001 - the research workflow's classification stands
+            logger.warning("GTM could not classify %s from the index", company_id, exc_info=True)
+            return None
+        if kept is None:
+            return (snapshot.get("classification_cache") or {}).get("classification")
+        snapshot["classification_cache"] = kept
+        return kept.get("classification")
+
     def _describe(
         self,
         target: Request,
@@ -516,6 +554,8 @@ class GTMConnector(SourceConnector):
         inventory, offering_traces = offerings.inventory(
             documents, report["website"], report.get("company") or target.company
         )
+        if (answered := self._classify(target, report, pages, snapshot, company_id)) is not None:
+            report = {**report, "classification": answered}
         profile = curated(fields, report, target.company, pages, inventory, overrides)
         thin = enrichment.too_little_evidence(pages) if target.enrichment.enabled else None
         if thin is not None:

@@ -812,7 +812,14 @@ escalation (`target.enrichment`). Its first search is worded without the
 company (`options.search_question`, a core answering option: the first
 search's wording when there is no history rewrite), so one embedding per field
 serves every company, kept in `gtm_query_vectors`.
-`tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
+A field answered thinly or rejected is asked once more with the research
+planner (`native_description.RESEARCH_OPTIONS`: six planned queries,
+follow-ups, 24 passages), and once a company's pages are indexed its NAICS
+code is *answered from them* (`native_description.classify`, the judge
+choosing among the codes that answer names, `workflow.decide_naics`), so
+Wikidata, Wikipedia and EDGAR are documents the answer weighs rather than
+an override; GTM's answers share the api's answer slots through
+`PHEASANT_GTM_ANSWER_SLOTS` (4). `tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
 
 **An extension can run beside the writer rather than inside it**
 (`Extension.background`, started by `cli._serve_app` with a

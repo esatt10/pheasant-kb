@@ -34,6 +34,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 import re
 import threading
 from dataclasses import dataclass, field, replace
@@ -59,6 +60,37 @@ PARSED = 2
 #: The share of a company's current pages that must be indexed, at the digest
 #: the crawl admitted, before its fields are answered from the index.
 READY_SHARE = 0.8
+#: How a weak field is asked a second time, and how the industry is asked
+#: always: deep research's retrieval through the region's own answer service
+#: -- the planner writes one query per aspect and the loop follows up while the
+#: evidence is short -- with the field's short write. One search worded like the
+#: field finds whatever the folder's vocabulary favours (Fifth Third's products
+#: search found its naming rights); several aspects find the business lines.
+RESEARCH_OPTIONS = {
+    "staged_retrieval": False,
+    "defer_graph_until_insufficient": False,
+    "combine_grade_and_answer": False,
+    "grade_evidence": True,
+    "planned_queries": 6,
+    "followup_queries": 3,
+    "max_rounds": 3,
+    "per_query_results": 10,
+    "max_context_passages": 24,
+}
+#: Weak fields asked again with research per company per pass.
+RESEARCH_FIELDS = 4
+#: Stamped on every answer written since research existed, researched or not.
+#: A cached weak answer (rejected, thin, or read as nothing) without it is
+#: asked once more; one that missed this pass's research budget has it, so it
+#: waits for its pages to change like any other answer rather than being asked
+#: on every pass.
+RESEARCHED = 1
+#: GTM answers one process runs at once. They take the api's answer slots,
+#: which are people's first: a catalog researching sixteen companies must not
+#: hold every slot a person's question needs.
+_ANSWER_SLOTS = threading.BoundedSemaphore(
+    max(1, int(os.getenv("PHEASANT_GTM_ANSWER_SLOTS", "4") or 4))
+)
 DECISION_MODEL = "ms-decision-1"
 WRITER_MODEL = "gpt-6-luna"
 ESCALATION_MODEL = "gpt-6.1-terra"
@@ -393,10 +425,41 @@ def _ask(context, request) -> dict | None:
     from pheasant.services.errors import ServiceError
 
     try:
-        return answer(context, request)
+        with _ANSWER_SLOTS:
+            return answer(context, request)
     except ServiceError as exc:
         logger.warning("GTM description not answered: %s", exc)
         return None
+
+
+def _researched(request):
+    """``request`` asked with deep research's retrieval (:data:`RESEARCH_OPTIONS`)."""
+
+    return replace(request, options={**(request.options or {}), **RESEARCH_OPTIONS})
+
+
+def _standing(payload: dict, claims: list) -> tuple:
+    """How publishable an answer is, for choosing between two of one field:
+    accepted over thin over rejected, then more claims."""
+
+    return (not _rejected(payload), _thin(payload), len(claims))
+
+
+def _weak(payload: dict, claims: list) -> bool:
+    """An answer worth researching: rejected, thin, or read as nothing."""
+
+    return _rejected(payload) or not claims
+
+
+def _cited_urls(payload: dict, pages: dict) -> list[str]:
+    urls = []
+    for cite in payload.get("citations") or []:
+        if not isinstance(cite, dict):
+            continue
+        match = _PAGE_KEY.search(str(cite.get("relative_path") or ""))
+        if match and match.group(1) in pages:
+            urls.append(pages[match.group(1)]["url"])
+    return list(dict.fromkeys(urls))
 
 
 #: Where an item's sentence turns from what it is to what the sources lack.
@@ -579,18 +642,23 @@ def describe(
         # Publishable: accepted, or accepted from thin evidence (stored as
         # not accepted, because its answer is degraded, with ``thin`` set).
         publishable = trace.get("accepted") is True or bool(trace.get("thin"))
+        held = previous.get("fields", {}).get(spec.key)
         stale = (
-            trace.get("accepted") is False and not publishable and trace.get("judged") != JUDGED
-        ) or (
-            publishable
-            and not previous.get("fields", {}).get(spec.key)
-            and trace.get("parsed") != PARSED
+            (trace.get("accepted") is False and not publishable and trace.get("judged") != JUDGED)
+            or (publishable and not held and trace.get("parsed") != PARSED)
+            # Weak, and asked before research existed: researched once.
+            or (
+                "accepted" in trace
+                and (trace.get("accepted") is False or not held)
+                and trace.get("researched") != RESEARCHED
+            )
         )
         if previous.get("field_keys", {}).get(spec.key) == keys[spec.key] and not stale:
             if claims := previous.get("fields", {}).get(spec.key):
                 fields[spec.key] = claims
             answers[spec.key] = trace
     todo = [spec for spec in wanted if spec.key not in answers]
+    research = Budget(RESEARCH_FIELDS)
     outcomes = {row["url"]: row for row in report.get("source_outcomes", [])}
     context = ServiceContext(config=config, state=state, searcher=searcher)
     embedded = seed_vectors(state, searcher, [template(spec).search for spec in todo])
@@ -624,21 +692,37 @@ def describe(
         )
         payload = _ask(context, request)
         trace: dict[str, Any] = {}
+        # A rejected field that escalates is researched by the stronger model
+        # (below), not first by this one as well.
+        escalating = bool(
+            escalate
+            and chosen.escalation
+            and (payload is None or _rejected(payload))
+            and budget.take()
+        )
         if payload is not None:
+            first = _claims(payload, pages, outcomes, company, as_items=as_items)
+            deepened = False
+            if not escalating and _weak(payload, first) and research.take():
+                # One search worded like the field found too little: research it.
+                deeper = _ask(context, _researched(request))
+                deepened = True
+                if deeper is not None:
+                    found = _claims(deeper, pages, outcomes, company, as_items=as_items)
+                    if _standing(deeper, found) > _standing(payload, first):
+                        payload = deeper
             trace = {
                 "models": payload.get("models"),
                 "accepted": not _rejected(payload),
                 "judged": JUDGED,
                 "parsed": PARSED,
                 "steps": [step.get("name") for step in payload.get("steps") or []][:16],
+                "researched": RESEARCHED,
             }
-        if (
-            escalate
-            and chosen.escalation
-            and (payload is None or _rejected(payload))
-            and budget.take()
-        ):
-            stronger = _ask(context, replace(request, model=chosen.escalation))
+            if deepened:
+                trace["deepened"] = True
+        if escalating:
+            stronger = _ask(context, _researched(replace(request, model=chosen.escalation)))
             if stronger is not None and (payload is None or not _rejected(stronger)):
                 payload = stronger
                 trace = {
@@ -646,6 +730,8 @@ def describe(
                     "accepted": not _rejected(stronger),
                     "judged": JUDGED,
                     "parsed": PARSED,
+                    "researched": RESEARCHED,
+                    "deepened": True,
                     "escalated": True,
                 }
         if payload is None:
@@ -672,3 +758,175 @@ def describe(
         "field_keys": {key: value for key, value in keys.items() if key in answers},
         "embedded_queries": embedded,
     }
+
+
+# ------------------------------------------------------------ the industry
+
+#: What the industry is asked. The answer service searches every document the
+#: company's folder holds -- its own pages, its Wikipedia article, its registry
+#: records -- with the research planner, so a reference work is one source the
+#: search weighs, not an override.
+CLASSIFY = Template(
+    "the company's main line of business: what it makes, sells, provides or operates, and for whom",
+    "What is {company}'s main line of business? In two or three sentences, say what it "
+    "makes, sells, provides or operates and for whom, starting with its primary activity.",
+    words=90,
+)
+#: Bumped when how the industry is asked or decided changes.
+CLASSIFIED = 1
+#: A classification the research workflow does not replace: the operator's
+#: code, or one the company's own sources state.
+_STATED = {"operator", "reported", "manual"}
+_OPTIONS = 8
+
+
+def classify(
+    config,
+    state,
+    searcher,
+    policy: Enrichment,
+    report: dict,
+    pages: dict,
+    cache: dict,
+    *,
+    source: str,
+    company_id: str | None,
+) -> dict | None:
+    """The company's NAICS classification, answered from its indexed folder.
+
+    The research workflow classifies a company before its pages are indexed,
+    from the raw documents, by rule (`workflow.inferred_classification`); that
+    is published first. Once the pages are indexed the region's own answer
+    service is asked what the company's main line of business is, with the
+    research planner, and the judge chooses the code that answer describes
+    from those its wording names, the activity rules over it, and the
+    research workflow's own code. Returns ``{"key", "classification",
+    "trace"}`` to keep, with ``classification`` ``None`` when the judge did
+    not settle it (the research workflow's stands); ``None`` when nothing was
+    asked (not ready, refused, nothing to ask with).
+    """
+
+    provisional = report.get("classification") or {}
+    if provisional.get("source") in _STATED:
+        return None
+    if not policy.enabled or not policy.native or searcher is None or config is None:
+        return None
+    from pheasant.services import ServiceContext
+    from pheasant.services import models as model_catalog
+    from pheasant.services.assistant import AnswerRequest
+    from pheasant_gtm import naics, workflow
+
+    config = selectable(model_catalog.effective_config(config, state))
+    chosen = models(config, policy)
+    company = report.get("company") or company_id or ""
+    if not company or suspicious(company) or chosen.decision is None:
+        return None
+    if not writer_available(config, chosen.writer):
+        return None
+    prefix = page_prefix(company_id)
+    indexed = indexed_pages(state, source, prefix)
+    if not ready(pages, indexed):
+        return None
+    digest = sha256(json.dumps(sorted(indexed.items())).encode()).hexdigest()
+    key = sha256(
+        json.dumps(
+            [CLASSIFIED, chosen.key(), company, digest, provisional.get("code")], sort_keys=True
+        ).encode()
+    ).hexdigest()
+    if (cache or {}).get("key") == key:
+        return cache
+    context = ServiceContext(config=config, state=state, searcher=searcher)
+    seed_vectors(state, searcher, [CLASSIFY.search])
+    request = AnswerRequest(
+        question=CLASSIFY.question.replace("{company}", company) + _PLAIN,
+        knowledge_base=config.knowledge_base_id,
+        source_name=source,
+        path_prefix=prefix,
+        depth="short",
+        intent="knowledge",
+        visual="none",
+        save=False,
+        artifacts="exclude",
+        channel="gtm",
+        model=chosen.writer,
+        decision_model=chosen.decision,
+        options={
+            "decisions": "beta",
+            "search_question": CLASSIFY.search,
+            "answer_max_words": {"short": CLASSIFY.words},
+            "output_tokens_by_depth": {"short": max(512, CLASSIFY.words * 4)},
+            **RESEARCH_OPTIONS,
+        },
+    )
+    payload = _ask(context, request)
+    if payload is None:
+        return None  # Refused: asked again on the next pass.
+    trace: dict[str, Any] = {
+        "accepted": not _rejected(payload),
+        "thin": _thin(payload),
+        "models": payload.get("models"),
+    }
+    result = {"key": key, "classification": None, "trace": trace}
+    if _rejected(payload) and not _thin(payload):
+        return result
+    text = _HEADING.sub("", _FIGURE.sub("", str(payload.get("answer") or "")))
+    statement = " ".join(_MARKER.sub("", text).replace("**", "").split())
+    urls = _cited_urls(payload, pages)
+    if len(statement) < 24 or not urls:
+        return result
+    sentences = [part for part in re.split(r"(?<=[.!?])\s+", statement) if part]
+    quotes = [
+        " ".join(str(cite.get("snippet") or "").split())[:400]
+        for cite in payload.get("citations") or []
+        if isinstance(cite, dict) and cite.get("snippet")
+    ]
+    options = dict(naics.shortlist(statement))
+    inferred = naics.infer([(sentence, urls[0]) for sentence in sentences]) or {}
+    for entry in inferred.get("basis") or []:
+        if entry.get("phrases") and entry.get("code") in naics.titles():
+            options.setdefault(entry["code"], naics.titles()[entry["code"]])
+    if (code := provisional.get("code")) in naics.titles():
+        options.setdefault(code, naics.titles()[code])
+    if not options:
+        return result
+    shortlist = list(options.items())[:_OPTIONS]
+    trace["options"] = [code for code, _ in shortlist]
+    decider = classifier(config, state, policy)
+    if decider is None:
+        return result
+    review = workflow.decide_naics(decider, [statement, *quotes][:12], shortlist, company=company)
+    trace["review"] = review
+    if review.get("status") != "proposed":
+        if review.get("status") == "decision_unavailable":
+            return None  # Asked again on the next pass.
+        return result
+    code, probability = review["code"], float(review["probability"])
+    titles = naics.titles()
+    result["classification"] = {
+        **naics.classification(code, "proposed"),
+        "industry_group": titles.get(code[:4]) if len(code) >= 4 else None,
+        "confidence": {
+            "sector": probability,
+            "industry_group": probability,
+            "industry": probability,
+        },
+        "confidence_label": "high" if probability >= 0.8 else "medium",
+        "method": "answer",
+        "basis": [
+            {
+                "code": code,
+                "title": titles[code],
+                "statement": statement[:600],
+                "evidence_urls": urls,
+            }
+        ],
+        "alternatives": [
+            {"code": other, "title": title} for other, title in shortlist if other != code
+        ][:5],
+        **(
+            {"replaced": provisional.get("code")}
+            if provisional.get("code") not in (None, code)
+            else {}
+        ),
+    }
+    return result
