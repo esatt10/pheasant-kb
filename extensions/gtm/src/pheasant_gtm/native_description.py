@@ -52,6 +52,9 @@ VERSION = 3
 #: How an answer is judged publishable (`_thin`). A cached answer rejected
 #: under an earlier rule is asked once more; every other one is reused.
 JUDGED = 2
+#: How an answer is read into claims (`_said`). A cached answer that was
+#: accepted and yielded nothing under an earlier reading is asked once more.
+PARSED = 2
 #: The share of a company's current pages that must be indexed, at the digest
 #: the crawl admitted, before its fields are answered from the index.
 READY_SHARE = 0.8
@@ -572,7 +575,11 @@ def describe(
     answers: dict[str, dict] = {}
     for spec in wanted:
         trace = previous.get("answers", {}).get(spec.key, {"cached": True})
-        stale = trace.get("accepted") is False and trace.get("judged") != JUDGED
+        stale = (trace.get("accepted") is False and trace.get("judged") != JUDGED) or (
+            trace.get("accepted") is True
+            and not previous.get("fields", {}).get(spec.key)
+            and trace.get("parsed") != PARSED
+        )
         if previous.get("field_keys", {}).get(spec.key) == keys[spec.key] and not stale:
             if claims := previous.get("fields", {}).get(spec.key):
                 fields[spec.key] = claims
@@ -616,6 +623,7 @@ def describe(
                 "models": payload.get("models"),
                 "accepted": not _rejected(payload),
                 "judged": JUDGED,
+                "parsed": PARSED,
                 "steps": [step.get("name") for step in payload.get("steps") or []][:16],
             }
         if (
@@ -631,6 +639,7 @@ def describe(
                     "models": stronger.get("models"),
                     "accepted": not _rejected(stronger),
                     "judged": JUDGED,
+                    "parsed": PARSED,
                     "escalated": True,
                 }
         if payload is None:

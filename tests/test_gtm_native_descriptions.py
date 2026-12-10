@@ -325,6 +325,34 @@ def test_an_item_noting_what_its_sources_lack_still_names_the_item(region):
     ]
 
 
+def test_an_accepted_answer_read_as_nothing_is_asked_once_more_under_a_new_reading(
+    region, monkeypatch
+):
+    # The answers cached under the reading that dropped every gap-noting item
+    # were accepted, so nothing else would ever ask them again.
+    tools, client, answers, _fetched = region
+    said = native_description._said
+    monkeypatch.setattr(native_description, "PARSED", 1)
+    monkeypatch.setattr(native_description, "_said", lambda line: None)
+    tools.engine.sync_source("native-test", "incremental")
+    assert not client.get(BASE).json()["fields"]["products_services"].get("value")
+    asked = len(answers.asked)
+
+    monkeypatch.setattr(native_description, "PARSED", 2)
+    monkeypatch.setattr(native_description, "_said", said)
+    monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
+    tools.engine.sync_source("native-test", "incremental")
+    # Every list field was read as nothing; each, and nothing else, is asked again.
+    again = len(answers.asked)
+    assert asked < again < 2 * asked
+    assert client.get(BASE).json()["fields"]["products_services"]["value"]
+
+    # Read under the current rule: reused from here on, whatever it held.
+    monkeypatch.setattr(connector.field_report, "VERSION", connector.field_report.VERSION + 1)
+    tools.engine.sync_source("native-test", "incremental")
+    assert len(answers.asked) == again
+
+
 def test_a_thin_answer_from_a_failed_search_is_still_discarded(region, monkeypatch):
     tools, client, answers, _fetched = region
     answers.thin = {"luna", "terra"}
