@@ -86,6 +86,9 @@ class Region:
         self.reject: set[str | None] = set()
         #: Models whose answer is accepted from evidence judged insufficient.
         self.thin: set[str | None] = set()
+        #: Fields (by their search) answered from evidence judged insufficient.
+        self.thin_searches: set[str] = set()
+        self.listed = LISTED
 
     def __call__(self, context, request) -> dict:
         self.asked.append(request)
@@ -97,10 +100,13 @@ class Region:
         )
         assert rows, "a question is asked only once the company's pages are indexed"
         rejected = request.model in self.reject
-        thin = request.model in self.thin
+        thin = (
+            request.model in self.thin
+            or request.options.get("search_question") in self.thin_searches
+        )
         itemized = request.question.endswith(native_description._LISTED)
         return {
-            "answer": LISTED if itemized else ANSWER,
+            "answer": self.listed if itemized else ANSWER,
             "citations": [
                 {"index": 1, "relative_path": rows[0]["relative_path"], "snippet": QUOTE}
             ],
@@ -273,6 +279,50 @@ def test_an_accepted_answer_from_thin_evidence_is_published_with_low_confidence(
     assert profile["enrichment"]["confidence"] == "low"
     reason = profile["enrichment"]["confidence_reason"]
     assert reason.startswith("the sources did not cover everything") and "description" in reason
+    # The company is named only for what says what it is; each thin field
+    # carries its own label.
+    assert "products_services" not in reason
+    for key in ("description", "products_services"):
+        assert profile["fields"][key]["confidence_label"] == "low"
+        assert profile["fields"][key]["confidence_reason"] == enrichment.THIN_REASON
+
+
+def test_a_thin_field_beside_a_full_description_is_labelled_on_its_own(region):
+    # Prod pre.13: twelve of seventeen companies were labelled low because a
+    # technology stack or a list of needs was thin beside a full description.
+    tools, client, answers, _fetched = region
+    answers.thin_searches = {native_description.TEMPLATES["products_services"].search}
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    profile = client.get(BASE).json()
+    assert "confidence" not in profile["enrichment"]
+    assert profile["fields"]["products_services"]["confidence_label"] == "low"
+    assert "confidence_label" not in profile["fields"]["description"]
+    assert "(low confidence: " in client.get(BASE).json()["markdown"]
+
+
+def test_an_item_noting_what_its_sources_lack_still_names_the_item(region):
+    # Prod pre.13: every product line of an accepted answer ended "...; the
+    # sources do not specify their uses", and the rule that drops a line
+    # naming nothing ("Other segments: the sources do not identify any")
+    # dropped them all, so the company was published with no products.
+    tools, client, answers, _fetched = region
+    answers.listed = (
+        "- Barcode scanning: the platform reads barcodes; the sources do not say where [1].\n"
+        "- Stock tracking: it keeps inventory counts current, though the sources do not"
+        " specify how [1].\n"
+        "- Other segments: the sources do not identify any beyond distributors [1].\n"
+    )
+
+    tools.engine.sync_source("native-test", "incremental")
+
+    row = client.get(BASE).json()["fields"]["products_services"]
+    assert row["value"] == ["Barcode scanning", "Stock tracking"]
+    assert [item["text"] for item in row["detail"]["statements"]][:2] == [
+        "Barcode scanning: the platform reads barcodes.",
+        "Stock tracking: it keeps inventory counts current.",
+    ]
 
 
 def test_a_thin_answer_from_a_failed_search_is_still_discarded(region, monkeypatch):

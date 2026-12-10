@@ -330,6 +330,27 @@ def too_little_evidence(pages: dict) -> dict | None:
     }
 
 
+#: The fields that say what the company is. One of them written from
+#: evidence short of the question makes the whole description low confidence;
+#: any other thin field is labelled low on its own.
+CORE_FIELDS = frozenset({"about", "description"})
+THIN_REASON = "the sources did not cover everything this field asks for"
+
+
+def mark_thin(publication: dict, thin_fields) -> list[str]:
+    """Label each published field written from thin evidence low confidence,
+    and return the core fields among them (``CORE_FIELDS``)."""
+
+    marked = []
+    for key in sorted(set(thin_fields)):
+        entry = publication["fields"].get(key)
+        if not entry or entry.get("status") == "manual" or entry.get("value") in (None, [], ""):
+            continue
+        entry.update(confidence_label="low", confidence_reason=THIN_REASON)
+        marked.append(key)
+    return [key for key in marked if key in CORE_FIELDS]
+
+
 def low_evidence(pages: dict) -> dict | None:
     """The low confidence a description of ``pages`` carries, or ``None``
     when they reach MIN_PAGES or MIN_TEXT_CHARS."""

@@ -1009,8 +1009,14 @@ def _render(
         lines.extend(["", "## Grounded company descriptions", ""])
         for field in enriched:
             field_label = field.replace("_", " ").capitalize()
-            lines.extend([f"### {field_label}", ""])
-            for item in publication["fields"][field]["detail"]["statements"]:
+            entry = publication["fields"][field]
+            low = (
+                f" (low confidence: {entry['confidence_reason']})"
+                if entry.get("confidence_label") == "low" and entry.get("confidence_reason")
+                else ""
+            )
+            lines.extend([f"### {field_label}{low}", ""])
+            for item in entry["detail"]["statements"]:
                 lines.append(f"- {item['text']}")
                 heading = f"Grounded company descriptions: {field_label}"
                 cite(heading, item["text"], item["evidence_ids"])

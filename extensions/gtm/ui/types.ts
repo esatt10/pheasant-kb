@@ -211,6 +211,9 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
      * was superseded (or confirmed) by a confident refresh; it can be restored. */
     manual?: GtmManualValue;
     research?: { status: string; value?: unknown; estimate?: GtmEstimate; evidence_ids?: string[]; confidence?: number };
+    /** A description written from evidence short of what the field asks. */
+    confidence_label?: "high" | "medium" | "low";
+    confidence_reason?: string;
     detail?: {
       method?: "model";
       summary?: string;

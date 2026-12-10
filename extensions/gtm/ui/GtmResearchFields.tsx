@@ -145,7 +145,11 @@ export function GtmResearchFields({ source, profile, openDocument }: {
       <div className="gtm-brief-heading"><h3>{fieldName(field)}</h3>
         <span className="pill">{selected.status.replaceAll("_", " ")}</span>
         {selected.detail?.method === "model" ? <span className="muted small">Source-checked model description</span> : null}
+        {selected.confidence_label === "low"
+          ? <span className="pill" title={selected.confidence_reason}>Low confidence</span> : null}
       </div>
+      {selected.confidence_label === "low" && selected.confidence_reason
+        ? <p className="muted small">Low confidence: {selected.confidence_reason}.</p> : null}
       <p className="muted small">{selected.definition.definition}</p>
       {selected.detail?.summary ? <p className="gtm-field-value">{selected.detail.summary}</p> : null}
       {(!selected.detail?.summary || (selected.value != null && selected.value !== selected.detail.summary))

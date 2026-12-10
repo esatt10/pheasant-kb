@@ -395,6 +395,28 @@ def _ask(context, request) -> dict | None:
         return None
 
 
+#: Where an item's sentence turns from what it is to what the sources lack.
+_CLAUSE = re.compile(r";\s*|,?\s+(?:but|though|although|however)\s+|\.\s+(?=\S)", re.I)
+
+
+def _said(line: str) -> str | None:
+    """An item line without what it says the sources lack, or ``None`` when
+    that is all it says. "Fuels: Chevron sells fuels; their uses are not
+    stated" names a product, where "Other segments: the sources do not
+    identify any" names none; dropping the first with the second left a
+    company whose every product line noted a gap with no products at all."""
+
+    match = _ITEM.match(line)
+    if not match:
+        return None if _UNSAID.search(line) else line
+    head = line[: match.end() - 1]
+    clauses = [part.strip(" .,") for part in _CLAUSE.split(line[match.end() - 1 :])]
+    kept = [part for part in clauses if part and not _UNSAID.search(part)]
+    if not kept:
+        return None
+    return f"{head}{'; '.join(kept)}."
+
+
 def _item(text: str) -> str | None:
     """An item line's name, or ``None`` for a sentence that names no item."""
 
@@ -454,9 +476,9 @@ def _claims(
                 }
             )
         clean = " ".join(_MARKER.sub("", paragraph).split()).replace(" .", ".")
-        if len(clean) < 24 or not cites or suspicious(clean):
+        if as_items and (clean := _said(clean)) is None:
             continue
-        if as_items and _UNSAID.search(clean):
+        if len(clean) < 24 or not cites or suspicious(clean):
             continue
         claim = {"text": clean, "citations": cites}
         name = _item(clean) if as_items else None

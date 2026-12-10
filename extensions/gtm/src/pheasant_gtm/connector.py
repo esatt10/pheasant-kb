@@ -541,12 +541,16 @@ class GTMConnector(SourceConnector):
         if thin is None and (low := enrichment.low_evidence(pages)):
             # Described from what little was read, and saying so.
             profile["enrichment"].update(low)
-        elif thin is None and (short := (native or {}).get("thin_fields")):
-            profile["enrichment"].update(
-                confidence="low",
-                confidence_reason="the sources did not cover everything asked for "
-                + ", ".join(short),
-            )
+        if thin is None:
+            short = enrichment.mark_thin(profile, (native or {}).get("thin_fields") or ())
+            if short and "confidence" not in profile["enrichment"]:
+                # The company is low only when what says what it is was thin;
+                # a sparse technology stack is that field's own label.
+                profile["enrichment"].update(
+                    confidence="low",
+                    confidence_reason="the sources did not cover everything asked for "
+                    + ", ".join(short),
+                )
         profile["enrichment"]["settings"] = target.enrichment.model_dump(mode="json")
         return report, profile, offering_traces
 
