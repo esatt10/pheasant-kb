@@ -114,6 +114,8 @@ pheasant-kb/
 │   │                            a cancel and a redelivery are checked against),
 │   │                            supervision (ending a sync child that will not
 │   │                            stop, and healing what that leaves),
+│   │                            enrich_passes (the graph-linking
+│   │                            passes after indexing, each timed),
 │   │                            graph_history (the interval-gated
 │   │                            snapshot), watcher,
 │   │                            scheduler, background_jobs (startup
@@ -274,7 +276,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 261 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 264 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →

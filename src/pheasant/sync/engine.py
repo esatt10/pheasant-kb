@@ -20,7 +20,6 @@ from pheasant import cancel_scope
 from pheasant.capacity import GRAPH_SHARE_OF_RSS, RSS_BYTES_PER_NODE
 from pheasant.capacity import project as project_capacity
 from pheasant.config.schema import FILESYSTEM_SOURCE_TYPES, PheasantConfig, SourceConfig
-from pheasant.graph import okf as okf_graph
 from pheasant.graph.builder import GraphBuilder
 from pheasant.ingestion.captioner import captioner_from_config, source_includes_images
 from pheasant.ingestion.content_types import DOCUMENT_EXTENSIONS
@@ -52,7 +51,7 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, follow_up, limits
+from pheasant.sync import archived, enrich_passes, follow_up, limits
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
@@ -100,7 +99,6 @@ from pheasant.sync.queue import queue_from_config
 from pheasant.sync.saturation import CommitAuthorityMeter
 from pheasant.sync.vanished import prune_vanished
 from pheasant.telemetry.sync_trace import current as _current_sync_trace
-from pheasant.telemetry.sync_trace import timed as _timed
 from pheasant.telemetry.usage import METER as usage_meter
 
 logger = logging.getLogger(__name__)
@@ -1772,28 +1770,7 @@ class SyncEngine:
                 pending_enrich = bool(self.state.get_fingerprint(dirty_scope))
                 if indexed or mode == "full" or pending_enrich:
                     report("enriching", total_items, total_items, "linking the graph")
-                    # Each pass is a measure on the sync's span
-                    # (`pheasant.sync.enrich.*_seconds`): a catalog sync on
-                    # prod spent 2-4 minutes here with no way to say where.
-                    if self._row_working_set:
-                        # The row-backed passes read committed path/reference
-                        # catalogs. Persist this batch's delta first, without
-                        # advancing its manifest ahead of successful enrichment.
-                        with _timed("enrich.checkpoint_seconds"):
-                            self.checkpoint_graph()
-                    self.graph_builder.add_similarity_edges(
-                        source.name,
-                        changed_ids=None if mode == "full" else changed_ids,
-                    )
-                    with _timed("enrich.cross_source_seconds"):
-                        self.graph_builder.add_cross_source_edges()
-                    with _timed("enrich.okf_seconds"):
-                        try:  # OKF bundles (graph/okf.py); fail-soft, like every enrichment
-                            okf_graph.apply_source(self.graph_builder, source.name)
-                        except Exception:
-                            logger.warning("OKF linking failed for %s", source.name, exc_info=True)
-                    with _timed("enrich.memory_seconds"):
-                        self._bridge_memory()
+                    enrich_passes.link(self, source.name, mode, changed_ids)
                     if pending_enrich:
                         self.state.clear_fingerprint(dirty_scope)
 
