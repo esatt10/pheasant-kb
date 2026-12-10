@@ -325,12 +325,15 @@ def test_an_item_noting_what_its_sources_lack_still_names_the_item(region):
     ]
 
 
-def test_an_accepted_answer_read_as_nothing_is_asked_once_more_under_a_new_reading(
+def test_a_publishable_answer_read_as_nothing_is_asked_once_more_under_a_new_reading(
     region, monkeypatch
 ):
     # The answers cached under the reading that dropped every gap-noting item
     # were accepted, so nothing else would ever ask them again.
     tools, client, answers, _fetched = region
+    # Thin, as on prod: an answer accepted from evidence the judge called short
+    # is stored as degraded, so "accepted" alone never named it.
+    answers.thin_searches = {native_description.TEMPLATES["products_services"].search}
     said = native_description._said
     monkeypatch.setattr(native_description, "PARSED", 1)
     monkeypatch.setattr(native_description, "_said", lambda line: None)

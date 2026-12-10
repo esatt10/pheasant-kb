@@ -88,7 +88,7 @@ def _claim(value):
     return [{"rank": "normal", "mainsnak": {"datavalue": {"value": value}}}]
 
 
-def _registry_run(monkeypatch, *, sic_code="4911"):
+def _registry_run(monkeypatch, *, sic_code="4911", failures=None):
     monkeypatch.setenv("PHEASANT_GTM_SEC_USER_AGENT", "Fixture team operations@example.test")
     monkeypatch.setattr(
         registries,
@@ -138,11 +138,22 @@ def _registry_run(monkeypatch, *, sic_code="4911"):
             }
         },
     }
-    monkeypatch.setattr(registries, "_get", lambda task: json.dumps(bodies[task["source"]]))
+    failures = failures or {}
+
+    def get(task):
+        if failures.get(task["source"]):
+            raise failures[task["source"]].pop(0)
+        return json.dumps(bodies[task["source"]])
+
+    monkeypatch.setattr(registries, "_get", get)
     run = {"as_of": "2026-12-09", "documents": {}, "website": SITE, "company": "Example Grid"}
-    for _ in range(12):
+    for _ in range(16):
         if not registries.step(run, Acquisition(registries=True), []):
             break
+        if run.pop("next_step_at", None):
+            # The run waits out a retry here; the test moves the clock instead.
+            for task in run["registry"]["tasks"]:
+                task["not_before"] = 0
     return run
 
 
@@ -237,3 +248,52 @@ def test_reference_works_outrank_the_companys_pages_for_what_it_is():
     # The rest of the article is not read as what the company is.
     run["documents"][wiki["url"]] = _wikipedia("Novo Nordisk A/S.\nIt is listed.\nA university.")
     assert workflow.reference_classification(run) is None
+
+
+def _throttled(code=429, retry_after="7"):
+    return sources._http_error(code, {"retry-after": retry_after}, message=f"registry HTTP {code}")
+
+
+def test_a_registry_that_is_busy_is_asked_again_after_its_wait(monkeypatch):
+    # Prod pre.14: a catalog refresh of seventeen companies ran sixteen
+    # Wikidata queries at once; the ones refused or timed out were settled as
+    # unavailable and those companies lost the reference pages they had held.
+    timed_out = sources.FetchError("fetch time budget exhausted", retryable=True)
+    failures = {"wikidata_search": [_throttled()], "wikidata": [timed_out]}
+    run = _registry_run(monkeypatch, failures=failures)
+    state = run["registry"]
+    items = [record["url"] for record in state["records"] if record["source"] == "wikidata"]
+    assert items == ["https://www.wikidata.org/wiki/Q2"]
+    assert any(record["source"] == "wikipedia" for record in state["records"])
+    search = next(task for task in state["tasks"] if task["source"] == "wikidata_search")
+    assert search["status"] == "read" and search["attempts"] == 1
+    assert not state["blocked"]
+
+
+def test_a_registry_wait_is_a_checkpointed_wait_honouring_retry_after(monkeypatch):
+    monkeypatch.setattr(
+        registries,
+        "_get",
+        lambda task: (_ for _ in ()).throw(_throttled(retry_after="7")),
+    )
+    run = {"as_of": "2026-12-09", "documents": {}, "website": SITE, "company": "Example Grid"}
+    assert registries.step(run, Acquisition(registries=True), [])
+    task = run["registry"]["tasks"][0]
+    assert task["status"] == "pending" and task["attempts"] == 1
+    assert 5 < task["not_before"] - registries.time.time() <= 7
+    # Nothing is due: the step asks the run to wait until it is, and reads nothing.
+    assert registries.step(run, Acquisition(registries=True), [])
+    assert run["next_step_at"] == task["not_before"] and task["attempts"] == 1
+
+
+def test_a_registry_that_stays_busy_or_has_no_record_is_settled(monkeypatch):
+    busy = [_throttled() for _ in range(registries.REGISTRY_RETRIES + 1)]
+    run = _registry_run(monkeypatch, failures={"wikidata_search": busy})
+    search = run["registry"]["tasks"][0]
+    assert search["status"] == "unavailable"
+    assert search["attempts"] == registries.REGISTRY_RETRIES
+    assert "query.wikidata.org" in run["registry"]["blocked"]
+    # A missing record is an answer, not a busy registry: settled at once.
+    run = _registry_run(monkeypatch, failures={"wikidata_search": [_throttled(404, "")]})
+    search = run["registry"]["tasks"][0]
+    assert search["status"] == "unavailable" and "attempts" not in search

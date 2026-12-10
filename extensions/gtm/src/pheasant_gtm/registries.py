@@ -14,7 +14,7 @@ from calendar import monthrange
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from urllib.parse import quote, urlencode, urlsplit
 from xml.etree import ElementTree
 
@@ -60,6 +60,17 @@ _WIKIPEDIA_TAIL = re.compile(
     r"Further reading|External links)\s*\n"
 )
 _SEC_PACING = Lock()
+#: The Wikidata Query Service runs a SPARQL query per call and limits how many
+#: one client runs at once; a catalog researching sixteen companies in one
+#: process asked it sixteen at a time and was refused or timed out. At most
+#: this many run together from a process; the rest wait their turn.
+_SPARQL_SLOTS = BoundedSemaphore(2)
+#: A registry read that failed for a reason that passes (rate limited, a
+#: server error, a timeout) is asked again this many times, after
+#: ``Retry-After`` or a growing wait, before it is recorded as unavailable.
+REGISTRY_RETRIES = 2
+_RETRY_WAIT = (20.0, 60.0)
+_RETRY_CAP = 110.0
 _next_sec_read = 0.0
 
 
@@ -614,10 +625,41 @@ def _get(task: dict) -> str:
     # The query service runs a SPARQL query per call: a large company's
     # official-website lookup took 11 s on 2026-12-09 (caterpillar.com).
     budget = 30 if source == "wikidata_search" else 10
-    status, _, body = sources._request(target, time.monotonic() + budget, headers)
+    if source == "wikidata_search":
+        with _SPARQL_SLOTS:
+            status, headers_back, body = sources._request(
+                target, time.monotonic() + budget, headers
+            )
+    else:
+        status, headers_back, body = sources._request(target, time.monotonic() + budget, headers)
     if status != 200:
-        raise sources.FetchError(f"registry HTTP {status}", status=status, publisher_url=target)
+        error = sources._http_error(
+            status, headers_back, message=f"registry HTTP {status}", publisher_url=target
+        )
+        error.status = status
+        raise error
     return body.decode("utf-8-sig")
+
+
+def _passing(exc: BaseException) -> bool:
+    """A failure a later read can get past: rate limited, a server error or a
+    timeout, as opposed to a refusal or a missing record."""
+
+    if not isinstance(exc, sources.FetchError):
+        return False
+    return getattr(exc, "status", None) == 429 or bool(getattr(exc, "retryable", False))
+
+
+def _due(state: dict, now: float) -> dict | None:
+    """The first pending task whose retry wait, if any, is over. When every
+    pending task is waiting, ``state["waiting_until"]`` says until when."""
+
+    pending = [item for item in state["tasks"] if item["status"] == "pending"]
+    ready = next((item for item in pending if item.get("not_before", 0) <= now), None)
+    state.pop("waiting_until", None)
+    if ready is None and pending:
+        state["waiting_until"] = min(item["not_before"] for item in pending)
+    return ready
 
 
 def _edgar_financial_task(cik: str, index: int) -> dict:
@@ -626,7 +668,7 @@ def _edgar_financial_task(cik: str, index: int) -> dict:
     return {**_task("edgar_revenue", cik, endpoint), "concept": index}
 
 
-def _fetch(state: dict, task: dict, as_of: str) -> dict:
+def _fetch(state: dict, task: dict, as_of: str, now: float | None = None) -> dict:
     """Read one registry task, parse it in the sandbox and settle its status."""
     source, target = task["source"], task["url"]
     expected = task["expected"]
@@ -663,6 +705,16 @@ def _fetch(state: dict, task: dict, as_of: str) -> dict:
             else "empty"
         )
     except (sources.FetchError, ValueError, UnicodeError, OSError, csv.Error) as exc:
+        attempts = task.get("attempts", 0)
+        if _passing(exc) and attempts < REGISTRY_RETRIES:
+            wait = getattr(exc, "retry_after", None) or _RETRY_WAIT[attempts]
+            task.update(
+                status="pending",
+                attempts=attempts + 1,
+                not_before=(time.time() if now is None else now) + min(max(wait, 1.0), _RETRY_CAP),
+                reason=str(exc),
+            )
+            return packet
         task.update(
             status="unavailable",
             reason=str(exc) if not isinstance(exc, OSError) else "snapshot read failed",
@@ -673,8 +725,13 @@ def _fetch(state: dict, task: dict, as_of: str) -> dict:
     return packet
 
 
-def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
-    """Run at most one registry operation and checkpoint its bounded result."""
+def step(
+    run: dict, settings: Acquisition, organizations: list[dict], *, now: float | None = None
+) -> bool:
+    """Run at most one registry operation and checkpoint its bounded result.
+
+    ``now`` is the run's clock (``workflow.advance``'s): a retry waits on it."""
+    now = time.time() if now is None else now
     domain = sources.host(run["website"])
     if "registry" not in run:
         seed_ids = _site_ids(organizations)
@@ -697,12 +754,17 @@ def step(run: dict, settings: Acquisition, organizations: list[dict]) -> bool:
             ],
         }
     state = run["registry"]
-    task = next((item for item in state["tasks"] if item["status"] == "pending"), None)
+    task = _due(state, now)
     if task is None:
+        if until := state.get("waiting_until"):
+            run["next_step_at"] = until
+            return True
         return False
     source, target = task["source"], task["url"]
     expected = task["expected"]
-    packet = _fetch(state, task, run["as_of"])
+    packet = _fetch(state, task, run["as_of"], now)
+    if task["status"] == "pending":
+        return True  # Asked again once its wait is over.
 
     if source == "wikidata_search":
         ids = packet.get("ids", [])
@@ -811,7 +873,9 @@ def chosen_items(items: list[dict], company: str | None, qid: str | None = None)
     return items
 
 
-def identity_step(run: dict, website: str, company: str | None) -> bool:
+def identity_step(
+    run: dict, website: str, company: str | None, *, now: float | None = None
+) -> bool:
     """Settle a company's identity from Wikidata when its website would not
     be read (refused, disallowed to this crawler by robots.txt, or down).
 
@@ -823,10 +887,15 @@ def identity_step(run: dict, website: str, company: str | None) -> bool:
 
     domain = sources.host(website)
     state = run.setdefault("registry_identity", {"blocked": [], "tasks": [_crosswalk_task(domain)]})
-    task = next((item for item in state["tasks"] if item["status"] == "pending"), None)
+    task = _due(state, time.time() if now is None else now)
     if task is None:
+        if until := state.get("waiting_until"):
+            run["next_step_at"] = until
+            return True
         return False
-    packet = _fetch(state, task, run["as_of"])
+    packet = _fetch(state, task, run["as_of"], now)
+    if task["status"] == "pending":
+        return True  # Asked again once its wait is over.
     if task["source"] == "wikidata_search" and packet.get("ids"):
         state["tasks"].append(_wikidata_task(domain, packet["ids"]))
     elif task["source"] == "wikidata":

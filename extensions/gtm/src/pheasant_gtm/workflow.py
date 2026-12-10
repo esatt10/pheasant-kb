@@ -566,7 +566,7 @@ def _registry_identity(run: dict, request: Request) -> bool:
     if run["identity"]["candidates"] or not request.website or not request.acquisition.registries:
         return False
     address = root(url(request.website))
-    if registries.identity_step(run, address, request.company):
+    if registries.identity_step(run, address, request.company, now=_now()):
         return True
     found = run["registry_identity"]
     if not found.get("qid"):
@@ -2384,7 +2384,9 @@ def _advance(
     elif phase == "collect":
         if request.acquisition.registries:
             anchor = Document(**run["documents"][run["website"]])
-            if registries.step(run, request.acquisition, site_identity(anchor, run["company"])):
+            if registries.step(
+                run, request.acquisition, site_identity(anchor, run["company"]), now=now
+            ):
                 return run
         if request.dns_signals and dns_evidence.step(run):
             return run

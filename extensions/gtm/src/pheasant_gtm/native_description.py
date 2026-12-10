@@ -53,7 +53,8 @@ VERSION = 3
 #: under an earlier rule is asked once more; every other one is reused.
 JUDGED = 2
 #: How an answer is read into claims (`_said`). A cached answer that was
-#: accepted and yielded nothing under an earlier reading is asked once more.
+#: publishable (accepted, or thin) and yielded nothing under an earlier
+#: reading is asked once more.
 PARSED = 2
 #: The share of a company's current pages that must be indexed, at the digest
 #: the crawl admitted, before its fields are answered from the index.
@@ -575,8 +576,13 @@ def describe(
     answers: dict[str, dict] = {}
     for spec in wanted:
         trace = previous.get("answers", {}).get(spec.key, {"cached": True})
-        stale = (trace.get("accepted") is False and trace.get("judged") != JUDGED) or (
-            trace.get("accepted") is True
+        # Publishable: accepted, or accepted from thin evidence (stored as
+        # not accepted, because its answer is degraded, with ``thin`` set).
+        publishable = trace.get("accepted") is True or bool(trace.get("thin"))
+        stale = (
+            trace.get("accepted") is False and not publishable and trace.get("judged") != JUDGED
+        ) or (
+            publishable
             and not previous.get("fields", {}).get(spec.key)
             and trace.get("parsed") != PARSED
         )

@@ -842,13 +842,17 @@ publishes none). A host that refuses every read is identified through
 Wikidata's official-website claim instead (`registries.identity_step`, with
 `acquisition.registries`; `PHEASANT_GTM_REGISTRIES=on` turns that on for
 every target), and a Wikidata item's English Wikipedia article is published
-as an `external` page the descriptions read. The crosswalk keeps the item
+as an `external` page the descriptions read. A busy registry (429, 5xx,
+timeout) is asked again after a checkpointed wait, and at most two SPARQL
+queries run per process (`registries._SPARQL_SLOTS`), because sixteen
+parallel catalog companies lost their reference pages to refusals. The crosswalk keeps the item
 named like the company among those sharing its site (`registries.chosen_items`:
 microsoft.com is also Windows Mail's). A filer's industry is its EDGAR SIC
 mapped to NAICS (`pheasant_gtm/sic.py`), else what Wikidata and the Wikipedia
 lead say (`workflow.reference_classification`), ahead of the company's pages
 (`tests/test_gtm_industry_codes.py`). An answer the judge accepted from evidence it called
-insufficient is published labelled low confidence (`native_description._thin`). A page's revision is its
+insufficient is published labelled low confidence (`native_description._thin`); such an answer is stored
+as degraded, so a re-ask for a new reading keys on `thin` as well as `accepted`. A page's revision is its
 indexed text, not its HTML (`web_archive.admitted`), so a refresh re-indexes
 only what changed; a source that owns no OKF output skips the per-document
 OKF walk on the fleet writer (`okf-owned:` fingerprint, and with no node

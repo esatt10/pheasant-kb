@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -73,8 +74,11 @@ def run_registry(monkeypatch):
         )
         state = workflow.initialize(target)
         state["as_of"] = "2026-12-06"
+        clock = time.time()
         for _ in range(20):
-            workflow.advance(state, reader=read, renderer=None, env={})
+            # The connector sleeps until next_step_at; the test moves its clock.
+            clock = max(clock, state.get("next_step_at") or clock)
+            workflow.advance(state, reader=read, renderer=None, env={}, now=clock)
             state = json.loads(json.dumps(state))
             if state["phase"] == "complete":
                 return workflow.profile(state)
