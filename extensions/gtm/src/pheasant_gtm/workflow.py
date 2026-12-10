@@ -119,6 +119,24 @@ CAREFUL_GAP_SECONDS = (8, 20)
 CAREFUL_REFUSALS = 2
 _CAREFUL_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 _REFERRER_LIMIT = 4000
+#: A page a host serves with HTTP 200 in place of the one asked for: an error
+#: or block page. Prod pre.18: every 53.com address, robots.txt and the home
+#: page included, answered this crawler with one "Oops, Something went wrong.
+#: The page you're trying to access doesn't appear to exist" page carrying a
+#: reference number and the caller's IP, while a browser got the site. It was
+#: indexed twice as Fifth Third's own pages. Short and worded as an error, it
+#: is read as the status it stands for (`_served_shell`), so a site that
+#: serves it for everything is a refused host (`_after_read`).
+SHELL_CHARS = 1500
+_SHELL = re.compile(
+    r"page (?:you(?:'|’)re|you are) (?:trying to (?:access|reach)|looking for)"
+    r"|(?:doesn(?:'|’)t|does not) (?:appear to )?exist|could not be found"
+    r"|\bpage not found\b|\b(?:access|request) (?:was |has been )?(?:denied|blocked)\b"
+    r"|\byou have been blocked\b|\bsomething went wrong\b",
+    re.IGNORECASE,
+)
+_BLOCK_WORDING = re.compile(r"denied|blocked", re.IGNORECASE)
+_SHELL_MARKUP = re.compile(r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>|<!--.*?-->")
 #: The instant `advance` is working at, for the reads its helpers make.
 _CLOCK: contextvars.ContextVar[float | None] = contextvars.ContextVar("gtm_clock", default=None)
 
@@ -173,6 +191,35 @@ def _after_read(run: dict, target: str, error: Exception | None) -> None:
     if delay:
         until = run.setdefault("host_not_before", {})
         until[name] = max(until.get(name, 0), _now() + delay)
+
+
+def _page_text(body: str) -> str:
+    text = _SHELL_MARKUP.sub(" ", body[:200_000])
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
+
+
+def _served_shell(run: dict, target: str, final: str, content_type: str, body: str) -> int | None:
+    """The status an error page served with HTTP 200 stands for, or None for
+    a page (:data:`SHELL_CHARS`). Worded as a block, or served as the site's
+    home page, or the same page its home page was, it is a refusal (403):
+    a site whose home page is an error serves that error for everything.
+    Otherwise it is one missing page (404), the soft 404 many sites answer a
+    guessed address with. Tokens carrying digits (a reference number, the
+    caller's IP) differ per response, so they are left out of the comparison."""
+
+    if "html" not in (content_type or "text/html"):
+        return None
+    text = _page_text(body)
+    if len(text) > SHELL_CHARS or not (found := _SHELL.search(text)):
+        return None
+    if _BLOCK_WORDING.search(found[0]):
+        return 403
+    key = hashlib.sha256(re.sub(r"\S*\d\S*", "", text).encode()).hexdigest()[:16]
+    home_shells = run.setdefault("home_shells", {})
+    if any(urlsplit(address).path in {"", "/"} for address in (target, final)):
+        home_shells[host(final)] = key
+        return 403
+    return 403 if home_shells.get(host(final)) == key else 404
 
 
 def _refused(run: dict, target: str) -> bool:
@@ -654,6 +701,39 @@ def _discover_origin(run: dict, address: str) -> None:
     _queue(run, "/sitemap.xml", "sitemap", 93, base=origin)
 
 
+#: A site the company's Wikidata item names as an official website (P856) is
+#: read ahead of an ordinary page: it is the company saying where it is.
+LISTED_SITE_PRIORITY = 88
+
+
+def _listed_sites(run: dict) -> None:
+    """Queue the home page of each official website the company's Wikidata
+    item lists on another host of its own domain, once. Prod pre.18: 53.com
+    served this crawler an error page for every address, while the item named
+    mortgageadvisors.53.com, securitiesadvisors.53.com and
+    privatebankadvisors.53.com, which read and say what Fifth Third offers.
+    A listed site on another domain is not read: a domain is how a site is
+    verified as the company's, and an item can be wrong. The host's name is
+    never evidence of anything; only what its pages say is."""
+
+    if run.get("listed_sites_queued"):
+        return
+    run["listed_sites_queued"] = True
+    website = run.get("website") or ""
+    for record in run.get("registry", {}).get("records", []):
+        if record.get("source") != "wikidata" or record["url"] not in run["documents"]:
+            continue
+        for site in record.get("official_websites", ()):
+            with contextlib.suppress(ValueError):
+                origin = root(url(site))
+                if (
+                    same_site(origin, website)
+                    and host(origin) != host(website)
+                    and not _refused(run, origin)
+                ):
+                    _queue(run, origin, "official", LISTED_SITE_PRIORITY, page_type="home")
+
+
 def _discover_page(run: dict, link: str, label: str = "", *, job_sitemap: bool = False) -> None:
     kind = crawl.page_type(link, label, job_sitemap=job_sitemap)
     role = {
@@ -731,6 +811,17 @@ def _read(
     except FetchError as exc:
         _after_read(run, target, exc)
         raise
+    if isinstance(result, tuple) and len(result) == 3 and isinstance(result[2], str):
+        if status := _served_shell(run, target, result[0], result[1], result[2]):
+            served = FetchError(
+                "publisher served a block page with HTTP 200"
+                if status == 403
+                else "publisher served an error page with HTTP 200",
+                status=status,
+                publisher_url=result[0],
+            )
+            _after_read(run, target, served)
+            raise served
     _after_read(run, target, None)
     return result
 
@@ -2507,6 +2598,7 @@ def _advance(
                 run, request.acquisition, site_identity(anchor, run["company"]), now=now
             ):
                 return run
+            _listed_sites(run)
         if request.dns_signals and dns_evidence.step(run):
             return run
         if not run.get("regulatory_checked_initial"):

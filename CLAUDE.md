@@ -843,7 +843,7 @@ so a person's sync never waits behind a catalog's. The default is unchanged.
 `tests/test_gtm_research_service.py`. A GTM host that answers 403 is read
 *carefully* for the rest of its run (`workflow._after_read`: one page every
 8-20 s with its linking page as Referer, the refused page once more after a
-minute, the host left alone after two careful refusals), and robots.txt
+minute, the host left alone after two careful refusals; a short error page served with HTTP 200 is a 404, and a 403 when served as the home page or as what the home page was, `workflow._served_shell`), and robots.txt
 `Crawl-delay` spaces every request; both are waits in the checkpointed run
 (`host_not_before`), never sleeps inside `fetch`. A thin company is described
 and labelled low confidence, and a NAICS sector below 0.55 is published
@@ -852,7 +852,7 @@ publishes none). A host that refuses every read is identified through
 Wikidata's official-website claim instead (`registries.identity_step`, with
 `acquisition.registries`; `PHEASANT_GTM_REGISTRIES=on` turns that on for
 every target), and a Wikidata item's English Wikipedia article is published
-as an `external` page the descriptions read. A busy registry (429, 5xx,
+as an `external` page the descriptions read; its offerings (P1056), industry (P452) and official websites (P856) are statements in its reference document, and a listed site on another host of the company's domain is read (`workflow._listed_sites`). A busy registry (429, 5xx,
 timeout) is asked again after a checkpointed wait, and at most two SPARQL
 queries run per process (`registries._SPARQL_SLOTS`), because sixteen
 parallel catalog companies lost their reference pages to refusals. The crosswalk keeps the item

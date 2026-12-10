@@ -863,6 +863,120 @@ def test_registries_read_wikipedia_for_a_company_whose_site_answers(clocked, mon
     assert "https://en.wikipedia.org/wiki/Example_Power" in run["documents"]
 
 
+#: A block page served with HTTP 200, as 53.com served this crawler every
+#: address on prod pre.18: its reference number and the caller's IP change
+#: with every response.
+SHELL = (
+    "<html><head><title>Error</title><script>var page = 'error';</script></head><body>"
+    "<h1>Oops, Something went wrong.</h1><p>The page you’re trying to access doesn’t "
+    "appear to exist.</p><p>Reference Number: {ref} IP Address: 10.0.0.{n}</p></body></html>"
+)
+
+
+def shell_every_time():
+    served = iter(range(1, 1000))
+
+    def serve(_headers):
+        n = next(served)
+        return response(SHELL.format(ref=f"{n * 7919:08x}", n=n))
+
+    return serve
+
+
+def claim(value):
+    return {"rank": "normal", "mainsnak": {"datavalue": {"value": value}}}
+
+
+def test_a_site_whose_home_is_an_error_page_is_refused_and_read_through_its_listed_sites(
+    clocked, monkeypatch
+):
+    """Prod pre.18: 53.com answered every address with one error page and
+    HTTP 200, and it was indexed as Fifth Third's home and service pages.
+    The item Wikidata holds for the domain lists other official sites on it,
+    what the company offers and its industry."""
+
+    timed, pages = clocked
+    mortgage = "https://mortgage.example-power.test/"
+    pages.update(
+        {
+            SITE: shell_every_time(),
+            mortgage: response(page(body="Home loans and refinancing from Example Power.")),
+        }
+    )
+    item = wikidata("Example Power", article="Example Power")
+    item["claims"]["P856"] += [claim(mortgage), claim("https://other.test/")]
+    item["claims"]["P1056"] = [claim({"entity-type": "item", "id": "Q1548025"})]
+    item["claims"]["P452"] = [claim({"entity-type": "item", "id": "Q837171"})]
+    registry_network(
+        monkeypatch,
+        {
+            "Q42": item,
+            "Q1548025": {"labels": {"en": {"value": "retail banking"}}},
+            "Q837171": {"labels": {"en": {"value": "financial services"}}},
+        },
+    )
+    target = Request(
+        company="Example Power", website=SITE, search=False, acquisition={"registries": True}
+    )
+    run = drive_clock(workflow.initialize(target))
+
+    assert len([address for address, _h, _at in timed if address == SITE]) == 2
+    assert run["refused_hosts"] == {"example-power.test": SITE}
+    assert run["identity"]["selected"]["evidence"] == "official website on Wikidata"
+    assert not any("went wrong" in doc["text"] for doc in run["documents"].values())
+    # The listed site on the company's own domain is read; the other domain is not.
+    assert "Home loans" in run["documents"][mortgage]["text"]
+    assert not any("other.test" in address for address, _h, _at in timed)
+    reference = run["documents"]["https://www.wikidata.org/wiki/Q42"]["text"]
+    assert "products or services (Wikidata): retail banking" in reference
+    assert "industry (Wikidata): financial services" in reference
+    assert f"official websites (Wikidata): {SITE}, {mortgage}, https://other.test/" in reference
+    records = [row["url"] for row in run["registry"]["records"]]
+    assert records.count("https://www.wikidata.org/wiki/Q42") == 1
+
+
+def test_a_missing_page_served_as_a_page_is_skipped_and_the_site_still_read(clocked):
+    timed, pages = clocked
+    missing = response(
+        "<html><body><h1>Page not found</h1>"
+        "<p>Sorry, we could not find that page.</p></body></html>"
+    )
+    links = "".join(
+        f'<a href="{SITE}{path}">{path}</a>' for path in ("about", "contact", "services")
+    )
+    pages.update(
+        {
+            SITE: response(page(links)),
+            SITE + "about": missing,
+            SITE + "contact": missing,
+            SITE + "services": response(page(body="We run markets in fifteen states.")),
+        }
+    )
+    run = drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+
+    assert "refused_hosts" not in run and "careful_hosts" not in run
+    assert SITE + "about" not in run["documents"] and SITE + "contact" not in run["documents"]
+    assert "fifteen states" in run["documents"][SITE + "services"]["text"]
+    assert [address for address, _h, _at in timed].count(SITE + "about") == 1
+
+
+@pytest.mark.parametrize(
+    ("address", "content_type", "body", "status"),
+    [
+        (SITE + "a", "text/html", "<p>Access denied. Reference #18.2f1c</p>", 403),
+        (SITE + "a", "text/html", "<p>You have been blocked.</p>", 403),
+        (SITE + "a", "text/html", "<h1>Page not found</h1>", 404),
+        (SITE, "text/html", "<h1>Page not found</h1>", 403),
+        (SITE, "text/html", page(), None),
+        (SITE, "application/pdf", "<h1>Page not found</h1>", None),
+        (SITE, "text/html", page(body="We kept the grid running; nothing went wrong. " * 40), None),
+        (SITE, "text/html", "<script>/* page not found */</script><p>Example Power</p>", None),
+    ],
+)
+def test_an_error_page_stands_for_the_status_it_reports(address, content_type, body, status):
+    assert workflow._served_shell({}, address, address, content_type, body) == status
+
+
 def test_every_request_names_the_crawler_the_robots_rules_address(monkeypatch):
     from pheasant_gtm import robots as policy
 

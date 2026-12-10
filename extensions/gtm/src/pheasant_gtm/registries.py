@@ -49,8 +49,18 @@ _REGISTRY_HOSTS = {
     "companies_house": "api.company-information.service.gov.uk",
     "wikidata_search": "query.wikidata.org",
     "wikidata": "www.wikidata.org",
+    "wikidata_labels": "www.wikidata.org",
     "wikipedia": "en.wikipedia.org",
 }
+#: Statements of a Wikidata item kept in its reference document, as items
+#: (named through `_labels_task`) and the most of each: what the company
+#: offers (P1056 product or material produced or service provided) and its
+#: industry (P452). Its official websites (P856) are kept as written.
+_ITEM_STATEMENTS = (
+    ("products or services", "product_ids", "P1056", 12),
+    ("industry", "industry_ids", "P452", 8),
+)
+OFFICIAL_WEBSITES = 8
 #: How much of a Wikipedia article a company keeps: its lead and the sections
 #: before the reference matter, which is where an article says what a company
 #: does, where, and for whom.
@@ -117,6 +127,32 @@ def _domain(value: object) -> str | None:
         return None
 
 
+def _item_ids(entity: dict, prop: str) -> list[str]:
+    return list(
+        dict.fromkeys(
+            value["id"]
+            for value in _claims(entity, prop)
+            if isinstance(value, dict)
+            and isinstance(value.get("id"), str)
+            and re.fullmatch(r"Q[1-9][0-9]{0,11}", value["id"])
+        )
+    )
+
+
+def _labels(packet: dict) -> dict[str, str]:
+    labels = {}
+    for key, entity in list(packet.get("entities", {}).items())[:50]:
+        label = (entity.get("labels", {}).get("en") or {}).get("value")
+        if (
+            re.fullmatch(r"Q[1-9][0-9]{0,11}", key)
+            and isinstance(label, str)
+            and 0 < len(label) <= 120
+            and not suspicious(label)
+        ):
+            labels[key] = label
+    return labels
+
+
 def _wikidata_entities(packet: dict, domain: str) -> list[dict]:
     result = []
     for key, entity in list(packet.get("entities", {}).items())[:8]:
@@ -143,12 +179,24 @@ def _wikidata_entities(packet: dict, domain: str) -> list[dict]:
             if isinstance(row, dict) and isinstance(row.get("value"), str)
         ]
         article = entity.get("sitelinks", {}).get("enwiki", {}).get("title")
+        websites = [
+            site[:300]
+            for site in _claims(entity, "P856")
+            if isinstance(site, str) and _domain(site) and not suspicious(site)
+        ][:OFFICIAL_WEBSITES]
+        statements = {
+            key: named[:limit]
+            for _, key, prop, limit in _ITEM_STATEMENTS
+            if (named := _item_ids(entity, prop))
+        }
         result.append(
             {
                 "qid": key,
                 **({"label": label[:200]} if isinstance(label, str) and label else {}),
                 **({"aliases": aliases} if aliases else {}),
                 **({"wikipedia": article[:300]} if isinstance(article, str) and article else {}),
+                **({"official_websites": websites} if websites else {}),
+                **statements,
                 "ids": ids,
                 "identifier_conflicts": conflicts,
                 "facts": _facts(
@@ -390,6 +438,8 @@ def parse(body: str, source: str, expected: str, as_of: str) -> dict:
         return {"ids": list(dict.fromkeys(ids))[:8]}
     if source == "wikidata":
         return {"items": _wikidata_entities(packet, expected)}
+    if source == "wikidata_labels":
+        return {"labels": _labels(packet)}
     if source == "wikipedia":
         return _wikipedia(packet)
     if source == "edgar":
@@ -485,6 +535,33 @@ def _wikidata_task(domain: str, ids: list[str]) -> dict:
         }
     )
     return _task("wikidata", domain, "https://www.wikidata.org/w/api.php?" + query)
+
+
+def _labels_task(ids: list[str]) -> dict:
+    query = urlencode(
+        {
+            "action": "wbgetentities",
+            "format": "json",
+            "ids": "|".join(ids[:50]),
+            "props": "labels",
+            "languages": "en",
+        }
+    )
+    return _task("wikidata_labels", "", "https://www.wikidata.org/w/api.php?" + query)
+
+
+def _statements(item: dict, labels: dict[str, str]) -> list[str]:
+    """What a Wikidata item states about the company beyond its identifiers,
+    as lines of its reference document: the items it names that have an
+    English label, and its official websites."""
+
+    lines = []
+    for title, key, _, _ in _ITEM_STATEMENTS:
+        if named := list(dict.fromkeys(labels[q] for q in item.get(key, ()) if q in labels)):
+            lines.append(f"{title} (Wikidata): " + "; ".join(named))
+    if sites := item.get("official_websites"):
+        lines.append("official websites (Wikidata): " + ", ".join(sites))
+    return lines
 
 
 def _wikipedia_task(title: str) -> dict:
@@ -701,7 +778,7 @@ def _fetch(state: dict, task: dict, as_of: str, now: float | None = None) -> dic
             )
         task["status"] = (
             "read"
-            if any(packet.get(key) for key in ("facts", "items", "ids", "article"))
+            if any(packet.get(key) for key in ("facts", "items", "ids", "article", "labels"))
             else "empty"
         )
     except (sources.FetchError, ValueError, UnicodeError, OSError, csv.Error) as exc:
@@ -781,7 +858,17 @@ def step(
         _followups(state, items)
         if _entity_ids(items) is not None:
             for item in items:
-                _record(run, "wikidata", "https://www.wikidata.org/wiki/" + item["qid"], item)
+                _record(
+                    run,
+                    "wikidata",
+                    "https://www.wikidata.org/wiki/" + item["qid"],
+                    {**item, "statements": _statements(item, {})},
+                )
+            named = [
+                q for item in items for _, key, _, _ in _ITEM_STATEMENTS for q in item.get(key, ())
+            ]
+            if named:
+                state["tasks"].append(_labels_task(list(dict.fromkeys(named))))
             chosen = run.get("registry_identity", {}).get("qid")
             articles = {
                 item["wikipedia"]
@@ -790,6 +877,12 @@ def step(
             }
             if len(articles) == 1:
                 state["tasks"].append(_wikipedia_task(next(iter(articles))))
+    elif source == "wikidata_labels":
+        if labels := packet.get("labels"):
+            for record in [row for row in state["records"] if row["source"] == "wikidata"]:
+                item = {key: value for key, value in record.items() if key not in _RECORD_KEYS}
+                item["statements"] = _statements(item, labels)
+                _record(run, "wikidata", record["url"], item)
     elif source == "wikipedia":
         if article := packet.get("article"):
             _article(run, article)
@@ -910,11 +1003,21 @@ def identity_step(
     return True
 
 
+_RECORD_KEYS = {"source", "url", "observed_at", "content_sha256"}
+
+
 def _record(run: dict, source: str, target: str, record: dict) -> None:
+    """Keep one registry record, replacing an earlier one for ``target``, and
+    its facts and statements as a cited reference document."""
+
     facts = record.get("facts", [])
-    text = "\n".join(f"{fact['field']}: {fact['value']}" for fact in facts)
+    text = "\n".join(
+        [*(f"{fact['field']}: {fact['value']}" for fact in facts), *record.get("statements", ())]
+    )
     observed = now_iso()
-    run["registry"]["records"].append(
+    records = run["registry"]["records"]
+    records[:] = [row for row in records if row["url"] != target]
+    records.append(
         {
             **record,
             "source": source,
