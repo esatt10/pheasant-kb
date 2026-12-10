@@ -816,7 +816,8 @@ A field answered thinly or rejected is asked once more with the research
 planner (`native_description.RESEARCH_OPTIONS`: six planned queries,
 follow-ups, 24 passages), and once a company's pages are indexed its NAICS
 code is *answered from them* (`native_description.classify`, the judge
-walking the NAICS tree a level at a time, `workflow.descend_naics`), so
+walking the NAICS tree a level at a time over the Census definitions,
+`workflow.descend_naics`, 0.9 for the sector and 0.7 below it), so
 Wikidata, Wikipedia and EDGAR are documents the answer weighs rather than
 an override; GTM's answers share the api's answer slots through
 `PHEASANT_GTM_ANSWER_SLOTS` (4). `tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.

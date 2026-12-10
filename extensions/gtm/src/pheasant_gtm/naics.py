@@ -26,6 +26,38 @@ def titles() -> dict[str, str]:
     return dict(line.split("\t", 1) for line in lines if line and not line.startswith("#"))
 
 
+@cache
+def descriptions() -> dict[str, str]:
+    """The Census Bureau's 2022 definitions, opened and clipped
+    (``scripts/build_naics_descriptions.py``); most industry groups have none."""
+
+    lines = (
+        files("pheasant_gtm")
+        .joinpath("naics_2022_descriptions.tsv")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    return dict(line.split("	", 1) for line in lines if line and not line.startswith("#"))
+
+
+def described(code: str) -> str:
+    """``code``'s title and what it covers, for a judge choosing among siblings.
+
+    Titles alone misled it: Basecamp's "web-based software" read as Computing
+    Infrastructure Providers, whose definition excludes software publishing,
+    while Software Publishers' says it publishes "through subscriptions". A
+    code the Census leaves undefined is described by the codes beneath it."""
+
+    title = titles()[code]
+    if text := descriptions().get(code):
+        return f"{title}. {text}"
+    beneath = children(code)
+    if len(beneath) == 1 and (text := descriptions().get(beneath[0][0])):
+        return f"{title}. {text}"
+    names = [name for _, name in beneath]
+    return f"{title}. Includes: {'; '.join(names)}." if names else title
+
+
 def classification(code: str, source: str) -> dict:
     labels = titles()
     sector = _RANGES.get(code[:2], code[:2])

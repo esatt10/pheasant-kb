@@ -773,7 +773,7 @@ CLASSIFY = Template(
     words=90,
 )
 #: Bumped when how the industry is asked or decided changes.
-CLASSIFIED = 2
+CLASSIFIED = 3
 #: A classification the research workflow does not replace: the operator's
 #: code, or one the company's own sources state.
 _STATED = {"operator", "reported", "manual"}

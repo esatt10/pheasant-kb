@@ -65,6 +65,7 @@ from pheasant_gtm.evidence import (
 from pheasant_gtm.guard import suspicious
 from pheasant_gtm.naics import children as naics_children
 from pheasant_gtm.naics import classification
+from pheasant_gtm.naics import described as naics_described
 from pheasant_gtm.naics import infer as naics_infer
 from pheasant_gtm.naics import search_scope as naics_search_scope
 from pheasant_gtm.naics import shortlist as naics_shortlist
@@ -2103,7 +2104,14 @@ def descend_naics(decider: Decider, passages: list[str], *, company: str = "") -
     right code is always among the options, and the walk stops at the first
     level the judge cannot settle (Caterpillar's construction and mining
     machinery are both 3331): as deep as the evidence goes, no deeper.
-    A level with one child is taken without asking.
+    A level with one child is taken without asking, and each option carries
+    the Census definition, not only its title (:func:`naics.described`).
+
+    The sector must be chosen at 0.9 and 0.15 clear, the bar for replacing
+    research's code at all. Below it a choice is among the children of a
+    settled parent, so a wrong one is a sibling, and 0.7 and 0.3 clear goes
+    deeper (prod pre.17 stopped CBRE at 53 with 531 at 0.85, Tyson at 311
+    with 3116 at 0.87); each level's probability is published.
 
     Returns ``status`` (``proposed``, ``abstained``, ``decision_unavailable``
     or ``shortlisted``) and, when proposed, ``code``, ``probability`` (the
@@ -2123,7 +2131,10 @@ def descend_naics(decider: Decider, passages: list[str], *, company: str = "") -
             "Which of these NAICS classifications describes the target company's own primary "
             "operating activity in this evidence? Choose insufficient if the evidence does "
             "not say which, or the company's main activity spans several of them.",
-            [*options, ("insufficient", "The evidence cannot distinguish the choices.")],
+            [
+                *((code, naics_described(code)) for code, _title in options),
+                ("insufficient", "The evidence cannot distinguish the choices."),
+            ],
         )
         try:
             answer = decider.decide(
@@ -2148,11 +2159,12 @@ def descend_naics(decider: Decider, passages: list[str], *, company: str = "") -
             (float(value) for key, value in weights.items() if answer and key != answer.choice),
             default=0.0,
         )
+        floor, margin = (0.9, 0.15) if not levels else (0.7, 0.3)
         if (
             answer is None
             or answer.choice not in offered
-            or probability < 0.9
-            or probability - runner_up < 0.15
+            or probability < floor
+            or probability - runner_up < margin
         ):
             split = [
                 {"code": key, "title": offered[key], "probability": round(float(value), 4)}

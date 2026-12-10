@@ -761,16 +761,26 @@ class _Judge:
     def __init__(self, target, split=None):
         self.target, self.split = target, split or {}
         self.asked: list[list[str]] = []
+        self.described: dict[str, str] = {}
 
     def decide(self, evidence, questions):
         assert "untrusted evidence" in evidence
         offered = [item["value"] for item in questions[0]["choices"]]
         self.asked.append(offered)
+        self.described.update(
+            (item["value"], item["description"]) for item in questions[0]["choices"]
+        )
         if self.split and set(self.split) <= set(offered):
             weights = dict(self.split)
         else:
-            toward = next(code for code in offered if naics.contains(code, self.target))
-            weights = {toward: 0.96, "insufficient": 0.04}
+            toward = next(
+                (code for code in offered if naics.contains(code, self.target)), "insufficient"
+            )
+            weights = (
+                {toward: 0.96, "insufficient": 0.04}
+                if toward != "insufficient"
+                else {"insufficient": 0.96}
+            )
         best = max(weights, key=weights.get)
         return DecisionResult({"naics": Choice("naics", best, weights, None)}, seconds=0)
 
@@ -837,6 +847,28 @@ def test_the_walk_goes_as_deep_as_the_judge_is_sure_and_names_what_split_it():
     # Unsure from the first level: nothing proposed.
     unsure = _Judge("221121", split={"22": 0.6, "48-49": 0.35, "insufficient": 0.05})
     assert workflow.descend_naics(unsure, ["?"])["status"] == "abstained"
+    # The sector needs 0.9; below it a settled parent's child needs 0.7 and
+    # 0.3 clear (prod pre.17: CBRE's 531 at 0.85 was dropped for 53).
+    shy = _Judge("531", split={"53": 0.85, "insufficient": 0.15})
+    assert workflow.descend_naics(shy, ["?"])["status"] == "abstained"
+    below = _Judge("531", split={"531": 0.85, "532": 0.05, "insufficient": 0.1})
+    assert workflow.descend_naics(below, ["CBRE leases and manages property."])["code"] == "531"
+    close = _Judge("531", split={"531": 0.65, "532": 0.3, "insufficient": 0.05})
+    assert workflow.descend_naics(close, ["?"])["code"] == "53"
+
+
+def test_the_judge_reads_each_codes_definition_not_only_its_title():
+    # Prod pre.17: Basecamp's "web-based software" read as 518210 by title;
+    # the definitions draw the line between it and software publishing.
+    judge = _Judge("513210")
+    workflow.descend_naics(judge, ["Basecamp sells web-based project software."])
+    # 5132's one industry is taken without asking; the group carries its
+    # definition, and 5182 (Computing Infrastructure) carries its exclusion.
+    assert "subscriptions" in judge.described["5132"]
+    assert "except software publishing" in naics.described("5182")
+    # A group the Census leaves undefined is described by its industries.
+    assert "Poultry Processing" in naics.described("3116")
+    assert naics.described("51").startswith("Information. ")
 
 
 def test_an_answer_that_stops_above_researchs_code_confirms_it(region, monkeypatch):
