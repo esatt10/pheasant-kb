@@ -773,11 +773,10 @@ CLASSIFY = Template(
     words=90,
 )
 #: Bumped when how the industry is asked or decided changes.
-CLASSIFIED = 1
+CLASSIFIED = 2
 #: A classification the research workflow does not replace: the operator's
 #: code, or one the company's own sources state.
 _STATED = {"operator", "reported", "manual"}
-_OPTIONS = 8
 
 
 def classify(
@@ -880,35 +879,36 @@ def classify(
         for cite in payload.get("citations") or []
         if isinstance(cite, dict) and cite.get("snippet")
     ]
-    options = dict(naics.shortlist(statement))
-    inferred = naics.infer([(sentence, urls[0]) for sentence in sentences]) or {}
-    for entry in inferred.get("basis") or []:
-        if entry.get("phrases") and entry.get("code") in naics.titles():
-            options.setdefault(entry["code"], naics.titles()[entry["code"]])
-    if (code := provisional.get("code")) in naics.titles():
-        options.setdefault(code, naics.titles()[code])
-    if not options:
-        return result
-    shortlist = list(options.items())[:_OPTIONS]
-    trace["options"] = [code for code, _ in shortlist]
     decider = classifier(config, state, policy)
     if decider is None:
         return result
-    review = workflow.decide_naics(decider, [statement, *quotes][:12], shortlist, company=company)
+    review = workflow.descend_naics(
+        decider, [statement, *sentences[:3], *quotes][:12], company=company
+    )
     trace["review"] = review
     if review.get("status") != "proposed":
         if review.get("status") == "decision_unavailable":
             return None  # Asked again on the next pass.
         return result
     code, probability = review["code"], float(review["probability"])
+    held = provisional.get("code")
+    if held in naics.titles() and held != code and naics.contains(code, held):
+        # The answer stops above research's more specific code: it confirms
+        # it rather than replacing it with less (Caterpillar's 333120 under
+        # 3331, where construction and mining machinery split the judge).
+        trace["confirmed"] = held
+        return result
     titles = naics.titles()
+    by_depth = {len(level["code"]): float(level["probability"]) for level in review["levels"]}
+    sector_p = next(iter(by_depth.values()))
+    group_p = by_depth.get(4, by_depth.get(3, sector_p))
     result["classification"] = {
         **naics.classification(code, "proposed"),
         "industry_group": titles.get(code[:4]) if len(code) >= 4 else None,
         "confidence": {
-            "sector": probability,
-            "industry_group": probability,
-            "industry": probability,
+            "sector": sector_p,
+            "industry_group": group_p if len(code) >= 3 else None,
+            "industry": probability if len(code) == 6 else None,
         },
         "confidence_label": "high" if probability >= 0.8 else "medium",
         "method": "answer",
@@ -920,9 +920,8 @@ def classify(
                 "evidence_urls": urls,
             }
         ],
-        "alternatives": [
-            {"code": other, "title": title} for other, title in shortlist if other != code
-        ][:5],
+        # Where the walk stopped, what the judge weighed below this code.
+        "alternatives": review.get("split") or [],
         **(
             {"replaced": provisional.get("code")}
             if provisional.get("code") not in (None, code)

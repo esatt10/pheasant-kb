@@ -26,6 +26,7 @@ from pheasant_gtm import (  # noqa: E402
     collection_service,
     connector,
     enrichment,
+    naics,
     native_description,
     runtime,
     worker,
@@ -752,28 +753,34 @@ def test_research_that_finds_no_more_keeps_the_first_answer(region):
 
 
 class _Judge:
+    """Walks toward ``target``; at a level offering every code in ``split``,
+    divides its belief among them instead."""
+
     mode = "on"
 
-    def __init__(self, probabilities):
-        self.probabilities = probabilities
+    def __init__(self, target, split=None):
+        self.target, self.split = target, split or {}
         self.asked: list[list[str]] = []
 
     def decide(self, evidence, questions):
         assert "untrusted evidence" in evidence
         offered = [item["value"] for item in questions[0]["choices"]]
         self.asked.append(offered)
-        shown = {code: p for code, p in self.probabilities.items() if code in offered}
-        best = max(shown, key=shown.get)
-        return DecisionResult({"naics": Choice("naics", best, shown, None)}, seconds=0)
+        if self.split and set(self.split) <= set(offered):
+            weights = dict(self.split)
+        else:
+            toward = next(code for code in offered if naics.contains(code, self.target))
+            weights = {toward: 0.96, "insufficient": 0.04}
+        best = max(weights, key=weights.get)
+        return DecisionResult({"naics": Choice("naics", best, weights, None)}, seconds=0)
 
 
 def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch):
     # Wikidata is one source among the folder's documents, not an override:
-    # the industry is asked of the index like any field, and the judge picks
-    # the code that answer describes. The answer's title words also match
-    # "Warehouse Clubs" (4552); the activity rules over it name software.
+    # the industry is asked of the index like any field, and the judge walks
+    # the NAICS tree to the code that answer describes.
     tools, client, answers, _fetched = region
-    judge = _Judge({"513210": 0.96, "4552": 0.02, "insufficient": 0.02})
+    judge = _Judge("513210")
     monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)
 
     tools.engine.sync_source("native-test", "incremental")
@@ -789,7 +796,8 @@ def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch)
         classify[0].options["planned_queries"]
         == native_description.RESEARCH_OPTIONS["planned_queries"]
     )
-    assert {"513210", "4552"} <= set(judge.asked[0])
+    # Sectors, then 51's subsectors, then 513's groups; 5132 has one industry.
+    assert len(judge.asked) == 3 and "51" in judge.asked[0] and "513" in judge.asked[1]
     profile = client.get(BASE).json()
     assert profile["fields"]["naics_code"]["value"] == "513210"
     assert profile["classification"]["method"] == "answer"
@@ -807,13 +815,55 @@ def test_an_industry_the_judge_cannot_settle_leaves_the_research_workflows(regio
     monkeypatch.setattr(
         native_description,
         "classifier",
-        lambda *_args: _Judge({"513210": 0.5, "4552": 0.45, "insufficient": 0.05}),
+        lambda *_args: _Judge("513210", split={"51": 0.5, "54": 0.45, "insufficient": 0.05}),
     )
 
     tools.engine.sync_source("native-test", "incremental")
 
     profile = client.get(BASE).json()
     assert (profile.get("classification") or {}).get("method") != "answer"
+
+
+def test_the_walk_goes_as_deep_as_the_judge_is_sure_and_names_what_split_it():
+    # Tyson: beef, pork and chicken are two industries of one group.
+    judge = _Judge("311615", split={"311611": 0.5, "311615": 0.45, "insufficient": 0.05})
+    review = workflow.descend_naics(judge, ["Tyson produces beef, pork and chicken."])
+    assert review["status"] == "proposed" and review["code"] == "3116"
+    assert [level["code"] for level in review["levels"]] == ["31-33", "311", "3116"]
+    assert [row["code"] for row in review["split"]] == ["311611", "311615"]
+    # MISO: one judgement a level, down to the six-digit industry.
+    grid = workflow.descend_naics(_Judge("221121"), ["MISO operates the grid."])
+    assert grid["code"] == "221121" and grid["probability"] == 0.96
+    # Unsure from the first level: nothing proposed.
+    unsure = _Judge("221121", split={"22": 0.6, "48-49": 0.35, "insufficient": 0.05})
+    assert workflow.descend_naics(unsure, ["?"])["status"] == "abstained"
+
+
+def test_an_answer_that_stops_above_researchs_code_confirms_it(region, monkeypatch):
+    # Caterpillar: research held 333120; the judge, split between
+    # construction and mining machinery, stopped at 3331 above it. A walk
+    # that stops above research's code confirms it rather than replacing it
+    # with less.
+    tools, _client, _answers, _fetched = region
+    judge = _Judge("513210", split={"513": 0.48, "518": 0.47, "insufficient": 0.05})
+    monkeypatch.setattr(native_description, "classifier", lambda *_args: judge)
+    original, returned = native_description.classify, []
+
+    def researched_513210(config, state, searcher, policy, report, *args, **kwargs):
+        held = {**naics.classification("513210", "inferred"), "method": "activity_rules"}
+        result = original(
+            config, state, searcher, policy, {**report, "classification": held}, *args, **kwargs
+        )
+        returned.append(result)
+        return result
+
+    monkeypatch.setattr(native_description, "classify", researched_513210)
+    tools.engine.sync_source("native-test", "incremental")
+
+    kept = [result for result in returned if result is not None]
+    assert kept and judge.asked == [judge.asked[0], judge.asked[1]]
+    assert kept[-1]["classification"] is None
+    assert kept[-1]["trace"]["confirmed"] == "513210"
 
 
 def test_an_operators_or_a_stated_code_is_never_asked_again():
@@ -835,10 +885,21 @@ def test_an_operators_or_a_stated_code_is_never_asked_again():
         )
 
 
+class _Fixed:
+    mode = "on"
+
+    def __init__(self, weights):
+        self.weights = weights
+
+    def decide(self, evidence, questions):
+        best = max(self.weights, key=self.weights.get)
+        return DecisionResult({"naics": Choice("naics", best, self.weights, None)}, seconds=0)
+
+
 def test_a_sector_and_an_industry_within_it_are_one_answer_to_the_judge():
-    judge = _Judge({"221121": 0.5, "2211": 0.45, "4855": 0.05})
+    judge = _Fixed({"221121": 0.5, "2211": 0.45, "4855": 0.05})
     options = [("2211", "Electric Power"), ("221121", "Transmission"), ("4855", "Charter Bus")]
     review = workflow.decide_naics(judge, ["MISO runs the grid."], options)
     assert review == {"status": "proposed", "code": "221121", "probability": 0.95}
-    split = _Judge({"221121": 0.5, "4855": 0.45, "2211": 0.05})
+    split = _Fixed({"221121": 0.5, "4855": 0.45, "2211": 0.05})
     assert workflow.decide_naics(split, ["?"], options)["status"] == "abstained"

@@ -39,6 +39,40 @@ def classification(code: str, source: str) -> dict:
     }
 
 
+def children(code: str | None) -> list[tuple[str, str]]:
+    """The codes one level below ``code`` in the 2022 structure, with titles.
+
+    ``None`` is the root (the 20 sectors, ranges as one sector). A sector's
+    children are its subsectors, a subsector's its industry groups, and an
+    industry group's its six-digit national industries: the five-digit level
+    is skipped, because a group's six-digit industries are what a reader acts
+    on and a five-digit code is nearly always its only six-digit child's
+    parent. A six-digit industry has none."""
+
+    labels = titles()
+    if not code:
+        return [(key, title) for key, title in labels.items() if len(key) == 2 or "-" in key]
+    if "-" in code:
+        low, high = (int(part) for part in code.split("-"))
+        heads = {str(number) for number in range(low, high + 1)}
+        return [(key, title) for key, title in labels.items() if len(key) == 3 and key[:2] in heads]
+    depth = {2: 3, 3: 4, 4: 6}.get(len(code))
+    if depth is None:
+        return []
+    return [
+        (key, title) for key, title in labels.items() if len(key) == depth and key.startswith(code)
+    ]
+
+
+def contains(ancestor: str, code: str) -> bool:
+    """Whether ``code`` is ``ancestor`` or sits beneath it ("31-33" holds 333120)."""
+
+    if "-" in ancestor:
+        low, high = (int(part) for part in ancestor.split("-"))
+        return code[:2].isdigit() and low <= int(code[:2]) <= high
+    return code.startswith(ancestor)
+
+
 def catalog() -> dict:
     return {"edition": EDITION, "codes": [classification(code, "reference") for code in titles()]}
 
