@@ -16,7 +16,7 @@ docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml up -d --
 
 The overlay builds the Pheasant image with the GTM extension and runs `gtm-parser` without a network, credentials, region state, or exposed ports. The API and indexer reach it through a shared Unix socket. Each request still executes in a seccomp-confined parser. The indexer fetches public URLs and controls publication. Standalone regions use the local parser sandbox described below. Set `BRAVE_SEARCH_API_KEY` if the API or indexer should discover targets or supporting sources through Brave.
 
-Open **GTM** in Pheasant's main navigation to browse company catalogs. Use **Add company** to register a company and its seed URLs. In **Sources**, choose **Taxonomy** on a catalog row to browse its company folders in the workspace. The active jobs tray shows how many page attempts the indexer has checkpointed.
+Open **GTM** in Pheasant's main navigation to browse company catalogs. Use **Add company** to register a company and its seed URLs. In **Sources**, choose **Taxonomy** on a catalog row to browse its company folders in the workspace. The Activity page shows how many page attempts the indexer has checkpointed.
 
 Register programmatically with `POST /gtm/collections` or `register_gtm_collection` over Pheasant's existing streamable HTTP MCP endpoint at `/mcp/`. Pass the same object as the MCP tool's `request`, plus its `knowledge_base` argument.
 
@@ -30,7 +30,7 @@ Register programmatically with `POST /gtm/collections` or `register_gtm_collecti
 }
 ```
 
-`input_source` is optional and points to an existing, enabled web collection. A GTM sync takes that collection's current URL list along with any inline `target.urls`, and fetches the public upstream pages directly. Update the upstream list with `edit_source_urls`, then resync the GTM source to apply it. Managed sources sync **on demand** by default: at registration with `sync_now`, on `sync_gtm_collection` or `sync_gtm_company`, and on a full sync. Nothing refreshes them on the scheduler beat, at startup or on a file change. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule; change it on the Syncs page.
+`input_source` is optional and points to an existing, enabled web collection. A GTM sync takes that collection's current URL list along with any inline `target.urls`, and fetches the public upstream pages directly. Update the upstream list with `edit_source_urls`, then resync the GTM source to apply it. Managed sources sync **on demand** by default: at registration with `sync_now`, on `sync_gtm_collection` or `sync_gtm_company`, and on a full sync. Nothing refreshes them on the scheduler beat, at startup or on a file change. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule; change it in Activity's History view.
 
 | Operation | HTTP | MCP |
 | --- | --- | --- |

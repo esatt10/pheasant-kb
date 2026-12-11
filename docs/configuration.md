@@ -722,10 +722,10 @@ See [Multi-modal ingest](how-to/multimodal-ingest.md).
 |---|---|---|---|
 | `enabled` | bool | `true` | Enable periodic fallback sync job. |
 | `interval_seconds` | integer | `900` | How often the beat ticks: the finest cadence a source can have. |
-| `default_source_interval_seconds` | integer\|null | `null` | How often each source syncs on the beat unless it sets `sources[].sync.min_interval_seconds` (`null`: every beat). The Syncs page's **Default schedule** changes it at runtime for every replica (`PUT /sync/pipelines/defaults`, MCP `configure_sync_defaults`). |
+| `default_source_interval_seconds` | integer\|null | `null` | How often each source syncs on the beat unless it sets `sources[].sync.min_interval_seconds` (`null`: every beat). Activity's History view's **Default schedule** changes it at runtime for every replica (`PUT /sync/pipelines/defaults`, MCP `configure_sync_defaults`). |
 | `startup_sync` | bool | `true` | Sync each source (with `on_startup`) when a process starts. Off, a boot syncs nothing and every source waits for its schedule -- for a region that scales to zero, where every wake would otherwise re-sync all of it. |
 
-Each source picks its own cadence on the Syncs page (**Runs**: region default, every 15 min to weekly, or manual), saved as `sources[].sync.min_interval_seconds`; `sources[].sync.yield_to_content` makes it wait while other sources sync. File changes and commits still sync a watched source at once.
+Each source picks its own cadence in Activity's History view (**Runs**: region default, every 15 min to weekly, or manual), saved as `sources[].sync.min_interval_seconds`; `sources[].sync.yield_to_content` makes it wait while other sources sync. File changes and commits still sync a watched source at once.
 
 ### Size guardrails (`sync.limits`)
 
@@ -1888,7 +1888,7 @@ artifacts:
 | `enabled` | `true` | Whether anything can be saved (the Save buttons, `save_artifact`). |
 | `auto_save` | `false` | Keep every composed answer the moment it is written. Off, an answer is kept only when somebody saves it (`save: true` on a question does the same for one answer). |
 | `index_on_save` | `true` | Start the artifacts sync as soon as something is saved (on a fleet, a queued task for the indexer). Off, saving only lands the files and the schedule below indexes them. |
-| `index_interval_seconds` | `1800` | The artifacts source is indexed on the scheduler beat at most this often, never at save time; until then an artifact is readable and `pending`. *Run now* on the Syncs page indexes it at once. |
+| `index_interval_seconds` | `1800` | The artifacts source is indexed on the scheduler beat at most this often, never at save time; until then an artifact is readable and `pending`. *Run now* in Activity's History view indexes it at once. |
 | `yield_to_content` | `true` | Give way on the beat while content sources are syncing or queued (four intervals at most). |
 | `retention_days` | `0` | Archive unpublished drafts older than this (`0` keeps them). Published outputs remain until explicitly deprecated or replaced. |
 | `retention_kinds` | `[]` | The kinds retention applies to (`files`, `report`, `thread`); empty is all. |
@@ -2450,7 +2450,7 @@ server restart.
 | `on_file_change` | bool/string | `debounce` | File-change trigger behavior. |
 | `on_git_commit` | bool | `true` | React to git commits for this source. |
 | `interval_seconds` | int/null | `null` | `web_collection`: the shortest time between checks of one page (`null` = 3600). Each page is re-checked on its own schedule, which doubles while the page is unchanged (up to `connector.max_refresh_seconds`) and resets when it changes; `0` checks every page on every scheduler beat. Other source types do not read it. |
-| `schedule` | string | `auto` | The source's sync pipeline. `auto`: the scheduler beat, startup and the triggers above. `manual`: only when somebody asks (deleting a schedule on the Syncs page sets this). |
+| `schedule` | string | `auto` | The source's sync pipeline. `auto`: the scheduler beat, startup and the triggers above. `manual`: only when somebody asks (deleting a schedule in Activity's History view sets this). |
 | `paused` | bool | `false` | Hold an `auto` schedule without forgetting it: nothing syncs the source by itself until it is resumed. Asking still syncs it. |
 | `pipeline` | bool | `true` | `false` is a deleted pipeline: nothing syncs the source, not even when asked (`409 PIPELINE_DELETED`), and its indexed documents stay searchable until the source is removed. |
 | `max_items_per_run` | int/null | `null` | `web_collection`: pages fetched per run at most; the rest are due on the next run, most-waited first. `null`: unbounded, except for a site with a crawl delay, which gets what fits in ~55 minutes of its delay. |
