@@ -117,6 +117,41 @@ def test_a_job_before_its_first_progress_is_claimed_then_running_then_done() -> 
     assert set(activity.STATES) >= {item["state"] for item in [*states, done]}
 
 
+def test_a_finished_export_carries_its_files_and_a_multi_source_job_its_rows() -> None:
+    export = _job(
+        "x1",
+        active=False,
+        kind="export",
+        result={"files": [{"part": 1, "filename": "docs.zip", "bytes": 10, "documents": 2}]},
+    )
+    rows = [
+        {
+            "source": name,
+            "phase": "embedding",
+            "status": "running",
+            "current": 1,
+            "total": 2,
+            "fraction": 0.5,
+            "active": True,
+            "stalled": False,
+            "eta_seconds": 3,
+        }
+        for name in ("a", "b")
+    ]
+    many = _job("j2", sources=rows)
+    single = _job("j3", sources=rows[:1])
+
+    by_id = {item["id"]: item for item in activity.compose([export, many, single], _queue())}
+
+    assert by_id["x1"]["files"] == [
+        {"part": 1, "filename": "docs.zip", "bytes": 10, "documents": 2}
+    ]
+    assert [row["source"] for row in by_id["j2"]["sources"]] == ["a", "b"]
+    assert "eta_seconds" not in by_id["j2"]["sources"][0]
+    assert by_id["j3"]["sources"] == []
+    assert by_id["j2"]["files"] == []
+
+
 def test_an_action_keeps_one_id_from_waiting_to_done() -> None:
     """The indexer creates the claimed task's job with the task's id."""
 

@@ -42,6 +42,12 @@ def telemetry_summary(services, window_hours):
     return summary(services, window_hours)
 
 
+def activity(services, knowledge_base, limit):
+    from pheasant_harness.service import activity_items
+
+    return activity_items(services, limit, knowledge_base)
+
+
 def extension() -> Extension:
     return Extension(
         id="harness",
@@ -61,6 +67,7 @@ def extension() -> Extension:
         migrations=MIGRATIONS,
         ui_routes=("/harness",),
         telemetry=telemetry_summary,
+        activity=activity,
         # What an agent on /mcp/agent needs to start a verified run, follow it
         # and collect what it made. Everything else is on /mcp/harness.
         mcp_profiles={

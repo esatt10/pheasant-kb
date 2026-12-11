@@ -816,10 +816,13 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     # up reporting memory off while it is on.
     public.discard("require_readable")
     # `list_activity`'s own pieces: `compose` joins jobs and queue tasks into
-    # items and `version` fingerprints them. Public so the event stream and the
+    # items, `from_extension` shapes an extension's, `ordered` sorts them and
+    # `version` fingerprints them. Public so the event stream and the
     # tests can use them; neither surface offers either as an operation.
     public.discard("compose")
     public.discard("version")
+    public.discard("ordered")
+    public.discard("from_extension")
     public.discard("memory_enabled")
     # `admit` is `answer`'s own refusal, public so the streaming route can
     # refuse with a status code before it opens a stream. `render_visual`

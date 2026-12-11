@@ -44,12 +44,18 @@ lends it its ``origin``.
 ``cli``...), recorded on the job from the call's interaction context when it
 was created, or ``None`` where no surface was in scope (a scheduled sync, or a
 task published before this field existed).
+
+**Extensions** add their own work through ``Extension.activity``
+(``pheasant/extensions.py``): the harness lists its runs, so a run started
+from the chat shows beside the sync it waits on. Their items carry
+``kind: "<extension>:<kind>"`` and a ``link`` to the extension's own page.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -60,8 +66,11 @@ from pheasant.services.errors import InvalidRequest
 #: Every state an item can be in, in lifecycle order.
 STATES = ("requested", "waiting", "claimed", "running", "stalled", "done")
 
-#: Terminal outcomes an item in ``done`` can carry.
-OUTCOMES = ("succeeded", "failed", "cancelled", "dead", "published")
+#: Terminal outcomes an item in ``done`` can carry. ``partial`` is an
+#: extension's: a harness run that delivered some of what it was asked for.
+OUTCOMES = ("succeeded", "failed", "cancelled", "dead", "published", "partial")
+
+logger = logging.getLogger(__name__)
 
 #: Phases a job reports before any real progress: it is claimed, not running.
 _PRE_PROGRESS_PHASES = frozenset({"queued", "starting", "claimed"})
@@ -92,7 +101,8 @@ def list_activity(
         context, knowledge_base, limit=bounded, now=now or datetime.now(UTC)
     )
     records = jobs.list(limit=bounded)
-    items = compose(records, queue)
+    contributed, unavailable = _extension_items(context, knowledge_base, bounded)
+    items = ordered([*compose(records, queue), *contributed])
     if active_only:
         items = [item for item in items if item["active"]]
     items = items[:bounded]
@@ -113,6 +123,7 @@ def list_activity(
             # waiting, so still said, never reported as an empty backlog.
             "unlisted_waiting": _unlisted_waiting(queue),
         },
+        "unavailable": unavailable,
         "version": version(items),
     }
 
@@ -160,13 +171,19 @@ def compose(records: list[dict[str, Any]], queue: dict[str, Any]) -> list[dict[s
         if target is not None and target.get("origin") is None:
             target["origin"] = publication.get("origin")
 
+    return ordered(list(items.values()))
+
+
+def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Active items first, newest first; then finished ones, latest first."""
+
     active = sorted(
-        (item for item in items.values() if item["active"]),
+        (item for item in items if item["active"]),
         key=lambda item: str(item.get("started_at") or ""),
         reverse=True,
     )
     done = sorted(
-        (item for item in items.values() if not item["active"]),
+        (item for item in items if not item["active"]),
         key=lambda item: str(item.get("finished_at") or item.get("started_at") or ""),
         reverse=True,
     )
@@ -244,6 +261,10 @@ def _from_job(
             "eta_seconds": running.get("eta_seconds"),
             "seconds_since_progress": running.get("seconds_since_progress"),
         },
+        # Broken out only for a job over several sources: for one source the
+        # rollup and the row say the same thing.
+        "sources": [_source_row(row) for row in sources] if len(sources) > 1 else [],
+        "files": _export_files(job),
         "failed_files": int(job.get("failed_files") or 0),
         "error": job.get("error"),
         "started_at": job.get("started_at"),
@@ -251,6 +272,8 @@ def _from_job(
         "job_id": str(job.get("id")),
         "task_id": (task or {}).get("task_id"),
         "request_id": (task or {}).get("request_id"),
+        "extension": None,
+        "link": None,
     }
 
 
@@ -290,6 +313,8 @@ def _from_task(task: dict[str, Any], *, origin_from: dict[str, Any] | None) -> d
             "eta_seconds": None,
             "seconds_since_progress": None,
         },
+        "sources": [],
+        "files": [],
         "failed_files": 0,
         "error": task.get("last_error"),
         "started_at": task.get("enqueued_at"),
@@ -297,9 +322,116 @@ def _from_task(task: dict[str, Any], *, origin_from: dict[str, Any] | None) -> d
         "job_id": None,
         "task_id": str(task.get("task_id")),
         "request_id": task.get("request_id"),
+        "extension": None,
+        "link": None,
         "attempts": task.get("attempts"),
         "max_attempts": task.get("max_attempts"),
     }
+
+
+def _extension_items(
+    context: ServiceContext, knowledge_base: str | None, limit: int
+) -> tuple[list[dict[str, Any]], list[str]]:
+    from pheasant.extensions import installed_extensions
+
+    items: list[dict[str, Any]] = []
+    unavailable: list[str] = []
+    for extension in installed_extensions():
+        if extension.activity is None:
+            continue
+        try:
+            raw = list(extension.activity(context, knowledge_base, limit))
+        except Exception:  # noqa: BLE001 - one extension never fails the list
+            logger.warning("activity of extension %s failed", extension.id, exc_info=True)
+            unavailable.append(extension.id)
+            continue
+        items.extend(
+            item for entry in raw if (item := from_extension(extension.id, entry)) is not None
+        )
+    return items, unavailable
+
+
+def from_extension(extension_id: str, entry: Any) -> dict[str, Any] | None:
+    """An extension's item in the core shape; ``None`` for one that does not fit it."""
+
+    if not isinstance(entry, dict) or not entry.get("id"):
+        return None
+    state = str(entry.get("state") or "")
+    if state not in STATES:
+        return None
+    active = state != "done"
+    outcome = entry.get("outcome") if not active else None
+    if outcome is not None and outcome not in OUTCOMES:
+        outcome = "failed"
+    kind = str(entry.get("kind") or "work")
+    return {
+        "id": f"{extension_id}:{entry['id']}",
+        "kind": f"{extension_id}:{kind}",
+        "label": str(entry.get("label") or kind),
+        "source": entry.get("source"),
+        "targets": [],
+        "state": state,
+        "outcome": outcome if not active else None,
+        "active": active,
+        "retry": False,
+        "lapsed": False,
+        "claimed_by": entry.get("claimed_by"),
+        "origin": entry.get("origin"),
+        "mode": None,
+        "position": None,
+        "waiting_seconds": None,
+        "progress": {
+            "phase": entry.get("phase"),
+            "current": None,
+            "total": None,
+            "fraction": None,
+            "detail": entry.get("detail"),
+            "files_per_second": None,
+            "eta_seconds": None,
+            "seconds_since_progress": None,
+        },
+        "sources": [],
+        "files": [],
+        "failed_files": 0,
+        "error": entry.get("error"),
+        "started_at": entry.get("started_at"),
+        "finished_at": entry.get("finished_at"),
+        "job_id": None,
+        "task_id": None,
+        "request_id": None,
+        "extension": extension_id,
+        "link": entry.get("link"),
+    }
+
+
+def _source_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: row.get(key)
+        for key in (
+            "source",
+            "phase",
+            "status",
+            "current",
+            "total",
+            "fraction",
+            "active",
+            "stalled",
+        )
+    }
+
+
+def _export_files(job: dict[str, Any]) -> list[dict[str, Any]]:
+    """A finished export's files, so a reader can save them without ``/jobs``."""
+
+    if job.get("kind") != "export" or job.get("status") != "succeeded":
+        return []
+    result = job.get("result") or {}
+    files = result.get("files") if isinstance(result, dict) else None
+    return [
+        {key: entry.get(key) for key in ("part", "filename", "bytes", "documents")}
+        for entry in files or []
+        if isinstance(entry, dict)
+    ]
 
 
 def _published_task(record: dict[str, Any]) -> str | None:
