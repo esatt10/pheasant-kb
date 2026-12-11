@@ -148,8 +148,8 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
 
 // Everything a finger or pointer presses is at least 24px each way (RE-4,
 // WCAG 2.2 target size). axe-core would check this too, but it is MPL-2.0,
-// so the check is written here instead. Inline links in running text are
-// exempt, as WCAG exempts them.
+// so the check is written here instead. Links (and buttons drawn as links)
+// inside running text are exempt, as WCAG exempts them.
 const smallTargets = [];
 for (const route of ['/', '/sources', '/activity']) {
   await open(phone, route);
@@ -158,7 +158,10 @@ for (const route of ['/', '/sources', '/activity']) {
     for (const el of document.querySelectorAll('button, a[href], [role="tab"], [role="menuitem"], input:not([type="hidden"]), select')) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
-      if (el.tagName === 'A' && el.closest('p, li.prose, .markdown')) continue;
+      // WCAG's inline exception: a link, or a button drawn as one, inside a
+      // sentence takes the sentence's line height.
+      const inline = el.tagName === 'A' || el.classList.contains('link-button');
+      if (inline && el.closest('p, li.prose, .markdown')) continue;
       if (r.width < 24 || r.height < 24) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
     return out;
