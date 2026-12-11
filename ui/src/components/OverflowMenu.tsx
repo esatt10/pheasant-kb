@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
 export interface OverflowItem {
@@ -43,9 +44,60 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
     return () => window.clearTimeout(timer);
   }, [armed]);
 
+  useLayoutEffect(() => {
+    const trigger = button.current;
+    const popup = menu.current;
+    if (!open || !trigger || !popup) return;
+
+    const page = trigger.closest("main");
+    const viewport = window.visualViewport;
+    const place = (event?: Event) => {
+      if (event?.target === popup) return;
+      const anchor = trigger.getBoundingClientRect();
+      const content = page?.getBoundingClientRect();
+      const viewportX = viewport?.offsetLeft ?? 0;
+      const viewportY = viewport?.offsetTop ?? 0;
+      const left = viewportX + 8;
+      const right = viewportX + (viewport?.width ?? document.documentElement.clientWidth) - 8;
+      // The page ends at the bottom navigation on a phone. The portal keeps
+      // the menu out of the table's scroll container, but inside that space.
+      const top = Math.max(viewportY, content?.top ?? 0) + 8;
+      const bottom = Math.min(viewportY + (viewport?.height ?? window.innerHeight), content?.bottom ?? Infinity) - 8;
+      if (anchor.bottom <= top || anchor.top >= bottom) {
+        setOpen(false);
+        setArmed(null);
+        return;
+      }
+
+      popup.style.minWidth = `${Math.min(200, right - left)}px`;
+      popup.style.maxWidth = `${right - left}px`;
+      const width = popup.getBoundingClientRect().width;
+      const height = popup.scrollHeight + popup.offsetHeight - popup.clientHeight;
+      const gap = 6;
+      const below = bottom - anchor.bottom - gap;
+      const above = anchor.top - gap - top;
+      const openBelow = below >= height || below >= above;
+      const maxHeight = openBelow ? below : above;
+      popup.style.maxHeight = `${maxHeight}px`;
+      popup.style.left = `${Math.min(Math.max(anchor.right - width, left), right - width)}px`;
+      popup.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - Math.min(height, maxHeight)}px`;
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    viewport?.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+      viewport?.removeEventListener("resize", place);
+    };
+  }, [open, armed]);
+
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLElement>("[role=menuitem]:not([aria-disabled=true])")?.focus();
+    menu.current?.querySelector<HTMLElement>("[role=menuitem]:not([aria-disabled=true])")?.focus({ preventScroll: true });
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!menu.current?.contains(target) && !button.current?.contains(target)) close(false);
@@ -57,7 +109,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
   function close(refocus = true) {
     setOpen(false);
     setArmed(null);
-    if (refocus) button.current?.focus();
+    if (refocus) button.current?.focus({ preventScroll: true });
   }
 
   function onMenuKey(event: React.KeyboardEvent) {
@@ -69,7 +121,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(entries.length - 1);
     else if (event.key === "Escape") close();
-    else if (event.key === "Tab") close(false);
+    else if (event.key === "Tab") close();
     else return;
     if (event.key !== "Tab") event.preventDefault();
   }
@@ -104,7 +156,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
       >
         <span aria-hidden="true">⋯</span>
       </button>
-      {open ? (
+      {open ? createPortal(
         <div ref={menu} id={id} className="menu overflow__menu" role="menu" aria-label={label} onKeyDown={onMenuKey}>
           {items.map((item) => {
             const text = armed === item.id && item.confirm ? item.confirm : item.label;
@@ -128,7 +180,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
               </button>
             );
           })}
-        </div>
+        </div>, document.body
       ) : null}
     </span>
   );

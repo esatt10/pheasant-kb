@@ -192,8 +192,21 @@
 }
 
 .overflow {
-  position: relative;
   display: inline-flex;
+}
+
+.overflow__menu {
+  position: fixed;
+  right: auto;
+  width: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.overflow__menu .menu__item {
+  flex-shrink: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .overflow__button {
