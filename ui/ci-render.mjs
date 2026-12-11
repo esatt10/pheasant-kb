@@ -189,6 +189,28 @@ for (const name of tabs) {
   if (shown !== 1 || filled === 0 || width > 390) tabFailures.push(`${name}: ${shown} tiles shown, ${filled} panes, ${width}px wide`);
 }
 
+// A keyboard command starts a real sync and Activity receives its outcome.
+await open(page, '/');
+const draft = page.locator('.composer textarea');
+const palette = page.getByRole('dialog', { name: 'Command bar' });
+const command = palette.getByRole('combobox');
+await draft.focus();
+await page.keyboard.press('Control+k');
+await command.waitFor();
+await command.press('Escape');
+if (!await draft.evaluate((element) => element === document.activeElement)) {
+  throw new Error('The command bar did not restore focus to the composer');
+}
+await page.keyboard.press('Control+k');
+await command.fill('Sync docs');
+await palette.getByRole('option', { name: /^Sync docs\b/ }).waitFor();
+await command.press('Enter');
+await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: 'Activity' }).click();
+const finishedSync = page.getByRole('region', { name: 'Finished' }).getByRole('listitem').filter({ hasText: 'Indexing docs' });
+await finishedSync.getByText('succeeded', { exact: true }).waitFor({ timeout: 45000 });
+await open(page, '/syncs');
+await page.waitForURL('**/activity?view=history');
+
 await browser.close();
 server.kill();
 
