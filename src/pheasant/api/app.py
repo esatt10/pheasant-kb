@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from pydantic import BaseModel
 
 from pheasant.api.access_routes import register_access_routes
+from pheasant.api.activity_routes import register_activity_routes
 from pheasant.api.archive_routes import register_archive_routes
 from pheasant.api.artifact_routes import register_artifact_routes
 from pheasant.api.assistant_routes import register_assistant_routes
@@ -2083,6 +2084,7 @@ def create_app(
     register_telemetry_status_routes(app, services=services)
     register_fleet_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
+    register_activity_routes(app, services=services, jobs=jobs)
     from pheasant.services import fleet as fleet_service
 
     fleet_service.register(config, state)  # this stack's row in the fleet directory
@@ -5196,6 +5198,7 @@ def _mcp_asgi_app(config: PheasantConfig, vector: Any = None):
 #: fails when this set and the router disagree.
 UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with the API
     {
+        "/activity",
         "/graph",
         "/artifacts",
         "/evaluation",

@@ -145,6 +145,22 @@ class JobClearServiceClient:
             raise JobClearServiceError("job service returned an invalid response") from exc
 
 
+def _ambient_origin() -> str | None:
+    """The surface of the call creating a job, from its interaction event.
+
+    Read here rather than passed by every caller: each HTTP request and MCP
+    tool call already runs inside an observed event that names its surface
+    (`telemetry/interactions.py`), and a job started outside one (a scheduled
+    sync, a worker thread) honestly has none.
+    """
+
+    from pheasant.telemetry.interactions import current_event
+
+    event = current_event()
+    modality = getattr(event, "modality", None) if event is not None else None
+    return str(modality) if modality else None
+
+
 def _fraction(current: int, total: int | None) -> float | None:
     if not total:
         return None
@@ -339,6 +355,10 @@ class Job:
     result: dict[str, Any] | None = None
     log: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_TAIL))
     sources: dict[str, SourceProgress] = field(default_factory=dict)
+    #: The surface that started the work (``ui``, ``api``, ``mcp``, ``cli``...,
+    #: `telemetry/surface.py`), so Activity can say who asked. ``None`` where no
+    #: surface was in scope: a scheduled sync, or an indexer's claim of a task.
+    origin: str | None = None
 
     def source_record(self, name: str) -> SourceProgress:
         record = self.sources.get(name)
@@ -432,6 +452,7 @@ class JobRegistry:
         targets: list[str] | None = None,
         *,
         job_id: str | None = None,
+        origin: str | None = None,
     ) -> Job:
         targets = list(targets or [])
         job = Job(
@@ -441,6 +462,7 @@ class JobRegistry:
             targets=targets,
             status="running",
             started_at=utc_now(),
+            origin=origin or _ambient_origin(),
         )
         # Seed a record per target so a source that has not reported yet still
         # shows as queued rather than being missing from the UI entirely —
