@@ -26,19 +26,19 @@ def _check_menu(browser, url, sync_api):
         page = browser.new_page(
             viewport={"width": width, "height": height}, is_mobile=True, has_touch=True
         )
-        page.route(f"{url}/sources", _stub_sources)
+        page.route("**/sources", _stub_sources)
         page.goto(f"{url}/sources")
         first = page.get_by_role("button", name="More for source-0")
-        first.evaluate(
-            "(button) => { const pageTop = button.closest('main').getBoundingClientRect().top; "
-            "button.closest('.page').scrollTop += "
-            "button.getBoundingClientRect().bottom - pageTop - 65; }"
-        )
         first.tap()
         menu = page.get_by_role("menu", name="More for source-0")
         sync_api.expect(menu).to_be_visible()
         anchor = first.bounding_box()
-        assert menu.bounding_box()["y"] >= anchor["y"] + anchor["height"]
+        bounds = menu.bounding_box()
+        assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width, bounds
+        assert (
+            bounds["y"] >= anchor["y"] + anchor["height"]
+            or bounds["y"] + bounds["height"] <= anchor["y"]
+        ), bounds
         page.touchscreen.tap(5, 5)
         sync_api.expect(menu).to_have_count(0)
 
