@@ -198,3 +198,46 @@ def test_malformed_history_is_refused_with_one_text_on_both_surfaces(
         assert response.status_code == 422
         assert response.json()["detail"] == str(refused.value)
     assert message in str(refused.value)
+
+
+def test_a_caller_may_word_the_first_search_apart_from_the_question(tmp_path: Path) -> None:
+    """``options.search_question`` is searched; the question is what is answered.
+
+    GTM asks one company-agnostic search per field, scoped by path to one
+    company, so every company's search reuses one query embedding. With no
+    option the question is searched as before, and history still wins.
+    """
+
+    from pheasant.assistant.answering import answer_question
+
+    config = PheasantConfig.model_validate(
+        {"pheasant": {"name": "worded", "state_path": str(tmp_path / "state")}}
+    )
+
+    def ask(question: str, **kwargs: Any) -> tuple[dict, _Search]:
+        search = _Search()
+        payload = answer_question(
+            question, search=search, knowledge_base="kb", config=config, **kwargs
+        )
+        return payload, search
+
+    worded = "how credential rotation works"
+    payload, search = ask(
+        "How does Acme handle its credentials?", options={"search_question": worded}
+    )
+    assert search.queries[0] == worded
+    assert payload["search_question"] == worded
+    assert payload["question"] == "How does Acme handle its credentials?"
+    assert payload["citations"], "the worded search must have found the rotation passage"
+    rewrite = next(step for step in payload["steps"] if step["name"] == "history_rewrite")
+    assert worded in rewrite["detail"]
+
+    plain, search = ask("How does Acme handle its credentials?")
+    assert search.queries[0] == "How does Acme handle its credentials?"
+    assert "search_question" not in plain
+
+    history = [{"question": "how does credential rotation work?", "answer": "Nightly [1]."}]
+    followed, search = ask(
+        "and what about the vault?", history=history, options={"search_question": worded}
+    )
+    assert search.queries[0] != worded  # the conversation's own rewrite wins

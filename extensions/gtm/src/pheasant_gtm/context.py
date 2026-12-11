@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pheasant_gtm import field_report, sales
+from pheasant_gtm import field_report, sales, web_archive
 from pheasant_gtm.catalog import DEFAULT_FIELDS, FieldSpec, Scalar, words
 from pheasant_gtm.evidence import _ACTIVITIES, _THEMES, business_activity_statement, normalize
 from pheasant_gtm.guard import suspicious
+from pheasant_gtm.naics import classification as naics_classification
 from pheasant_gtm.naics import titles as naics_titles
 from pheasant_gtm.sources import date_value, host, root
 from pheasant_gtm.tech_taxonomy import canonical_category, technology_labels
@@ -112,6 +113,11 @@ def _classification_confidence(classification: dict, key: str) -> dict:
             "method": classification.get("method"),
             "phrases": phrases,
             "alternatives": classification.get("alternatives", [])[:3],
+            **(
+                {"sic": basis[0]["sic"], "sic_title": basis[0].get("sic_title")}
+                if basis and basis[0].get("sic")
+                else {}
+            ),
         },
     }
 
@@ -186,18 +192,62 @@ def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> lis
 
 
 _reference = field_report.evidence_id
-# Identity and classification have their own paths (the configured company,
-# the matched site, NAICS review); derived fields follow what they derive from.
-NOT_OVERRIDABLE = frozenset(
-    {"name", "domain", "website", "industry", "industry_group", "naics_code"}
-)
+# Identity has its own path (the configured company, the matched site); derived
+# fields, and the industry a NAICS code names, follow what they derive from.
+NOT_OVERRIDABLE = frozenset({"name", "domain", "website", "industry", "industry_group"})
+
+#: How an operator's value meets a later research pass. ``until_confident``
+#: stands until research finds a different value with high confidence;
+#: ``always`` stands until it is cleared. A value stored before the choice
+#: existed was set under the promise of ``always``.
+KEEP = ("until_confident", "always")
+HIGH_CONFIDENCE = 0.8
+# Short facts a later pass can contradict. Prose and lists are the operator's
+# wording: research rewords them every pass, which is not a contradiction.
+_FACT_TEXT = frozenset({"naics_code", "country_code", "tax_status", "ntee_code", "timezone"})
+
+
+def settable(spec: FieldSpec) -> bool:
+    return spec.key not in NOT_OVERRIDABLE and not spec.derive_from
+
+
+def supersedable(spec: FieldSpec) -> bool:
+    return not spec.multiple and (
+        spec.type != "text" or spec.key in _PUBLIC_TEXT or spec.key in _FACT_TEXT
+    )
+
+
+def confident(entry: dict) -> bool:
+    """Whether research's value for a field is one a manual value yields to:
+    observed or derived with citations, or inferred at high confidence."""
+
+    if entry.get("value") in (None, []) or entry.get("withheld"):
+        return False
+    if entry.get("status") in {"observed", "derived"}:
+        return bool(entry.get("evidence_ids"))
+    confidence = entry.get("confidence")
+    return (
+        entry.get("status") == "inferred"
+        and isinstance(confidence, int | float)
+        and (confidence >= HIGH_CONFIDENCE)
+    )
+
+
+def research_value(entry: dict) -> Any:
+    """The value research publishes for a field, under any manual value."""
+
+    if entry.get("status") == "manual":
+        return (entry.get("research") or {}).get("value")
+    return None if entry.get("withheld") else entry.get("value")
 
 
 def override_value(spec: FieldSpec, value: Any) -> Any:
     """An operator's value in its field's own type, or ValueError saying why not."""
 
-    if spec.key in NOT_OVERRIDABLE or spec.derive_from:
+    if not settable(spec):
         raise ValueError(f"{spec.key} cannot be set manually")
+    if spec.key == "naics_code" and str(value).strip() not in naics_titles():
+        raise ValueError("naics_code takes a 2022 NAICS code, such as 541512")
     if spec.multiple != isinstance(value, list):
         raise ValueError(f"{spec.key} takes {'a list' if spec.multiple else 'a single value'}")
     items = value if spec.multiple else [value]
@@ -215,7 +265,14 @@ def override_value(spec: FieldSpec, value: Any) -> Any:
 
 def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> None:
     """Lay an operator's values over the researched ones. What research found
-    stays beside each one as ``research``, so a disagreement stays visible."""
+    stays beside each one as ``research``, so a disagreement stays visible.
+
+    A value kept ``until_confident`` yields when research now holds a value
+    it is confident of that differs from what research held when the value
+    was set: the field publishes research's value, and ``manual`` keeps the
+    operator's with ``outcome`` ``superseded`` (or ``confirmed`` when the two
+    agree), so it can be restored. Research saying what it said before, or
+    saying it without confidence, never displaces it."""
 
     by_key = {spec.key: spec for spec in specs}
     applied = set()
@@ -227,9 +284,31 @@ def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> No
         except (ValueError, KeyError, TypeError):
             continue
         entry = fields[key]
+        keep = override.get("keep") if override.get("keep") in KEEP else "always"
+        manual = {
+            **{
+                name: override[name]
+                for name in ("note", "set_at", "restored_at")
+                if override.get(name)
+            },
+            "keep": keep,
+        }
+        found = entry.get("value")
+        if (
+            keep == "until_confident"
+            and supersedable(by_key[key])
+            and confident(entry)
+            and found != override.get("research")
+        ):
+            entry["manual"] = {
+                **manual,
+                "value": value,
+                "outcome": "confirmed" if found == value else "superseded",
+            }
+            continue
         entry["research"] = {
             name: entry[name]
-            for name in ("status", "value", "estimate", "evidence_ids")
+            for name in ("status", "value", "estimate", "evidence_ids", "confidence")
             if entry.get(name) not in (None, [])
         }
         for name in ("reason", "estimate", "confidence", "confidence_label", "inference"):
@@ -239,9 +318,26 @@ def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> No
             value=value,
             withheld=False,
             evidence_ids=[],
-            manual={name: override[name] for name in ("note", "set_at") if override.get(name)},
+            manual=manual,
         )
         applied.add(key)
+    if "naics_code" in applied:
+        named = naics_classification(fields["naics_code"]["value"], "manual")
+        for key, label in (
+            ("industry", named["industry"]),
+            ("industry_group", named["sub_industry"]),
+        ):
+            if key not in fields:
+                continue
+            entry = fields[key]
+            for name in ("reason", "estimate", "confidence", "confidence_label", "inference"):
+                entry.pop(name, None)
+            entry.update(
+                status="derived" if label else "missing",
+                value=label,
+                withheld=False,
+                evidence_ids=[],
+            )
     for spec in specs:
         upstream = fields.get(spec.derive_from or "")
         if spec.key not in fields or not upstream or spec.derive_from not in applied:
@@ -472,8 +568,11 @@ def curated(
             ]
             if label:
                 values, status = [label], "derived"
-                if classification["source"] in {"inferred", "proposed"}:
-                    status = "inferred"
+                if classification["source"] in {"inferred", "proposed", "registry"}:
+                    # A registry's SIC code mapped to NAICS is derived; the
+                    # mapping still carries a confidence and its filing.
+                    if classification["source"] != "registry":
+                        status = "inferred"
                     confidence = _classification_confidence(classification, spec.key)
                     citations.update(
                         address
@@ -734,7 +833,7 @@ _COVERAGE_WORDS = {
 }
 
 
-def _coverage_lines(report: dict) -> list[str]:
+def _coverage_lines(report: dict, cite) -> list[str]:
     basis = report["basis"]
     scanned = ", ".join(
         f"{count} {label}"
@@ -756,21 +855,82 @@ def _coverage_lines(report: dict) -> list[str]:
             continue
         lines.append(f"- {row['label']}: {_COVERAGE_WORDS[row['status']]}")
         for item in row["technologies"]:
-            refs = sorted({field_report.evidence_id(s["url"]) for s in item["sources"]})
-            lines.append(f"  - {item['name']}. Source references: {', '.join(refs)}")
+            lines.append(f"  - {item['name']}")
+            cite(
+                "Technology coverage",
+                item["name"],
+                {field_report.evidence_id(s["url"]) for s in item["sources"]},
+            )
         if row["status"] == "category_only":
-            refs = sorted({field_report.evidence_id(s["url"]) for s in row["mentions"]})
             terms = sorted({" ".join(s["term"].split()) for s in row["mentions"]})
-            lines.append(f"  Terms: {', '.join(terms)}. Source references: {', '.join(refs)}")
+            lines.append(f"  Terms: {', '.join(terms)}")
+            cite(
+                "Technology coverage",
+                f"{row['label']} (category mentioned)",
+                {field_report.evidence_id(s["url"]) for s in row["mentions"]},
+            )
     for status, labels in quiet.items():
         if labels:
             lines.append(f"- {_COVERAGE_WORDS[status].capitalize()}: {', '.join(labels)}")
     return lines
 
 
+# The page a person reads names no evidence: its source references (opaque
+# digests that join a line to the analyst export and to the saved pages)
+# are written to this file beside it, one entry per cited statement.
+SOURCES_DOCUMENT = "company-sources.md"
+
+
 def markdown(
     specs: list[FieldSpec], profile: dict[str, Any], company: str | None, publication: dict
 ) -> str:
+    return _render(specs, profile, company, publication)[0]
+
+
+def sources_markdown(
+    specs: list[FieldSpec],
+    profile: dict[str, Any],
+    company: str | None,
+    publication: dict,
+    pages: dict[str, dict],
+) -> str:
+    """Where each statement of the company page comes from: the saved pages,
+    linked by path (``pages/<url path>-<reference>.txt``), and otherwise the
+    reference the evidence export carries."""
+    citations = _render(specs, profile, company, publication)[1]
+    lines = [
+        "# GTM company sources",
+        "",
+        "Where each statement in [company-context.md](company-context.md) comes from. "
+        "Saved pages are under `pages/`; a reference without a page is a filing, "
+        "registry or other document in the evidence export.",
+    ]
+    section = None
+    for heading, label, refs in citations:
+        if heading != section:
+            lines.extend(["", f"## {heading}", ""])
+            section = heading
+        links = [
+            f"[{file}](pages/{file})"
+            if (page := pages.get(ref)) and (file := web_archive.page_file(ref, page["url"]))
+            else f"reference {ref}"
+            for ref in sorted(refs)
+        ]
+        lines.append(f"- {label}: {', '.join(links)}")
+    if not citations:
+        lines.extend(["", "No statement on the company page cites a source yet."])
+    return "\n".join(lines) + "\n"
+
+
+def _render(
+    specs: list[FieldSpec], profile: dict[str, Any], company: str | None, publication: dict
+) -> tuple[str, list[tuple[str, str, set[str]]]]:
+    citations: list[tuple[str, str, set[str]]] = []
+
+    def cite(heading: str, label: str, refs) -> None:
+        if refs := set(refs):
+            citations.append((heading, " ".join(str(label).split())[:160], refs))
+
     # The display label comes from the source's operator-owned configuration.
     # Normalize it to one Markdown-safe line.
     label = words(company or "").strip()
@@ -780,18 +940,35 @@ def markdown(
         lines.append("Identity source: operator-supplied official fallback")
     if label:
         lines.append(f"Configured company: {label}")
+    described = publication.get("enrichment") or {}
+    if described.get("confidence") == "low":
+        lines.append(f"Confidence: low ({described.get('confidence_reason') or 'little was read'})")
     activity = publication["fields"].get("business_activities", {})
     overview = activity.get("detail", {}).get("summary")
     if overview:
         lines.extend(["", f"**What they do.** {overview}"])
         statements = activity["detail"]["statements"]
-        refs = sorted({ref for item in statements for ref in item["evidence_ids"]})
-        lines.append(f"Source references: {', '.join(refs)}")
-    if classification := profile.get("classification"):
-        stated = ""
-        if classification["source"] in {"inferred", "proposed"}:
+        refs = (ref for item in statements for ref in item["evidence_ids"])
+        cite("What they do", "Overview", refs)
+    classification = profile.get("classification")
+    naics_entry = publication["fields"].get("naics_code") or {}
+    if naics_entry.get("status") == "manual":
+        classification = naics_classification(naics_entry["value"], "manual")
+    if classification:
+        stated = " (set manually)" if classification["source"] == "manual" else ""
+        if classification["source"] == "registry":
+            basis = (classification.get("basis") or [{}])[0]
+            named = f" {basis['sic_title']}" if basis.get("sic_title") else ""
+            stated = f" (from the SEC's industry code, SIC {basis.get('sic')}{named})"
+        elif classification["source"] in {"inferred", "proposed"}:
             score = (classification.get("confidence") or {}).get("industry")
-            stated = f" (inferred from the company's own descriptions; confidence {score})"
+            band = classification.get("confidence_label")
+            band = f"{band} confidence, " if band else "confidence "
+            read = {
+                "reference": "Wikidata's and Wikipedia's descriptions",
+                "answer": "what the company's indexed pages and reference works say it does",
+            }.get(str(classification.get("method")), "the company's own descriptions")
+            stated = f" (inferred from {read}; {band}{score})"
         lines.append(
             f"NAICS {classification['edition']}: {classification['code']} · "
             f"{classification['industry']}{stated}"
@@ -813,38 +990,45 @@ def markdown(
             continue
         if spec.key in {"technology_stack", "web_technologies"}:
             named_technology.update(value for value in values if isinstance(value, str))
-        # The names and excerpts of publishers never become context. A
-        # digest still joins this line to the analyst-only evidence export.
-        citations = entry["evidence_ids"]
-        label = spec.key.replace("_", " ").capitalize()
+        # The names and excerpts of publishers never become context; the
+        # field's references go to the sources file.
+        field_label = spec.key.replace("_", " ").capitalize()
         safely_rendered = ", ".join(" ".join(str(value).split()) for value in values)
         status = {"manual": "set manually"}.get(entry["status"], entry["status"])
         if estimate := entry.get("estimate"):
             status = f"estimate; the company states {estimate['stated']}"
-        lines.append(f"- {label} ({status}): {safely_rendered}")
-        if citations:
-            lines.append(f"  Source references: {', '.join(citations)}")
+        if (entry.get("manual") or {}).get("outcome") == "superseded":
+            status = f"{status}; replaces a manual value"
+        lines.append(f"- {field_label} ({status}): {safely_rendered}")
+        cite("Sourced facts and research signals", field_label, entry["evidence_ids"])
     if categories := technology_labels(named_technology):
         lines.extend(["", "## Technology categories", ""])
         lines.extend(f"- {category}" for category in categories)
     if enriched := publication.get("enrichment", {}).get("fields"):
         lines.extend(["", "## Grounded company descriptions", ""])
         for field in enriched:
-            label = field.replace("_", " ").capitalize()
-            lines.extend([f"### {label}", ""])
-            for item in publication["fields"][field]["detail"]["statements"]:
+            field_label = field.replace("_", " ").capitalize()
+            entry = publication["fields"][field]
+            low = (
+                f" (low confidence: {entry['confidence_reason']})"
+                if entry.get("confidence_label") == "low" and entry.get("confidence_reason")
+                else ""
+            )
+            lines.extend([f"### {field_label}{low}", ""])
+            for item in entry["detail"]["statements"]:
                 lines.append(f"- {item['text']}")
-                lines.append(f"  Source references: {', '.join(item['evidence_ids'])}")
+                heading = f"Grounded company descriptions: {field_label}"
+                cite(heading, item["text"], item["evidence_ids"])
             lines.append("")
     brief = publication.get("sales_brief", {})
     if brief.get("signals") or brief.get("questions"):
         lines.extend(["", "## Sales briefing", ""])
         for item in brief.get("signals", ()):
             lines.append(f"- {item['date']} · {item['text']}")
-            lines.append(f"  Source references: {', '.join(item['evidence_ids'])}")
+            cite("Sales briefing", f"{item['date']} · {item['text']}", item["evidence_ids"])
         for item in brief.get("questions", ()):
             lines.append(f"- Discovery question: {item['text']}")
-            lines.append(f"  Source references: {', '.join(item['evidence_ids'])}")
+            cite("Sales briefing", f"Discovery question: {item['text']}", item["evidence_ids"])
     if offers := publication.get("offerings"):
         lines.extend(["", "## Products and services", ""])
         labels = {
@@ -853,17 +1037,17 @@ def markdown(
         }
         for offer in offers:
             lines.append(f"- **{offer['name']}** · {labels[offer['role']]}")
-            for key, label in (
+            for key, offer_label in (
                 ("capabilities", "Capabilities"),
                 ("buyers", "Buyers"),
                 ("delivery", "Delivery"),
                 ("support", "Support"),
             ):
                 if entries := offer.get(key):
-                    lines.append(f"  {label}: {', '.join(row['value'] for row in entries)}")
-            lines.append(f"  Source references: {', '.join(offer['evidence_ids'])}")
+                    lines.append(f"  {offer_label}: {', '.join(row['value'] for row in entries)}")
+            cite("Products and services", offer["name"], offer["evidence_ids"])
     if "technology_coverage" in profile:
-        lines.extend(_coverage_lines(profile["technology_coverage"]))
+        lines.extend(_coverage_lines(profile["technology_coverage"], cite))
     lines.extend(["", "## Coverage", ""])
     for kind, entries in profile["signals"].items():
         lines.append(f"- {kind.capitalize()} documents meeting the signal window: {len(entries)}")
@@ -877,8 +1061,9 @@ def markdown(
     ]
     if dated:
         lines.extend(["", "## Dated signals", ""])
-        lines.extend(
-            f"- {date} {kind}. Source reference: {ref}"
-            for kind, date, ref in sorted(dated, key=lambda row: (row[1], row[2]), reverse=True)
-        )
-    return "\n".join(lines) + "\n"
+        for kind, date, ref in sorted(dated, key=lambda row: (row[1], row[2]), reverse=True):
+            lines.append(f"- {date} {kind}")
+            cite("Dated signals", f"{date} {kind}", [ref])
+    if citations:
+        lines.extend(["", f"Sources for each statement: [{SOURCES_DOCUMENT}]({SOURCES_DOCUMENT})"])
+    return "\n".join(lines) + "\n", citations

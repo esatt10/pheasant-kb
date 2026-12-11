@@ -26,6 +26,38 @@ def titles() -> dict[str, str]:
     return dict(line.split("\t", 1) for line in lines if line and not line.startswith("#"))
 
 
+@cache
+def descriptions() -> dict[str, str]:
+    """The Census Bureau's 2022 definitions, opened and clipped
+    (``scripts/build_naics_descriptions.py``); most industry groups have none."""
+
+    lines = (
+        files("pheasant_gtm")
+        .joinpath("naics_2022_descriptions.tsv")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    return dict(line.split("	", 1) for line in lines if line and not line.startswith("#"))
+
+
+def described(code: str) -> str:
+    """``code``'s title and what it covers, for a judge choosing among siblings.
+
+    Titles alone misled it: Basecamp's "web-based software" read as Computing
+    Infrastructure Providers, whose definition excludes software publishing,
+    while Software Publishers' says it publishes "through subscriptions". A
+    code the Census leaves undefined is described by the codes beneath it."""
+
+    title = titles()[code]
+    if text := descriptions().get(code):
+        return f"{title}. {text}"
+    beneath = children(code)
+    if len(beneath) == 1 and (text := descriptions().get(beneath[0][0])):
+        return f"{title}. {text}"
+    names = [name for _, name in beneath]
+    return f"{title}. Includes: {'; '.join(names)}." if names else title
+
+
 def classification(code: str, source: str) -> dict:
     labels = titles()
     sector = _RANGES.get(code[:2], code[:2])
@@ -39,12 +71,58 @@ def classification(code: str, source: str) -> dict:
     }
 
 
+def children(code: str | None) -> list[tuple[str, str]]:
+    """The codes one level below ``code`` in the 2022 structure, with titles.
+
+    ``None`` is the root (the 20 sectors, ranges as one sector). A sector's
+    children are its subsectors, a subsector's its industry groups, and an
+    industry group's its six-digit national industries: the five-digit level
+    is skipped, because a group's six-digit industries are what a reader acts
+    on and a five-digit code is nearly always its only six-digit child's
+    parent. A six-digit industry has none."""
+
+    labels = titles()
+    if not code:
+        return [(key, title) for key, title in labels.items() if len(key) == 2 or "-" in key]
+    if "-" in code:
+        low, high = (int(part) for part in code.split("-"))
+        heads = {str(number) for number in range(low, high + 1)}
+        return [(key, title) for key, title in labels.items() if len(key) == 3 and key[:2] in heads]
+    depth = {2: 3, 3: 4, 4: 6}.get(len(code))
+    if depth is None:
+        return []
+    return [
+        (key, title) for key, title in labels.items() if len(key) == depth and key.startswith(code)
+    ]
+
+
+def contains(ancestor: str, code: str) -> bool:
+    """Whether ``code`` is ``ancestor`` or sits beneath it ("31-33" holds 333120)."""
+
+    if "-" in ancestor:
+        low, high = (int(part) for part in ancestor.split("-"))
+        return code[:2].isdigit() and low <= int(code[:2]) <= high
+    return code.startswith(ancestor)
+
+
 def catalog() -> dict:
     return {"edition": EDITION, "codes": [classification(code, "reference") for code in titles()]}
 
 
+_SUFFIXES = ("ing", "ers", "er", "es", "ed", "s", "e")
+
+
+def _stem(word: str) -> str:
+    """One word form for title matching: "manufacture", "manufacturing" and
+    "manufacturers" are one term, as are "medicine" and "medicines"."""
+    for suffix in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
 def _terms(text: str) -> set[str]:
-    return set(re.findall(r"[a-z]{3,}", text.casefold())) - {
+    words = set(re.findall(r"[a-z]{3,}", text.casefold())) - {
         "and",
         "the",
         "for",
@@ -55,6 +133,7 @@ def _terms(text: str) -> set[str]:
         "company",
         "services",
     }
+    return {_stem(word) for word in words}
 
 
 @cache
@@ -164,11 +243,22 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     (
         "221122",
         r"electric (?:utility|cooperative|distribution company)|"
-        r"(?:transmission|distribution) system operator|independent system operator|"
-        r"regional transmission organization|power grid operator|electric (?:service|power) to",
+        r"distribution system operator|electric (?:service|power) to",
     ),
-    ("221121", r"electric (?:transmission|grid) (?:company|owner)|bulk power system"),
-    ("522110", r"\b(?:commercial|community|retail) bank\b|member fdic|banking services"),
+    (
+        # Operating or controlling transmission is 221121's own definition:
+        # grid operators (ISOs, RTOs, TSOs) are classified here, not as
+        # distribution utilities.
+        "221121",
+        r"electric (?:transmission|grid) (?:company|owner)|bulk power system|"
+        r"transmission system operator|independent system operator|"
+        r"regional transmission organi[sz]ation|(?:power|electric) grid operator",
+    ),
+    (
+        "522110",
+        r"\b(?:commercial|community|retail|regional|national) bank\b|member fdic|"
+        r"banking (?:services|company)|bank holding company",
+    ),
     ("524126", r"(?:property|casualty) insurance (?:company|carrier|provider)|insurance carrier"),
     ("524210", r"insurance (?:agency|brokerage|broker)"),
     (
@@ -179,9 +269,15 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     ("622110", r"\bhospital\b|medical center|health system"),
     ("621111", r"(?:physician|medical|primary care) (?:practice|group|clinic)"),
     ("611310", r"\buniversity\b|\bcollege\b"),
+    (
+        "611699",
+        r"educational (?:organi[sz]ation|non-?profit|platform)|"
+        r"online (?:learning|education) (?:platform|provider|company)",
+    ),
     ("611430", r"(?:professional|corporate|management) training (?:company|provider|services)"),
     ("531210", r"real estate (?:brokerage|agency|agents?)|commercial real estate services"),
     ("236220", r"(?:commercial|general) contractor|construction management|design-build"),
+    ("237990", r"engineering,? procurement,? (?:and )?construction|\bepc (?:contractor|company)"),
     ("238210", r"electrical contractor"),
     ("211120", r"oil and (?:natural )?gas (?:exploration|production)|upstream (?:oil|energy)"),
     ("325412", r"pharmaceutical (?:company|manufacturer|manufacturing)|drug (?:developer|maker)"),
@@ -199,6 +295,11 @@ _ACTIVITY_RULES: tuple[tuple[str, str], ...] = (
     ),
     ("424210", r"pharmaceutical (?:wholesaler|distributor)"),
     ("445110", r"grocery (?:store|chain|retailer)|supermarkets?"),
+    (
+        "458110",
+        r"(?:clothing|apparel) (?:retailer|store)s?|"
+        r"retailer of (?:[a-z-]+ ){0,3}(?:clothing|apparel)",
+    ),
     ("722511", r"\brestaurants?\b|dining"),
     ("481111", r"\bairlines?\b|air carrier"),
     ("336411", r"aircraft manufactur\w*|aerospace manufactur\w*"),

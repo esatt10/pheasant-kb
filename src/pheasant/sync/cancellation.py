@@ -161,6 +161,7 @@ class SyncRun:
         check_interval_s: float | None = None,
         watch_interval_s: float | None = None,
         request_id: str | None = None,
+        owner: str | None = None,
     ) -> None:
         self.state = state
         self.source_id = source_id
@@ -176,7 +177,7 @@ class SyncRun:
         self._next_beat = 0.0
         supervisor = os.environ.get(SUPERVISOR_ENV)
         self.run_id = f"{supervisor}.{uuid.uuid4().hex}" if supervisor else uuid.uuid4().hex
-        self.owner = f"{socket.gethostname()}:{os.getpid()}"
+        self.owner = owner or f"{socket.gethostname()}:{os.getpid()}"
         self.heartbeat_interval_s = heartbeat_interval_s
         self.check_interval_s = (
             CHECK_INTERVAL_SECONDS if check_interval_s is None else check_interval_s

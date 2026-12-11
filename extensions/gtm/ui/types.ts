@@ -12,6 +12,17 @@ export interface GtmCatalogQuery {
   limit?: number;
 }
 
+/** An industry playbook research can use (GET /gtm/playbooks). */
+export interface GtmPlaybook {
+  id: string;
+  name: string;
+  version: string;
+  naics: { code: string; title: string | null }[];
+  keywords: string[];
+  slots: string[];
+  technologies: number;
+}
+
 export interface GtmIndustry {
   edition: number;
   code: string;
@@ -36,6 +47,57 @@ export interface GtmCompanyRow {
   classification?: GtmIndustry | null;
   relative_path: string;
   revision: string;
+}
+
+/** One catalog company's standing (`describe_gtm_collection`'s `companies`). */
+export interface GtmCatalogCompanyStatus {
+  company_id: string;
+  status: "published" | "waiting" | "collecting" | "failed";
+  published: boolean;
+  checked_at: number | null;
+  refresh_requested: boolean;
+  description?: { status: string; reason?: string; confidence?: string; confidence_reason?: string };
+  /** The inferred industry's confidence band, when one is published. */
+  industry_confidence?: string;
+  /** How many manual values are stored, and which a refresh replaced. */
+  manual_values?: number;
+  superseded_fields?: string[];
+  failure?: {
+    reason?: string;
+    at?: number;
+    error?: string;
+    identity?: string;
+    failed_reads?: number;
+    page_attempts?: number;
+    last_errors?: { stage?: string; target?: string; reason?: string }[];
+  };
+}
+
+export type GtmKeep = "until_confident" | "always";
+
+export interface GtmManualValue {
+  note?: string;
+  set_at?: string;
+  restored_at?: string;
+  keep?: GtmKeep;
+  value?: unknown;
+  outcome?: "superseded" | "confirmed";
+}
+
+/** The fields a value can be set for, whether or not the company published. */
+export interface GtmManualFields {
+  company_id: string;
+  published: boolean;
+  fields: Record<string, { definition: { definition: string; type: string; multiple?: boolean }; keep: GtmKeep; status?: string }>;
+  overrides: Record<string, GtmManualValue & { value: unknown }>;
+}
+
+export interface GtmCollectionStatus {
+  source_name: string;
+  catalog: boolean;
+  companies?: GtmCatalogCompanyStatus[];
+  company_counts?: Record<string, number>;
+  companies_truncated?: boolean;
 }
 
 export interface GtmTechnologyTaxonomy {
@@ -144,9 +206,14 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
     reason?: string;
     /** An approximate figure the company states; kept until an exact one or a manual value. */
     estimate?: GtmEstimate;
-    /** An operator's value (status "manual"), with what research found in `research`. */
-    manual?: { note?: string; set_at?: string };
-    research?: { status: string; value?: unknown; estimate?: GtmEstimate; evidence_ids?: string[] };
+    /** An operator's value (status "manual"), with what research found in `research`.
+     * On a field research now holds, `outcome` says the stored manual `value`
+     * was superseded (or confirmed) by a confident refresh; it can be restored. */
+    manual?: GtmManualValue;
+    research?: { status: string; value?: unknown; estimate?: GtmEstimate; evidence_ids?: string[]; confidence?: number };
+    /** A description written from evidence short of what the field asks. */
+    confidence_label?: "high" | "medium" | "low";
+    confidence_reason?: string;
     detail?: {
       method?: "model";
       summary?: string;
@@ -155,7 +222,8 @@ export interface GtmCompanyProfile extends Pick<GtmCompanyRow, "company_id" | "c
     };
     related_passage_count?: number;
   }>;
-  evidence: { id: string; graph_node_id: string; kind: string; publisher: string; published: string | null; field_keys: string[] }[];
+  /** `path`: the indexed page the citation came from, opened in the taxonomy view. */
+  evidence: { id: string; graph_node_id: string; path?: string; kind: string; publisher: string; published: string | null; field_keys: string[] }[];
 }
 
 export interface GtmResearchCitation {

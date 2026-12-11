@@ -77,4 +77,31 @@ CREATE INDEX IF NOT EXISTS idx_gtm_observations_status
     # (registration, a refresh request, or a full sync). Existing rows keep
     # the interval they were registered with.
     ("ALTER TABLE gtm_catalog_companies ALTER COLUMN refresh_seconds DROP NOT NULL",),
+    # Each description question's search wording, embedded once per embedding
+    # space and reused for every company (`native_description.seed_vectors`).
+    (
+        """
+CREATE TABLE IF NOT EXISTS gtm_query_vectors (
+  space TEXT NOT NULL,
+  query TEXT NOT NULL,
+  vector_json TEXT NOT NULL,
+  PRIMARY KEY (space, query)
+)""",
+    ),
+    # What each catalog company's research and descriptions cost, by UTC day,
+    # priced by the region's meter. Additive, so a sync child and the follow-up
+    # pass both land; read only by the operator (`telemetry.overview`).
+    (
+        """
+CREATE TABLE IF NOT EXISTS gtm_catalog_costs (
+  source_id TEXT NOT NULL,
+  company_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  micros BIGINT NOT NULL DEFAULT 0,
+  model_calls BIGINT NOT NULL DEFAULT 0,
+  unpriced_calls BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (source_id, company_id, day, kind)
+)""",
+    ),
 )

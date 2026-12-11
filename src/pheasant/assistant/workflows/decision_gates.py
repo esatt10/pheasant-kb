@@ -520,7 +520,7 @@ def finish_synthesis(
 ) -> dict[str, Any]:
     """The evidence the acceptance gate reads, and an evidence-gap note."""
 
-    out: dict[str, Any] = {"repair_pending": False, "pending_gap": ""}
+    out: dict[str, Any] = {"pending_gap": ""}
     grade = state.get("grade") or {}
     artifact = state.get("intent") == "compose"
     # An artifact ends with its own list of what the passages did not document
@@ -578,7 +578,9 @@ def accept_node(state: dict, ctx: dict) -> dict:
     as before; a rewrite re-derives it from its own draft.
     """
 
-    update = _judge_answer(state, ctx)
+    # Consume the previous rewrite request even when the writer returned
+    # extracts and the judge skips them. Only this judgement can request another.
+    update = {"repair_pending": False, **_judge_answer(state, ctx)}
     settled = update.pop("_settled", None)
     gap = str(state.get("pending_gap") or "")
     if not gap or update.get("repair_pending"):

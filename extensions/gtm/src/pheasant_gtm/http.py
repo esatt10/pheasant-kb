@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
+from pheasant_gtm import research_inputs
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm import telemetry as gtm_telemetry
 from pheasant_gtm.catalog import (
@@ -48,6 +49,10 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
     @app.get("/gtm/naics")
     def naics_codes() -> dict:
         return naics_reference()
+
+    @app.get("/gtm/playbooks")
+    def playbooks() -> dict:
+        return research_inputs.listing()
 
     @app.get("/gtm/technology-taxonomy")
     def technology_taxonomy(format: Literal["json", "skos"] = "json") -> Response:
@@ -118,6 +123,26 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
         """Set an operator's value for one field; it is published as ``manual``."""
         return gtm_catalog.set_field_overrides(
             services, source_name, company_id, {field: override.model_dump(exclude_none=True)}
+        )
+
+    @app.get("/gtm/catalogs/{source_name}/companies/{company_id}/fields")
+    def manual_fields(source_name: str, company_id: str) -> dict:
+        """The fields a value can be set for, published or not, and those set."""
+        return gtm_catalog.manual_fields(services, source_name, company_id)
+
+    @app.post("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}/revert")
+    def revert_field_override(
+        source_name: str,
+        company_id: str,
+        field: str,
+        keep: Literal["until_confident", "always"] | None = None,
+    ) -> dict:
+        """Publish an operator's value again over the research that replaced it."""
+        return gtm_catalog.set_field_overrides(
+            services,
+            source_name,
+            company_id,
+            {field: {"revert": True, **({"keep": keep} if keep else {})}},
         )
 
     @app.delete("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")

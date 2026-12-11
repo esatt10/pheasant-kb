@@ -114,6 +114,8 @@ pheasant-kb/
 │   │                            a cancel and a redelivery are checked against),
 │   │                            supervision (ending a sync child that will not
 │   │                            stop, and healing what that leaves),
+│   │                            enrich_passes (the graph-linking
+│   │                            passes after indexing, each timed),
 │   │                            graph_history (the interval-gated
 │   │                            snapshot), watcher,
 │   │                            scheduler, background_jobs (startup
@@ -274,7 +276,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 259 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 264 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -695,7 +697,10 @@ so every published sync is a `sync_requests` row (`sync/request_ledger.py`,
 opened by `NatsQueue.publish`, closed by `ack`/`nack`), and every delivery is
 admitted against it (`SyncEngine._admit_index_task`): a cancelled request is
 acknowledged unread -- on the redelivery after an indexer died too -- and a
-finished one whose ack was lost is not run twice. The ledger is also how
+finished one whose ack was lost is not run twice. A claim also folds every
+other request for the same task id still queued into its run
+(`request_ledger.fold`), so seventeen refreshes of one GTM catalog are one
+sync, not one and sixteen no-ops in line. The ledger is also how
 `/queue` lists a NATS queue (`listing: "ledger"`). *Inside an item:* the run's
 watch thread (the heartbeat's own connection, every second) sets a
 `cancel_scope.StopSignal`; pacing slots, the worker pool's backoff, PDF page
@@ -793,6 +798,79 @@ it). Attachments are SharePoint REST, a second audience: a sign-in's refresh
 token redeemed for the host (`oauth.token_for_scopes`). A link that cannot be
 read is an `_unreadable/` item and makes that pass not a complete listing, so
 nothing is pruned; a 401 fails the source. `tests/test_sharepoint_connector.py`.
+
+**A connector can read the index and ask for one more pass**
+(`SourceConnector.region_searcher`, `follow_up`, `following_up`;
+`SyncEngine.region_searcher`). The engine hands every connector the region's
+text and vector search (one per engine, no graph arm, unobserved), and a
+connector that sets `follow_up` during a pass gets exactly one incremental
+pass more once it has committed, told so by `following_up`; the follow-up
+never chains, and the result reports the first pass under
+`details.follow_up`. GTM uses it to describe a company **from its indexed
+pages** (`extensions/gtm/.../native_description.py`): each narrative field is
+`services.assistant.answer` scoped by `path_prefix` to `<company>/pages`, with
+ms-decision-1 judging, gpt-6-luna writing and gpt-6.1-terra as a capped
+escalation (`target.enrichment`). Its first search is worded without the
+company (`options.search_question`, a core answering option: the first
+search's wording when there is no history rewrite), so one embedding per field
+serves every company, kept in `gtm_query_vectors`.
+A field answered thinly or rejected is asked once more with the research
+planner (`native_description.RESEARCH_OPTIONS`: six planned queries,
+follow-ups, 24 passages), and once a company's pages are indexed its NAICS
+code is *answered from them* (`native_description.classify`, the judge
+walking the NAICS tree a level at a time over the Census definitions,
+`workflow.descend_naics`, 0.9 for the sector and 0.7 below it), so
+Wikidata, Wikipedia and EDGAR are documents the answer weighs rather than
+an override; GTM's answers share the api's answer slots through
+`PHEASANT_GTM_ANSWER_SLOTS` (4). `tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
+
+**An extension can run beside the writer rather than inside it**
+(`Extension.background`, started by `cli._serve_app` with a
+`BackgroundContext` on every serving role; `indexes_locally` says whether
+this process writes state). A catalog's research used to run in its sync's
+`list_items`, and a fleet has one writer per knowledge base, so seventeen
+companies crawled and described held every other source's commit for the
+hour. With `PHEASANT_GTM_RESEARCH=service` the GTM extension's
+`research_service.py` researches due companies under one
+`__gtm_research__` lease (uuid owner), `catalog_workers()` at a time, and
+publishes an incremental sync a few seconds after they finish; that sync
+lists only what is ready (`research_service.handles`), so the indexer holds
+the writer to commit. `full` and `repair` ask the service to research every
+company (`catalog_store.request_all`) and re-index what is published. The
+syncs it asks for give way to other sources (`_others_waiting`, the
+scheduler's `content_busy` with every catalog excluded) for up to 15 minutes,
+so a person's sync never waits behind a catalog's. The default is unchanged.
+`tests/test_gtm_research_service.py`. A GTM host that answers 403 is read
+*carefully* for the rest of its run (`workflow._after_read`: one page every
+8-20 s with its linking page as Referer, the refused page once more after a
+minute, the host left alone after two careful refusals; a short error page served with HTTP 200 is a 404, and a 403 when served as the home page or as what the home page was, `workflow._served_shell`), and robots.txt
+`Crawl-delay` spaces every request; both are waits in the checkpointed run
+(`host_not_before`), never sleeps inside `fetch`. A thin company is described
+and labelled low confidence, and a NAICS sector below 0.55 is published
+labelled `low` when an activity phrase matched (title-word overlap alone
+publishes none). A host that refuses every read is identified through
+Wikidata's official-website claim instead (`registries.identity_step`, with
+`acquisition.registries`; `PHEASANT_GTM_REGISTRIES=on` turns that on for
+every target), and a Wikidata item's English Wikipedia article is published
+as an `external` page the descriptions read; its offerings (P1056), industry (P452) and official websites (P856) are statements in its reference document, and a listed site on another host of the company's domain is read (`workflow._listed_sites`). A busy registry (429, 5xx,
+timeout) is asked again after a checkpointed wait, and at most two SPARQL
+queries run per process (`registries._SPARQL_SLOTS`), because sixteen
+parallel catalog companies lost their reference pages to refusals. The crosswalk keeps the item
+named like the company among those sharing its site (`registries.chosen_items`:
+microsoft.com is also Windows Mail's). A filer's industry is its EDGAR SIC
+mapped to NAICS (`pheasant_gtm/sic.py`), else what Wikidata and the Wikipedia
+lead say (`workflow.reference_classification`), ahead of the company's pages
+(`tests/test_gtm_industry_codes.py`). An answer the judge accepted from evidence it called
+insufficient is published labelled low confidence (`native_description._thin`); such an answer is stored
+as degraded, so a re-ask for a new reading keys on `thin` as well as `accepted`. A page's revision is its
+indexed text, not its HTML (`web_archive.admitted`), so a refresh re-indexes
+only what changed; a source that owns no OKF output skips the per-document
+OKF walk on the fleet writer (`okf-owned:` fingerprint, and with no node
+carrying OKF frontmatter, `RowWorkingSet.source_carries`, no read of its
+documents at all); and each enrichment
+pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. A catalog's next sync is held while its last one runs, so
+another source's sync published meanwhile is claimed first.
+`tests/test_gtm_crawl.py`.
 
 ### Where the graph lives
 

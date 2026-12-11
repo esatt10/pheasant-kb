@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -73,8 +74,11 @@ def run_registry(monkeypatch):
         )
         state = workflow.initialize(target)
         state["as_of"] = "2026-12-06"
+        clock = time.time()
         for _ in range(20):
-            workflow.advance(state, reader=read, renderer=None, env={})
+            # The connector sleeps until next_step_at; the test moves its clock.
+            clock = max(clock, state.get("next_step_at") or clock)
+            workflow.advance(state, reader=read, renderer=None, env={}, now=clock)
             state = json.loads(json.dumps(state))
             if state["phase"] == "complete":
                 return workflow.profile(state)
@@ -422,3 +426,14 @@ def test_a_foreign_edgar_address_does_not_supply_a_country_code_as_its_region():
         fact["field"]: fact["value"] for fact in registries._edgar(packet, "0001467373")["facts"]
     }
     assert facts["region"] == "IN" and facts["postal_code"] == "46032"
+
+
+def test_a_region_switch_turns_registries_on_for_targets_that_do_not_say(monkeypatch):
+    from pheasant_gtm import connector
+
+    unset = {"target": {"company": NAME, "website": SITE}}
+    declined = {"target": {**unset["target"], "acquisition": {"registries": False}}}
+    assert not connector.effective_target(None, unset, []).acquisition.registries
+    monkeypatch.setenv(connector.REGISTRIES_ENV, "on")
+    assert connector.effective_target(None, unset, []).acquisition.registries
+    assert not connector.effective_target(None, declined, []).acquisition.registries

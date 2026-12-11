@@ -183,6 +183,7 @@ def admit(state: Any, task: Any, owner: str) -> Admission:
             (CLAIMED, _iso(_now()), owner, request_id, QUEUED, CLAIMED, DEAD),
         )
         if claimed:
+            fold(state, task, request_id)
             return Admission("run", request_id)
         rows = state.rows(
             "SELECT state, cancel_requested_at, cancel_requested_by, cancel_reason "
@@ -208,6 +209,41 @@ def admit(state: Any, task: Any, owner: str) -> Admission:
     if row["state"] in (FINISHED, CANCELLED):
         return Admission("finished", request_id)
     return Admission("run", request_id)
+
+
+def fold(state: Any, task: Any, request_id: str) -> int:
+    """Close the other requests for the same task that were waiting when it was claimed.
+
+    The run about to start reads the source as it is now, so it does what
+    every request for the same task id (source, mode and payload, content-
+    addressed) queued before this moment asked for. Their deliveries then meet
+    a ``finished`` row in :func:`admit` and are acknowledged without running.
+    Without this, seventeen GTM company refreshes published seventeen syncs of
+    one catalog; the first did all the work and sixteen waited behind it for
+    sixteen minutes, then ran as no-ops (prod, 2026-12-09). A request made
+    after the claim stays queued and runs next: the run may already have read
+    past what it changed. Best-effort, like every ledger write.
+    """
+
+    try:
+        return len(
+            state.execute_returning(
+                "UPDATE sync_requests SET state=?, finished_at=?, outcome=? "
+                "WHERE task_id=? AND state=? AND id<>? AND cancel_requested_at IS NULL "
+                "RETURNING id",
+                (
+                    FINISHED,
+                    _iso(_now()),
+                    f"folded into request {request_id}",
+                    str(task.id),
+                    QUEUED,
+                    request_id,
+                ),
+            )
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("could not fold requests into %s", request_id, exc_info=True)
+        return 0
 
 
 def close(state: Any, request_id: str | None, final: str, *, outcome: str | None = None) -> None:

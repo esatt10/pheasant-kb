@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
@@ -20,7 +20,6 @@ from pheasant import cancel_scope
 from pheasant.capacity import GRAPH_SHARE_OF_RSS, RSS_BYTES_PER_NODE
 from pheasant.capacity import project as project_capacity
 from pheasant.config.schema import FILESYSTEM_SOURCE_TYPES, PheasantConfig, SourceConfig
-from pheasant.graph import okf as okf_graph
 from pheasant.graph.builder import GraphBuilder
 from pheasant.ingestion.captioner import captioner_from_config, source_includes_images
 from pheasant.ingestion.content_types import DOCUMENT_EXTENSIONS
@@ -52,7 +51,7 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, limits
+from pheasant.sync import archived, enrich_passes, follow_up, limits
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
@@ -297,6 +296,7 @@ class SyncEngine:
         # deterministic stub.
         self.captioner = captioner_from_config(config) if initialize_indexing_components else None
         self.media_store = media_store_for_config(config)
+        self._follow_ups: set[str] = set()  # sources owed one more pass (`sync.follow_up`)
         # Multi-modal audio ingestion (Synapse 25.4 session B): None unless a
         # source's include globs admit audio extensions — same opt-in,
         # zero-network-when-absent contract as the image captioner above.
@@ -1770,21 +1770,7 @@ class SyncEngine:
                 pending_enrich = bool(self.state.get_fingerprint(dirty_scope))
                 if indexed or mode == "full" or pending_enrich:
                     report("enriching", total_items, total_items, "linking the graph")
-                    if self._row_working_set:
-                        # The row-backed passes read committed path/reference
-                        # catalogs. Persist this batch's delta first, without
-                        # advancing its manifest ahead of successful enrichment.
-                        self.checkpoint_graph()
-                    self.graph_builder.add_similarity_edges(
-                        source.name,
-                        changed_ids=None if mode == "full" else changed_ids,
-                    )
-                    self.graph_builder.add_cross_source_edges()
-                    try:  # OKF bundles (graph/okf.py); fail-soft, like every enrichment here
-                        okf_graph.apply_source(self.graph_builder, source.name)
-                    except Exception:
-                        logger.warning("OKF linking failed for %s", source.name, exc_info=True)
-                    self._bridge_memory()
+                    enrich_passes.link(self, source.name, mode, changed_ids)
                     if pending_enrich:
                         self.state.clear_fingerprint(dirty_scope)
 
@@ -1961,7 +1947,8 @@ class SyncEngine:
         # asked for it: a background entry point names its own channel.
         with channel("indexing"):
             embedding_selection.ensure_space(self)  # re-embed first if the model was switched
-            return traced(
+            self._follow_ups.discard(source_name)
+            result = traced(
                 source_name,
                 mode,
                 on_progress,
@@ -1975,6 +1962,13 @@ class SyncEngine:
                     enrich=enrich,
                 ),
             )
+            if source_name not in self._follow_ups:
+                return result
+            return follow_up.run(self, source_name, mode, result, on_progress, enrich, traced)
+
+    def region_searcher(self) -> Any:
+        """The region's search for a connector reading the index (`sync.follow_up`)."""
+        return follow_up.region_searcher(self)
 
     def _sync_source(
         self,
@@ -1986,6 +1980,7 @@ class SyncEngine:
         on_progress: ProgressHook | None = None,
         _resume_interrupted_full: bool = False,
         enrich: str = "now",
+        _follow_up: bool = False,
     ) -> SyncResult:
         """Sync one source.
 
@@ -2051,8 +2046,8 @@ class SyncEngine:
         # never has two runs and its `sync_runs` row has one writer.
         with (
             self.commit_meter.busy(),
-            self._source_write_lock(source.name),
-            SyncRun(self.state, source.name) as run,
+            self._source_write_lock(source.name) as lease_owner,
+            SyncRun(self.state, source.name, owner=lease_owner) as run,
         ):
             remote_state: dict[str, Any] | None = None
             if source.type.value == "repository":
@@ -2084,6 +2079,8 @@ class SyncEngine:
             connector = connector_for_source(source, self.state)
             connector.media_store = self.media_store
             connector.region_config = self.config
+            connector.region_searcher = self.region_searcher
+            connector.following_up = _follow_up
             if mode == "validate_only":
                 health = connector.validate()
                 status = "validated" if health.ok else health.status
@@ -2516,6 +2513,9 @@ class SyncEngine:
             capacity = self._graph_capacity_notice()
             if capacity:
                 details_extra = {**details_extra, "capacity": capacity}
+            if getattr(connector, "follow_up", False):
+                # Read by `sync_source` once this pass has released the source.
+                self._follow_ups.add(source.name)
             graph_nodes, graph_edges = self._graph_counts()
             return SyncResult(
                 source.name,
@@ -2535,13 +2535,13 @@ class SyncEngine:
             )
 
     @contextmanager
-    def _source_write_lock(self, source_name: str):
+    def _source_write_lock(self, source_name: str) -> Iterator[str]:
         """Hold everything needed to write one source, then release it.
 
         Exclusion is per **source**: the :class:`SourceLease` row in the state
         database, so two indexers can commit two different sources at once.
-        The on-disk ``source_lock`` excludes two *threads* of one process,
-        which no database lease addresses.
+        The on-disk lock also protects shared local state. The running sync
+        records the lease owner so its supervisor can release that exact row.
         """
 
         timeout = float(self.config.sync.concurrency.lock_timeout_seconds or 0)
@@ -2549,7 +2549,7 @@ class SyncEngine:
         lease.acquire(wait_timeout_s=timeout)
         try:
             with source_lock(self.paths.locks, source_name, timeout_s=timeout):
-                yield
+                yield lease.owner
         finally:
             lease.release()
 

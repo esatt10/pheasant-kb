@@ -886,6 +886,40 @@ class VectorSearcher:
         self._query_inflight: dict[tuple, Future[list[float]]] = {}
         self._query_cache_lock = threading.RLock()
 
+    def embedding_identity(self) -> tuple:
+        """What a query vector depends on besides its text: the embedding space."""
+
+        embedder = self.embedder
+        return (
+            str(getattr(embedder, "provider", type(embedder).__name__)),
+            str(getattr(embedder, "base_url", "")),
+            str(getattr(embedder, "model", type(embedder).__name__)),
+            getattr(embedder, "dimensions", getattr(embedder, "dim", None)),
+        )
+
+    def cached_query_vector(self, query: str) -> list[float] | None:
+        """A query's vector if this process already holds it, else ``None``."""
+
+        with self._query_cache_lock:
+            return self._query_cache.get(self._query_key(query))
+
+    def seed_query_vector(self, query: str, vector: list[float]) -> None:
+        """Hold a vector a caller kept from an earlier process (GTM's templates).
+
+        The caller owns its correctness: it must have been embedded in
+        :meth:`embedding_identity`'s space, which is what it is keyed by.
+        """
+
+        with self._query_cache_lock:
+            key = self._query_key(query)
+            if key not in self._query_cache and len(self._query_cache) >= self._QUERY_CACHE_SIZE:
+                self._query_cache.pop(next(iter(self._query_cache)), None)
+            self._query_cache[key] = list(vector)
+
+    def _query_key(self, query: str) -> tuple:
+        provider, base_url, model, dimensions = self.embedding_identity()
+        return (provider, base_url, model, query, dimensions)
+
     def embed_query(self, query: str) -> list[float]:
         """Embed a query, reusing a recent identical one."""
 
@@ -915,11 +949,7 @@ class VectorSearcher:
             return []
 
         unique = list(dict.fromkeys(queries))
-        model = str(getattr(self.embedder, "model", type(self.embedder).__name__))
-        provider = str(getattr(self.embedder, "provider", type(self.embedder).__name__))
-        base_url = str(getattr(self.embedder, "base_url", ""))
-        dimensions = getattr(self.embedder, "dimensions", getattr(self.embedder, "dim", None))
-        keys = {query: (provider, base_url, model, query, dimensions) for query in unique}
+        keys = {query: self._query_key(query) for query in unique}
         metrics = _ACTIVE_QUERY_EMBEDDING_METRICS.get()
         if metrics is not None:
             prior = next(

@@ -7,6 +7,11 @@ from typing import Any
 
 DOCUMENT = "company-context.md"
 BATCH_SIZE = 20
+# A failed company is checked again this long after the failure, whether or not
+# it has an interval. Without one its interval is NULL, and the old arithmetic
+# (now - (NULL - 900)) left checked_at NULL, which reads as never checked: every
+# catalog sync, and the research service every few seconds, tried it again.
+FAILURE_RETRY_SECONDS = 900
 
 
 def path(company_id: str) -> str:
@@ -33,15 +38,178 @@ def register(state: Any, source: str, company: str, settings: dict, interval: in
     )
 
 
+def add_cost(
+    state: Any,
+    source: str,
+    company: str,
+    kind: str,
+    *,
+    micros: int,
+    calls: int,
+    unpriced: int,
+    day: str,
+) -> None:
+    """Add one research or describe pass's model cost to the company's day."""
+
+    state.execute(
+        "INSERT INTO gtm_catalog_costs"
+        "(source_id,company_id,day,kind,micros,model_calls,unpriced_calls) "
+        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_id,company_id,day,kind) DO UPDATE SET "
+        "micros=gtm_catalog_costs.micros+excluded.micros, "
+        "model_calls=gtm_catalog_costs.model_calls+excluded.model_calls, "
+        "unpriced_calls=gtm_catalog_costs.unpriced_calls+excluded.unpriced_calls",
+        (source, company, day, kind, int(micros), int(calls), int(unpriced)),
+    )
+
+
+def company_costs(state: Any, kb_id: str, since_day: str) -> list[dict]:
+    """Each catalog company's cost from ``since_day`` on, research and
+    descriptions apart, most expensive first."""
+
+    rows = state.rows(
+        "SELECT k.source_id AS source, k.company_id AS company_id, k.kind AS kind, "
+        "SUM(k.micros) AS micros, SUM(k.model_calls) AS calls, "
+        "SUM(k.unpriced_calls) AS unpriced "
+        "FROM gtm_catalog_costs k JOIN sources s ON s.id=k.source_id "
+        "WHERE s.knowledge_base_id=? AND k.day>=? "
+        "GROUP BY k.source_id, k.company_id, k.kind",
+        (kb_id, since_day),
+    )
+    companies: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        entry = companies.setdefault(
+            (row["source"], row["company_id"]),
+            {
+                "source": row["source"],
+                "company_id": row["company_id"],
+                "micros": 0,
+                "model_calls": 0,
+                "unpriced_calls": 0,
+                "by_kind": {},
+            },
+        )
+        micros, calls, unpriced = (int(row[key] or 0) for key in ("micros", "calls", "unpriced"))
+        entry["micros"] += micros
+        entry["model_calls"] += calls
+        entry["unpriced_calls"] += unpriced
+        entry["by_kind"][row["kind"]] = {"micros": micros, "model_calls": calls}
+    return sorted(companies.values(), key=lambda entry: (-entry["micros"], entry["company_id"]))
+
+
+#: Companies a collection's description lists, enough for any catalog run by hand.
+STATUS_LIMIT = 1000
+
+
+def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
+    """Each company's standing: published, waiting, collecting or failed, and why.
+
+    A failed company was never published (or keeps an earlier publication), so
+    the catalog's query does not list it; this is where its reason is read.
+    """
+
+    rows = state.rows(
+        "SELECT c.company_id,c.revision,c.checked_at,c.requested_at,"
+        "jsonb_exists(c.state_json::jsonb,'failed') AS failed,"
+        "jsonb_exists(c.state_json::jsonb,'pending') AS collecting,"
+        "c.state_json::jsonb->'failure' AS failure,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'status' AS described,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'reason' AS described_reason,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'confidence' AS described_confidence,"
+        "CAST(p.profile_json AS jsonb)->'enrichment'->>'confidence_reason' "
+        "AS described_confidence_reason,"
+        "CAST(p.profile_json AS jsonb)->'classification'->>'confidence_label' "
+        "AS industry_confidence,"
+        "(SELECT count(*) FROM jsonb_object_keys("
+        "COALESCE(c.state_json::jsonb->'overrides','{}'::jsonb))) AS manual_values,"
+        "(SELECT jsonb_agg(f.key ORDER BY f.key) FROM "
+        "jsonb_each(CAST(p.profile_json AS jsonb)->'fields') f "
+        "WHERE f.value->'manual'->>'outcome'='superseded') AS superseded "
+        "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
+        "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
+        'WHERE c.source_id=? ORDER BY c.company_id COLLATE "C" LIMIT ?',
+        (source, STATUS_LIMIT + 1),
+    )
+    companies = []
+    for row in rows[:STATUS_LIMIT]:
+        failure = row["failure"]
+        failure = json.loads(failure) if isinstance(failure, str) else failure
+        entry = {
+            "company_id": row["company_id"],
+            "status": "failed"
+            if row["failed"]
+            else "collecting"
+            if row["collecting"]
+            else "published"
+            if row["revision"]
+            else "waiting",
+            "published": bool(row["revision"]),
+            "checked_at": row["checked_at"],
+            "refresh_requested": row["requested_at"] is not None,
+        }
+        if row["described"]:
+            entry["description"] = {
+                key: value
+                for key, value in (
+                    ("status", row["described"]),
+                    ("reason", row["described_reason"]),
+                    ("confidence", row["described_confidence"]),
+                    ("confidence_reason", row["described_confidence_reason"]),
+                )
+                if value
+            }
+        if row["industry_confidence"]:
+            entry["industry_confidence"] = row["industry_confidence"]
+        if row["failed"] and isinstance(failure, dict):
+            entry["failure"] = failure_summary(failure)
+        if row["manual_values"]:
+            entry["manual_values"] = int(row["manual_values"])
+        superseded = row["superseded"]
+        superseded = json.loads(superseded) if isinstance(superseded, str) else superseded
+        if superseded:
+            # A refresh replaced these manual values; each can be restored.
+            entry["superseded_fields"] = superseded
+        companies.append(entry)
+    return companies, len(rows) > STATUS_LIMIT
+
+
+def failure_summary(failure: dict) -> dict:
+    """Why a company failed, without the run's whole error log."""
+
+    errors = [error for error in failure.get("errors") or [] if isinstance(error, dict)]
+    return {
+        key: value
+        for key, value in {
+            "reason": failure.get("reason"),
+            "at": failure.get("at"),
+            "error": failure.get("error"),
+            "identity": failure.get("identity"),
+            "failed_reads": len(failure.get("failed_reads") or []) or None,
+            "page_attempts": failure.get("page_attempts"),
+            "last_errors": [
+                {
+                    "stage": error.get("stage"),
+                    "target": error.get("target"),
+                    "reason": error.get("reason"),
+                }
+                for error in errors[-3:]
+            ]
+            or None,
+        }.items()
+        if value is not None
+    }
+
+
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
-        "SELECT company_id,settings_json,state_json,requested_at "
+        "SELECT company_id,settings_json,state_json,requested_at,checked_at "
         "FROM gtm_catalog_companies WHERE source_id=? "
         "AND (? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
+        "(refresh_seconds IS NULL AND jsonb_exists(state_json::jsonb,'failed') "
+        "AND checked_at+?<=?) OR "
         "(revision IS NOT NULL AND NOT jsonb_exists(state_json::jsonb,'failed') AND "
         "NOT jsonb_exists(state_json::jsonb->'snapshot','web_pages'))) "
         "ORDER BY requested_at NULLS LAST,checked_at NULLS FIRST,company_id LIMIT ?",
-        (source, refresh_all, now, BATCH_SIZE),
+        (source, refresh_all, now, FAILURE_RETRY_SECONDS, now, BATCH_SIZE),
     )
 
 
@@ -59,7 +227,7 @@ _OVERRIDES_CHANGED = (
 )
 
 
-def outdated_reports(state: Any, source: str, version: int) -> list[dict]:
+def outdated_reports(state: Any, source: str, version: str) -> list[dict]:
     return state.rows(
         "SELECT c.company_id,c.settings_json,c.state_json,c.requested_at "
         "FROM gtm_catalog_companies c JOIN gtm_catalog_publications p "
@@ -72,6 +240,35 @@ def outdated_reports(state: Any, source: str, version: int) -> list[dict]:
         f"OR {_OVERRIDES_CHANGED}) "
         "ORDER BY c.company_id LIMIT ?",
         (source, version, BATCH_SIZE),
+    )
+
+
+def describe_pending(state: Any, source: str) -> list[dict]:
+    """Companies whose descriptions wait on pages an earlier pass indexed."""
+
+    return state.rows(
+        "SELECT company_id,settings_json,state_json,requested_at "
+        "FROM gtm_catalog_companies WHERE source_id=? AND checked_at IS NOT NULL "
+        "AND requested_at IS NULL "
+        "AND NOT jsonb_exists(state_json::jsonb, 'pending') "
+        "AND NOT jsonb_exists(state_json::jsonb, 'failed') "
+        "AND jsonb_exists(state_json::jsonb->'snapshot','web_pages') "
+        "AND jsonb_exists(state_json::jsonb->'snapshot','describe_pending') "
+        "ORDER BY company_id LIMIT ?",
+        (source, BATCH_SIZE),
+    )
+
+
+def indexed(state: Any, source: str, company: str) -> bool:
+    """Whether the company's current publication, and so its pages, is indexed."""
+
+    return bool(
+        state.rows(
+            "SELECT 1 FROM gtm_catalog_companies c JOIN artifacts a ON a.source_id=c.source_id "
+            "AND a.relative_path=c.company_id||'/'||? AND a.sha256=c.revision "
+            "WHERE c.source_id=? AND c.company_id=?",
+            (DOCUMENT, source, company),
+        )
     )
 
 
@@ -108,10 +305,34 @@ def checkpoint(state: Any, source: str, row: dict, record: dict) -> None:
 def checked(state: Any, source: str, row: dict, now: float, *, failed: bool = False) -> None:
     state.execute(
         "UPDATE gtm_catalog_companies SET checked_at="
-        "?-CASE WHEN ? THEN refresh_seconds-900 ELSE 0 END,requested_at=NULL "
+        "?-CASE WHEN ? AND refresh_seconds IS NOT NULL THEN refresh_seconds-? ELSE 0 END,"
+        "requested_at=NULL "
         "WHERE source_id=? AND company_id=? AND settings_json=? "
         "AND requested_at IS NOT DISTINCT FROM CAST(? AS double precision)",
-        (now, failed, source, row["company_id"], row["settings_json"], row["requested_at"]),
+        (
+            now,
+            failed,
+            FAILURE_RETRY_SECONDS,
+            source,
+            row["company_id"],
+            row["settings_json"],
+            row["requested_at"],
+        ),
+    )
+
+
+def request_all(state: Any, source: str) -> int:
+    """Ask for every company of ``source`` to be researched again: what a
+    ``full`` or ``repair`` sync means when the research service collects
+    (`research_service`). An earlier request keeps its place in line."""
+
+    return len(
+        state.execute_returning(
+            "UPDATE gtm_catalog_companies SET checked_at=NULL, "
+            "requested_at=COALESCE(requested_at,EXTRACT(EPOCH FROM clock_timestamp())) "
+            "WHERE source_id=? RETURNING company_id",
+            (source,),
+        )
     )
 
 
@@ -210,6 +431,15 @@ def prepare(
     )
 
 
+def settings(state: Any, source: str, company: str) -> dict | None:
+    """The company's registered settings, or None when it is not in the catalog."""
+    rows = state.rows(
+        "SELECT settings_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+        (source, company),
+    )
+    return json.loads(rows[0]["settings_json"]) if rows else None
+
+
 def overrides(state: Any, source: str, company: str) -> dict | None:
     """The company's manual field values, or None when it is not in the catalog."""
     rows = state.rows(
@@ -241,9 +471,15 @@ def set_overrides(
 
 
 def listings(state: Any, source: str) -> list[dict]:
+    # The sources file's digest is read out of the publication's compact JSON
+    # text rather than parsed, so listing a large catalog parses nothing.
     return state.rows(
-        "SELECT company_id,revision FROM gtm_catalog_companies WHERE source_id=? "
-        "AND revision IS NOT NULL ORDER BY company_id",
+        "SELECT c.company_id,c.revision,(SELECT substring(p.evidence_json FROM "
+        '\'"sources_sha256":"([0-9a-f]{64})"\') FROM gtm_catalog_publications p '
+        "WHERE p.source_id=c.source_id AND p.company_id=c.company_id "
+        "AND p.revision=c.revision) AS sources_sha256 "
+        "FROM gtm_catalog_companies c WHERE c.source_id=? "
+        "AND c.revision IS NOT NULL ORDER BY c.company_id",
         (source,),
     )
 

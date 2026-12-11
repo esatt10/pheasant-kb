@@ -256,3 +256,81 @@ def test_a_full_resync_on_the_fleet_writer_keeps_every_edge(tmp_path, backend):
     types = {json.loads(attrs).get("type") for _a, _b, attrs in kept[1]}
     assert {"indexes", "contains", "has_chunk", "mentions"} <= types
     assert kept == expected
+
+
+def test_a_source_without_okf_output_is_not_walked_document_by_document(
+    tmp_path, monkeypatch, database_variable
+):
+    """Prod pre.10: the OKF pass read every artifact's out-edges from Postgres
+    to find its own earlier output -- two round trips per document, ~2 minutes
+    of each 3,162-document GTM catalog sync. A source that owns no OKF output
+    is planned from one batched read; one that gains or loses a bundle still
+    matches the resident writer."""
+
+    from pheasant.graph import okf
+    from tests.test_okf_bundles import write_bundle
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    for index in range(6):
+        (workspace / f"note-{index}.md").write_text(f"# Note {index}\n\nSee [next](note-0.md).\n")
+    resident = SyncEngine(_config(tmp_path / "resident", workspace))
+    row = SyncEngine(
+        _config(tmp_path / "rows", workspace, database_variable()), defer_persisted_graph_load=True
+    )
+    scope = okf.OWNED_SCOPE.format(kb="parity", source="docs")
+    walked: list[str] = []
+    out_edges = RowWorkingSet.out_edges
+
+    def tracked(graph, node):
+        walked.append(node)
+        return out_edges(graph, node)
+
+    try:
+        for engine in (resident, row):
+            engine.sync_source("docs", "incremental")
+        assert row.state.get_fingerprint(scope) == okf.OWNS_NOTHING
+        assert resident.state.get_fingerprint(scope) is None  # the resident walk is free
+
+        monkeypatch.setattr(RowWorkingSet, "out_edges", tracked)
+        (workspace / "note-1.md").write_text("# Note 1\n\nChanged.\n")
+        walked.clear()
+        read = okf._source_artifacts
+
+        def unread(*_args):
+            raise AssertionError("read the source's documents to plan nothing")
+
+        # Prod pre.12: planning from one batched read of 3,162 documents was
+        # still ~10 s a catalog sync; with no document carrying OKF
+        # frontmatter there is nothing to plan, and one scan says so.
+        monkeypatch.setattr(okf, "_source_artifacts", unread)
+        assert okf.apply_source(row.graph_builder, "docs")["edges"] == 0
+        assert walked == [], "walked the source for OKF output"
+        monkeypatch.setattr(okf, "_source_artifacts", read)
+
+        # A bundle arrives: drawn as the resident writer draws it.
+        write_bundle(workspace / "bundle")
+        for engine in (resident, row):
+            engine.sync_source("docs", "incremental")
+        assert _content(row) == _content(resident)
+        assert row.state.get_fingerprint(scope) == okf.OWNS_SOMETHING
+        assert any(
+            node.startswith("okf_bundle:") for node, _ in row.graph_store.rows.iter_nodes("parity")
+        )
+
+        # And leaves: everything it drew is retracted, and the walk stops again.
+        import shutil
+
+        shutil.rmtree(workspace / "bundle")
+        for engine in (resident, row):
+            engine.sync_source("docs", "incremental")
+        assert _content(row) == _content(resident)
+        assert row.state.get_fingerprint(scope) == okf.OWNS_NOTHING
+        assert not any(
+            node.startswith("okf_") for node, _ in row.graph_store.rows.iter_nodes("parity")
+        )
+        monkeypatch.setattr(okf, "_source_artifacts", unread)
+        assert okf.apply_source(row.graph_builder, "docs")["edges"] == 0
+    finally:
+        resident.close()
+        row.close()

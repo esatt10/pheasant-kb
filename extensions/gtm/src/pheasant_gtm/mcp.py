@@ -8,14 +8,17 @@ from pydantic import Field, WithJsonSchema
 
 from pheasant_gtm import catalog_service as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
+from pheasant_gtm import research_inputs
 from pheasant_gtm import run_service as gtm
 from pheasant_gtm import telemetry as gtm_telemetry_service
 from pheasant_gtm.catalog import (
+    Acquisition,
     Enrichment,
     ExcerptLimit,
     FieldSpec,
     PageLimit,
     ProductPageLimit,
+    RegistryIds,
     Request,
     ResearchPlaybook,
     RunControl,
@@ -26,6 +29,19 @@ from pheasant_gtm.catalog import (
 from pheasant_gtm.collection_service import CollectionRequest
 from pheasant_gtm.tech_taxonomy import taxonomy
 from pheasant_gtm.technology_selection import listing as technology_listing
+
+
+class _Acquisition(Acquisition):
+    registry_ids: Annotated[
+        RegistryIds,
+        WithJsonSchema(
+            {
+                "type": "object",
+                "description": "Known ids, else looked up: wikidata (Q...), lei, cik, ein, "
+                "companies_house.",
+            }
+        ),
+    ] = Field(default_factory=RegistryIds)
 
 
 class _ResearchRequest(Request):
@@ -67,6 +83,17 @@ class _ResearchRequest(Request):
             }
         ),
     ] = None
+    enrichment: Annotated[
+        Enrichment,
+        WithJsonSchema(
+            {
+                "type": "object",
+                "description": "Describer models and limits (model, decision_model, "
+                "escalation_model, max_escalations); the defaults suit most companies.",
+            }
+        ),
+    ] = Field(default_factory=Enrichment)
+    acquisition: _Acquisition = Field(default_factory=_Acquisition)
 
 
 class _CollectionRequest(CollectionRequest):
@@ -77,10 +104,15 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
-        """Register a company as a managed GTM source (target: company, website, URLs).
+        """Add a company to a GTM catalog: one source, one folder per company.
 
-        company_id groups profiles in one catalog; input_source reuses a web collection.
-        Syncs on demand unless refresh_interval_seconds is set. Then call wait_for_sync.
+        Register several companies into ONE catalog, never a source each:
+        leave name unset ("gtm-research") or reuse one, with a company_id per
+        company (derived from target.company when unset). query_gtm_catalog
+        then compares them, and cached searches make later companies cheaper.
+        Recommended: target.dns_signals and target.acquisition.registries true.
+        industry_pack: an id from list_gtm_playbooks, else from the NAICS sector.
+        Syncs on demand unless refresh_interval_seconds is set; then wait_for_sync.
         """
         return gtm_collections.register(tools.services, request, knowledge_base)
 
@@ -96,6 +128,17 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         return gtm_catalog.query(
             tools.services, source_name, criteria or gtm_catalog.CatalogQuery(), knowledge_base
         )
+
+    @mcp.tool()
+    @anticipated
+    def list_gtm_playbooks(knowledge_base: str) -> dict:
+        """List the industry playbooks (one per NAICS sector, plus a few narrower ones).
+
+        Pass an id as target.industry_pack; unset, one is chosen from the NAICS
+        code or industry. Same as GET /gtm/playbooks.
+        """
+        tools.services.knowledge_base(knowledge_base)
+        return research_inputs.listing()
 
     @mcp.tool()
     @anticipated
@@ -149,11 +192,10 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         excerpt_limit: ExcerptLimit | None = None,
         overrides: dict[str, Any] | None = None,
     ) -> dict:
-        """Refresh a company. Optionally set general page or company excerpt limits up to 250.
+        """Refresh a company; page and excerpt limits go up to 250 (excerpts alone reuse pages).
 
-        An excerpt-only change can reuse saved pages.
-        Set enrichment alone to reprocess descriptions.
-        overrides: {field: value | {value, note} | null} sets manual values.
+        enrichment alone reprocesses descriptions.
+        overrides: {field: value | {value, note, keep} | {revert: true} | null}; keep=always pins.
         """
         options = (product_page_limit, enrichment, page_limit, excerpt_limit)
         if overrides is not None:
@@ -177,13 +219,13 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def describe_gtm_collection(knowledge_base: str, source_name: str) -> dict:
-        """Read progress, coverage, and the curated and indexed revisions."""
+        """Read progress, coverage, revisions, and each catalog company's status or failure."""
         return gtm_collections.describe(tools.services, source_name, knowledge_base)
 
     @mcp.tool()
     @anticipated
     def sync_gtm_collection(knowledge_base: str, source_name: str) -> dict:
-        """Start a regular incremental sync and refresh the company's public evidence."""
+        """Start an incremental sync of a GTM source; for a catalog, every company due."""
         return gtm_collections.refresh(tools.services, source_name, knowledge_base)
 
     @mcp.tool()

@@ -441,6 +441,13 @@ def answer_question(
         else:
             search_question, how = question, None
     rewrite_seconds = time.perf_counter() - rewrite_started
+    # `options.search_question` words the first search apart from the question
+    # (GTM: one embedding serves every company); a history rewrite wins.
+    worded = merged_options.get("search_question")
+    worded = worded.strip() if isinstance(worded, str) else ""
+    caller_worded = bool(worded) and not how and not deterministic
+    if caller_worded:
+        search_question = worded
     if asked is None and how and turns and search_question != f"{turns[-1].question} {question}":
         # The model resolved a follow-up ("and which of those are PDFs?") into
         # a standalone question, which may be one about the index.
@@ -457,6 +464,8 @@ def answer_question(
                 if asked is not None
                 else "skipped: @search lists the hits for the words as typed"
                 if directives.search
+                else f"searched as the caller worded it: {worded}"
+                if caller_worded
                 else "no conversational rewrite needed"
             ),
             duration_seconds=rewrite_seconds,
@@ -496,7 +505,7 @@ def answer_question(
         on_step=on_step,
         on_draft=on_draft,
         history=turns,
-        search_question=search_question if how else None,
+        search_question=search_question if how or caller_worded else None,
         decider=decider.with_deadline(budget.deadline) if decider is not None else None,
     )
 
@@ -689,7 +698,7 @@ def answer_question(
         payload["decisions"] = judged
         # An answer the acceptance gate rejected is returned, and said to be.
         payload["degraded"] = payload["degraded"] or judged.get("accepted") is False
-    if search_question and how:
+    if search_question and (how or caller_worded):
         payload["search_question"] = search_question
     if directives.used or directives.unknown:
         payload["keywords"] = directives.as_dict()
