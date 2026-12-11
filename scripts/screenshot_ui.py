@@ -437,6 +437,27 @@ def _tune(engine) -> None:
         raise SystemExit(f"the seeded tuning batch ended as {outcome.status}")
 
 
+def _open_place(page, label: str) -> None:
+    """Go to a place the way a person does: its link in the main navigation,
+    or, for a page that is not one of its links (Tuning sits under Quality),
+    the command bar."""
+
+    link = page.locator('nav[aria-label="Main"]').get_by_role("link", name=label, exact=True)
+    if link.count() and link.first.is_visible():
+        link.first.click()
+        return
+    more = page.locator('nav[aria-label="Main"]').get_by_role("button", name="More")
+    if more.count() and more.first.is_visible():
+        more.first.click()
+        if link.count() and link.first.is_visible():
+            link.first.click()
+            return
+        page.keyboard.press("Escape")
+    page.keyboard.press("Control+k")
+    page.get_by_role("combobox").fill(label)
+    page.keyboard.press("Enter")
+
+
 def _shoot(port: int, shots: dict[str, str]) -> None:
     """Navigate the way a person does: load once, then click.
 
@@ -474,10 +495,7 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
         page.wait_for_timeout(4000)
 
         for name, link in shots.items():
-            if link:
-                page.get_by_role("link", name=link, exact=True).click()
-            else:
-                page.get_by_role("link", name="Notebook", exact=True).click()
+            _open_place(page, link or "Ask")
             # The panes hydrate from several queries; a settled network is not
             # the same as a settled layout.
             page.wait_for_load_state("networkidle")
@@ -628,7 +646,7 @@ def _shoot_tuning(port: int) -> None:
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
         page.wait_for_timeout(1200)
-        page.get_by_role("link", name="Tuning", exact=True).click()
+        _open_place(page, "Tuning")
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(2500)
         # One explanation opened before the diagnosis is photographed. The
@@ -793,7 +811,7 @@ def _shoot_run_states(port: int, config) -> None:
             )
             page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
             page.wait_for_timeout(1200)
-            page.get_by_role("link", name="Effectiveness", exact=True).click()
+            _open_place(page, "Quality")
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1200)
             if not page.locator(".eval-progress__bar").count():
@@ -817,7 +835,7 @@ def _shoot_run_states(port: int, config) -> None:
             # person does and it keeps this identical to `_shoot`.
             page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
             page.wait_for_timeout(1200)
-            page.get_by_role("link", name="Effectiveness", exact=True).click()
+            _open_place(page, "Quality")
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1200)
             if not page.locator(".eval-progress__note").count():
@@ -921,9 +939,9 @@ def main() -> int:
             _shoot(
                 port,
                 {
-                    "notebook": "Notebook",
+                    "notebook": "Ask",
                     "records": "Artifacts",
-                    "evaluation": "Effectiveness",
+                    "evaluation": "Quality",
                     "tuning": "Tuning",
                     "sources": "Sources",
                     "graph": "Graph",
