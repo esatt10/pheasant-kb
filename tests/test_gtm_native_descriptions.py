@@ -820,6 +820,52 @@ def test_the_industry_is_answered_from_the_index_and_judged(region, monkeypatch)
     assert (len(answers.asked), len(judge.asked)) == (asked, judged)
 
 
+def test_a_reply_the_workflow_wrote_after_failing_is_not_an_answer(monkeypatch):
+    # The agentic workflow that fails (a recursion limit, a model error)
+    # falls back to one search and says so in `error`. Read as a rejected
+    # answer it was cached as "not settled" under the pages' key and never
+    # asked again; it is not an answer, so the field is asked on a later pass.
+    import pheasant.services.assistant as assistant
+
+    replies = iter(
+        [
+            {"answer": "Fallback.", "error": "GraphRecursionError", "degraded": True},
+            {"answer": "Answered.", "degraded": False},
+        ]
+    )
+    monkeypatch.setattr(assistant, "answer", lambda _context, _request: next(replies))
+
+    assert native_description._ask(None, None) is None
+    assert native_description._ask(None, None) == {"answer": "Answered.", "degraded": False}
+
+
+def test_an_answered_industry_stands_through_a_refresh_whose_question_fails(region, monkeypatch):
+    tools, client, answers, _fetched = region
+    monkeypatch.setattr(native_description, "classifier", lambda *_args: _Judge("513210"))
+    tools.engine.sync_source("native-test", "incremental")
+    assert client.get(BASE).json()["classification"]["method"] == "answer"
+
+    # A new rule asks again, the region fails to answer, and the company is
+    # researched afresh: the industry answered before is still the one published.
+    monkeypatch.setattr(native_description, "CLASSIFIED", native_description.CLASSIFIED + 1)
+    original = answers.__class__.__call__
+
+    def failing(self, context, request):
+        if request.options.get("search_question") == native_description.CLASSIFY.search:
+            self.asked.append(request)
+            return None
+        return original(self, context, request)
+
+    monkeypatch.setattr(answers.__class__, "__call__", failing)
+    asked = len(answers.asked)
+    tools.engine.sync_source("native-test", "full")
+
+    assert len(answers.asked) > asked
+    profile = client.get(BASE).json()
+    assert profile["classification"]["method"] == "answer"
+    assert profile["fields"]["naics_code"]["value"] == "513210"
+
+
 def test_an_industry_the_judge_cannot_settle_leaves_the_research_workflows(region, monkeypatch):
     tools, client, answers, _fetched = region
     monkeypatch.setattr(

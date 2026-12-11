@@ -419,17 +419,28 @@ def _thin(payload: dict) -> bool:
 
 
 def _ask(context, request) -> dict | None:
-    """One answer, or ``None`` when the region refused it (busy, spend limit...)."""
+    """One answer, or ``None`` when the region did not answer it.
+
+    A refusal (busy, spend limit...) is not an answer, and neither is a reply
+    the workflow wrote after failing (``error`` set: it fell back to a single
+    search). Read as a rejected answer, that reply would be cached as "not
+    settled" and never asked again while the pages stay the same; returned as
+    ``None`` it is asked again on the next pass and the last answer stands.
+    """
 
     from pheasant.services.assistant import answer
     from pheasant.services.errors import ServiceError
 
     try:
         with _ANSWER_SLOTS:
-            return answer(context, request)
+            payload = answer(context, request)
     except ServiceError as exc:
         logger.warning("GTM description not answered: %s", exc)
         return None
+    if isinstance(payload, dict) and payload.get("error"):
+        logger.warning("GTM description not answered: the workflow failed (%s)", payload["error"])
+        return None
+    return payload
 
 
 def _researched(request):

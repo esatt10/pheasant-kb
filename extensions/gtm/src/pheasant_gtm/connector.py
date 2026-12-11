@@ -864,6 +864,12 @@ class GTMConnector(SourceConnector):
             "web_pages": pages,
             "enrichment_cache": previous.get("enrichment_cache", {}),
             **({"native_cache": previous["native_cache"]} if "native_cache" in previous else {}),
+            # The last answered industry stands while a new one is not answered.
+            **(
+                {"classification_cache": previous["classification_cache"]}
+                if "classification_cache" in previous
+                else {}
+            ),
         }
         if row is None:
             self._single_projection(target, snapshot)
