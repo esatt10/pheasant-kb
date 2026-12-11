@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@pheasant/ui/api/client";
@@ -8,8 +7,13 @@ import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
 
 export function GtmPage() {
   const [search, setSearch] = useSearchParams();
-  // `?add=1` (the command bar's "Add a company") opens the form at once.
-  const [showAdd, setShowAdd] = useState(() => search.get("add") === "1");
+  const showAdd = search.get("add") === "1";
+  const setShowAdd = (open: boolean) => {
+    const params = new URLSearchParams(search);
+    if (open) params.set("add", "1");
+    else params.delete("add");
+    setSearch(params, { replace: true });
+  };
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
@@ -43,7 +47,7 @@ export function GtmPage() {
             </select>
           </label>
           <Link to="/sources" className="btn btn--small">Manage sources</Link>
-          <Link to="/syncs" className="btn btn--small">View syncs</Link>
+          <Link to="/activity?view=history" className="btn btn--small">View sync history</Link>
         </div>
       ) : null}
       {catalog?.progress ? <SourceSyncProgress row={catalog.progress} /> : null}
@@ -52,7 +56,12 @@ export function GtmPage() {
         {requested ? "This catalog is unavailable." : "Add a company to create your first GTM catalog."}
       </p> : null}
       {showAdd ? <GtmRegistration catalogOnly catalogName={catalog?.name} onClose={() => setShowAdd(false)}
-        onGtmRegistered={(name) => { if (name !== catalog?.name) setSearch({ catalog: name }); }} /> : null}
+        onGtmRegistered={(name) => {
+          const params = new URLSearchParams(search);
+          params.set("catalog", name);
+          params.delete("add");
+          setSearch(params, { replace: true });
+        }} /> : null}
     </div>
   );
 }

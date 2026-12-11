@@ -112,8 +112,8 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
       for (const queryKey of [["sources"], ["graph"], ["index-queue"], ["taxonomy", name], ["gtm-catalog", name.trim()]]) {
         void queryClient.invalidateQueries({ queryKey });
       }
-      onGtmRegistered?.(name.trim());
-      onClose();
+      if (onGtmRegistered) onGtmRegistered(name.trim());
+      else onClose();
     },
     onError: (err) => setError((err as Error).message),
   });
