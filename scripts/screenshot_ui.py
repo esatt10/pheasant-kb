@@ -437,6 +437,14 @@ def _tune(engine) -> None:
         raise SystemExit(f"the seeded tuning batch ended as {outcome.status}")
 
 
+def _settle(page) -> None:
+    """Let the page's requests finish. Not ``networkidle``: the app keeps its
+    Activity stream open for as long as it runs, so the network never idles."""
+
+    page.wait_for_load_state("load")
+    page.wait_for_timeout(1000)
+
+
 def _open_place(page, label: str) -> None:
     """Go to a place the way a person does: its link in the main navigation,
     or, for a page that is not one of its links (Tuning sits under Quality),
@@ -483,7 +491,7 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
     with sync_playwright() as play:
         browser = play.chromium.launch(**launch)
         page = browser.new_page(viewport=VIEWPORT, device_scale_factor=2)
-        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+        page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
         page.wait_for_timeout(1500)
 
         # Ask something, so the notebook shows an answer rather than an empty
@@ -498,7 +506,7 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
             _open_place(page, link or "Ask")
             # The panes hydrate from several queries; a settled network is not
             # the same as a settled layout.
-            page.wait_for_load_state("networkidle")
+            _settle(page)
             page.wait_for_timeout(1200)
             if name == "records":
                 # Open the layers. A screenshot of collapsed rows shows the
@@ -506,7 +514,7 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
                 # reviewable at all: what was asked, what came back, the
                 # spans behind it, and what is behind one of those keys.
                 page.get_by_role("button", name="Show evidence").first.click()
-                page.wait_for_load_state("networkidle")
+                _settle(page)
                 page.wait_for_timeout(600)
                 page.get_by_role("button", name="Trace").first.click()
                 page.wait_for_timeout(500)
@@ -523,7 +531,7 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
                     content_key = page.locator(".sidepanel__key")
                     if content_key.count():
                         content_key.first.click()
-                        page.wait_for_load_state("networkidle")
+                        _settle(page)
                         page.wait_for_timeout(600)
                         resolved = page.locator(".sidepanel__resolved pre").count()
                         print(f"  panel: key selected, resolved={resolved}")
@@ -552,11 +560,11 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
                 clear = page.get_by_role("button", name="Clear ✕")
                 if clear.count():
                     clear.first.click()
-                    page.wait_for_load_state("networkidle")
+                    _settle(page)
                     page.wait_for_timeout(600)
                 page.get_by_role("button", name="Show all", exact=True).click()
                 page.get_by_label("Graph layout").select_option("cose")
-                page.wait_for_load_state("networkidle")
+                _settle(page)
                 # A force layout is iterative: the network is on screen long
                 # before it has settled, and a shot taken early is a picture
                 # of a simulation mid-tick. This is the one page whose wait is
@@ -584,7 +592,7 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
                 tile.click()
                 # The calculation is fetched, not read out of the report, so a
                 # settled network is what to wait for rather than a timer.
-                page.wait_for_load_state("networkidle")
+                _settle(page)
                 page.wait_for_timeout(800)
                 if not page.locator(".eval-detail").count():
                     raise SystemExit(
@@ -644,10 +652,10 @@ def _shoot_tuning(port: int) -> None:
         page = browser.new_page(viewport=VIEWPORT, device_scale_factor=2)
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+        page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
         page.wait_for_timeout(1200)
         _open_place(page, "Tuning")
-        page.wait_for_load_state("networkidle")
+        _settle(page)
         page.wait_for_timeout(2500)
         # One explanation opened before the diagnosis is photographed. The
         # whole point of the catalog is that a measure and its meaning are a
@@ -700,25 +708,25 @@ def _shoot_taxonomy(port: int) -> None:
         page = browser.new_page(viewport=WIDE_VIEWPORT, device_scale_factor=2)
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+        page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
         page.wait_for_timeout(1200)
 
         composer = page.locator(".composer textarea")
         composer.click()
         composer.fill("What restarts nightly, and who should be paged if it fails?")
         composer.press("Enter")
-        page.wait_for_load_state("networkidle")
+        _settle(page)
         page.wait_for_timeout(3000)
 
         page.get_by_role("button", name="Taxonomy", exact=True).click()
         # The view loads lazily and lists the sources before it is clickable:
         # a row found mid-hydration is replaced under the click.
-        page.wait_for_load_state("networkidle")
+        _settle(page)
         page.wait_for_timeout(1500)
         rows = page.locator(".browser__rows")
         for name in ("handbook", "runbooks", "kestrel.md"):
             rows.locator(".browser-row", has_text=name).first.click()
-            page.wait_for_load_state("networkidle")
+            _settle(page)
             page.wait_for_timeout(700)
         if not page.locator(".browser__viewer").filter(has_text="Kestrel Runbook").count():
             raise SystemExit("the taxonomy view did not open the runbook in its viewer")
@@ -809,10 +817,10 @@ def _shoot_run_states(port: int, config) -> None:
                 detail="anchor/B3",
                 completed_units=15,
             )
-            page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+            page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
             page.wait_for_timeout(1200)
             _open_place(page, "Quality")
-            page.wait_for_load_state("networkidle")
+            _settle(page)
             page.wait_for_timeout(1200)
             if not page.locator(".eval-progress__bar").count():
                 raise SystemExit("no progress bar for a running batch")
@@ -833,10 +841,10 @@ def _shoot_run_states(port: int, config) -> None:
             # Back to `/` and click, never `reload()`. A reload would work now
             # that deep links fall back to the shell, but clicking is what a
             # person does and it keeps this identical to `_shoot`.
-            page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+            page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
             page.wait_for_timeout(1200)
             _open_place(page, "Quality")
-            page.wait_for_load_state("networkidle")
+            _settle(page)
             page.wait_for_timeout(1200)
             if not page.locator(".eval-progress__note").count():
                 raise SystemExit("no explanation rendered for an interrupted run")

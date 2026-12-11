@@ -95,7 +95,9 @@ CEILINGS: dict[str, int] = {
     # Lowered from 950 when the shared snapshot store moved to `job_snapshots.py`.
     # Raised by 3 for the job-clear client taking a managed identity
     # (`security/service_auth.py` holds the rule).
-    "jobs.py": 803,
+    # Raised by 4 for `Job.origin`, which Activity shows as who started the
+    # work (`telemetry/interactions.current_modality` reads it).
+    "jobs.py": 807,
     # Raised from 1300 for `get_region_status`, registered from its own
     # module (`mcp_server/region_tools.py`) like every newer plane.
     # Raised from 1303 for register_source's `connection` argument; the

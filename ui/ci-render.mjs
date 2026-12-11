@@ -71,7 +71,16 @@ const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
 
-await page.goto(`${base}/tuning`, { waitUntil: 'networkidle' });
+// The app keeps its Activity stream open for as long as a page is up, so the
+// network is never idle: wait for the page itself instead.
+const open = async (target, path, settleMs = 800) => {
+  await target.goto(`${base}${path}`, { waitUntil: 'load' });
+  await target.waitForSelector('.shell__content', { timeout: 20000 });
+  await target.waitForTimeout(settleMs);
+};
+
+await open(page, '/tuning');
+await page.getByText('Retrieval tuning').first().waitFor({ timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(3000);
 
 const body = await page.textContent('body');
@@ -95,8 +104,7 @@ const marks = await page.locator('.sweep svg circle').count();
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const phoneErrors = [];
 phone.on('pageerror', (e) => phoneErrors.push(String(e)));
-await phone.goto(`${base}/`, { waitUntil: 'networkidle' });
-await phone.waitForTimeout(3000);
+await open(phone, '/', 3000);
 const composer = await phone.locator('textarea').count();
 
 // Every page must lay out at the phone's own width. One element wider than
@@ -105,8 +113,7 @@ const composer = await phone.locator('textarea').count();
 // is unreadably small and nothing fails or logs.
 const tooWide = [];
 for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/memory', '/evaluation', '/tuning', '/config']) {
-  await phone.goto(`${base}${route}`, { waitUntil: 'networkidle' });
-  await phone.waitForTimeout(800);
+  await open(phone, route);
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
@@ -120,7 +127,7 @@ const primaryLabels = (target) =>
   target.locator('nav[aria-label="Main"] .appnav__primary > li:not(.appnav__more-item) .appnav__label').allTextContents();
 for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
   const target = width === 390 ? phone : await browser.newPage({ viewport: { width, height } });
-  await target.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await open(target, '/');
   const labels = (await primaryLabels(target)).map((label) => label.trim());
   if (labels.join('|') !== PLACES.join('|')) navFailures.push(`${width}px: ${labels.join(', ') || 'no places'}`);
   // Under 1240px More is a button; at desktop width its places sit inline.
@@ -145,8 +152,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
 // exempt, as WCAG exempts them.
 const smallTargets = [];
 for (const route of ['/', '/sources', '/activity']) {
-  await phone.goto(`${base}${route}`, { waitUntil: 'networkidle' });
-  await phone.waitForTimeout(800);
+  await open(phone, route);
   const found = await phone.evaluate(() => {
     const out = [];
     for (const el of document.querySelectorAll('button, a[href], [role="tab"], [role="menuitem"], input:not([type="hidden"]), select')) {
@@ -163,7 +169,7 @@ for (const route of ['/', '/sources', '/activity']) {
 // The Notebook shows one tile at a time on a phone: Chat or Sources (UI-2).
 // Graph and Artifacts are places of their own there. Each tab has to render
 // its tile into a host that is in the page and still fit the width.
-await phone.goto(`${base}/`, { waitUntil: 'networkidle' });
+await open(phone, '/');
 const tabs = ['Chat', 'Sources'];
 const tabFailures = [];
 const tabNames = (await phone.getByRole('tab').allTextContents()).map((name) => name.trim());
