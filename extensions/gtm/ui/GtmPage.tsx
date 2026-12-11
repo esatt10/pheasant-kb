@@ -52,7 +52,7 @@ export function GtmPage() {
         {requested ? "This catalog is unavailable." : "Add a company to create your first GTM catalog."}
       </p> : null}
       {showAdd ? <GtmRegistration catalogOnly catalogName={catalog?.name} onClose={() => setShowAdd(false)}
-        onGtmRegistered={(name) => { if (!catalog) setSearch({ catalog: name }); }} /> : null}
+        onGtmRegistered={(name) => { if (name !== catalog?.name) setSearch({ catalog: name }); }} /> : null}
     </div>
   );
 }

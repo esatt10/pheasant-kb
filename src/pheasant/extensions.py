@@ -116,6 +116,18 @@ MCP_PROFILES = frozenset({"agent"})
 
 
 @dataclass(frozen=True)
+class BackgroundContext:
+    """What an extension's background service is started with (``Extension.background``)."""
+
+    config: Any
+    config_path: str
+    engine: Any
+    role: str
+    #: Whether this process writes committed state (``all``, ``indexer``).
+    indexes_locally: bool
+
+
+@dataclass(frozen=True)
 class Extension:
     id: str
     api_version: int
@@ -155,6 +167,11 @@ class Extension:
     #: Optional; a failure leaves the extension out of that answer, named in
     #: its ``unavailable``, and never fails the list.
     activity: Callable[[Any, str | None, int], Iterable[Mapping[str, Any]]] | None = None
+    #: Work an extension runs beside a serving process, for as long as it
+    #: serves: called once with a :class:`BackgroundContext`, it returns an
+    #: object with ``start()`` and ``stop()``, or ``None`` to run nothing here.
+    #: GTM researches catalog companies here so the writer is not held for it.
+    background: Callable[[BackgroundContext], Any] | None = None
 
 
 @cache

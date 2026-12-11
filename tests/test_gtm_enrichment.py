@@ -260,6 +260,8 @@ def test_default_grounded_descriptions_can_be_republished_without_crawling(
     chat = Chat()
     monkeypatch.setattr(enrichment, "resolve_llm", lambda *_args, **_kw: chat)
     monkeypatch.setattr(collection_service, "refresh", lambda *_args: {})
+    # A one-page fixture; the evidence floor has its own test.
+    monkeypatch.setattr(enrichment, "MIN_PAGES", 1)
     requested = []
 
     def fetch(address, _robots, **_options):
@@ -304,7 +306,8 @@ def test_default_grounded_descriptions_can_be_republished_without_crawling(
         registry.adopt("luna-test")
         tools.engine.sync_source("luna-test", "incremental")
         profile = client.get(base).json()
-        assert profile["enrichment"]["settings"] == {"enabled": True, "model": "auto"}
+        settings = profile["enrichment"]["settings"]
+        assert {"enabled": True, "model": "auto"}.items() <= settings.items()
         assert profile["enrichment"]["model"] == "gpt-6-luna"
         assert profile["fields"]["about"]["value"] == PRODUCT
         assert profile["fields"]["warehouse_operations"]["detail"]["summary"] == PRODUCT

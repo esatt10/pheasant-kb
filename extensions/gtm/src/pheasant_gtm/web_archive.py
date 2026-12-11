@@ -42,9 +42,15 @@ def admitted(documents: list[Document], captures: dict) -> dict[str, dict]:
         pages[reference(doc.url)] = {
             "url": doc.url,
             "mime_type": HTML if html else PLAIN,
-            "sha256": original["sha256"] if html else sha256(content).hexdigest(),
+            # The revision is the text that is indexed (`payload` hands it over
+            # as `normalized_text`), never the markup around it: a page's HTML
+            # changes on every fetch (nonces, cache-busting query strings), and
+            # keyed on it a refresh re-indexed every page of every company --
+            # 408 and 452 unchanged documents per catalog sync on prod pre.10.
+            "sha256": sha256(content).hexdigest(),
             "size_bytes": original["size_bytes"] if html else len(content),
             "text": text,
+            **({"html_sha256": original["sha256"]} if html else {}),
         }
     return pages
 
@@ -91,17 +97,21 @@ def research_documents(profile: dict, pages: dict, parsed: dict | None = None) -
     return documents
 
 
+def page_file(key: str, url: str) -> str:
+    """A saved page's file name under ``pages/``: its URL path, then its reference."""
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", urlsplit(url).path.strip("/")).strip("-")
+    return f"{slug[:60].lower() or 'home'}-{key}.txt"
+
+
 def items(pages: dict, source: str, company: str | None = None) -> list[ConnectorItem]:
     directory = f"{company}/pages" if company else "pages"
     result = []
     for key, page in sorted(pages.items()):
         url = page["url"]
-        slug = re.sub(r"[^a-zA-Z0-9]+", "-", urlsplit(url).path.strip("/")).strip("-")
-        slug = slug[:60].lower() or "home"
         result.append(
             ConnectorItem(
                 identity=f"gtm:{source}:{directory}:{key}",
-                relative_path=f"{directory}/{slug}-{key}.txt",
+                relative_path=f"{directory}/{page_file(key, url)}",
                 uri=url,
                 mime_type=page["mime_type"],
                 sha256=page["sha256"],
@@ -125,7 +135,9 @@ def payload(item: ConnectorItem, page: dict, store: MediaStore | None) -> Connec
         raise ValueError("GTM page checkpoint no longer matches the listed revision")
     text = page["text"]
     html = item.mime_type == HTML
-    body = store.get(page["sha256"], PAGE_SUFFIX) if html and store is not None else None
+    # A page admitted before revisions were text was keyed by its HTML digest.
+    snapshot = page.get("html_sha256") or page["sha256"]
+    body = store.get(snapshot, PAGE_SUFFIX) if html and store is not None else None
     if html and body is None:
         raise FileNotFoundError("GTM HTML snapshot is missing. Refresh the company to fetch it.")
     return ConnectorPayload(

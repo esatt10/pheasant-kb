@@ -368,6 +368,9 @@ def test_a_sync_run_is_an_otel_shaped_trace_on_stdout(tmp_path: Path, site: _Sit
     assert run["status"]["code"] == "OK"
     assert run["attributes"]["pheasant.source"] == "web"
     assert run["attributes"]["pheasant.sync.indexed"] == 1
+    # Enrichment is one stage of several passes; each says what it cost.
+    for name in ("cross_source", "okf", "memory"):
+        assert run["attributes"][f"pheasant.sync.enrich.{name}_seconds"] >= 0
     stages = [s for s in spans[1:]]
     assert stages and all(s["parent_span_id"] == run["span_id"] for s in stages)
     assert all(s["trace_id"] == parent_trace for s in stages)

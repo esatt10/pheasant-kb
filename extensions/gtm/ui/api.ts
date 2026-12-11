@@ -2,9 +2,13 @@ import { request, qs } from "@pheasant/ui/api/client";
 import type {
   GtmCatalogQuery,
   GtmIndustry,
+  GtmPlaybook,
   GtmCompanyProfile,
   GtmCompanyRow,
+  GtmCollectionStatus,
   GtmFieldEvidence,
+  GtmKeep,
+  GtmManualFields,
   GtmEnrichmentSettings,
   GtmTechnologyFamilies,
   GtmTechnologyPage,
@@ -26,6 +30,9 @@ export const gtmApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** Each catalog company's standing, failed ones with their reason. */
+  readGtmCollection: (source: string) =>
+    request<GtmCollectionStatus>(`/gtm/collections/${encodeURIComponent(source)}`),
   queryGtmCatalog: (source: string, criteria: GtmCatalogQuery) =>
     request<{ companies: GtmCompanyRow[]; has_more: boolean }>(`/gtm/catalogs/${encodeURIComponent(source)}/query`, {
       method: "POST", body: JSON.stringify(criteria),
@@ -33,6 +40,7 @@ export const gtmApi = {
   /** GTM research for an operator (Admin); the Admin page's GTM tab. */
   gtmTelemetry: (windowHours = 168) => request<GtmTelemetry>(`/gtm/telemetry${qs({ window_hours: windowHours })}`),
   gtmNaics: () => request<{ edition: number; codes: GtmIndustry[] }>("/gtm/naics"),
+  gtmPlaybooks: () => request<{ playbooks: GtmPlaybook[] }>("/gtm/playbooks"),
   gtmTechnologyTaxonomy: () => request<GtmTechnologyTaxonomy>("/gtm/technology-taxonomy"),
   gtmTechnologyFamilies: () => request<GtmTechnologyFamilies>("/gtm/technologies"),
   gtmTechnologies: (family: string, query = "", limit = 500) =>
@@ -45,10 +53,22 @@ export const gtmApi = {
       { signal, cache: "no-store" },
     ),
   /** Set an operator's value for one field (published as "manual"); null clears it. */
-  setGtmField: (source: string, company: string, field: string, override: { value: unknown; note?: string } | null) =>
+  setGtmField: (source: string, company: string, field: string, override: { value: unknown; note?: string; keep?: GtmKeep } | null) =>
     request<{ overrides: Record<string, unknown> }>(
       `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/fields/${encodeURIComponent(field)}`,
       override ? { method: "PUT", body: JSON.stringify(override) } : { method: "DELETE" },
+    ),
+  /** Publish a manual value again over the research a refresh replaced it with. */
+  revertGtmField: (source: string, company: string, field: string, keep?: GtmKeep) =>
+    request<{ overrides: Record<string, unknown> }>(
+      `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/fields/${encodeURIComponent(field)}/revert${qs({ keep })}`,
+      { method: "POST" },
+    ),
+  /** The fields a value can be set for, published or not, and those already set. */
+  readGtmManualFields: (source: string, company: string) =>
+    request<GtmManualFields>(
+      `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/fields`,
+      { cache: "no-store" },
     ),
   syncGtmCompany: (source: string, company: string, {
     deep, productPageLimit, enrichment, pageLimit, excerptLimit,

@@ -29,7 +29,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from pheasant_gtm.renderer.egress import EgressProxy, Refused, admit
-from pheasant_gtm.robots import AGENT, ROBOTS_LIMIT, allowed
+from pheasant_gtm.robots import ROBOTS_LIMIT, USER_AGENT, allowed
 
 TOKEN = "PHEASANT_GTM_RENDERER_TOKEN"
 NAVIGATION_SECONDS = 15
@@ -92,7 +92,7 @@ class PlaywrightBrowser:
             self._browser = self._launch()
         self.proxy.budget.reset()
         context = self._browser.new_context(
-            user_agent=AGENT,
+            user_agent=USER_AGENT,
             proxy={"server": self.proxy.address, "bypass": "<-loopback>"},
             service_workers="block",
             accept_downloads=False,

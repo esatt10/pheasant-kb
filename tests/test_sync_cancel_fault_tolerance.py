@@ -208,6 +208,31 @@ def test_a_finished_request_whose_ack_was_lost_is_not_run_twice(tmp_path: Path) 
         engine.close()
 
 
+def test_requests_waiting_for_a_claimed_task_are_folded_into_its_run(tmp_path: Path) -> None:
+    """Seventeen GTM refreshes of one catalog published seventeen syncs (prod,
+    2026-12-09); the first did the work and sixteen ran later as no-ops."""
+
+    engine = SyncEngine(_config(tmp_path, _corpus(tmp_path)))
+    try:
+        state = engine.state
+        tasks = [_Task() for _ in range(4)]
+        ids = [request_ledger.record(state, task) for task in tasks]
+        other_id = request_ledger.record(state, _Task(id="idx-full"))  # other work
+
+        assert request_ledger.admit(state, tasks[0], "indexer").runs
+        # The others were waiting when it was claimed: it does what they asked.
+        for task in tasks[1:]:
+            assert request_ledger.admit(state, task, "indexer").verdict == "finished"
+        open_now = request_ledger.open_requests(state, "docs")
+        assert sorted(row["id"] for row in open_now) == sorted([ids[0], other_id])
+        # A request made after the claim waits for the next run.
+        later = _Task()
+        request_ledger.record(state, later)
+        assert request_ledger.admit(state, later, "indexer").runs
+    finally:
+        engine.close()
+
+
 def test_a_replayed_dead_letter_reopens_its_request(tmp_path: Path) -> None:
     engine = SyncEngine(_config(tmp_path, _corpus(tmp_path)))
     try:
@@ -362,6 +387,31 @@ def test_a_sync_cancelled_while_queued_never_runs_and_is_acknowledged(
         # Asking again: nothing left to stop.
         with pytest.raises(SyncNotRunning):
             sync_control.cancel_sync(context, sync_control.CancelSyncRequest(source_name="docs"))
+    finally:
+        engine.close()
+
+
+def test_syncs_queued_behind_one_of_the_same_task_are_acknowledged_unread(
+    tmp_path: Path, nats_queue_settings: dict[str, Any]
+) -> None:
+    config = _config(tmp_path, _corpus(tmp_path), queue=nats_queue_settings)
+    engine = SyncEngine(config)
+    try:
+        queue = queue_from_config(config, engine.state)
+        assert queue is not None
+        try:
+            for _ in range(3):
+                queue.publish(IndexTask(id="idx-same", source_id="docs"))
+            results = []
+            while (task := queue.claim("indexer")) is not None:
+                results.append(engine.apply_index_task(task))
+                queue.ack(task)
+        finally:
+            queue.close()
+        assert [r.status for r in results][1:] == ["skipped", "skipped"]
+        assert results[0].indexed_artifacts == FILES
+        assert all(r.details == {"reason": "already finished"} for r in results[1:])
+        assert request_ledger.open_requests(engine.state, "docs") == []
     finally:
         engine.close()
 

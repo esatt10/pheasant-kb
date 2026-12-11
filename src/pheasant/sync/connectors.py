@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import os
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -90,6 +91,15 @@ class SourceConnector(ABC):
         self.region_config: PheasantConfig | None = None
         self.sync_mode: str | None = None
         self.listing_progress: Callable[[str, int, int | None, str], None] | None = None
+        #: The region's search over what is already indexed, set by the engine:
+        #: a callable returning a ``HybridSearch`` (text and vector arms).
+        self.region_searcher: Callable[[], Any] | None = None
+        #: Set during a pass when some item can be finished only from what this
+        #: pass commits (GTM describes a company from its indexed pages). The
+        #: engine then runs one incremental pass more, and never chains them.
+        self.follow_up = False
+        #: True on the pass the engine ran because the previous one asked.
+        self.following_up = False
         self._previous_cursor: dict[str, Any] | None = None
         self._previous_watermark: dict[str, Any] | None = None
 
@@ -102,6 +112,7 @@ class SourceConnector(ABC):
         "no validator cached", i.e. a normal fetch.
         """
         self.sync_mode = mode
+        self.follow_up = False
         self._previous_cursor = None
         self._previous_watermark = None
         if mode != "incremental":
@@ -685,6 +696,24 @@ def require_fetchable_url(url: str) -> str:
     return url
 
 
+#: SEC EDGAR answers an undeclared client with HTTP 403 and asks for a
+#: User-Agent naming who is asking ("Company admin@company.example"). The region
+#: states one; the GTM extension's variable is the same contact.
+SEC_USER_AGENT_ENV = ("PHEASANT_SEC_USER_AGENT", "PHEASANT_GTM_SEC_USER_AGENT")
+
+
+def declared_agent(url: str) -> str | None:
+    """The region's declared contact for a host that requires one, else ``None``.
+
+    Only sec.gov: the contact was given for EDGAR and is sent nowhere else.
+    """
+
+    host = (urlparse(url).hostname or "").lower()
+    if host != "sec.gov" and not host.endswith(".sec.gov"):
+        return None
+    return next((value for name in SEC_USER_AGENT_ENV if (value := os.environ.get(name))), None)
+
+
 def _urlopen(
     url: str,
     headers: dict[str, str],
@@ -693,7 +722,7 @@ def _urlopen(
     last_modified: str | None = None,
 ) -> dict[str, Any]:
     require_fetchable_url(url)
-    request_headers = {"User-Agent": "pheasant/0.1"}
+    request_headers = {"User-Agent": declared_agent(url) or "pheasant/0.1"}
     request_headers.update(headers)
     if etag:
         request_headers["If-None-Match"] = etag

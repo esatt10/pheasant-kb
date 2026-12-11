@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -123,7 +124,7 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert sum(row["name"] == source for row in registry.list_sources()) == 1
         assert client.post(prefix + "/query", json={}).json()["companies"] == []
         registry.adopt(source)
-        assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 5
+        assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 7
         completed = client.get(f"/sources/{source}/wait", params={"timeout_seconds": 0}).json()
         assert completed["state"] == "finished"
         assert set(completed["last_sync"]["gtm_catalog"]["attempted_company_ids"]) == {
@@ -203,6 +204,18 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         }
         assert "## Technology categories" in acme["markdown"]
         assert "- Machine learning" in acme["markdown"]
+        # The page a person reads names no evidence digest; its references
+        # are in company-sources.md beside it, linked to the saved pages.
+        assert "Source reference" not in acme["markdown"]
+        assert not re.search(r"[0-9a-f]{24}", acme["markdown"].split("<!--")[0])
+        assert "[company-sources.md](company-sources.md)" in acme["markdown"]
+        cited = client.get(
+            "/documents/content",
+            params={"source_name": source, "path": "acme/company-sources.md"},
+        ).json()["content"]
+        assert "# GTM company sources" in cited
+        page_file = f"news-modernization-{web_archive.reference(NEWS)}.txt"
+        assert f"[{page_file}](pages/{page_file})" in cited
         assert acme["classification"]["source"] == "operator"
         assert acme["fields"]["naics_code"]["value"] == "513210"
         technologies = {row["name"]: row for row in acme["technology"]}
@@ -334,7 +347,7 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert client.get(prefix + "/companies/acme").json()["revision"] == acme["revision"]
         # The curated document, and the dropped news page's last version kept
         # under acme/history/ as point-in-time evidence.
-        assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 2
+        assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 3
         history = json.dumps(
             tools.search_context(
                 loaded_config.knowledge_base_id, "cloud migration Azure", source_name=source
@@ -467,7 +480,7 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
     first_sync = tools.engine.sync_source(
         SOURCE, "incremental", on_progress=lambda *event: progress.append(event)
     )
-    assert first_sync.indexed_artifacts == 3
+    assert first_sync.indexed_artifacts == 4
     assert any(event[0] == "researching" and event[1] > 0 for event in progress)
     first = gtm_collections.describe(tools.services, SOURCE)
     assert first["indexed_revision"] == first["curated_revision"]
@@ -491,7 +504,7 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
     technology = "Terraform"
     # The curated document, the changed page, and the Azure version kept as
     # point-in-time history.
-    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 3
+    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 4
     changed = gtm_collections.describe(tools.services, SOURCE)
     assert changed["indexed_revision"] != first["indexed_revision"]
     current = tools.search_context(kb, "Terraform", source_name=SOURCE, mode="text")
@@ -509,7 +522,7 @@ def test_collection_is_a_resyncable_search_source(monkeypatch, loaded_config):
         }
     )
     # The curated document changes and the Terraform page moves to history.
-    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 2
+    assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 3
     removed = tools.search_context(kb, "Terraform", source_name=SOURCE, mode="text")
     assert "company-context.md" not in json.dumps(removed)
     assert "history/" in json.dumps(removed)
@@ -735,3 +748,29 @@ def test_gtm_sources_sync_on_demand_unless_an_interval_is_given(loaded_config: P
     assert catalog_store.request_refresh(tools.state, "companies", "acme")
     asked = [row["company_id"] for row in catalog_store.due(tools.state, "companies", now + 1)]
     assert asked == ["acme"]
+
+    # A failed check is tried again after FAILURE_RETRY_SECONDS, interval or
+    # not; never at once (an on-demand company's NULL interval once made it so).
+    retry = catalog_store.FAILURE_RETRY_SECONDS
+    for row in catalog_store.due(tools.state, "companies", now + 7200, refresh_all=True):
+        catalog_store.checkpoint(
+            tools.state, "companies", row, {**json.loads(row["state_json"] or "{}"), "failed": True}
+        )
+        catalog_store.checked(tools.state, "companies", row, now + 7200, failed=True)
+    assert catalog_store.due(tools.state, "companies", now + 7201) == []
+    again = catalog_store.due(tools.state, "companies", now + 7200 + retry)
+    assert sorted(row["company_id"] for row in again) == ["acme", "bravo"]
+
+
+def test_a_verified_refresh_tolerates_a_few_unresolved_transient_reads():
+    def run(attempted: int) -> dict:
+        tasks = [{"url": f"https://acme.example/{n}", "attempts": 1} for n in range(attempted)]
+        return {"tasks": [*tasks, {"url": "https://acme.example/queued", "attempts": 0}]}
+
+    one = {"https://acme.example/0"}
+    # A large site: one page in eighty that kept timing out does not fail it.
+    assert gtm_connector.tolerable(one, run(80))
+    assert gtm_connector.tolerable({f"https://acme.example/{n}" for n in range(16)}, run(80))
+    assert not gtm_connector.tolerable({f"https://acme.example/{n}" for n in range(17)}, run(80))
+    # A small one cannot spare a page: half of two is not "a few".
+    assert not gtm_connector.tolerable(one, run(2))

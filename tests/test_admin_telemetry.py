@@ -394,6 +394,40 @@ def test_a_gtm_refresh_is_attributed_and_counted_even_when_it_fails():
     assert seen == ["gtm"] and after[key] - before.get(key, 0) == 1
 
 
+def test_a_gtm_pass_records_its_company_and_kind(monkeypatch):
+    pytest.importorskip("pheasant_gtm")
+    from pheasant_gtm import telemetry as gtm_telemetry
+
+    recorded = []
+    monkeypatch.setattr(
+        gtm_telemetry,
+        "record_cost",
+        lambda _self, kind, company, _counted: recorded.append((kind, company)),
+    )
+
+    class Connector:
+        source = type("Source", (), {"name": "catalog"})()
+
+        @gtm_telemetry.refresh("describe")
+        def describe(self, *, company_id=None):
+            return company_id
+
+    assert Connector().describe(company_id="acme") == "acme"
+    assert recorded == [("describe", "acme")]
+
+
+def test_a_gtm_describe_span_names_its_company():
+    pytest.importorskip("pheasant_gtm")
+    from pheasant_gtm import telemetry as gtm_telemetry
+
+    connector = type("Connector", (), {"source": type("Source", (), {"name": "catalog"})()})()
+    company = "pheasant.gtm.company_id"
+    # Research is handed the catalog row; describing, only the company id.
+    assert gtm_telemetry.refresh_attributes(connector, {"row": {"company_id": "a"}})[company] == "a"
+    assert gtm_telemetry.refresh_attributes(connector, {"company_id": "b"})[company] == "b"
+    assert gtm_telemetry.refresh_attributes(connector, {})[company] is None
+
+
 def test_gtm_telemetry_is_an_admins_and_counts_catalog_companies(loaded_config, monkeypatch):
     pytest.importorskip("pheasant_gtm")
     from pheasant.api.app import create_app
@@ -421,6 +455,27 @@ def test_gtm_telemetry_is_an_admins_and_counts_catalog_companies(loaded_config, 
         catalog = next(c for c in seen.json()["catalogs"] if c["source"] == "companies")
         assert catalog["companies"] == 2 and catalog["due"] == 2 and catalog["published"] == 0
         assert client.get("/gtm/telemetry", params={"window_hours": -1}).status_code == 422
+        # What each company's research and descriptions cost, added per pass.
+        from datetime import UTC, datetime
+
+        from pheasant_gtm import catalog_store
+
+        day = datetime.now(UTC).date().isoformat()
+        for kind, micros in (("refresh", 30_000), ("describe", 12_000), ("describe", 8_000)):
+            catalog_store.add_cost(
+                app.state.engine.state,
+                "companies",
+                "acme",
+                kind,
+                micros=micros,
+                calls=2,
+                unpriced=0,
+                day=day,
+            )
+        costs = client.get("/gtm/telemetry", params={"window_hours": 24}).json()["company_costs"]
+        acme = next(row for row in costs if row["company_id"] == "acme")
+        assert acme["cost"] == 0.05 and acme["model_calls"] == 6
+        assert acme["by_kind"]["describe"] == {"cost": 0.02, "model_calls": 4}
         region = client.get("/telemetry").json()
         gtm_row = next(row for row in region["extensions"] if row["id"] == "gtm")
         assert {"label": "Catalog companies", "value": "2", "note": None} in gtm_row["headline"]

@@ -13,9 +13,11 @@ pytest.importorskip("pheasant_gtm")
 from pheasant_gtm import (  # noqa: E402
     crawl,
     presentation,
+    registries,
     regulatory,
     sources,
     technology,
+    web_archive,
     worker,
     workflow,
 )
@@ -592,3 +594,391 @@ def test_pages_in_another_language_are_not_read_for_the_company_profile():
         (SITE + "us-en/services", "official"),
         (SITE + "de-de/careers", "jobs"),
     ]
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 410, 451])
+def test_an_unavailable_robots_file_is_no_rules(publisher, status):
+    # RFC 9309 2.3.1.3: a bot wall answering 403 for robots.txt said nothing
+    # about the pages, and the first version read it as "disallow everything".
+    calls, pages = publisher
+    pages[SITE + "robots.txt"] = (status, {}, "Access Denied")
+    pages[SITE + "about"] = response(page())
+    final, _content, text = sources.fetch(SITE + "about", {})
+    assert final == SITE + "about" and "Example Power" in text
+    assert [address for address, _ in calls] == [SITE + "robots.txt", SITE + "about"]
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_an_unreachable_robots_file_reads_no_page(publisher, status):
+    calls, pages = publisher
+    pages[SITE + "robots.txt"] = (status, {}, "")
+    pages[SITE + "about"] = response(page())
+    with pytest.raises(sources.FetchError):
+        sources.fetch(SITE + "about", {})
+    assert [address for address, _ in calls] == [SITE + "robots.txt"]
+
+
+def drive_clock(run, *, start=100.0):
+    """Drive a run whose waits pass: the clock moves to each retry window."""
+    now = start
+    for _ in range(400):
+        workflow.advance(run, reader=sources.fetch, renderer=None, env={}, now=now)
+        if run["phase"] == "complete":
+            return run
+        now = max(now, run.get("next_step_at") or now)
+        run = json.loads(json.dumps(run))
+    pytest.fail("offline crawl did not finish")
+
+
+@pytest.fixture
+def clocked(monkeypatch, publisher):
+    """The publisher fixture, with the run's clock recorded beside each request."""
+    calls, pages = publisher
+    timed = []
+    original = sources._request
+
+    def request(address, deadline, headers=None):
+        timed.append((address, headers or {}, workflow._now()))
+        return original(address, deadline, headers)
+
+    monkeypatch.setattr(sources, "_request", request)
+    return timed, pages
+
+
+@pytest.mark.parametrize(
+    ("robots", "delay"),
+    [
+        ("User-agent: *\nCrawl-delay: 5\nDisallow: /private\n", 5.0),
+        ("User-agent: PheasantResearch\nCrawl-delay: 2\n\nUser-agent: *\nCrawl-delay: 30\n", 2.0),
+        ("User-agent: *\nCrawl-delay: soon\n", None),
+        ("User-agent: *\nCrawl-delay: 9000\n", 120.0),
+        ("User-agent: other\nCrawl-delay: 5\n", None),
+        ("", None),
+    ],
+)
+def test_crawl_delay_is_read_from_the_group_that_names_this_crawler(robots, delay):
+    from pheasant_gtm import robots as policy
+
+    assert policy.crawl_delay(robots) == delay
+    # The delay line is not a rule: what it sits beside still decides access.
+    assert policy.allowed(robots, SITE + "private/x") is ("/private" not in robots)
+
+
+def test_a_site_crawl_delay_spaces_every_request_to_it(clocked):
+    timed, pages = clocked
+    pages.update(
+        {
+            SITE + "robots.txt": response("User-agent: *\nCrawl-delay: 7\n", "text/plain"),
+            SITE: response(page(f'<a href="{SITE}about">About</a><a href="{SITE}team">Team</a>')),
+            SITE + "about": response(page(body="Example Power is a utility.")),
+            SITE + "team": response(page(body="Our leadership team.")),
+        }
+    )
+    drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+    times = [at for address, _headers, at in timed if not address.endswith("robots.txt")]
+    assert len(times) >= 3
+    assert all(later - earlier >= 7 for earlier, later in zip(times, times[1:], strict=False))
+
+
+def test_a_refused_page_is_asked_again_carefully_from_the_page_that_linked_it(clocked):
+    timed, pages = clocked
+    about = SITE + "about"
+    refusals = iter([(403, {}, "")])
+
+    def refuse_once(_headers):
+        return next(refusals, response(page(body="Example Power is a utility.")))
+
+    pages.update(
+        {
+            SITE: response(page(f'<a href="{about}">About us</a>')),
+            about: refuse_once,
+        }
+    )
+    run = drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+
+    asked = [(headers, at) for address, headers, at in timed if address == about]
+    assert len(asked) == 2
+    (first, refused_at), (second, again_at) = asked
+    assert "Referer" not in first and "User-Agent" not in first
+    # A person's second look: a minute later, arriving from the home page.
+    assert again_at - refused_at >= workflow.CAREFUL_COOLDOWN_SECONDS
+    assert second["Referer"] == SITE
+    assert second["Accept-Language"].startswith("en")
+    assert run["documents"][about]["attributed"]
+    task = next(task for task in run["tasks"] if task["url"] == about)
+    assert task["outcome"] != "publisher refused"
+    assert "example-power.test" not in run.get("refused_hosts", {})
+    # The host stays careful: whatever it is asked next is spaced like a reader.
+    later = [at for address, _h, at in timed if at > again_at and "robots" not in address]
+    assert all(at - again_at >= workflow.CAREFUL_GAP_SECONDS[0] for at in later)
+
+
+def test_a_site_that_refuses_every_request_is_left_alone_after_one_careful_try(clocked):
+    timed, pages = clocked
+    pages.update({SITE: (403, {}, "")})
+
+    run = drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+
+    asked = [at for address, _headers, at in timed if address == SITE]
+    assert len(asked) == 2, "the home page is asked once, and once more carefully"
+    assert asked[1] - asked[0] >= workflow.CAREFUL_COOLDOWN_SECONDS
+    assert run["refused_hosts"] == {"example-power.test": SITE}
+    home = next(task for task in run["tasks"] if task["url"] == SITE)
+    assert home["outcome"] == "publisher refused"
+    coverage = workflow.profile(run)["crawl_coverage"]
+    assert coverage["refused_hosts"] == {"example-power.test": SITE}
+
+
+ARTICLE = (
+    "Example Power is an American electricity market operator headquartered in Carmel, "
+    "Indiana. It runs the wholesale power market for fifteen states.\n\n\n"
+    "History\n\nThe company was founded in 1998 by a group of utilities.\n\n"
+    "References\n\nA citation the description must not read."
+)
+
+
+def registry_network(monkeypatch, entities, *, article=ARTICLE):
+    """Wikidata and Wikipedia answering beside a publisher fixture."""
+    from urllib.parse import parse_qs, urlsplit
+
+    publisher = sources._request
+    asked = []
+    monkeypatch.setattr(
+        registries,
+        "parse_in_sandbox",
+        lambda op, **data: worker._dispatch({"operation": op, **data}),
+    )
+
+    def network(address, deadline, headers=None):
+        parts = urlsplit(address)
+        if parts.hostname in {"query.wikidata.org", "www.wikidata.org", "en.wikipedia.org"}:
+            asked.append((parts.hostname, parse_qs(parts.query)))
+            assert headers["User-Agent"].startswith("PheasantResearch/1.0 (")
+        if parts.hostname == "query.wikidata.org":
+            rows = [{"item": {"value": "http://www.wikidata.org/entity/" + q}} for q in entities]
+            packet = {"results": {"bindings": rows}}
+        elif parts.hostname == "www.wikidata.org":
+            wanted = parse_qs(parts.query)["ids"][0].split("|")
+            packet = {"entities": {q: entities[q] for q in wanted if q in entities}}
+        elif parts.hostname == "en.wikipedia.org":
+            title = parse_qs(parts.query)["titles"][0]
+            packet = {"query": {"pages": [{"title": title, "extract": article}]}}
+        else:
+            return publisher(address, deadline, headers)
+        return 200, {"content-type": "application/json"}, json.dumps(packet).encode()
+
+    monkeypatch.setattr(sources, "_request", network)
+    return asked
+
+
+def wikidata(label, site=SITE, article=None):
+    return {
+        "claims": {
+            "P856": [{"rank": "normal", "mainsnak": {"datavalue": {"value": site}}}],
+        },
+        "labels": {"en": {"value": label}},
+        "descriptions": {"en": {"value": "electricity market operator"}},
+        **({"sitelinks": {"enwiki": {"title": article}}} if article else {}),
+    }
+
+
+def test_a_site_that_refuses_crawlers_is_identified_and_read_from_its_registries(
+    clocked, monkeypatch
+):
+    """Prod pre.10: Caterpillar, Chevron and Mayo Clinic answered 403, C.H.
+    Robinson's robots.txt disallowed the crawler, and each was left
+    unresolved and described from nothing. Wikidata says whose official
+    website the domain is; its Wikipedia article is the page to read."""
+
+    timed, pages = clocked
+    pages.update({SITE: (403, {}, "")})
+    asked = registry_network(
+        monkeypatch,
+        {
+            "Q42": wikidata("Example Power", article="Example Power"),
+            "Q43": wikidata("Example Power Foundation", article="Example Power Foundation"),
+        },
+    )
+    target = Request(
+        company="Example Power",
+        website=SITE,
+        search=False,
+        acquisition={"registries": True, "follow_links": False},
+    )
+    run = drive_clock(workflow.initialize(target))
+
+    assert len([address for address, _h, _at in timed if address == SITE]) == 2
+    assert run["identity"]["status"] == "matched"
+    selected = run["identity"]["selected"]
+    assert selected["evidence"] == "official website on Wikidata"
+    assert selected["registry"] == "https://www.wikidata.org/wiki/Q42"
+    assert run["website"] == SITE
+    article = run["documents"]["https://en.wikipedia.org/wiki/Example_Power"]
+    assert article["attributed"] and article["acquisition"] == "registry"
+    assert "headquartered in Carmel" in article["text"]
+    assert "must not read" not in article["text"] and "\n\n\n" not in article["text"]
+    # The label chose between the two items naming the domain; only its article is read.
+    assert [query["titles"] for host, query in asked if host == "en.wikipedia.org"] == [
+        ["Example Power"]
+    ]
+    published = {page["url"] for page in web_archive.admitted(workflow.docs(run), {}).values()}
+    assert "https://en.wikipedia.org/wiki/Example_Power" in published
+    assert SITE not in published, "nothing was read from the site"
+
+
+@pytest.mark.parametrize(
+    "entities",
+    [
+        {},
+        {"Q42": wikidata("Example Power", site="https://other.test/")},
+        {"Q42": wikidata("Example Grid"), "Q43": wikidata("Example Wires")},
+    ],
+)
+def test_a_refused_site_stays_unresolved_without_one_registry_entity_for_it(
+    clocked, monkeypatch, entities
+):
+    _timed, pages = clocked
+    pages.update({SITE: (403, {}, "")})
+    registry_network(monkeypatch, entities)
+    target = Request(
+        company="Example Power", website=SITE, search=False, acquisition={"registries": True}
+    )
+    run = drive_clock(workflow.initialize(target))
+    assert run["identity"]["status"] == "unresolved"
+    assert not any("wikipedia.org" in address for address in run["documents"])
+
+
+def test_registries_read_wikipedia_for_a_company_whose_site_answers(clocked, monkeypatch):
+    _timed, pages = clocked
+    pages.update({SITE: response(page())})
+    registry_network(monkeypatch, {"Q42": wikidata("Example Power", article="Example Power")})
+    target = Request(
+        company="Example Power",
+        website=SITE,
+        search=False,
+        acquisition={"registries": True, "follow_links": False},
+    )
+    run = drive_clock(workflow.initialize(target))
+    assert run["identity"]["selected"]["evidence"] == "supplied website"
+    assert "https://en.wikipedia.org/wiki/Example_Power" in run["documents"]
+
+
+#: A block page served with HTTP 200, as 53.com served this crawler every
+#: address on prod pre.18: its reference number and the caller's IP change
+#: with every response.
+SHELL = (
+    "<html><head><title>Error</title><script>var page = 'error';</script></head><body>"
+    "<h1>Oops, Something went wrong.</h1><p>The page you’re trying to access doesn’t "
+    "appear to exist.</p><p>Reference Number: {ref} IP Address: 10.0.0.{n}</p></body></html>"
+)
+
+
+def shell_every_time():
+    served = iter(range(1, 1000))
+
+    def serve(_headers):
+        n = next(served)
+        return response(SHELL.format(ref=f"{n * 7919:08x}", n=n))
+
+    return serve
+
+
+def claim(value):
+    return {"rank": "normal", "mainsnak": {"datavalue": {"value": value}}}
+
+
+def test_a_site_whose_home_is_an_error_page_is_refused_and_read_through_its_listed_sites(
+    clocked, monkeypatch
+):
+    """Prod pre.18: 53.com answered every address with one error page and
+    HTTP 200, and it was indexed as Fifth Third's home and service pages.
+    The item Wikidata holds for the domain lists other official sites on it,
+    what the company offers and its industry."""
+
+    timed, pages = clocked
+    mortgage = "https://mortgage.example-power.test/"
+    pages.update(
+        {
+            SITE: shell_every_time(),
+            mortgage: response(page(body="Home loans and refinancing from Example Power.")),
+        }
+    )
+    item = wikidata("Example Power", article="Example Power")
+    item["claims"]["P856"] += [claim(mortgage), claim("https://other.test/")]
+    item["claims"]["P1056"] = [claim({"entity-type": "item", "id": "Q1548025"})]
+    item["claims"]["P452"] = [claim({"entity-type": "item", "id": "Q837171"})]
+    registry_network(
+        monkeypatch,
+        {
+            "Q42": item,
+            "Q1548025": {"labels": {"en": {"value": "retail banking"}}},
+            "Q837171": {"labels": {"en": {"value": "financial services"}}},
+        },
+    )
+    target = Request(
+        company="Example Power", website=SITE, search=False, acquisition={"registries": True}
+    )
+    run = drive_clock(workflow.initialize(target))
+
+    assert len([address for address, _h, _at in timed if address == SITE]) == 2
+    assert run["refused_hosts"] == {"example-power.test": SITE}
+    assert run["identity"]["selected"]["evidence"] == "official website on Wikidata"
+    assert not any("went wrong" in doc["text"] for doc in run["documents"].values())
+    # The listed site on the company's own domain is read; the other domain is not.
+    assert "Home loans" in run["documents"][mortgage]["text"]
+    assert not any("other.test" in address for address, _h, _at in timed)
+    reference = run["documents"]["https://www.wikidata.org/wiki/Q42"]["text"]
+    assert "products or services (Wikidata): retail banking" in reference
+    assert "industry (Wikidata): financial services" in reference
+    assert f"official websites (Wikidata): {SITE}, {mortgage}, https://other.test/" in reference
+    records = [row["url"] for row in run["registry"]["records"]]
+    assert records.count("https://www.wikidata.org/wiki/Q42") == 1
+
+
+def test_a_missing_page_served_as_a_page_is_skipped_and_the_site_still_read(clocked):
+    timed, pages = clocked
+    missing = response(
+        "<html><body><h1>Page not found</h1>"
+        "<p>Sorry, we could not find that page.</p></body></html>"
+    )
+    links = "".join(
+        f'<a href="{SITE}{path}">{path}</a>' for path in ("about", "contact", "services")
+    )
+    pages.update(
+        {
+            SITE: response(page(links)),
+            SITE + "about": missing,
+            SITE + "contact": missing,
+            SITE + "services": response(page(body="We run markets in fifteen states.")),
+        }
+    )
+    run = drive_clock(workflow.initialize(Request(website=SITE, search=False)))
+
+    assert "refused_hosts" not in run and "careful_hosts" not in run
+    assert SITE + "about" not in run["documents"] and SITE + "contact" not in run["documents"]
+    assert "fifteen states" in run["documents"][SITE + "services"]["text"]
+    assert [address for address, _h, _at in timed].count(SITE + "about") == 1
+
+
+@pytest.mark.parametrize(
+    ("address", "content_type", "body", "status"),
+    [
+        (SITE + "a", "text/html", "<p>Access denied. Reference #18.2f1c</p>", 403),
+        (SITE + "a", "text/html", "<p>You have been blocked.</p>", 403),
+        (SITE + "a", "text/html", "<h1>Page not found</h1>", 404),
+        (SITE, "text/html", "<h1>Page not found</h1>", 403),
+        (SITE, "text/html", page(), None),
+        (SITE, "application/pdf", "<h1>Page not found</h1>", None),
+        (SITE, "text/html", page(body="We kept the grid running; nothing went wrong. " * 40), None),
+        (SITE, "text/html", "<script>/* page not found */</script><p>Example Power</p>", None),
+    ],
+)
+def test_an_error_page_stands_for_the_status_it_reports(address, content_type, body, status):
+    assert workflow._served_shell({}, address, address, content_type, body) == status
+
+
+def test_every_request_names_the_crawler_the_robots_rules_address(monkeypatch):
+    from pheasant_gtm import robots as policy
+
+    assert policy.AGENT in policy.USER_AGENT
+    assert "compatible" in policy.USER_AGENT and "Chrome" not in policy.USER_AGENT

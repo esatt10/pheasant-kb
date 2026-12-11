@@ -70,6 +70,12 @@ def telemetry_summary(services, window_hours):
     return summary(services, window_hours)
 
 
+def background(context):
+    from pheasant_gtm.research_service import background as research
+
+    return research(context)
+
+
 def extension() -> Extension:
     return Extension(
         id="gtm",
@@ -94,4 +100,5 @@ def extension() -> Extension:
         # research stays on /mcp/gtm and /mcp.
         mcp_profiles={"agent": ("query_gtm_catalog", "get_gtm_company", "get_gtm_report")},
         skills=(Skill("gtm-research", __package__, "skills/gtm-research/SKILL.md"),),
+        background=background,
     )

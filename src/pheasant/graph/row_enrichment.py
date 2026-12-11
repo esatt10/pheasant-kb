@@ -11,17 +11,9 @@ from pheasant.graph.reference_catalog import ReferenceCatalog
 
 def cross_source(builder: Any) -> int:
     graph = builder.graph
-    rows, kb = graph.rows, graph.kb_id
     detached, builder._detached = builder._detached, set()
     if detached:
-        clause, params = rows.state.dialect.in_clause("target", sorted(detached))
-        linked = {
-            str(r["target"])
-            for r in rows.state.rows(
-                f"SELECT DISTINCT target FROM graph_edges WHERE kb_id=? AND {clause}", (kb, *params)
-            )
-        }
-        graph.remove_nodes_from(detached - linked)
+        graph.remove_nodes_from(detached - graph.linked_targets(detached))
     if graph.reference_catalog is None:
         graph.reference_catalog = ReferenceCatalog(graph)
         affected = set(graph.reference_catalog.references)

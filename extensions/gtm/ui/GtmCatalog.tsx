@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { gtmApi } from "./api";
 import type { SourceRecord } from "@pheasant/ui/api/types";
-import type { GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
+import type { GtmCatalogCompanyStatus, GtmCatalogQuery, GtmCompanyProfile, GtmEnrichmentSettings } from "./types";
 import { useSession } from "@pheasant/ui/state/session";
 import { classificationLabel, classificationTitle, GtmAccountBrief } from "./GtmAccountBrief";
 import { GtmResearchFields } from "./GtmResearchFields";
 import { GtmScrollArea } from "./GtmScrollArea";
+import { ManualEntry } from "./GtmManualValues";
 import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControls";
 import { GtmResearchLimits, MAX_RESEARCH_LIMIT, validLimit } from "./GtmResearchLimits";
 
@@ -61,6 +62,59 @@ function DescriptionSettings({ profile, pending, update }: {
   </details>;
 }
 
+const FAILURE_REASONS: Record<string, string> = {
+  invalid_target: "The registration could not be used",
+  unresolved_transient_reads: "Pages kept failing to load",
+  identity_unresolved: "No page could be read to confirm the company's website",
+  identity_ambiguous: "More than one website could be the company's",
+  identity_pending: "The company's website was never reached",
+};
+
+/** Why a company failed, in words: the reason, then the last error it hit. */
+export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failure"]>): string {
+  const reason = failure.reason ? FAILURE_REASONS[failure.reason] ?? failure.reason.replace(/_/g, " ") : "Research failed";
+  const last = failure.last_errors?.[failure.last_errors.length - 1];
+  const detail = failure.error ?? (last?.reason ? `${last.reason}${last.target ? ` (${last.target})` : ""}` : "");
+  return detail ? `${reason}: ${detail}` : reason;
+}
+
+/** Companies that failed, were described from little evidence, or were published
+ * without a description, and why. */
+function CatalogAttention({ source, companies, pending, retry }: {
+  source: string; companies: GtmCatalogCompanyStatus[]; pending: boolean; retry: (company: string) => void;
+}) {
+  const undescribed = (row: GtmCatalogCompanyStatus) => row.description?.status === "too_little_evidence";
+  const low = (row: GtmCatalogCompanyStatus) => row.description?.confidence === "low";
+  const rows = companies.filter((row) => row.status === "failed" || undescribed(row) || low(row) || row.superseded_fields?.length);
+  if (!rows.length) return null;
+  return <details className="gtm-attention" open>
+    <summary>{rows.length} {rows.length === 1 ? "company needs" : "companies need"} attention</summary>
+    <ul>
+      {rows.map((row) => {
+        const notes = [
+          row.status === "failed"
+            ? `${row.published ? "Failed to refresh; the last profile stands" : "Not published"} · ${row.failure ? failureText(row.failure) : "Research failed"}`
+            : undescribed(row)
+              ? `Published without a description · ${row.description?.reason ?? "nothing was read"}`
+              : low(row)
+                ? `Low confidence · ${row.description?.confidence_reason ?? "described from little evidence"}`
+                : "",
+          row.superseded_fields?.length
+            ? `A refresh replaced manual values for ${row.superseded_fields.map((key) => key.replaceAll("_", " ")).join(", ")}; open the company to restore or accept them`
+            : "",
+        ].filter(Boolean);
+        return <li key={row.company_id}>
+          <strong>{row.published ? <Link to={gtmLocation(source, row.company_id)}>{row.company_id}</Link> : row.company_id}</strong>{" "}
+          <span className="muted small">{notes.join(" · ")}</span>{" "}
+          {row.status === "failed" || undescribed(row) || low(row) ? <button className="btn btn--small" data-permission="sources.manage" disabled={pending || row.refresh_requested}
+            onClick={() => retry(row.company_id)}>{row.refresh_requested ? "Retry requested" : "Retry"}</button> : null}
+          {row.status === "failed" && !row.published ? <ManualEntry source={source} company={row.company_id} /> : null}
+        </li>;
+      })}
+    </ul>
+  </details>;
+}
+
 export function isGtmCatalog(source: SourceRecord): boolean {
   if (source.type !== "gtm_research" || !source.config_json) return false;
   try { const config = JSON.parse(source.config_json); return (config.extension_settings ?? config.gtm)?.catalog === true; }
@@ -94,6 +148,11 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
     queryFn: () => gtmApi.queryGtmCatalog(source, criteria),
     refetchInterval: 8000,
   });
+  const standing = useQuery({
+    queryKey: ["gtm-catalog", source, "standing"],
+    queryFn: () => gtmApi.readGtmCollection(source),
+    refetchInterval: 15000,
+  });
   const profile = useQuery({
     queryKey: ["gtm-catalog", source, "company", selected],
     enabled: selected !== null,
@@ -108,9 +167,11 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
   });
-  const openGraph = (nodeId: string) => {
-    dispatch({ type: "center-node", nodeId });
-    navigate("/graph");
+  // A company's documents (its profile and the pages it was read from) open in
+  // the taxonomy view, where the text, the page and the folder are beside each other.
+  const openDocument = (path: string) => {
+    dispatch({ type: "open-file", file: { source, path } });
+    navigate("/");
   };
 
   function applyFilters() {
@@ -188,6 +249,8 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
           </details>
         </form>
         {filterError || companies.error ? <p className="error" role="alert">{filterError || companies.error?.message}</p> : null}
+        <CatalogAttention source={source} companies={standing.data?.companies ?? []} pending={refresh.isPending}
+          retry={(company) => refresh.mutate({ company })} />
         <div className={`gtm-workspace${selected ? " gtm-workspace--split" : ""}`}>
           <section aria-label="Indexed companies">
             {companies.isLoading ? <p className="muted">Loading companies…</p> : null}
@@ -216,7 +279,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
             <p>{data.domain}{data.identity_method === "official_fallback" ? " · Verification publisher" : ""}</p>
           </header>
           <div className="button-row gtm-profile__actions">
-            <button className="btn btn--small" onClick={() => openGraph(data.artifact_id)}>Show in graph</button>
+            <button className="btn btn--small" onClick={() => openDocument(data.path)}>Show in taxonomy</button>
             <button className="btn btn--small" data-permission="sources.manage" disabled={refresh.isPending} onClick={() => refresh.mutate({ company: data.company_id })}>Refresh company</button>
             <button className="btn btn--small" data-permission="sources.manage" disabled={refresh.isPending}
               onClick={() => refresh.mutate({ company: data.company_id, productPageLimit: 48 })}>Research offerings</button>
@@ -233,8 +296,8 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
             offerings={(productPageLimit) => refresh.mutate({ company: data.company_id, productPageLimit })} />
           <DescriptionSettings key={`${data.company_id}-${data.revision}`} profile={data} pending={refresh.isPending}
             update={(enrichment) => refresh.mutate({ company: data.company_id, enrichment })} />
-          <GtmResearchFields key={`fields-${data.company_id}`} source={source} profile={data} openGraph={openGraph} />
-          <GtmAccountBrief key={data.company_id} profile={data} openGraph={openGraph} />
+          <GtmResearchFields key={`fields-${data.company_id}`} source={source} profile={data} openDocument={openDocument} />
+          <GtmAccountBrief key={data.company_id} profile={data} openDocument={openDocument} />
             </> : null}
           </section> : null}
         </div>

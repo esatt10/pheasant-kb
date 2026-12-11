@@ -62,6 +62,8 @@ def summary(profile: dict[str, Any]) -> dict[str, Any]:
             "collection_budget_used": coverage.get("collection_budget_used", 0),
             "render_attempts": coverage.get("render_attempts", 0),
             "rate_limited_hosts": len(coverage.get("rate_limited_hosts", {})),
+            "careful_hosts": len(coverage.get("careful_hosts", {})),
+            "refused_hosts": len(coverage.get("refused_hosts", {})),
         },
         "quarantined": sum(source["quarantined"] for source in profile["source_outcomes"]),
         "hubspot": {kind: len(mapping) for kind, mapping in profile["hubspot"].items()},

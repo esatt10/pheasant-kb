@@ -86,7 +86,23 @@ class Band(Model):
 
 class Enrichment(Model):
     enabled: bool = True
+    #: The writer, by catalog id; ``auto`` prefers gpt-6-luna.
     model: Term = "auto"
+    #: Answer narrative fields with the region's own workflow over the
+    #: company's indexed pages (`native_description`). Off: the evidence-packet
+    #: writer alone, as before.
+    native: bool = True
+    #: Which narrative fields are answered that way; empty means every built-in
+    #: narrative field and every custom narrative field.
+    native_fields: list[Key] = Field(default_factory=list, max_length=40)
+    #: The judge, by decision catalog id; ``auto`` prefers ms-decision-1.
+    decision_model: Term = "auto"
+    #: The stronger writer a rejected answer is asked once more of, by catalog
+    #: id; ``auto`` prefers gpt-6.1-terra, ``off`` never escalates.
+    escalation_model: Term = "auto"
+    escalate_fields: list[Key] = Field(default_factory=lambda: ["description"], max_length=40)
+    #: Escalations per sync pass, across every company it describes.
+    max_escalations: int = Field(default=3, ge=0, le=100)
 
 
 class FieldSpec(Model):
@@ -221,7 +237,9 @@ class Request(Model):
     seller_profile: SellerProfile | None = None
     watch_list: list[TechnologyWatch] = Field(default_factory=list, max_length=100)
     technologies: TechnologySelection | None = None
-    industry_pack: Literal["utilities", "aviation", "public_company"] | None = None
+    # Any playbook research_packs.json ships (list_gtm_playbooks); unset picks
+    # one from the NAICS sector or the industry words.
+    industry_pack: Key | None = None
     dns_signals: bool = False
     depth: Literal["standard", "deep"] = "standard"
     page_limit: PageLimit = 72
@@ -249,6 +267,14 @@ class Request(Model):
             raise ValueError("excerpt_limit requires deep research")
         if "job_limit" not in self.model_fields_set:
             self.job_limit = self.page_limit
+        if self.industry_pack is not None:
+            from pheasant_gtm.research_inputs import packs
+
+            if self.industry_pack not in packs():
+                raise ValueError(
+                    f"Unknown industry playbook {self.industry_pack!r}; one of: "
+                    + ", ".join(packs())
+                )
         if self.naics_code is not None:
             from pheasant_gtm.naics import titles
 

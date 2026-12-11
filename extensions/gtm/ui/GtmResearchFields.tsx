@@ -1,11 +1,12 @@
 import { gtmApi } from "./api";
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { onApiAuthChanged } from "@pheasant/ui/api/client";
 import type { GtmCompanyProfile, GtmResearchCitation, GtmResearchChoice } from "./types";
 import { usePermissions } from "@pheasant/ui/state/permissions";
 import { classificationLabel, classificationTitle, fieldValueText, formatGtmValue } from "./GtmAccountBrief";
 import { GtmScrollArea } from "./GtmScrollArea";
+import { FieldOverride } from "./GtmManualValues";
 
 const FIELD_NAMES: Record<string, string> = {
   about: "About us",
@@ -42,84 +43,14 @@ function valueLabel(field: Field): string {
   return fieldValueText(field) ?? (field.withheld ? "Available in analyst evidence" : "No value");
 }
 
-// Identity and classification are set elsewhere; derived fields follow their source.
-const FIXED = new Set(["name", "domain", "website", "industry", "industry_group", "naics_code", "employee_range"]);
-
-function parseOverride(field: Field, text: string): unknown {
-  const { type, multiple } = field.definition;
-  const one = (raw: string): unknown => {
-    const value = raw.trim();
-    if (type === "integer" || type === "number") {
-      const number = Number(value.replaceAll(",", ""));
-      if (!Number.isFinite(number) || (type === "integer" && !Number.isInteger(number))) throw new Error(`Enter a ${type === "integer" ? "whole " : ""}number`);
-      return number;
-    }
-    if (type === "boolean") {
-      if (!["yes", "no", "true", "false"].includes(value.toLowerCase())) throw new Error("Enter yes or no");
-      return ["yes", "true"].includes(value.toLowerCase());
-    }
-    return value;
-  };
-  if (multiple) return text.split(/[\n;]/).map((part) => part.trim()).filter(Boolean).map(one);
-  return one(text);
-}
-
-function FieldOverride({ source, company, fieldKey, field }: {
-  source: string; company: string; fieldKey: string; field: Field;
-}) {
-  const client = useQueryClient();
-  const multiple = Boolean(field.definition.multiple);
-  const [text, setText] = useState("");
-  const [note, setNote] = useState(field.manual?.note ?? "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: (override: { value: unknown; note?: string } | null) => gtmApi.setGtmField(source, company, fieldKey, override),
-    onSuccess: () => {
-      setText("");
-      void client.invalidateQueries({ queryKey: ["gtm-catalog", source] });
-      void client.invalidateQueries({ queryKey: ["index-queue"] });
-    },
-  });
-  if (FIXED.has(fieldKey)) return null;
-  return <details className="gtm-field-override" data-permission="sources.manage">
-    <summary>{field.status === "manual" ? "Change or clear the manual value" : "Set a value manually"}</summary>
-    <p className="muted small">A manual value replaces research results until you clear it. Research results stay visible below.
-      {multiple ? " Separate values with semicolons or new lines." : ""}</p>
-    <form onSubmit={(event) => {
-      event.preventDefault();
-      try {
-        setProblem(null);
-        save.mutate({ value: parseOverride(field, text), ...(note.trim() ? { note: note.trim() } : {}) });
-      } catch (error) {
-        setProblem((error as Error).message);
-      }
-    }}>
-      <label className="field"><span>Value</span>
-        {multiple
-          ? <textarea className="text-input" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
-          : <input className="text-input" value={text} onChange={(event) => setText(event.target.value)} />}
-      </label>
-      <label className="field"><span>Note (optional)</span>
-        <input className="text-input" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
-      </label>
-      <button className="btn btn--small" disabled={save.isPending || !text.trim()}>Save manual value</button>
-      {field.status === "manual" ? <button type="button" className="btn btn--small btn--ghost" disabled={save.isPending}
-        onClick={() => save.mutate(null)}>Clear manual value</button> : null}
-    </form>
-    {problem ? <p className="error small" role="status">{problem}</p> : null}
-    {save.error ? <p className="error small" role="status">{save.error.message}</p> : null}
-    {save.isSuccess ? <p className="small" role="status">Saved. The company is republished from its saved pages in a moment.</p> : null}
-  </details>;
-}
-
 function sourceName(source: string): string {
   return SOURCE_NAMES[source] ?? source;
 }
 
-function Citation({ cite, graphId, openGraph }: {
+function Citation({ cite, path, openDocument }: {
   cite: GtmResearchCitation;
-  graphId?: string;
-  openGraph: (id: string) => void;
+  path?: string;
+  openDocument: (path: string) => void;
 }) {
   return <li className="gtm-field-citation">
     <div>
@@ -129,14 +60,14 @@ function Citation({ cite, graphId, openGraph }: {
       <span className="muted small"> · {sourceName(cite.source)} · {cite.published ?? "Undated"}</span>
     </div>
     {cite.quote ? <blockquote>{cite.quote}</blockquote> : null}
-    {graphId ? <button className="gtm-evidence-link" onClick={() => openGraph(graphId)}>View in graph</button> : null}
+    {path ? <button className="gtm-evidence-link" onClick={() => openDocument(path)}>Open in taxonomy</button> : null}
   </li>;
 }
 
-export function GtmResearchFields({ source, profile, openGraph }: {
+export function GtmResearchFields({ source, profile, openDocument }: {
   source: string;
   profile: GtmCompanyProfile;
-  openGraph: (id: string) => void;
+  openDocument: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [field, setField] = useState(profile.fields.about ? "about" : "");
@@ -155,6 +86,12 @@ export function GtmResearchFields({ source, profile, openGraph }: {
     gcTime: 0,
     staleTime: Infinity,
   });
+  const settable = useQuery({
+    queryKey: ["gtm-manual-fields", source, profile.company_id],
+    queryFn: () => gtmApi.readGtmManualFields(source, profile.company_id),
+    enabled: expanded && analyst,
+    retry: false,
+  });
   const evidence = expanded && analyst ? lookup.data : undefined;
   const research = evidence?.research;
   const related = research?.related?.filter((cite) => !research.evidence.some(
@@ -163,16 +100,16 @@ export function GtmResearchFields({ source, profile, openGraph }: {
   const references = selected
     ? profile.evidence.filter((item) => selected.evidence_ids.includes(item.id))
     : [];
-  const graphsByUrl = new Map(references.flatMap((item) => {
+  const pathsByUrl = new Map(references.flatMap((item) => {
     const url = evidence?.source_links[item.id];
-    return url ? [[url, item.graph_node_id] as const] : [];
+    return url && item.path ? [[url, item.path] as const] : [];
   }));
   const keys = Object.keys(profile.fields).sort((left, right) => fieldName(left).localeCompare(fieldName(right)));
   const classification = ["industry", "industry_group", "naics_code"].includes(field) ? profile.classification : null;
 
   function citations(rows: GtmResearchCitation[]) {
     return rows.length ? <ul className="gtm-field-citations">{rows.map((cite, index) =>
-      <Citation key={`${cite.url}-${index}`} cite={cite} graphId={graphsByUrl.get(cite.url)} openGraph={openGraph} />
+      <Citation key={`${cite.url}-${index}`} cite={cite} path={pathsByUrl.get(cite.url)} openDocument={openDocument} />
     )}</ul> : null;
   }
 
@@ -187,10 +124,10 @@ export function GtmResearchFields({ source, profile, openGraph }: {
     </details> : null;
   }
 
-  function graphSources(ids: string[]) {
+  function documentSources(ids: string[]) {
     return ids.map((id) => {
       const item = profile.evidence.find((entry) => entry.id === id);
-      return item ? <button key={id} className="gtm-evidence-link" onClick={() => openGraph(item.graph_node_id)}>
+      return item ? <button key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
         {item.publisher} · {sourceName(item.kind)}{item.published ? ` · ${item.published}` : ""}
       </button> : null;
     });
@@ -208,7 +145,11 @@ export function GtmResearchFields({ source, profile, openGraph }: {
       <div className="gtm-brief-heading"><h3>{fieldName(field)}</h3>
         <span className="pill">{selected.status.replaceAll("_", " ")}</span>
         {selected.detail?.method === "model" ? <span className="muted small">Source-checked model description</span> : null}
+        {selected.confidence_label === "low"
+          ? <span className="pill" title={selected.confidence_reason}>Low confidence</span> : null}
       </div>
+      {selected.confidence_label === "low" && selected.confidence_reason
+        ? <p className="muted small">Low confidence: {selected.confidence_reason}.</p> : null}
       <p className="muted small">{selected.definition.definition}</p>
       {selected.detail?.summary ? <p className="gtm-field-value">{selected.detail.summary}</p> : null}
       {(!selected.detail?.summary || (selected.value != null && selected.value !== selected.detail.summary))
@@ -219,7 +160,9 @@ export function GtmResearchFields({ source, profile, openGraph }: {
       {selected.status === "manual" ? <p className="small">Set manually{selected.manual?.set_at ? ` on ${selected.manual.set_at.slice(0, 10)}` : ""}
         {selected.manual?.note ? `: ${selected.manual.note}` : ""}.
         {selected.research ? ` Research found: ${selected.research.value != null ? formatGtmValue(selected.research.value) : "no value"} (${selected.research.status.replaceAll("_", " ")}).` : ""}</p> : null}
-      {analyst ? <FieldOverride key={`${field}-${profile.revision}`} source={source} company={profile.company_id} fieldKey={field} field={selected} /> : null}
+      {analyst && settable.data?.fields[field] ? <FieldOverride key={`${field}-${profile.revision}`} source={source} company={profile.company_id}
+        fieldKey={field} definition={selected.definition} keepDefault={settable.data.fields[field].keep}
+        status={selected.status} value={selected.value} manual={selected.manual} /> : null}
       {selected.withheld && research?.value != null ? <div className="gtm-field-value">
         <span className="muted small">Publisher wording</span>
         <p>{formatGtmValue(research.value)}</p>
@@ -243,7 +186,7 @@ export function GtmResearchFields({ source, profile, openGraph }: {
         <summary>Sources for each statement</summary>
         <GtmScrollArea label="Statement sources"><ul>{selected.detail.statements.map((item) => <li key={item.text}>
           {item.text}
-          <div className="gtm-evidence-list">{graphSources(item.evidence_ids)}</div>
+          <div className="gtm-evidence-list">{documentSources(item.evidence_ids)}</div>
         </li>)}</ul></GtmScrollArea>
       </details> : null}
       {selected.detail?.items?.length ? <details>
@@ -251,7 +194,7 @@ export function GtmResearchFields({ source, profile, openGraph }: {
         <GtmScrollArea label="Reported value evidence">{selected.detail.items.map((item, index) => <div className="gtm-field-choice" key={index}>
           <strong>{formatGtmValue(item.value)}</strong>{item.category ? <span className="muted small"> · {item.category}</span> : null}
           <p>{item.text}</p>
-          <div className="gtm-evidence-list">{graphSources(item.evidence_ids)}</div>
+          <div className="gtm-evidence-list">{documentSources(item.evidence_ids)}</div>
         </div>)}</GtmScrollArea>
       </details> : null}
       {!analyst && selected.related_passage_count ? <p className="muted small">{selected.related_passage_count} matching source passages</p> : null}
@@ -262,7 +205,7 @@ export function GtmResearchFields({ source, profile, openGraph }: {
         {selected.detail?.statements?.length ? <p className="muted small">Additional publisher evidence</p> : null}
         <GtmScrollArea label="Publisher evidence">{citations(research.evidence)}</GtmScrollArea>
       </div> : references.length ? <GtmScrollArea label="Field references"><div className="gtm-evidence-list">
-        {references.map((item) => <button key={item.id} className="gtm-evidence-link" onClick={() => openGraph(item.graph_node_id)}>
+        {references.map((item) => <button key={item.id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
           {item.publisher} · {sourceName(item.kind)}{item.published ? ` · ${item.published}` : ""}
         </button>)}
       </div></GtmScrollArea> : null}

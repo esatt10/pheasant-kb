@@ -266,6 +266,48 @@ def render_outcome(outcome: str) -> None:
     _metric("inc", "pheasant_gtm_renders_total", outcome=outcome)
 
 
+def refresh_attributes(connector: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Which source and company a refresh or describe span is about. Research
+    is handed the catalog ``row``, describing only its ``company_id``; both
+    name the company, or the span's cost cannot be told per company."""
+
+    row = kwargs.get("row")
+    return {
+        "pheasant.source": getattr(getattr(connector, "source", None), "name", None),
+        "pheasant.gtm.company_id": (row.get("company_id") if row else None)
+        or kwargs.get("company_id"),
+    }
+
+
+def record_cost(connector: Any, kind: str, company_id: str | None, counted: Any) -> None:
+    """Add what one catalog company's research or describe pass cost to
+    ``gtm_catalog_costs``. A catalog sync runs in the indexer's sync child,
+    whose GTM spans reach no collector, so the table is how an operator reads
+    cost per company. Best effort: bookkeeping never fails a sync."""
+
+    if counted is None or not counted.calls or not company_id:
+        return
+    state = getattr(connector, "state", None)
+    source = getattr(getattr(connector, "source", None), "name", None)
+    if state is None or not source:
+        return
+    from pheasant_gtm import catalog_store
+
+    try:
+        catalog_store.add_cost(
+            state,
+            source,
+            company_id,
+            kind,
+            micros=counted.micros,
+            calls=counted.calls,
+            unpriced=counted.calls - counted.priced_calls,
+            day=datetime.now(UTC).date().isoformat(),
+        )
+    except Exception:  # noqa: BLE001 - cost bookkeeping is not the sync's work
+        logger.warning("GTM could not record %s/%s's cost", source, company_id, exc_info=True)
+
+
 def refresh(kind: str):
     """Decorate a connector method that researches (``refresh``) or describes
     (``describe``) a company inside a sync: a span, its metrics, and GTM's usage
@@ -274,11 +316,7 @@ def refresh(kind: str):
     def decorate(method):
         @functools.wraps(method)
         def wrapped(self, *args, **kwargs):
-            row = kwargs.get("row")
-            attributes = {
-                "pheasant.source": getattr(getattr(self, "source", None), "name", None),
-                "pheasant.gtm.company_id": row.get("company_id") if row else None,
-            }
+            attributes = refresh_attributes(self, kwargs)
             started, outcome = time.monotonic(), "failed"
             with _attributed(
                 f"{SPAN_PREFIX}.{kind}", {k: v for k, v in attributes.items() if v is not None}
@@ -292,6 +330,7 @@ def refresh(kind: str):
                     raise
                 finally:
                     _set(active, {"pheasant.gtm.outcome": outcome, **_cost_attributes(counted)})
+                    record_cost(self, kind, attributes["pheasant.gtm.company_id"], counted)
                     _metric("inc", "pheasant_gtm_refreshes_total", kind=kind, outcome=outcome)
                     _metric(
                         "observe",
@@ -388,6 +427,27 @@ def _cost_block(services: Any, window_hours: float, totals: Any, visible: bool) 
             "cost": round(totals["cost_micros"] / 1_000_000, 6) if visible else None,
         },
     }
+
+
+def _company_costs(state: Any, kb_id: str, window_hours: float) -> list[dict]:
+    from pheasant_gtm import catalog_store
+
+    since = (datetime.now(UTC) - timedelta(hours=float(window_hours))).date().isoformat()
+    return [
+        {
+            **{key: entry[key] for key in ("source", "company_id", "model_calls")},
+            "unpriced_calls": entry["unpriced_calls"],
+            "cost": round(entry["micros"] / 1_000_000, 6),
+            "by_kind": {
+                kind: {
+                    "cost": round(row["micros"] / 1_000_000, 6),
+                    "model_calls": row["model_calls"],
+                }
+                for kind, row in sorted(entry["by_kind"].items())
+            },
+        }
+        for entry in catalog_store.company_costs(state, kb_id, since)
+    ]
 
 
 def overview(
@@ -519,6 +579,9 @@ def overview(
         },
         "errors_by_stage": dict(errors.most_common()),
         "cost": _cost_block(services, window_hours, totals, visible),
+        # Per catalog company, from `gtm_catalog_costs` (whole UTC days in the
+        # window); the operator's, like every amount here.
+        "company_costs": _company_costs(state, kb_id, window_hours) if visible else None,
         "recent_runs": recent_runs,
         "catalogs": catalogs,
         "collections": _collections(state, kb_id),

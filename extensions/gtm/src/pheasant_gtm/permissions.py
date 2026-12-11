@@ -4,6 +4,7 @@ HTTP = {
     ("GET", "/gtm/collections/{source_name}"): "knowledge.use",
     ("GET", "/gtm/catalogs/{source_name}/companies/{company_id}"): "knowledge.use",
     ("GET", "/gtm/naics"): "knowledge.use",
+    ("GET", "/gtm/playbooks"): "knowledge.use",
     ("GET", "/gtm/technology-taxonomy"): "knowledge.use",
     ("GET", "/gtm/technologies"): "knowledge.use",
     ("GET", "/gtm/catalogs/{source_name}/companies/{company_id}/evidence"): "sources.manage",
@@ -25,6 +26,10 @@ HTTP = {
     ("DELETE", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}"): (
         "sources.manage"
     ),
+    ("GET", "/gtm/catalogs/{source_name}/companies/{company_id}/fields"): "sources.manage",
+    ("POST", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}/revert"): (
+        "sources.manage"
+    ),
     ("POST", "/gtm/collections/{source_name}/sync"): "sources.manage",
     ("POST", "/gtm/runs"): "sources.manage",
     ("POST", "/gtm/runs/{run_id}/step"): "sources.manage",
@@ -38,6 +43,7 @@ MCP = {
     "register_gtm_collection": "sources.manage",
     "query_gtm_catalog": "knowledge.use",
     "get_gtm_technology_taxonomy": "knowledge.use",
+    "list_gtm_playbooks": "knowledge.use",
     "list_gtm_technologies": "knowledge.use",
     "get_gtm_company": "knowledge.use",
     "sync_gtm_company": "sources.manage",

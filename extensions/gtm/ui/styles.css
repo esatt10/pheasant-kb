@@ -71,6 +71,11 @@
 .gtm-profile .field { max-width: 320px; }
 .gtm-profile__actions,
 .gtm-paging { margin: calc(10px * var(--sp)) 0; }
+.gtm-attention { margin: calc(10px * var(--sp)) 0; }
+.gtm-attention ul { margin: calc(6px * var(--sp)) 0 0; padding-left: 1.2em; }
+.gtm-attention li { margin: calc(4px * var(--sp)) 0; }
+.gtm-manual-entry { margin: calc(4px * var(--sp)) 0 calc(8px * var(--sp)); }
+.gtm-superseded { border-left: 3px solid var(--warning, #b7791f); padding: calc(4px * var(--sp)) calc(10px * var(--sp)); margin: calc(8px * var(--sp)) 0; }
 .gtm-profile details { margin-top: calc(12px * var(--sp)); }
 .gtm-profile .gtm-scroll-area pre { overflow: visible; }
 

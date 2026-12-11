@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("pheasant_gtm")
 
-from pheasant_gtm import context, naics, offerings, profiles, sales  # noqa: E402
+from pheasant_gtm import context, naics, offerings, profiles, sales, workflow  # noqa: E402
 from pheasant_gtm.evidence import extract  # noqa: E402
 from pheasant_gtm.sources import logo_label, parse  # noqa: E402
 from pheasant_gtm.technology import logo_technology  # noqa: E402
@@ -241,3 +241,110 @@ def test_a_clause_is_not_an_audience_and_every_coordinated_verb_agrees():
         "Pathfinder Advisors helps align people, processes, technology, and data, then provides "
         "practical recommendations and implements solutions that reduce bottlenecks."
     )
+
+
+@pytest.mark.parametrize("sector", [0.36, 0.54, 0.55])
+def test_a_low_confidence_industry_guess_is_published_as_a_low_confidence_sector(
+    monkeypatch, sector
+):
+    # Prod, 2026-12-08: a pharma company and a SaaS company published as
+    # colleges and a bank as the postal service, each at 0.36 or below. Such a
+    # guess used to be withheld; it is published as the sector alone, labelled
+    # low confidence and saying why (2026-12-09).
+    guess = {
+        "code": "611310",
+        "sector_code": "61",
+        "confidence": {"sector": sector, "industry_group": sector, "industry": sector},
+        "confidence_label": "low" if sector < 0.55 else "medium",
+        "basis": [{"code": "611310", "phrases": ["degree programs"], "evidence_urls": [SITE]}],
+    }
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
+    slots = {"activity": [{"quote": "We offer degree programs.", "url": SITE}]}
+    run = {"documents": {}, "website": SITE}
+    published = workflow.inferred_classification(run, slots)
+    if sector >= workflow.MIN_INFERRED_CONFIDENCE:
+        assert published is guess
+        return
+    assert published["code"] == "61"
+    assert published["confidence_label"] == "low"
+    assert str(sector) in published["low_confidence"]
+    assert published["narrowed_from"]["code"] == "611310"
+
+
+def test_no_industry_is_published_when_no_activity_wording_matched(monkeypatch):
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: None)
+    slots = {"activity": [{"quote": "Welcome.", "url": SITE}]}
+    assert workflow.inferred_classification({"documents": {}, "website": SITE}, slots) is None
+
+
+def test_a_weak_guess_from_the_vocabulary_shortlist_alone_is_not_published(monkeypatch):
+    # Prod pre.10: Fifth Third Bank published as 48-49 (transportation) at
+    # 0.54, with no activity phrase behind it, only word overlap with titles.
+    guess = {
+        "code": "491",
+        "sector_code": "48-49",
+        "confidence": {"sector": 0.54, "industry_group": 0.54, "industry": 0.54},
+        "confidence_label": "low",
+        "basis": [{"code": "491", "phrases": [], "evidence_urls": []}],
+    }
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
+    slots = {"activity": [{"quote": "Banking, mortgages and payment services.", "url": SITE}]}
+    assert workflow.inferred_classification({"documents": {}, "website": SITE}, slots) is None
+
+    # The same score with an activity phrase behind it is published, labelled low.
+    guess["basis"][0]["phrases"] = ["mail delivery"]
+    assert (
+        workflow.inferred_classification({"documents": {}, "website": SITE}, slots)[
+            "confidence_label"
+        ]
+        == "low"
+    )
+
+
+@pytest.mark.parametrize(
+    ("confidence", "code", "industry_group"),
+    [
+        ({"sector": 0.7, "industry_group": 0.34, "industry": 0.34}, "54", None),
+        ({"sector": 0.9, "industry_group": 0.6, "industry": 0.4}, "5415", "5415"),
+        ({"sector": 0.9, "industry_group": 0.9, "industry": 0.86}, "541512", "5415"),
+    ],
+)
+def test_an_inferred_code_is_only_as_specific_as_its_confidence(
+    monkeypatch, confidence, code, industry_group
+):
+    # Prod, 2026-12-09: three companies published as 541512 at 0.29-0.44
+    # within sectors read at 0.58-0.73. The sector was right; the code was not.
+    from pheasant_gtm import naics
+
+    guess = {**naics.classification("541512", "inferred"), "confidence": confidence}
+    monkeypatch.setattr(workflow, "naics_infer", lambda _passages: guess)
+    slots = {"activity": [{"quote": "We design computer systems.", "url": SITE}]}
+    published = workflow.inferred_classification({"documents": {}, "website": SITE}, slots)
+    assert published["code"] == code
+    assert published["sector_code"] == "54"
+    assert (published.get("sub_industry") is None) is (code == "54")
+    if industry_group:
+        assert published["code"].startswith(industry_group)
+    if code != "541512":
+        assert published["narrowed_from"]["code"] == "541512"
+        level = "sector" if code == "54" else "industry_group"
+        assert published["confidence"]["industry"] == confidence[level]
+
+
+def test_the_naics_review_reads_the_company_pages_when_no_field_states_its_activity(
+    monkeypatch,
+):
+    # Prod, 2026-12-09: two companies were never asked about, because no
+    # observed field stated their activity, and the rules guessed instead.
+    monkeypatch.setattr(workflow, "resolve", lambda *_args: {})
+    lines = [
+        ("We discover, develop and manufacture pharmaceutical medicines for diabetes.", SITE),
+        ("Short line", SITE),
+    ]
+    monkeypatch.setattr(workflow, "activity_passages", lambda _run, _slots: lines)
+    run = {"request": {}, "candidates": [], "as_of": "2026-12-09", "company": "Novo"}
+    workflow._review_naics(run, [], None)
+    review = run["naics_review"]
+    assert review["status"] == "shortlisted" and review["options"]
+    assert any(option["code"].startswith("3254") for option in review["options"])
+    assert review["source_urls"] == [SITE]
