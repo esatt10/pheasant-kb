@@ -21,6 +21,24 @@ def _stub_sources(route):
         )
 
 
+def _wait_for_fit(page, trigger, *, above=False):
+    page.wait_for_function(
+        """({button, above}) => {
+            const popup = document.getElementById(button.getAttribute('aria-controls'));
+            if (!popup) return false;
+            const menu = popup.getBoundingClientRect();
+            const anchor = button.getBoundingClientRect();
+            const nav = document.querySelector('nav.appnav').getBoundingClientRect();
+            const gap = above ? anchor.top - menu.bottom
+                : Math.max(anchor.top - menu.bottom, menu.top - anchor.bottom);
+            return gap >= 5 && gap <= 7 && menu.left >= 0 && menu.right <= innerWidth
+                && menu.bottom <= nav.top;
+        }""",
+        arg={"button": trigger.element_handle(), "above": above},
+        timeout=5000,
+    )
+
+
 def _check_menu(browser, url, sync_api):
     for width, height in [(320, 568), (390, 720)]:
         page = browser.new_page(
@@ -32,13 +50,10 @@ def _check_menu(browser, url, sync_api):
         first.tap()
         menu = page.get_by_role("menu", name="More for source-0")
         sync_api.expect(menu).to_be_visible()
-        anchor = first.bounding_box()
-        bounds = menu.bounding_box()
-        assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width, bounds
-        assert (
-            bounds["y"] >= anchor["y"] + anchor["height"]
-            or bounds["y"] + bounds["height"] <= anchor["y"]
-        ), bounds
+        _wait_for_fit(page, first)
+        # A late status row or a font swap can move the anchor without scrolling.
+        first.evaluate("(button) => { button.closest('tr').style.marginTop = '18px'; }")
+        _wait_for_fit(page, first)
         page.touchscreen.tap(5, 5)
         sync_api.expect(menu).to_have_count(0)
 
@@ -55,10 +70,7 @@ def _check_menu(browser, url, sync_api):
         trigger.tap()
         menu = page.get_by_role("menu", name="More for source-4")
         sync_api.expect(menu).to_be_visible()
-        bounds = menu.bounding_box()
-        assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width, bounds
-        assert bounds["y"] + bounds["height"] < trigger.bounding_box()["y"], bounds
-        assert bounds["y"] + bounds["height"] < nav_top
+        _wait_for_fit(page, trigger, above=True)
         page.keyboard.press("End")
         sync_api.expect(menu.get_by_role("menuitem", name="Remove…")).to_be_focused()
         page.keyboard.press("Escape")

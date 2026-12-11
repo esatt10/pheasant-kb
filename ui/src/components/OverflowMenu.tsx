@@ -51,8 +51,9 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
 
     const page = trigger.closest("main");
     const viewport = window.visualViewport;
-    const place = (event?: Event) => {
-      if (event?.target === popup) return;
+    let frame = 0;
+    let previous: number[] = [];
+    const follow = () => {
       const anchor = trigger.getBoundingClientRect();
       const content = page?.getBoundingClientRect();
       const viewportX = viewport?.offsetLeft ?? 0;
@@ -69,30 +70,28 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
         return;
       }
 
-      popup.style.minWidth = `${Math.min(200, right - left)}px`;
-      popup.style.maxWidth = `${right - left}px`;
-      const width = popup.getBoundingClientRect().width;
-      const height = popup.scrollHeight + popup.offsetHeight - popup.clientHeight;
-      const gap = 6;
-      const below = bottom - anchor.bottom - gap;
-      const above = anchor.top - gap - top;
-      const openBelow = below >= height || below >= above;
-      const maxHeight = openBelow ? below : above;
-      popup.style.maxHeight = `${maxHeight}px`;
-      popup.style.left = `${Math.min(Math.max(anchor.right - width, left), right - width)}px`;
-      popup.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - Math.min(height, maxHeight)}px`;
+      // Permissions, fonts, or a status banner can shift the row while the
+      // menu is open, without the scroll container itself changing size.
+      const geometry = [anchor.right, anchor.top, anchor.bottom, left, right, top, bottom, popup.offsetWidth, popup.scrollHeight];
+      if (geometry.some((value, index) => value !== previous[index])) {
+        previous = geometry;
+        popup.style.minWidth = `${Math.min(200, right - left)}px`;
+        popup.style.maxWidth = `${right - left}px`;
+        const width = popup.getBoundingClientRect().width;
+        const height = popup.scrollHeight + popup.offsetHeight - popup.clientHeight;
+        const gap = 6;
+        const below = bottom - anchor.bottom - gap;
+        const above = anchor.top - gap - top;
+        const openBelow = below >= height || below >= above;
+        const maxHeight = openBelow ? below : above;
+        popup.style.maxHeight = `${maxHeight}px`;
+        popup.style.left = `${Math.min(Math.max(anchor.right - width, left), right - width)}px`;
+        popup.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - Math.min(height, maxHeight)}px`;
+      }
+      frame = window.requestAnimationFrame(follow);
     };
-    place();
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    viewport?.addEventListener("scroll", place);
-    viewport?.addEventListener("resize", place);
-    return () => {
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-      viewport?.removeEventListener("scroll", place);
-      viewport?.removeEventListener("resize", place);
-    };
+    follow();
+    return () => window.cancelAnimationFrame(frame);
   }, [open, armed]);
 
   useEffect(() => {
