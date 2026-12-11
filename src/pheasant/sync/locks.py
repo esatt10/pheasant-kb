@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from pheasant.persistence.heartbeat import Heartbeat, HeartbeatWriter
 
@@ -180,7 +181,9 @@ class SourceLease:
     ):
         self.state = state
         self.source_id = source_id
-        self.owner = owner or f"{socket.gethostname()}:{os.getpid()}"
+        # Two engine instances can write in the same process. Each lease must
+        # have its own identity so it cannot claim or release the other's row.
+        self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex}"
         self.heartbeat_interval_s = heartbeat_interval_s
         self.stale_after_s = stale_after_s
         self._held = False

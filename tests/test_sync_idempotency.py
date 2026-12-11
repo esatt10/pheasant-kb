@@ -16,7 +16,28 @@ from pheasant.search.hybrid import HybridSearch
 from pheasant.search.text_store import SearchStore
 from pheasant.sync import engine as sync_engine_module
 from pheasant.sync.engine import SyncEngine
+from pheasant.sync.locks import SourceLeaseError
 from tests.conftest import make_vector_engine, run_sync, sync_result_counts
+
+
+def test_same_process_writers_share_exclusion_through_the_database(loaded_config):
+    loaded_config.sync.concurrency.lock_timeout_seconds = 0
+    source = "architecture-notes"
+    first = SyncEngine(loaded_config)
+    second = SyncEngine(loaded_config)
+    try:
+        with first._source_write_lock(source):
+            # The file is a second line of defense. A contender must be
+            # excluded even if it cannot observe that file.
+            (first.paths.locks / f"{source}.lock").unlink()
+            with pytest.raises(SourceLeaseError, match=source), second._source_write_lock(source):
+                pytest.fail("two writers held the same source lease")
+
+        with second._source_write_lock(source):
+            pass
+    finally:
+        second.close()
+        first.close()
 
 
 def test_restarted_row_writer_keeps_unchanged_generation(loaded_config):

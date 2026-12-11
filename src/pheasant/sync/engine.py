@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
@@ -2046,8 +2046,8 @@ class SyncEngine:
         # never has two runs and its `sync_runs` row has one writer.
         with (
             self.commit_meter.busy(),
-            self._source_write_lock(source.name),
-            SyncRun(self.state, source.name) as run,
+            self._source_write_lock(source.name) as lease_owner,
+            SyncRun(self.state, source.name, owner=lease_owner) as run,
         ):
             remote_state: dict[str, Any] | None = None
             if source.type.value == "repository":
@@ -2535,13 +2535,13 @@ class SyncEngine:
             )
 
     @contextmanager
-    def _source_write_lock(self, source_name: str):
+    def _source_write_lock(self, source_name: str) -> Iterator[str]:
         """Hold everything needed to write one source, then release it.
 
         Exclusion is per **source**: the :class:`SourceLease` row in the state
         database, so two indexers can commit two different sources at once.
-        The on-disk ``source_lock`` excludes two *threads* of one process,
-        which no database lease addresses.
+        The on-disk lock also protects shared local state. The running sync
+        records the lease owner so its supervisor can release that exact row.
         """
 
         timeout = float(self.config.sync.concurrency.lock_timeout_seconds or 0)
@@ -2549,7 +2549,7 @@ class SyncEngine:
         lease.acquire(wait_timeout_s=timeout)
         try:
             with source_lock(self.paths.locks, source_name, timeout_s=timeout):
-                yield
+                yield lease.owner
         finally:
             lease.release()
 
