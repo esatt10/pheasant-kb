@@ -462,7 +462,8 @@ def _open_place(page, label: str) -> None:
             return
         page.keyboard.press("Escape")
     page.keyboard.press("Control+k")
-    page.get_by_role("combobox").fill(label)
+    palette = page.get_by_role("dialog", name="Command bar")
+    palette.get_by_role("combobox").fill(label)
     page.keyboard.press("Enter")
 
 
@@ -503,11 +504,21 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
         page.wait_for_timeout(4000)
 
         for name, link in shots.items():
+            if name == "activity":
+                _open_place(page, "Sources")
+                handbook = page.get_by_role("row").filter(has_text="handbook")
+                handbook.get_by_role("button", name="Sync", exact=True).click()
             _open_place(page, link or "Ask")
             # The panes hydrate from several queries; a settled network is not
             # the same as a settled layout.
             _settle(page)
             page.wait_for_timeout(1200)
+            if name == "command-bar":
+                page.keyboard.press("Control+k")
+                page.get_by_role("dialog", name="Command bar").wait_for()
+            if name == "activity":
+                finished = page.get_by_role("region", name="Finished")
+                finished.get_by_text("Indexing handbook", exact=True).first.wait_for(timeout=60000)
             if name == "records":
                 # Open the layers. A screenshot of collapsed rows shows the
                 # triage view and hides the thing that makes a proposal
@@ -603,6 +614,8 @@ def _shoot(port: int, shots: dict[str, str]) -> None:
             out = TARGET / f"{name}.png"
             page.screenshot(path=str(out))
             print(f"  {out.relative_to(REPO)}  ({out.stat().st_size // 1024} KiB)")
+            if name == "command-bar":
+                page.keyboard.press("Escape")
             if name == "evaluation":
                 # After the page shot, never before: scrolling to the gates
                 # moves the viewport, and scrolling back is unreliable because
@@ -948,10 +961,12 @@ def main() -> int:
                 port,
                 {
                     "notebook": "Ask",
+                    "command-bar": "Ask",
                     "records": "Artifacts",
                     "evaluation": "Quality",
                     "tuning": "Tuning",
                     "sources": "Sources",
+                    "activity": "Activity",
                     "graph": "Graph",
                 },
             )
