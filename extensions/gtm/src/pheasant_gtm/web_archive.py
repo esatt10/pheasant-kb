@@ -12,6 +12,7 @@ from pheasant_gtm.sources import Document, plausible_prose
 
 PLAIN = "text/plain"
 HTML = "text/html"
+LINKS_DOCUMENT = "research-links.md"
 
 
 def reference(url: str) -> str:
@@ -120,6 +121,39 @@ def items(pages: dict, source: str, company: str | None = None) -> list[Connecto
             )
         )
     return result
+
+
+def link_index(
+    outcomes: list[dict], pages: dict, source: str, company: str | None = None
+) -> ConnectorItem | None:
+    """Index trusted publisher URLs whose research snapshot holds no page text."""
+    urls = set()
+    for outcome in outcomes:
+        address = outcome["url"]
+        if not outcome["attributed"] or outcome["quarantined"] or reference(address) in pages:
+            continue
+        parts = urlsplit(address)
+        if parts.scheme in {"http", "https"} and parts.netloc and not re.search(r"[\s<>]", address):
+            urls.add(address)
+    if not urls:
+        return None
+    path = f"{company}/{LINKS_DOCUMENT}" if company else LINKS_DOCUMENT
+    content = (
+        "# GTM research links\n\n"
+        "Research attributed these publisher URLs to the company. The archive has no "
+        "page text for these addresses. Read the saved documents under `pages/`.\n\n"
+        + "".join(f"- <{address}>\n" for address in sorted(urls))
+    )
+    encoded = content.encode()
+    return ConnectorItem(
+        identity=f"gtm:{source}:{path}",
+        relative_path=path,
+        uri=f"gtm:{source}/{path}",
+        mime_type="text/markdown",
+        sha256=sha256(encoded).hexdigest(),
+        size_bytes=len(encoded),
+        metadata={"company_id": company, "research_links": content},
+    )
 
 
 def inputs(items: list[ConnectorItem], evidence: list[dict]) -> dict[str, list[str]]:

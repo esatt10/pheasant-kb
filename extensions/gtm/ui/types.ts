@@ -54,6 +54,7 @@ export interface GtmCatalogCompanyStatus {
   company_id: string;
   status: "published" | "waiting" | "collecting" | "failed";
   published: boolean;
+  publication_pending?: boolean;
   checked_at: number | null;
   refresh_requested: boolean;
   description?: { status: string; reason?: string; confidence?: string; confidence_reason?: string };

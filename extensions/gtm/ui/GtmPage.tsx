@@ -56,9 +56,10 @@ export function GtmPage() {
         {requested ? "This catalog is unavailable." : "Add a company to create your first GTM catalog."}
       </p> : null}
       {showAdd ? <GtmRegistration catalogOnly catalogName={catalog?.name} onClose={() => setShowAdd(false)}
-        onGtmRegistered={(name) => {
+        onGtmRegistered={(name, company) => {
           const params = new URLSearchParams(search);
           params.set("catalog", name);
+          if (company) params.set("company", company);
           params.delete("add");
           setSearch(params, { replace: true });
         }} /> : null}

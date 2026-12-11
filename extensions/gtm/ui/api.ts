@@ -26,7 +26,7 @@ export const gtmApi = {
     sync_now: boolean;
     refresh_interval_seconds?: number | null;
   }) =>
-    request<{ status: string; source: Record<string, unknown> }>("/gtm/collections", {
+    request<{ status: string; source: Record<string, unknown>; company_id?: string }>("/gtm/collections", {
       method: "POST",
       body: JSON.stringify(body),
     }),

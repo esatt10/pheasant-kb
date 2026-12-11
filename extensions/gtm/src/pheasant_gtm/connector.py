@@ -165,6 +165,9 @@ class GTMConnector(SourceConnector):
         sources = self._snapshot.get("sources_markdown")
         return [
             *pages,
+            *self._research_links(
+                self._snapshot["profile"]["source_outcomes"], self._snapshot["web_pages"]
+            ),
             *self._history_items(archived, None),
             ConnectorItem(
                 identity=f"gtm:{self.source.name}:{DOCUMENT}",
@@ -204,6 +207,12 @@ class GTMConnector(SourceConnector):
             for item in observations.items(rows, self.source.name, company)
             if self._allows_relative_path(item.relative_path)
         ]
+
+    def _research_links(
+        self, outcomes: list[dict], pages: dict, company: str | None = None
+    ) -> list[ConnectorItem]:
+        item = web_archive.link_index(outcomes, pages, self.source.name, company)
+        return [item] if item and self._allows_relative_path(item.relative_path) else []
 
     def _catalog_items(self) -> list[ConnectorItem]:
         name = self.source.name
@@ -286,12 +295,14 @@ class GTMConnector(SourceConnector):
                 "republished_company_ids": republished,
             }
         }
-        inventories = gtm_catalog.page_inventory(self.state, name)
+        inventories = gtm_catalog.archive_inventory(self.state, name)
         archived = observations.history(self.state, name)
         items = []
         for row in gtm_catalog.listings(self.state, name):
             company = row["company_id"]
-            items.extend(self._page_items(inventories.get(company, {}), company))
+            pages, outcomes = inventories.get(company, ({}, []))
+            items.extend(self._page_items(pages, company))
+            items.extend(self._research_links(outcomes, pages, company))
             items.extend(self._history_items(archived.get(company, []), company))
             if not self._allows_relative_path(gtm_catalog.path(company)):
                 continue
@@ -927,6 +938,10 @@ class GTMConnector(SourceConnector):
         return snapshot
 
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
+        if links := item.metadata.get("research_links"):
+            return ConnectorPayload(
+                item, links.encode(), mime_type=item.mime_type, sha256=item.sha256
+            )
         if revision := item.metadata.get("sources_of"):
             saved = gtm_catalog.publication(
                 self.state, self.source.name, item.metadata["company_id"], revision
