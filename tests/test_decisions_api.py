@@ -365,6 +365,8 @@ class _LLM:
         if not self.replies:
             raise AssertionError("unexpected model call")
         reply = self.replies.pop(0)
+        if isinstance(reply, ProviderError):
+            raise reply
         return reply if isinstance(reply, str) else json.dumps(reply)
 
     def try_complete(self, system, prompt, **kwargs):
@@ -710,6 +712,22 @@ def test_a_second_rejection_is_returned_and_reported(monkeypatch) -> None:
     assert result.answer == "Rewrite [1]."
     assert result.decisions["accepted"] is False
     assert any(s.name == "accept" and "returned as written" in s.detail for s in result.steps)
+
+
+def test_a_failed_rewrite_ends_the_workflow_with_its_evidence(monkeypatch) -> None:
+    search = _Search({QUESTION: [_hit("config")]})
+    wire = _Wire({"sufficient": 0.95}, {"grounded": 0.1, "responsive": 0.9})
+    # Let repeated failures reach LangGraph's old recursion limit if the
+    # acceptance gate keeps routing back to the same rewrite.
+    llm = _LLM(["Draft [1].", *[ProviderError("writer unavailable") for _ in range(48)]])
+
+    result = _run(search, llm, _decider(), monkeypatch, wire)
+
+    assert llm.calls == 2
+    assert result.mode == "extractive"
+    assert result.error == "writer unavailable"
+    assert [cite["relative_path"] for cite in result.citations] == ["docs/config.md"]
+    assert result.decisions["repairs"] == 1
 
 
 def test_an_unavailable_endpoint_falls_back_to_the_model_grade_and_says_so(monkeypatch) -> None:

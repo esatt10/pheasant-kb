@@ -410,6 +410,8 @@ class GTMConnector(SourceConnector):
         """The industry answered from the company's indexed folder, or ``None``
         to publish the research workflow's (`native_description.classify`)."""
 
+        if native_description.has_stated_classification(report):
+            return None
         searcher = self._searcher(target.enrichment)
         if searcher is None:
             return None

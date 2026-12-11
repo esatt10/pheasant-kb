@@ -866,6 +866,33 @@ def test_an_answered_industry_stands_through_a_refresh_whose_question_fails(regi
     assert profile["fields"]["naics_code"]["value"] == "513210"
 
 
+@pytest.mark.parametrize("answered_before", [False, True])
+def test_only_an_old_unsettled_industry_is_retried_on_refresh(region, monkeypatch, answered_before):
+    tools, client, answers, _fetched = region
+    current_revision = native_description.UNSETTLED_REVISION
+    monkeypatch.setattr(native_description, "UNSETTLED_REVISION", current_revision - 1)
+    split = None if answered_before else {"51": 0.5, "54": 0.45, "insufficient": 0.05}
+    monkeypatch.setattr(native_description, "classifier", lambda *_args: _Judge("513210", split))
+    tools.engine.sync_source("native-test", "incremental")
+    initial = client.get(BASE).json().get("classification") or {}
+    assert (initial.get("method") == "answer") == answered_before
+
+    monkeypatch.setattr(native_description, "UNSETTLED_REVISION", current_revision)
+    monkeypatch.setattr(native_description, "classifier", lambda *_args: _Judge("513210"))
+    answers.asked.clear()
+    tools.engine.sync_source("native-test", "full")
+
+    asked = [
+        request
+        for request in answers.asked
+        if request.options.get("search_question") == native_description.CLASSIFY.search
+    ]
+    assert len(asked) == (0 if answered_before else 1)
+    profile = client.get(BASE).json()
+    assert profile["classification"]["method"] == "answer"
+    assert profile["fields"]["naics_code"]["value"] == "513210"
+
+
 def test_an_industry_the_judge_cannot_settle_leaves_the_research_workflows(region, monkeypatch):
     tools, client, answers, _fetched = region
     monkeypatch.setattr(

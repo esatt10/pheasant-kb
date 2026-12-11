@@ -785,9 +785,18 @@ CLASSIFY = Template(
 )
 #: Bumped when how the industry is asked or decided changes.
 CLASSIFIED = 3
-#: A classification the research workflow does not replace: the operator's
-#: code, or one the company's own sources state.
-_STATED = {"operator", "reported", "manual"}
+#: Earlier unsettled results could have come from a failed answer workflow.
+UNSETTLED_REVISION = 1
+
+
+def has_stated_classification(report: dict) -> bool:
+    """Whether the operator or the company's own sources supplied the code."""
+
+    return (report.get("classification") or {}).get("source") in {
+        "operator",
+        "reported",
+        "manual",
+    }
 
 
 def classify(
@@ -816,9 +825,9 @@ def classify(
     asked (not ready, refused, nothing to ask with).
     """
 
-    provisional = report.get("classification") or {}
-    if provisional.get("source") in _STATED:
+    if has_stated_classification(report):
         return None
+    provisional = report.get("classification") or {}
     if not policy.enabled or not policy.native or searcher is None or config is None:
         return None
     from pheasant.services import ServiceContext
@@ -843,7 +852,11 @@ def classify(
             [CLASSIFIED, chosen.key(), company, digest, provisional.get("code")], sort_keys=True
         ).encode()
     ).hexdigest()
-    if (cache or {}).get("key") == key:
+    if (
+        cache
+        and cache.get("key") == key
+        and (cache.get("classification") or cache.get("unsettled_revision") == UNSETTLED_REVISION)
+    ):
         return cache
     context = ServiceContext(config=config, state=state, searcher=searcher)
     seed_vectors(state, searcher, [CLASSIFY.search])
@@ -876,7 +889,12 @@ def classify(
         "thin": _thin(payload),
         "models": payload.get("models"),
     }
-    result = {"key": key, "classification": None, "trace": trace}
+    result = {
+        "key": key,
+        "classification": None,
+        "trace": trace,
+        "unsettled_revision": UNSETTLED_REVISION,
+    }
     if _rejected(payload) and not _thin(payload):
         return result
     text = _HEADING.sub("", _FIGURE.sub("", str(payload.get("answer") or "")))
