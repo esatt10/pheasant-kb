@@ -8,11 +8,13 @@ import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
 
 export function GtmPage() {
   const [search, setSearch] = useSearchParams();
-  const [showAdd, setShowAdd] = useState(false);
+  // `?add=1` (the command bar's "Add a company") opens the form at once.
+  const [showAdd, setShowAdd] = useState(() => search.get("add") === "1");
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    refetchInterval: (query) => query.state.data?.some((source) => source.syncing) ? 1000 : 5000,
+    // Activity refreshes ["sources"] when a sync starts or ends; only a running one ticks.
+    refetchInterval: (query) => query.state.data?.some((source) => source.syncing) ? 1000 : false,
   });
   const catalogs = (sources.data ?? []).filter(isGtmCatalog).sort((a, b) => a.name.localeCompare(b.name));
   const requested = search.get("catalog");

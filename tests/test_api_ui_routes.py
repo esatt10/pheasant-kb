@@ -992,5 +992,5 @@ def test_the_server_knows_every_route_the_ui_router_declares() -> None:
     app_tsx = (Path(__file__).resolve().parents[1] / "ui" / "src" / "App.tsx").read_text(
         encoding="utf-8"
     )
-    declared = set(re.findall(r'<Route path="(/[^"]*)"', app_tsx)) - {"/"}
+    declared = set(re.findall(r'<Route\s+path="(/[^"]*)"', app_tsx)) - {"/"}
     assert declared == set(UI_ROUTES)

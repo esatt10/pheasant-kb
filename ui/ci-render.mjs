@@ -102,24 +102,72 @@ const composer = await phone.locator('textarea').count();
 // Every page must lay out at the phone's own width. One element wider than
 // the screen (the topbar's nav and buttons, once) makes a mobile browser
 // lay the whole app out at that width and zoom out to fit it, so everything
-// is unreadably small and nothing fails or logs. The nav lives behind a menu
-// at this width, so that has to open too.
+// is unreadably small and nothing fails or logs.
 const tooWide = [];
-for (const route of ['/', '/graph', '/memory', '/evaluation', '/tuning', '/sources', '/config']) {
+for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/memory', '/evaluation', '/tuning', '/config']) {
   await phone.goto(`${base}${route}`, { waitUntil: 'networkidle' });
   await phone.waitForTimeout(800);
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
-await phone.getByRole('button', { name: 'Open menu' }).click();
-const menuLinks = await phone.locator('.topbar__menu--open .navlink').count();
 
-// The Notebook shows one tile at a time on a phone. Each tab has to render
-// its tile into a host that is in the page -- the graph's Cytoscape, given a
-// detached one, is what blanked this page before -- and still fit the width.
+// The same five places, in the same order, on a phone, a tablet and a
+// desktop (UI-1). On a phone they sit in a bar along the bottom edge; the
+// rest of the app is one tap away under More.
+const PLACES = ['Ask', 'Sources', 'Graph', 'Artifacts', 'Activity'];
+const navFailures = [];
+const primaryLabels = (target) =>
+  target.locator('nav[aria-label="Main"] .appnav__primary > li:not(.appnav__more-item) .appnav__label').allTextContents();
+for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
+  const target = width === 390 ? phone : await browser.newPage({ viewport: { width, height } });
+  await target.goto(`${base}/`, { waitUntil: 'networkidle' });
+  const labels = (await primaryLabels(target)).map((label) => label.trim());
+  if (labels.join('|') !== PLACES.join('|')) navFailures.push(`${width}px: ${labels.join(', ') || 'no places'}`);
+  // Under 1240px More is a button; at desktop width its places sit inline.
+  const moreButton = target.getByRole('button', { name: /^More/ });
+  if (await moreButton.isVisible()) {
+    await moreButton.click();
+    if ((await moreButton.getAttribute('aria-expanded')) !== 'true') navFailures.push(`${width}px: More did not open`);
+  }
+  const more = await target.locator('#appnav-more a:visible').count();
+  if (more === 0) navFailures.push(`${width}px: no places under More`);
+  await target.keyboard.press('Escape');
+  if (width === 390) {
+    const box = await target.locator('nav[aria-label="Main"]').boundingBox();
+    if (!box || box.y + box.height < 844 - 2) navFailures.push('390px: the nav is not along the bottom edge');
+  }
+  if (target !== phone) await target.close();
+}
+
+// Everything a finger or pointer presses is at least 24px each way (RE-4,
+// WCAG 2.2 target size). axe-core would check this too, but it is MPL-2.0,
+// so the check is written here instead. Inline links in running text are
+// exempt, as WCAG exempts them.
+const smallTargets = [];
+for (const route of ['/', '/sources', '/activity']) {
+  await phone.goto(`${base}${route}`, { waitUntil: 'networkidle' });
+  await phone.waitForTimeout(800);
+  const found = await phone.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('button, a[href], [role="tab"], [role="menuitem"], input:not([type="hidden"]), select')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (el.tagName === 'A' && el.closest('p, li.prose, .markdown')) continue;
+      if (r.width < 24 || r.height < 24) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    return out;
+  });
+  for (const entry of found) smallTargets.push(`${route}: ${entry}`);
+}
+
+// The Notebook shows one tile at a time on a phone: Chat or Sources (UI-2).
+// Graph and Artifacts are places of their own there. Each tab has to render
+// its tile into a host that is in the page and still fit the width.
 await phone.goto(`${base}/`, { waitUntil: 'networkidle' });
-const tabs = ['Chat', 'Sources', 'Taxonomy', 'Graph'];
+const tabs = ['Chat', 'Sources'];
 const tabFailures = [];
+const tabNames = (await phone.getByRole('tab').allTextContents()).map((name) => name.trim());
+if (tabNames.some((name) => !tabs.some((tab) => name.startsWith(tab)))) tabFailures.push(`extra tabs: ${tabNames.join(', ')}`);
 for (const name of tabs) {
   await phone.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
   await phone.waitForTimeout(1200);
@@ -146,8 +194,12 @@ if (tabFailures.length) {
   console.error('the Notebook tabs at phone width:', tabFailures, phoneErrors);
   process.exit(1);
 }
-if (menuLinks === 0) {
-  console.error('the topbar menu did not open at phone width');
+if (navFailures.length) {
+  console.error('the main places differ between phone, tablet and desktop:', navFailures);
+  process.exit(1);
+}
+if (smallTargets.length) {
+  console.error('press targets under 24px at phone width:', smallTargets);
   process.exit(1);
 }
 
@@ -163,4 +215,4 @@ if (marks === 0) {
   console.error('no sweep marks were drawn; the charts rendered empty');
   process.exit(1);
 }
-console.log(`tuning page rendered clean: ${marks} sweep marks, no console errors; every page fits a phone`);
+console.log(`tuning page rendered clean: ${marks} sweep marks, no console errors; every page fits a phone; the five places match at 390, 820 and 1440px`);

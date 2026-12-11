@@ -1,6 +1,35 @@
-import katex from "katex";
-import "katex/dist/katex.min.css";
 import type { MarkedExtension, Tokens } from "marked";
+
+/**
+ * KaTeX and its stylesheet are a fifth of what the app used to download
+ * before showing anything, and most answers hold no formula. They load the
+ * first time a formula is rendered; until then the formula shows as its TeX
+ * source, and once loaded every placeholder on the page is typeset in place.
+ */
+type Katex = (typeof import("katex"))["default"];
+let katex: Katex | null = null;
+let loading: Promise<void> | null = null;
+
+export function loadMath(): Promise<void> {
+  loading ??= Promise.all([import("katex"), import("katex/dist/katex.min.css")])
+    .then(([module]) => {
+      katex = module.default;
+      if (typeof document !== "undefined") fillPending(document);
+    })
+    .catch(() => {
+      loading = null;
+    });
+  return loading;
+}
+
+function fillPending(root: ParentNode): void {
+  root.querySelectorAll<HTMLElement>("[data-tex]:not([data-typeset])").forEach(fill);
+}
+
+function fill(holder: HTMLElement): void {
+  holder.innerHTML = typeset(holder.dataset.tex ?? "", holder.dataset.display === "true");
+  holder.dataset.typeset = "true";
+}
 
 /**
  * TeX mathematics in Markdown: what an answer writes and what an indexed
@@ -134,6 +163,10 @@ export function typeset(tex: string, display: boolean): string {
   const key = `${display ? "D" : "I"}${source}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
+  if (!katex) {
+    void loadMath();
+    return `<code class="math-pending">${escapeAttribute(display ? `$$${tex}$$` : `$${tex}$`)}</code>`;
+  }
   let html: string;
   try {
     html = katex.renderToString(source, { ...OPTIONS, displayMode: display });
@@ -154,9 +187,16 @@ export function renderMath(html: string): string {
   if (!html.includes("data-tex=")) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
-  template.content.querySelectorAll<HTMLElement>("[data-tex]").forEach((holder) => {
-    holder.innerHTML = typeset(holder.dataset.tex ?? "", holder.dataset.display === "true");
-  });
+  if (!katex) {
+    // Shown as source for now; `loadMath` typesets these once KaTeX is here.
+    void loadMath();
+    template.content.querySelectorAll<HTMLElement>("[data-tex]").forEach((holder) => {
+      const tex = holder.dataset.tex ?? "";
+      holder.textContent = holder.dataset.display === "true" ? `$$${tex}$$` : `$${tex}$`;
+    });
+    return template.innerHTML;
+  }
+  template.content.querySelectorAll<HTMLElement>("[data-tex]").forEach(fill);
   return template.innerHTML;
 }
 

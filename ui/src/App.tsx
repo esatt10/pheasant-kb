@@ -1,65 +1,112 @@
+import { lazy, Suspense, type ReactNode } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { Telemetry } from "./components/Telemetry";
-import { Route, Routes } from "react-router-dom";
 import { TopBar } from "./components/TopBar";
-import { JobsTray } from "./components/JobsTray";
-import { RegionBanner } from "./components/RegionBanner";
 import { SuspendedNotice } from "./components/SuspendedNotice";
 import { Notebook } from "./pages/Notebook";
-import { GraphPage } from "./pages/GraphPage";
-import { ExtensionsProvider, bundledUiExtensions, useUiExtensions } from "./extensions";
-import { ArtifactsPage } from "./pages/ArtifactsPage";
-import { EvaluationPage } from "./pages/EvaluationPage";
-import { TuningPage } from "./pages/TuningPage";
 import { SourcesPage } from "./pages/SourcesPage";
-import { SyncsPage } from "./pages/SyncsPage";
-import { ConfigPage } from "./pages/ConfigPage";
-import { AdminPage } from "./pages/AdminPage";
+import { ActivityPage } from "./pages/ActivityPage";
+import { ExtensionsProvider, bundledUiExtensions, useUiExtensions } from "./extensions";
 import { SessionProvider } from "./state/session";
 import { PermissionProvider, PermissionPage } from "./state/permissions";
+import { ActivityProvider } from "./activity/ActivityProvider";
+import { AppNav } from "./shell/AppNav";
+import { CommandBar } from "./shell/CommandBar";
+import { RegionNotice } from "./shell/RegionNotice";
+import "./shell/shell.css";
+
+// Ask, Sources and Activity are where a session starts and what it comes back
+// to, so they are in the first download. Every other page loads the first
+// time it is opened: the graph canvas alone is most of what used to be one
+// 1.4 MB script.
+const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
+const ArtifactsPage = lazy(() => import("./pages/ArtifactsPage").then((m) => ({ default: m.ArtifactsPage })));
+const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
+const TuningPage = lazy(() => import("./pages/TuningPage").then((m) => ({ default: m.TuningPage })));
+const ConfigPage = lazy(() => import("./pages/ConfigPage").then((m) => ({ default: m.ConfigPage })));
+const AdminPage = lazy(() => import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })));
 
 /**
  * The session store sits ABOVE the router on purpose: routes unmount as you
  * navigate, so any workspace state held inside a page would be destroyed by
  * the act of visiting Sources or Settings. Up here, only an action changes it.
  *
- * The jobs tray is outside <Routes> for the same reason — background work
- * outlives the page you started it from, and a progress bar that disappears
- * when you navigate is worse than no progress bar.
+ * Activity is up here for the same reason: background work outlives the page
+ * you started it from. One stream serves the navigation's badge, the Activity
+ * page, each Sources row and the command bar.
+ *
+ * The shell is one grid (`shell/shell.css`): the navigation is a bottom bar
+ * on a phone, a rail on a tablet and a rail with labels on a desktop, the
+ * same element and the same places in the same order at every width.
  */
 export function App() {
   return (
     <SessionProvider>
       <PermissionProvider>
-      <ExtensionsProvider>
-      <Telemetry />
-      <div className="app">
-        <TopBar />
-        <RegionBanner />
-        <main className="app__main">
-          <Routes>
-            <Route path="/" element={<Notebook />} />
-            <Route path="/graph" element={<GraphPage />} />
-            {bundledUiExtensions.flatMap((extension) => extension.routes.map(({ path, Page }) => (
-              <Route key={path} path={path} element={<ExtensionPage id={extension.id}><Page /></ExtensionPage>} />
-            )))}
-            <Route path="/artifacts" element={<ArtifactsPage />} />
-            <Route path="/evaluation" element={<EvaluationPage />} />
-            <Route path="/tuning" element={<PermissionPage permission="tuning.manage"><TuningPage /></PermissionPage>} />
-            <Route path="/sources" element={<SourcesPage />} />
-            <Route path="/syncs" element={<SyncsPage />} />
-            <Route path="/config" element={<ConfigPage />} />
-            <Route path="/admin" element={<AdminPage />} />
-          </Routes>
-        </main>
-        <JobsTray />
-        <SuspendedNotice />
-      </div>
-      </ExtensionsProvider>
+        <ExtensionsProvider>
+          <ActivityProvider>
+            <Telemetry />
+            <div className="app shell">
+              <TopBar />
+              <AppNav />
+              <div className="shell__content">
+                <RegionNotice />
+                <main className="app__main" id="main">
+                  <Suspense fallback={<PageLoading />}>
+                    <Routes>
+                      <Route path="/" element={<Notebook />} />
+                      <Route path="/graph" element={<GraphPage />} />
+                      {bundledUiExtensions.flatMap((extension) =>
+                        extension.routes.map(({ path, Page }) => (
+                          <Route
+                            key={path}
+                            path={path}
+                            element={
+                              <ExtensionPage id={extension.id}>
+                                <Page />
+                              </ExtensionPage>
+                            }
+                          />
+                        )),
+                      )}
+                      <Route path="/artifacts" element={<ArtifactsPage />} />
+                      <Route path="/evaluation" element={<EvaluationPage />} />
+                      <Route
+                        path="/tuning"
+                        element={
+                          <PermissionPage permission="tuning.manage">
+                            <TuningPage />
+                          </PermissionPage>
+                        }
+                      />
+                      <Route path="/sources" element={<SourcesPage />} />
+                      <Route path="/activity" element={<ActivityPage />} />
+                      {/* Syncs is Activity's history view now; old links still land. */}
+                      <Route path="/syncs" element={<Navigate to="/activity?view=history" replace />} />
+                      <Route path="/config" element={<ConfigPage />} />
+                      <Route path="/admin" element={<AdminPage />} />
+                    </Routes>
+                  </Suspense>
+                </main>
+              </div>
+              <CommandBar />
+              <SuspendedNotice />
+            </div>
+          </ActivityProvider>
+        </ExtensionsProvider>
       </PermissionProvider>
     </SessionProvider>
   );
 }
 
-function ExtensionPage({ id, children }: { id: string; children: React.ReactNode }) {
+function PageLoading() {
+  return (
+    <div className="page page--loading" role="status" aria-live="polite">
+      <span className="spinner" /> <span className="muted">Loading…</span>
+    </div>
+  );
+}
+
+function ExtensionPage({ id, children }: { id: string; children: ReactNode }) {
   return useUiExtensions().some((extension) => extension.id === id) ? <>{children}</> : null;
 }

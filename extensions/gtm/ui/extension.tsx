@@ -1,7 +1,11 @@
+import { lazy } from "react";
 import type { SourceEditorProps, UiExtension } from "@pheasant/ui/extensions";
-import { GtmPage } from "./GtmPage";
 import { GtmRegistration } from "./GtmRegistration";
-import { GtmTelemetryPanel } from "./GtmTelemetryPanel";
+
+// The page and the Admin tab load the first time they are opened, so
+// installing the extension adds little to the app's first download.
+const GtmPage = lazy(() => import("./GtmPage").then((module) => ({ default: module.GtmPage })));
+const GtmTelemetryPanel = lazy(() => import("./GtmTelemetryPanel").then((module) => ({ default: module.GtmTelemetryPanel })));
 import { GtmResearchDocuments } from "./GtmResearchDocuments";
 import { gtmLocation, isGtmCatalog } from "./GtmCatalog";
 import "./styles.css";
@@ -34,4 +38,11 @@ export default {
   // The Admin page's GTM tab: runs, issues, pages, tokens and catalogs, gated as
   // `GET /gtm/telemetry` is.
   adminTabs: [{ id: "telemetry", label: "GTM", permission: "security.manage", Panel: GtmTelemetryPanel }],
+  // Its page sits under Research in More, and ⌘K opens the catalog or the
+  // add-company form directly.
+  nav: { section: "Research", icon: "research", order: 10 },
+  commands: [
+    { id: "catalog", label: "GTM company catalog", keywords: ["companies", "accounts", "research"], to: "/gtm" },
+    { id: "add-company", label: "Add a company to GTM research", keywords: ["research", "account", "new"], to: "/gtm?add=1" },
+  ],
 } satisfies UiExtension;

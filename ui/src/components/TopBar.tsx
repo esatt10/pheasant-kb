@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -13,30 +12,52 @@ import { HealthBadge } from "./HealthBadge";
 import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
 import { PheasantMark } from "./PheasantMark";
-import { useUiExtensions } from "../extensions";
+import { Icon } from "../shell/Icon";
+import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/**
+ * The bar across the top of every page: which knowledge base this is, the
+ * command bar, health and one account menu.
+ *
+ * It no longer navigates (`shell/AppNav.tsx` does, at every width), so it is
+ * the same on a phone and a desktop and needs no folding menu. It owns the
+ * two connection dialogs and the theme, and anything else in the app (the
+ * command bar, a button inside a page, an extension command) opens them with
+ * `askShell`, so there is one copy of each.
+ */
 export function TopBar() {
-  const extensions = useUiExtensions();
   const [theme, toggleTheme] = useTheme();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);
   const [apiToken, setApiTokenState] = useState(getApiToken);
   const [identity, setIdentity] = useState<AuthIdentity | null>(null);
-  const queryClient = useQueryClient();
-  // The navigation folds into a menu when it no longer fits beside the brand.
   const [menuOpen, setMenuOpen] = useState(false);
-  const headerRef = useRef<HTMLElement>(null);
-  const location = useLocation();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
 
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    const off = [
+      onApiAuthRequired(() => setShowApiAuth(true)),
+      onApiAuthChanged(() => setApiTokenState(getApiToken())),
+      onShell(SHELL_EVENTS.openAgent, () => setShowMcp(true)),
+      onShell(SHELL_EVENTS.openApiAuth, () => setShowApiAuth(true)),
+      onShell(SHELL_EVENTS.toggleTheme, toggleTheme),
+    ];
+    return () => off.forEach((remove) => remove());
+  }, [toggleTheme]);
 
   useEffect(() => {
     if (!menuOpen) return;
     const onPointer = (event: PointerEvent) => {
-      if (!headerRef.current?.contains(event.target as Node)) setMenuOpen(false);
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }
     };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -46,16 +67,7 @@ export function TopBar() {
     };
   }, [menuOpen]);
 
-  useEffect(() => {
-    const removeRequiredListener = onApiAuthRequired(() => setShowApiAuth(true));
-    const removeChangedListener = onApiAuthChanged(() => setApiTokenState(getApiToken()));
-    return () => {
-      removeRequiredListener();
-      removeChangedListener();
-    };
-  }, []);
-
-  // Who the tab's credential names, for the button's label.
+  // Who the tab's credential names, for the account button.
   useEffect(() => {
     if (!apiToken) {
       setIdentity(null);
@@ -64,133 +76,80 @@ export function TopBar() {
     api.me().then(setIdentity).catch(() => setIdentity(null));
   }, [apiToken]);
 
-  function onApiTokenSaved() {
-    setApiTokenState(getApiToken());
-    void queryClient.invalidateQueries();
+  // The name only. Activity refreshes it when a sync starts or ends, so it
+  // needs no timer of its own.
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000 });
+
+  const account = apiToken
+    ? identity?.person
+      ? identity.display_name || identity.principal
+      : "API connected"
+    : "Connect API";
+
+  function choose(action: () => void) {
+    setMenuOpen(false);
+    action();
   }
 
-  const overview = useQuery({
-    queryKey: ["overview"],
-    queryFn: api.overview,
-    // Rendered once, above every page's routes, so a source registered from
-    // the Sources page (or the Notebook rail's quick-add) stays visibly
-    // "syncing" even after you've closed that dialog and moved on. Polls only
-    // while something actually is syncing.
-    refetchInterval: (query) => (query.state.data?.sources?.some((s) => s.syncing) ? 1500 : false),
-  });
-
-  // The "Syncing N sources…" badge that used to live here is gone: the jobs
-  // tray (bottom of every page) says the same thing with a phase, a counter
-  // and the file currently being read, so the badge was a strictly worse
-  // duplicate of it.
   return (
-    <header className="topbar" ref={headerRef}>
+    <header className="topbar">
       <div className="topbar__brand">
         <span className="topbar__logo" aria-hidden>
           <PheasantMark />
         </span>
-        pheasant
-        {overview.data ? <span className="topbar__kb">{overview.data.name}</span> : null}
+        <span className="topbar__name">pheasant</span>
+        {overview.data ? <span className="topbar__kb" title={overview.data.name}>{overview.data.name}</span> : null}
       </div>
 
       <button
         type="button"
-        className="btn btn--icon topbar__menu-btn"
-        aria-label={menuOpen ? "Close menu" : "Open menu"}
-        aria-expanded={menuOpen}
-        aria-controls="topbar-menu"
-        onClick={() => setMenuOpen((open) => !open)}
+        className="topbar__search"
+        onClick={() => askShell(SHELL_EVENTS.openCommands)}
+        aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
       >
-        {menuOpen ? "✕" : "☰"}
+        <Icon name="search" size={16} />
+        <span className="topbar__search-label">Search or jump to…</span>
+        <kbd className="topbar__search-key">{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-
-      <div id="topbar-menu" className={`topbar__menu${menuOpen ? " topbar__menu--open" : ""}`}>
-      <nav className="topbar__nav">
-        <NavLink to="/" end className={({ isActive }) => (isActive ? "navlink active" : "navlink")}>
-          Notebook
-        </NavLink>
-        <NavLink to="/graph" className={({ isActive }) => (isActive ? "navlink active" : "navlink")}>
-          Graph
-        </NavLink>
-        {extensions.flatMap((extension) => extension.routes.map(({ path, label }) => (
-          <NavLink key={path} to={path} className={({ isActive }) => (isActive ? "navlink active" : "navlink")}>
-            {label}
-          </NavLink>
-        )))}
-        <NavLink
-          to="/artifacts"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Artifacts
-        </NavLink>
-        <NavLink
-          to="/evaluation"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Effectiveness
-        </NavLink>
-        <NavLink
-          to="/tuning"
-          data-permission="tuning.manage"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Tuning
-        </NavLink>
-        <NavLink
-          to="/sources"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Sources
-        </NavLink>
-        <NavLink
-          to="/syncs"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Syncs
-        </NavLink>
-        <NavLink
-          to="/config"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Settings
-        </NavLink>
-        <NavLink
-          to="/admin"
-          data-permission="settings.manage"
-          className={({ isActive }) => (isActive ? "navlink active" : "navlink")}
-        >
-          Admin
-        </NavLink>
-      </nav>
 
       <div className="topbar__right">
         <HealthBadge />
-        <button className="btn btn--small" onClick={() => { setMenuOpen(false); setShowApiAuth(true); }}>
-          {apiToken
-            ? identity?.person
-              ? identity.display_name || identity.principal
-              : "API connected"
-            : "Connect API"}
-        </button>
-        <button className="btn btn--small" onClick={() => { setMenuOpen(false); setShowMcp(true); }}>
-          Connect agent
-        </button>
-        <button
-          className="btn btn--icon"
-          onClick={toggleTheme}
-          title={theme === "dark" ? "Switch to light" : "Switch to dark"}
-          aria-label="Toggle theme"
-        >
-          {theme === "dark" ? "☀" : "☾"}
-        </button>
-      </div>
+        <div className="topbar__account" ref={menuRef}>
+          <button
+            type="button"
+            className="btn btn--small topbar__account-btn"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls="topbar-account"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <Icon name="key" size={16} />
+            <span className="topbar__account-label">{account}</span>
+          </button>
+          {menuOpen ? (
+            <div id="topbar-account" className="menu" role="menu">
+              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowApiAuth(true))}>
+                <Icon name="key" size={16} /> {apiToken ? "API connection" : "Connect API"}
+              </button>
+              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowMcp(true))}>
+                <Icon name="plug" size={16} /> Connect agent
+              </button>
+              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(toggleTheme)}>
+                <Icon name="theme" size={16} /> {theme === "dark" ? "Light theme" : "Dark theme"}
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {showMcp ? <McpDialog onClose={() => setShowMcp(false)} /> : null}
       {showApiAuth ? (
         <ApiTokenDialog
           onClose={() => setShowApiAuth(false)}
-          onSaved={onApiTokenSaved}
+          onSaved={() => {
+            setApiTokenState(getApiToken());
+            void queryClient.invalidateQueries();
+          }}
         />
       ) : null}
     </header>
