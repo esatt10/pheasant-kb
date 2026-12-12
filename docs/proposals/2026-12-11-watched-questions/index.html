@@ -1,0 +1,237 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Watched questions proposal</title>
+<meta name="claude:search" content="A product proposal for pheasant-kb, an open-source knowledge base and search engine: watched questions that re-check saved answers after each source sync and report what changed. Every watched question is a question artifact; anything watched can be unwatched, and watchers are told before a watched question, thread or composed result is deleted, archived or loses access. It holds a problem statement, objectives and key results, acceptance criteria, a flow diagram, a lifecycle diagram, UI mock-ups and screenshots of the current interface.">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#071a2e);--ink:light-dark(#10202f,#e8f1f8);--mut:light-dark(#4b5b6a,#a9bccb);--line:light-dark(#dfe6ec,#1d3a55);--sea:#0a2540;--sky:#8fd3ff;--pink:#ff5c8a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+code{overflow-wrap:anywhere;font-size:.92em;background:light-dark(#eef4f9,#10304d);padding:1px 5px;border-radius:4px}
+html{scroll-padding-top:72px}
+header{background:var(--sea);color:#fff;padding:40px 16px 0}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 14px}
+header p{color:var(--sky);max-width:70ch;margin:0 0 24px;font-size:17px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr);padding-bottom:32px}
+.hero svg{width:100%;height:auto;display:block;border-radius:12px}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+nav .w{display:flex;gap:20px;overflow-x:auto;padding:12px 16px}nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:700}
+nav a:hover{color:var(--pink)}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+h2{font-size:32px;line-height:1.1;margin:0 0 16px}
+h3{font-size:20px;margin:28px 0 8px}
+.txt{max-width:72ch}
+li{margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;margin-top:24px}
+figure{margin:0}figure img,figure svg{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--line)}
+figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:20px 0}
+.kpi{background:var(--sea);color:#fff;border-radius:12px;padding:16px}.kpi b{display:block;font-size:30px;font-weight:300;color:var(--sky)}
+.kpi span{font-size:14px}
+.tbl{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.new{display:inline-block;background:var(--pink);color:#fff;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700;vertical-align:middle}
+footer{background:var(--sea);color:var(--sky);padding:24px 0;font-size:14px}
+</style></head><body>
+<header><div class="w"><h1>Watched questions: answers that tell you when they change</h1>
+<p>pheasant-kb proposal · Dec 11, 2026 (revised twice) · a core feature built on artifacts: every watched question is a question artifact. Save any question, thread or composed result and watch it; after each sync pheasant checks whether its evidence moved, and only then re-answers and tells you what changed. Anything you watch you can unwatch, from any surface, and nobody loses a watched question without being told.</p>
+<div class="hero"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" font-family="Hanken Grotesk,Arial,sans-serif" font-size="14" role="img" aria-label="How a watched question refreshes after a sync">
+<rect width="960" height="360" fill="#0a2540"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker></defs>
+<g fill="none" stroke="#8fd3ff" stroke-width="1.5">
+<rect x="20" y="40" width="170" height="80" rx="10"/><rect x="250" y="40" width="190" height="80" rx="10"/>
+<rect x="500" y="40" width="200" height="80" rx="10"/><rect x="760" y="40" width="180" height="80" rx="10" stroke="#ff5c8a"/>
+<rect x="250" y="220" width="190" height="90" rx="10"/><rect x="500" y="220" width="200" height="90" rx="10"/>
+<rect x="760" y="200" width="180" height="130" rx="10"/>
+<path d="M190 80H248" marker-end="url(#a)"/><path d="M440 80H498" marker-end="url(#a)"/><path d="M700 80H758" marker-end="url(#a)"/>
+<path d="M345 120V218" marker-end="url(#a)"/><path d="M600 120V218" marker-end="url(#a)"/><path d="M850 120V198" marker-end="url(#a)"/>
+</g>
+<g fill="#fff">
+<text x="35" y="70" font-weight="700">Source sync ends</text><text x="35" y="92" fill="#8fd3ff">indexer commits a</text><text x="35" y="110" fill="#8fd3ff">new graph_generation</text>
+<text x="265" y="70" font-weight="700">Watch service</text><text x="265" y="92" fill="#8fd3ff">core post-sync hook,</text><text x="265" y="110" fill="#8fd3ff">only watches on that source</text>
+<text x="515" y="70" font-weight="700">Evidence fingerprint</text><text x="515" y="92" fill="#8fd3ff">search_context → chunk ids</text><text x="515" y="110" fill="#8fd3ff">+ sha256 (no model call)</text>
+<text x="775" y="70" font-weight="700">Changed?</text><text x="775" y="92" fill="#8fd3ff">no → stop, cost ≈ 0</text><text x="775" y="110" fill="#ff5c8a">yes → re-answer</text>
+<text x="265" y="250" font-weight="700">Question artifact</text><text x="265" y="272" fill="#8fd3ff">text, scope, cadence, owner;</text><text x="265" y="292" fill="#8fd3ff">watchers; searchable, versioned</text>
+<text x="515" y="250" font-weight="700">ask_knowledge_base</text><text x="515" y="272" fill="#8fd3ff">same workflow as chat;</text><text x="515" y="292" fill="#8fd3ff">saved as an artifact version</text>
+<text x="775" y="230" font-weight="700">Deliver the change</text><text x="775" y="254" fill="#8fd3ff">UI inbox + badge</text><text x="775" y="276" fill="#8fd3ff">MCP list_watch_changes</text><text x="775" y="298" fill="#8fd3ff">GET /watches/stream (SSE)</text><text x="775" y="320" fill="#8fd3ff">optional webhook</text>
+</g>
+<text x="20" y="24" fill="#fff" font-size="16" font-weight="700">How a watched question refreshes after a sync</text>
+</svg>
+</div></div></header>
+<nav><div class="w scroll"><a href="#problem">Problem</a><a href="#okrs">Objectives</a><a href="#lifecycle">Unwatch and removal</a><a href="#acceptance">Acceptance criteria</a><a href="#visuals">Today and proposed</a></div></nav>
+<main>
+<section id="problem"><div class="w"><h2>Answers go stale silently</h2><div class="txt"><p>pheasant answers a question once, with citations, and then forgets it. When a source re-syncs and a cited runbook, policy or file changes, nobody who relied on that answer finds out until they ask again. People and agents re-ask the same questions on a timer just to check, paying for a full answer each time, and stale answers keep circulating.</p>
+<p>Every mature knowledge system has a version of this: SharePoint search alerts email users when a saved query&#x27;s results change; ProcessMaker notifies owners when a saved search&#x27;s results change; Discourse&#x27;s Saved Search sends a daily digest of new matches; documentation teams use review dates and change-triggered reviews so stale pages don&#x27;t keep feeding search and AI answers (sources registered in live-kb&#x27;s <code>pheasant-proposal-research</code>).</p>
+<p>pheasant already has everything underneath: sync events with a time-ordered <code>graph_generation</code>, <code>search_context</code> with chunk ids and content hashes, <code>ask_knowledge_base</code>, artifacts with versions, <code>/jobs/stream</code> SSE, ACL-scoped principals, and one service layer that both HTTP and MCP call. What&#x27;s missing is a way to say &quot;keep watching this&quot; and be told, cheaply and precisely, what changed. A watched question should itself be an artifact: persisted, versioned and searchable, so writing good questions pays off for everyone who finds them later.</p>
+<p>Making questions shared artifacts raises a second problem. Once several people watch one question, the question can disappear under them: its owner deletes it, retention archives it, someone removes its folder or its <code>README.md</code>, a compose output is retired, or a watcher loses read access. Today each of those paths (<code>services/artifacts.delete</code>, <code>artifact_lifecycle.delete_many</code>, <code>run_retention</code>, <code>forget_removed</code>, <code>archive.archive_documents</code>, <code>access.revoke_access</code>, <code>artifact_outputs.retire</code>, <code>artifact_records.retire</code>) removes or hides the row and tells nobody. A watch that silently stops is worse than no watch, because people stop checking.</p></div></div></section>
+<section id="okrs"><div class="w"><h2>Cheap, precise change alerts on every surface</h2>
+<div class="kpis"><div class="kpi"><b>≤ 60 s</b><span>sync end to notification, p95</span></div><div class="kpi"><b>0</b><span>alerts when evidence is unchanged</span></div><div class="kpi"><b>≤ 150 ms</b><span>unchanged re-check, no model call</span></div><div class="kpi"><b>≤ 5%</b><span>added sync time at 1,000 watches</span></div><div class="kpi"><b>0</b><span>watched questions lost without a notice</span></div></div>
+<div class="txt"><p><strong>O1. Anyone can watch a question or search from wherever they asked it.</strong></p>
+<ul>
+<li>KR1: One click (&quot;Watch this answer&quot;) in the Notebook, one MCP call (<code>watch_question</code>), one HTTP call (<code>POST /watches</code>), or the chat keyword <code>@watch</code> creates the same question artifact and adds the caller as a watcher.</li>
+<li>KR2: 30 days after release, at least 20% of active principals hold one or more watches.</li>
+</ul>
+<p><strong>O2. A change is noticed within one sync, and only real changes are reported.</strong></p>
+<ul>
+<li>KR3: 95% of answer changes are surfaced within 60 s of the sync that caused them (p95 sync-end → notification).</li>
+<li>KR4: Zero notifications when the evidence fingerprint is unchanged (false-positive rate 0 on the replay benchmark); ≥ 95% of evidence edits that change the answer are reported (recall on a labelled 50-case set).</li>
+</ul>
+<p><strong>O3. Watching is close to free.</strong></p>
+<ul>
+<li>KR5: A re-check whose evidence is unchanged makes no model call and finishes in ≤ 150 ms p95 per watch (search only).</li>
+<li>KR6: 1,000 watches on one source add ≤ 5% to that source&#x27;s sync wall-clock time and do not move <code>/search</code> p95 by more than 3%.</li>
+</ul>
+<p><strong>O4. Trust: each change explains itself.</strong></p>
+<ul>
+<li>KR7: 100% of change notifications show the before/after answer and which cited documents changed, with links to both versions.</li>
+</ul>
+<p><strong>O5. You stay in control of what you watch, and no watcher loses a question silently.</strong> <span class="new">new</span></p>
+<ul>
+<li>KR8: Every watchable thing (question, saved thread, composed result, report, file) can be unwatched in one action from HTTP, MCP, the UI and <code>@unwatch</code>, and no change notice for it is delivered after the unwatch returns.</li>
+<li>KR9: 100% of removals of a watched artifact, through every path in the table below, give every other watcher a notice naming the question, who or what removed it, why, and how to restore it where it can be restored (one contract test per path).</li>
+<li>KR10: Notices are written in the same transaction as the removal, so 0 removals commit without their notices (fault-injection test kills the process between the two and finds neither or both).</li>
+<li>KR11: Restoring an archived question resumes every watch it had, with 0 watchers lost.</li>
+</ul></div></div></section>
+<section id="lifecycle"><div class="w"><h2>Unwatch anything, and hear about every removal</h2><div class="txt">
+<p>Several people can watch one question, so a watch is a row per person: <code>artifact_watchers (artifact_id, principal, state, last_seen_version)</code>. Unwatching deletes only your row. Deleting the question ends everyone&#x27;s watch, so before it goes pheasant writes a notice to every other watcher. A notice outlives the artifact it is about: it lives in <code>watch_notices</code>, with the question text copied in, so you can read what was removed after it is gone.</p>
+<p>Every removal path calls one function, <code>watches.notify_removal(artifact_ids, reason, actor)</code>, inside the transaction that removes the rows. The one exception is the fleet path through <code>_defer_removal</code>, which writes the notices beside its <code>artifact_outbox</code> row, because that is what commits there.</p></div>
+<div class="tbl"><table>
+<thead><tr><th>What happens</th><th>Code path today</th><th>What watchers get</th><th>Can it be undone?</th></tr></thead>
+<tbody>
+<tr><td>Owner deletes a question, thread, report or file</td><td><code>services/artifacts.delete</code> → <code>_remove</code>, <code>_forget</code></td><td>&quot;Your watched question was deleted by Dana&quot;, the question text, the last answer</td><td>No; notice offers &quot;Save my own copy&quot; from the last version</td></tr>
+<tr><td>Bulk delete (ids or a filter)</td><td><code>artifact_lifecycle.delete_many</code></td><td>One notice per watcher listing every question they watched; the dry run returns the watcher count first</td><td>No</td></tr>
+<tr><td>Retention archives it on the beat</td><td><code>artifact_lifecycle.run_retention</code> → <code>archive</code></td><td>&quot;Archived by retention&quot;, with a Restore link for the owner and a Request restore for others</td><td>Yes, <code>restore</code>; watches resume</td></tr>
+<tr><td>Someone archives it by hand</td><td><code>artifact_lifecycle.archive</code></td><td>&quot;Archived by Dana&quot;, with Restore</td><td>Yes</td></tr>
+<tr><td>Its <code>README.md</code> or folder is removed in the taxonomy view</td><td><code>archive.archive_documents</code> (with <code>folders</code>) → <code>forget_removed</code></td><td>&quot;Removed with the folder 2026/12/11/dana&quot;</td><td>Yes, <code>reinstate_documents</code></td></tr>
+<tr><td>A saved thread is deleted</td><td><code>artifacts.delete</code> on <code>kind: thread</code></td><td>One notice for the thread, naming each watched turn</td><td>No</td></tr>
+<tr><td>A composed result is retired</td><td><code>artifact_outputs.retire</code> (held outputs of <code>compose_artifact</code> jobs)</td><td>&quot;The composed result you watched was retired&quot;, with its last files</td><td>No</td></tr>
+<tr><td>A typed record behind it is retired</td><td><code>artifact_records.retire</code> (<code>mem-</code> ids)</td><td>&quot;Superseded&quot;, linking the record that replaced it</td><td>Follows the replacement</td></tr>
+<tr><td>The <code>artifacts</code> source itself is removed</td><td><code>SyncEngine.remove_source</code></td><td>One notice per watcher; the admin who removed it is told how many watchers were affected before confirming</td><td>No</td></tr>
+<tr><td>A watcher loses read access</td><td><code>access.revoke_access</code></td><td>That watcher only: &quot;Paused: you no longer have access&quot;; nothing about the content leaks</td><td>Yes; resumes when access returns</td></tr>
+<tr><td>A source in the question&#x27;s scope is removed, or a cited document is archived</td><td><code>remove_source</code>, <code>archive_documents</code></td><td>Not a deletion: the question is re-answered from what remains and the change notice says which evidence went away</td><td>n/a</td></tr>
+</tbody></table></div>
+<figure style="margin-top:20px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" font-family="Hanken Grotesk,Arial,sans-serif" font-size="14" role="img" aria-label="Lifecycle of a watch">
+<rect width="960" height="330" fill="#0a2540"/>
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker><marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff5c8a"/></marker></defs>
+<text x="20" y="28" fill="#fff" font-size="16" font-weight="700">Lifecycle of one person&#x27;s watch</text>
+<g fill="none" stroke-width="1.5">
+<rect x="360" y="130" width="200" height="70" rx="12" stroke="#8fd3ff"/>
+<rect x="40" y="130" width="190" height="70" rx="12" stroke="#8fd3ff"/>
+<rect x="360" y="250" width="200" height="60" rx="12" stroke="#8fd3ff"/>
+<rect x="690" y="60" width="230" height="70" rx="12" stroke="#8fd3ff"/>
+<rect x="690" y="200" width="230" height="70" rx="12" stroke="#ff5c8a"/>
+<path d="M360 155H232" stroke="#8fd3ff" marker-end="url(#b)"/><path d="M232 178H358" stroke="#8fd3ff" marker-end="url(#b)"/>
+<path d="M440 200V248" stroke="#8fd3ff" marker-end="url(#b)"/><path d="M480 248V202" stroke="#8fd3ff" marker-end="url(#b)"/>
+<path d="M560 145L688 100" stroke="#8fd3ff" marker-end="url(#b)"/><path d="M690 118L562 165" stroke="#8fd3ff" marker-end="url(#b)"/>
+<path d="M560 185L688 230" stroke="#ff5c8a" marker-end="url(#p)"/>
+</g>
+<g fill="#fff">
+<text x="380" y="160" font-weight="700">Watching</text><text x="380" y="182" fill="#8fd3ff">re-checked after each sync</text>
+<text x="60" y="160" font-weight="700">Not watching</text><text x="60" y="182" fill="#8fd3ff">artifact stays, searchable</text>
+<text x="380" y="278" font-weight="700">Paused</text><text x="380" y="298" fill="#8fd3ff">access or scope lost</text>
+<text x="710" y="90" font-weight="700">Archived</text><text x="710" y="112" fill="#8fd3ff">retention, archive, folder</text>
+<text x="710" y="230" font-weight="700" fill="#ff5c8a">Removed (terminal)</text><text x="710" y="252" fill="#8fd3ff">delete, bulk, thread, output</text>
+<text x="250" y="148" fill="#8fd3ff" font-size="12">unwatch</text><text x="250" y="196" fill="#8fd3ff" font-size="12">watch</text>
+<text x="492" y="230" fill="#8fd3ff" font-size="12">access back</text><text x="380" y="226" fill="#8fd3ff" font-size="12">revoke</text>
+<text x="590" y="108" fill="#8fd3ff" font-size="12">notice</text><text x="610" y="160" fill="#8fd3ff" font-size="12">restore</text>
+<text x="590" y="226" fill="#ff5c8a" font-size="12">notice first</text>
+</g>
+<text x="20" y="320" fill="#8fd3ff" font-size="12">Every arrow into Archived, Paused or Removed writes a notice in the same transaction. Unwatch from any state removes only your own row.</text>
+</svg><figcaption>Proposed: a watch can always be ended by its watcher, and every way the question can leave writes a notice first.</figcaption></figure>
+</div></section>
+<section id="acceptance"><div class="w"><h2>Done means API, MCP and UI agree, and nothing slows down</h2><div class="txt"><p><strong>Works through all three surfaces (same records, same results)</strong></p>
+<ol start="1">
+<li>API: <code>POST/GET/PATCH/DELETE /watches</code>, <code>POST/DELETE /artifacts/{id}/watch</code>, <code>GET /watches/{id}/changes</code>, <code>GET /watches/notices</code> and <code>GET /watches/stream</code> (SSE) are core routes with declared <code>http_permissions</code>; an unclassified route fails startup as today.</li>
+<li>MCP: <code>watch_question</code>, <code>list_watches</code>, <code>list_watch_changes</code>, <code>list_watch_notices</code>, <code>unwatch</code> are core tools with <code>mcp_permissions</code>, served at <code>/mcp</code> and nominated to <code>/mcp/agent</code>; a <code>skill://watches/watching/SKILL.md</code> guide ships with it.</li>
+<li>UI: a &quot;Watch this answer&quot; control on every answer in the Notebook that turns into Unwatch once watched, a Watches page (a core route, listing question artifacts you watch) with an unread badge in the nav, a before/after diff with cited-document changes, Mark seen, Pause and Unwatch, and Watch/Unwatch on every artifact in the Artifacts panel. Works at 360 px and desktop with 44 px targets.</li>
+<li>A watch made or ended on any one surface is listed, identically, on the other two (contract test across HTTP, MCP and UI client, in <code>tests/test_surface_conformance.py</code>).</li>
+</ol>
+<p><strong>Reuses what exists</strong></p>
+<ol start="5">
+<li>Ships in core, not as an extension, in <code>services/watches.py</code> so HTTP and MCP share one implementation (rule 13). A watched question is a new artifact type, <code>question</code>, holding the question text, scope, cadence and owner; who watches it is one row per watcher in <code>artifact_watchers</code>, so there is no separate watch definition. Re-checks run from a post-commit hook in the core sync pipeline (one <code>SourceLease</code> per knowledge base); <code>@watch</code> and <code>@unwatch</code> join the core chat keywords, and telemetry uses the core channel. No change to search or ranking code paths.</li>
+<li>Re-checks call the existing <code>search_context</code> and <code>ask_knowledge_base</code> with the watch owner&#x27;s principal, so ACLs are enforced exactly as in chat; a watch never reveals a document its owner can&#x27;t read.</li>
+<li>Only an artifact can be watched; clicking Watch on an answer saves its question as an artifact first. Each changed answer is stored as a new version of that artifact, so history, archiving, <code>as_of</code> and artifact search work with no new storage, and question artifacts show up in search like any other artifact.</li>
+</ol>
+<p><strong>Unwatch anything you can watch</strong> <span class="new">new</span></p>
+<ol start="8">
+<li>Each watchable kind (question, <code>kind: thread</code>, a <code>compose_artifact</code> result, report, file) can be unwatched by <code>DELETE /watches/{id}</code>, <code>DELETE /artifacts/{id}/watch</code>, MCP <code>unwatch</code> (a watch id or an artifact id), the Unwatch button and <code>@unwatch</code> (on the open answer or artifact, or <code>@unwatch all</code>). Unwatch is idempotent: a second call answers &quot;not watching&quot; with 200, never 404.</li>
+<li>Unwatching removes only the caller&#x27;s row; the artifact, its versions and other people&#x27;s watches are untouched. An owner who unwatches keeps the question.</li>
+<li>A saved thread can be watched as a whole or turn by turn; unwatching the thread ends every turn&#x27;s watch. A watched compose result re-runs its compose job only when its evidence changes, and unwatching it cancels any re-run already queued.</li>
+<li>After unwatch returns, no change notice for that artifact reaches the caller, even from a re-check already in flight (the delivery step re-reads <code>artifact_watchers</code>).</li>
+</ol>
+<p><strong>When a watched question goes away</strong> <span class="new">new</span></p>
+<ol start="12">
+<li>Every path in the table above calls <code>watches.notify_removal</code> before its delete, archive or retire commits, in the same transaction; on a fleet, <code>_defer_removal</code> writes the notices with its <code>artifact_outbox</code> row. A path added later without the call fails a test that lists every writer of <code>saved_artifacts</code> deletes and archives.</li>
+<li>A notice goes to every watcher except the person who acted, carries a reason code (<code>deleted</code>, <code>deleted_bulk</code>, <code>archived_retention</code>, <code>archived</code>, <code>folder_removed</code>, <code>readme_removed</code>, <code>thread_deleted</code>, <code>output_retired</code>, <code>record_superseded</code>, <code>source_removed</code>, <code>access_lost</code>), the actor (or &quot;retention&quot;), the question text and its last answer, and a restore action where the row can be restored.</li>
+<li>Before a delete that affects other watchers, the UI confirm says how many people watch it and that they will be told; <code>delete_many</code> with <code>dry_run</code> and <code>remove_source</code> return the same count, and MCP tools include it in their answer.</li>
+<li>Losing access pauses only that watcher&#x27;s watch with reason <code>access_lost</code> and tells nobody else; the notice names the question only if the watcher could read the question artifact itself. Access coming back resumes the watch.</li>
+<li>Restore (<code>artifact_lifecycle.restore</code>, <code>reinstate_documents</code>) puts every paused watch back to Watching and sends a &quot;restored&quot; notice to the same people.</li>
+<li>Notices are delivered on the same channels as changes: the Watches inbox and badge, <code>GET /watches/stream</code>, MCP <code>list_watch_notices</code>, and the optional webhook; they are kept for <code>artifacts.job_retention_days</code> after the artifact is gone.</li>
+</ol>
+<p><strong>Performance (measured in CI on the pheasant-kb benchmark corpus)</strong></p>
+<ol start="18">
+<li>Unchanged-evidence re-check: no model call, ≤ 150 ms p95 per watch.</li>
+<li>1,000 watches on one source: ≤ 5% added sync wall-clock; <code>/search</code> p95 within 3% of baseline.</li>
+<li>Sync-end → notification p95 ≤ 60 s with 4 workers.</li>
+<li>Removal notices add ≤ 20 ms p95 to a single delete with up to 100 watchers, and a bulk delete of 1,000 artifacts writes its notices in one batched statement per 1,000 rows.</li>
+<li>Model spend for watches appears under its own channel in Admin → Usage.</li>
+</ol>
+<p><strong>Correctness</strong></p>
+<ol start="23">
+<li>Replay benchmark of 50 labelled edits: 0 false notifications on cosmetic/unrelated edits; ≥ 95% of answer-changing edits reported.</li>
+<li>One contract test per removal path asserts that each other watcher gets exactly one notice and the actor gets none, on PostgreSQL, standalone and fleet roles.</li>
+<li>A fault-injection test kills the writer between the removal and its notices and finds both or neither, never one.</li>
+</ol>
+<p><strong>Extension coverage</strong></p>
+<ol start="26">
+<li>Unit, API, MCP and UI tests for every contribution, matching the coverage bar the GTM and harness extensions hold; backend-only install (no UI build) still serves HTTP, MCP and CLI.</li>
+<li>Existing extensions (GTM, harness) and their tests pass unchanged; they can read question artifacts through the existing artifact tools, and an artifact an extension deletes or retires goes through the same services, so its watchers are told too.</li>
+</ol></div></div></section>
+<section id="visuals"><div class="w"><h2>From today&#x27;s Notebook to a Watches inbox</h2>
+<div class="grid">
+<figure><img src="../../assets/ui/notebook.png" alt="Current pheasant Notebook with a cited answer and the Save thread button"><figcaption>Today: a cited answer in the Notebook ends at Save thread. Nothing follows it after the next sync. (Screenshot from the repo&#x27;s docs/assets/ui.)</figcaption></figure>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Hanken Grotesk,Arial,sans-serif" font-size="14" role="img" aria-label="Proposed watch controls on an answer">
+<rect width="640" height="400" fill="#f6f5f0"/>
+<text x="24" y="30" font-size="12" fill="#6b6b6b">Mock-up · sample content</text>
+<rect x="300" y="46" width="316" height="34" rx="17" fill="#e7ece0"/><text x="316" y="68" fill="#10202f">What restarts nightly, and who gets paged?</text>
+<text x="24" y="112" fill="#10202f" font-weight="700">The filewatch daemon restarts nightly at 0300 UTC.</text>
+<text x="24" y="134" fill="#10202f">Escalate to the on-call rota if it fails twice in a row. [1]</text>
+<rect x="24" y="152" width="150" height="28" rx="14" fill="#fff" stroke="#c9c9c0"/><text x="40" y="171" fill="#10202f">1 runbooks/kestrel.md</text>
+<rect x="24" y="200" width="104" height="34" rx="17" fill="#fff" stroke="#c9c9c0"/><text x="38" y="222" fill="#10202f">Save thread</text>
+<rect x="140" y="200" width="150" height="34" rx="17" fill="#ff5c8a"/><text x="156" y="222" fill="#fff" font-weight="700">✓ Watching</text>
+<rect x="302" y="200" width="96" height="34" rx="17" fill="#fff" stroke="#c9c9c0"/><text x="318" y="222" fill="#10202f">Unwatch</text>
+<rect x="24" y="252" width="592" height="120" rx="12" fill="#fff" stroke="#ff5c8a"/>
+<text x="44" y="280" fill="#10202f" font-weight="700">Watching: re-checked after every sync of handbook</text>
+<text x="44" y="304" fill="#4b5b6a">Saved as question artifact q-kestrel-restart · 3 people watch it</text>
+<text x="44" y="328" fill="#4b5b6a">Unwatch here, on the Watches page, over MCP, or type @unwatch</text>
+<text x="44" y="352" fill="#4b5b6a">You will be told if it is changed, archived or deleted</text>
+</svg><figcaption>Proposed: &quot;Watch this answer&quot; beside Save thread becomes Watching with an Unwatch control, scoped to the sources the answer used.</figcaption></figure>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 460" font-family="Hanken Grotesk,Arial,sans-serif" font-size="14" role="img" aria-label="Proposed Watches page">
+<rect width="640" height="460" fill="#f6f5f0"/>
+<text x="24" y="30" font-size="12" fill="#6b6b6b">Mock-up · sample content</text>
+<text x="24" y="62" font-size="22" font-weight="700" fill="#10202f">Watches</text><circle cx="128" cy="55" r="12" fill="#ff5c8a"/><text x="124" y="60" fill="#fff" font-size="12" font-weight="700">3</text>
+<rect x="24" y="80" width="592" height="112" rx="12" fill="#fff" stroke="#ff5c8a"/>
+<text x="44" y="106" fill="#ff5c8a" font-weight="700">Answer changed</text><text x="44" y="128" fill="#10202f">Who gets paged if the nightly restart fails?</text>
+<text x="44" y="150" fill="#4b5b6a">Before: on-call rota · After: platform pager after one failure</text>
+<rect x="44" y="160" width="84" height="24" rx="12" fill="#0a2540"/><text x="56" y="177" fill="#fff" font-size="12">Open diff</text>
+<rect x="136" y="160" width="84" height="24" rx="12" fill="#fff" stroke="#c9c9c0"/><text x="148" y="177" fill="#10202f" font-size="12">Mark seen</text>
+<rect x="228" y="160" width="76" height="24" rx="12" fill="#fff" stroke="#c9c9c0"/><text x="240" y="177" fill="#10202f" font-size="12">Unwatch</text>
+<rect x="24" y="204" width="592" height="112" rx="12" fill="#fff" stroke="#10202f"/>
+<text x="44" y="230" fill="#10202f" font-weight="700">Question deleted</text><text x="44" y="252" fill="#10202f">What is the vault seal rotation schedule?</text>
+<text x="44" y="274" fill="#4b5b6a">Deleted by Dana · 3 watchers told · last answer kept below</text>
+<rect x="44" y="284" width="134" height="24" rx="12" fill="#0a2540"/><text x="56" y="301" fill="#fff" font-size="12">Save my own copy</text>
+<rect x="186" y="284" width="70" height="24" rx="12" fill="#fff" stroke="#c9c9c0"/><text x="198" y="301" fill="#10202f" font-size="12">Dismiss</text>
+<rect x="24" y="328" width="592" height="112" rx="12" fill="#fff" stroke="#c9c9c0"/>
+<text x="44" y="354" fill="#10202f" font-weight="700">Archived by retention</text><text x="44" y="376" fill="#10202f">Thread: router canary rollout (4 watched turns)</text>
+<text x="44" y="398" fill="#4b5b6a">Watches paused until it is restored</text>
+<rect x="44" y="408" width="112" height="24" rx="12" fill="#0a2540"/><text x="56" y="425" fill="#fff" font-size="12">Request restore</text>
+<rect x="164" y="408" width="76" height="24" rx="12" fill="#fff" stroke="#c9c9c0"/><text x="176" y="425" fill="#10202f" font-size="12">Unwatch</text>
+</svg><figcaption>Proposed: the Watches page with an unread badge, a before/after diff, Unwatch on every card, and notices when a watched question or thread is deleted or archived.</figcaption></figure>
+<figure><img src="../../assets/ui/sources.png" alt="Current pheasant Sources page"><figcaption>Today: Sources shows each sync&#x27;s health and a remove action. Watches hang off these same sync events, so no new scheduler is needed, and removing a source tells its watchers first.</figcaption></figure>
+</div></div></section>
+</main>
+<footer><div class="w">Research registered in live-kb source pheasant-proposal-research: SharePoint search alerts, ProcessMaker saved-search notifications, Discourse Saved Search, Docsie content freshness, Atlassian stale-page discussion. Removal paths read from <code>src/pheasant/services/artifacts.py</code>, <code>artifact_lifecycle.py</code>, <code>archive.py</code>, <code>access.py</code>, <code>artifact_outputs.py</code>, <code>artifact_records.py</code> and <code>sync/engine.py</code> at 2.3.1.</div></footer>
+</body></html>
