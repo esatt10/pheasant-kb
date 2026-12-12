@@ -150,6 +150,12 @@ td.o{font-weight:700;color:var(--olt)}
 <li>The event stream <code>/harness/runs/{id}/events/stream</code> is a server loop that re-reads the journal every 0.5 s. The run view doesn't use it: it polls the journal and the detail every second, about 240 requests for a two-minute run.</li>
 <li>Runs aren't durable jobs, so <code>wait_for_job</code> and <code>get_job</code> can't follow one. Nothing in the region can start a run: not a finished sync, a changed watched question or a new knowledge gap.</li>
 </ul></div>
+<div class="find"><h3>4. What a run made is hard to find</h3>
+<ul>
+<li>A draft's generated files show as a flat list of collapsed boxes under the text, with no folders. A PDF, Word file or picture only says "Rendering source" and points elsewhere.</li>
+<li>After delivery the run view offers one link, "Open saved artifact". It never shows the folder the files were saved to, or the files in it, and nothing opens that folder in Taxonomy.</li>
+<li>The status and detail answers, on HTTP and MCP alike, carry an opaque <code>downstream_id</code> and no folder, file list or path. The file adapter writes under the exports volume, which no screen shows, and the saved folder is named after the run's operation id.</li>
+</ul></div>
 </div>
 </section>
 
@@ -196,7 +202,7 @@ td.o{font-weight:700;color:var(--olt)}
 </section>
 
 <section id="proposal">
-<h2>Six moves, all on existing machinery</h2>
+<h2>Seven moves, all on existing machinery</h2>
 <p class="txt">Each move swaps a harness-only piece for the region's own service, keeps the harness's protocol v1 shapes, and lands as its own pull request. The harness keeps what only it has: the coordinator, the journal, the sandbox, connections, delivery and the code-change planner.</p>
 <div class="moves">
 <div class="move"><h3>1. Pin every run to a sealed snapshot</h3><p>At accept, seal the region's snapshot (the readiness plane's <code>seal</code>) and record its id on the run. If a source in scope is syncing, the run waits on <code>wait_for_sync</code> first, shown as the existing <code>waiting</code> state. Reads call <code>require_current</code>; on drift the run re-plans from the new snapshot once, then waits, instead of failing with <code>RevisionMoved</code>.</p></div>
@@ -205,12 +211,30 @@ td.o{font-weight:700;color:var(--olt)}
 <div class="move"><h3>4. Agents as first-class callers</h3><p><code>harness_start_run</code> accepts an MCP task, so the agent gets a task id and the status <code>working</code>, <code>input_required</code> or <code>completed</code>. An approval becomes an elicitation the agent can show its user. For clients without tasks, <code>harness_wait_run</code> long-polls for 55 s like <code>wait_for_sync</code>. The agent profile grows from 5 to 10 tools: wait, cancel, resume, decide approval and attach files.</p></div>
 <div class="move"><h3>5. Push, not poll</h3><p>A journal append publishes on the region's NATS fan-out, the way <code>graph_events</code> announces commits. The stream forwards it as it happens, with the 0.5 s read kept as the backstop. The run view and Activity use <code>EventSource</code>. Each run is mirrored as a durable job, so <code>get_job</code>, <code>wait_for_job</code> and the jobs tray follow it with no new code.</p></div>
 <div class="move"><h3>6. Region events start runs</h3><p>A registration can subscribe a run template to <code>sync.finished</code>, <code>watch.changed</code> or <code>gap.opened</code>, for example "when the handbook syncs, rebuild the onboarding summary." Off by default, capped per hour, and counted under the <code>harness</code> usage channel and spend limit. Runs emit <code>invoke_agent</code> spans with <code>gen_ai.agent.*</code> attributes, so traces read like any other agent's.</p></div>
+<div class="move"><h3>7. Show what a run made</h3><p>Every run gets an <b>Outputs</b> answer: each deliverable with its title, where it went, its full folder path and its files as a tree, with sizes and types. HTTP <code>GET /harness/runs/{id}/outputs</code>, MCP <code>harness_run_outputs</code> and the run view's Outputs panel all read it. The panel opens the folder in Taxonomy, opens a file in the viewer and downloads it. A draft's files show as the same tree before delivery, marked not yet saved, and the saved folder is named after the run's title, not its id.</p></div>
 </div>
 </section>
 
 <section id="visuals">
 <h2>What a run looks like after</h2>
 <div class="grid">
+<figure>
+<span class="drawn">Mock-up</span>
+<div class="mock">
+<div class="mbar"><strong>Outputs</strong><span class="chip on"><span class="dot"></span>Saved</span><span class="chip">3 files · 41 KB</span></div>
+<div class="mbody" style="display:block">
+<p style="margin:0 0 8px"><b>Onboarding summary</b> saved to <code>artifacts / 2026 / 12 / 12 / evan / rebuild-onboarding-summary / onboarding-summary--a1f3</code></p>
+<div class="jr">
+<div><time>folder</time><span>onboarding-summary--a1f3/</span></div>
+<div><time>14 KB</time><span>&nbsp;&nbsp;report.md</span></div>
+<div><time>folder</time><span>&nbsp;&nbsp;diagrams/</span></div>
+<div><time>9 KB</time><span>&nbsp;&nbsp;&nbsp;&nbsp;flow.svg</span></div>
+<div><time>18 KB</time><span>&nbsp;&nbsp;onboarding.docx</span></div>
+</div>
+<p style="margin:10px 0 0"><span class="btn p">Show folder in Taxonomy</span> <span class="btn">Open in Artifacts</span> <span class="btn">Download</span></p>
+</div></div>
+<figcaption>The Outputs panel at the top of the run's deliverable: the full folder path, the files as a tree, and one press to open the folder where it was indexed. An agent gets the same list from <code>harness_run_outputs</code>. Sample content.</figcaption>
+</figure>
 <figure>
 <span class="drawn">Mock-up</span>
 <div class="mock">
@@ -312,6 +336,8 @@ td.o{font-weight:700;color:var(--olt)}
 <tr><td class="o">Agents and people see runs as they happen</td><td>Harness tools on <code>/mcp/agent</code></td><td>5, with no way past a wait</td><td>10, plus MCP tasks and elicitation</td></tr>
 <tr><td></td><td>Journal entry to screen</td><td>Up to 1 s, plus 0.5 s ticks</td><td>Under 250 ms p95 on the fleet</td></tr>
 <tr><td></td><td>Requests to watch a two-minute run</td><td>About 240</td><td>1 stream</td></tr>
+<tr><td class="o">People and agents can find what a run made</td><td>Deliverables whose folder and files are shown on HTTP, MCP and UI</td><td>0 (an id and one link)</td><td>Every delivered artifact, file and pull request, and every draft before delivery</td></tr>
+<tr><td></td><td>Presses from a finished run to its folder in Taxonomy</td><td>No path exists</td><td>1</td></tr>
 <tr><td></td><td>Runs a region event can start</td><td>0 kinds</td><td>3 kinds: sync finished, watched question changed, gap opened</td></tr>
 </tbody></table></div>
 </section>
@@ -324,18 +350,21 @@ td.o{font-weight:700;color:var(--olt)}
 <li><b>API-2</b><code>GET /harness/runs/{id}/wait?since=</code> returns within 55 s with the run's state, like <code>/sources/{name}/wait</code>.</li>
 <li><b>API-3</b>The event stream sends a journal entry within 250 ms of its append when a broker is present, and within 0.5 s when it is not.</li>
 <li><b>API-4</b>Every run appears as a durable job; <code>GET /jobs/{id}/wait</code> follows it to the end.</li>
+<li><b>API-5</b><code>GET /harness/runs/{id}/outputs</code> lists each deliverable with its destination, full folder path and file tree (path, size, type), and a draft's files before delivery marked not yet saved.</li>
 </ul></div>
 <div><h3>MCP</h3><ul>
 <li><b>MCP-1</b><code>/mcp/agent</code> serves contract, start, status, events, get artifact, wait, cancel, resume, decide approval and attach files.</li>
 <li><b>MCP-2</b>With the client's <code>tasks</code> capability, <code>harness_start_run</code> returns a task whose status follows the mapping above.</li>
 <li><b>MCP-3</b>A waiting approval is sent as a form elicitation; a sign-in a connection needs is a URL elicitation. Declining equals Decline in the UI.</li>
 <li><b>MCP-4</b>No tool is renamed or removed (rule 8); existing callers get the same answers.</li>
+<li><b>MCP-5</b><code>harness_run_outputs</code> returns the same answer as API-5 and is on <code>/mcp/agent</code>.</li>
 </ul></div>
 <div><h3>UI</h3><ul>
 <li><b>UI-1</b>The run view subscribes with <code>EventSource</code> and stops polling while the stream is open; it falls back to polling after two failed reconnects.</li>
 <li><b>UI-2</b>The run header shows the snapshot (with its time), the model and the live state. The Composer offers a model picker fed by <code>GET /models</code>.</li>
 <li><b>UI-3</b>An approval is a card with Approve and Decline in the run view and in Activity's "Needs attention".</li>
 <li><b>UI-4</b>Settings lists region-event triggers per registration, with an on/off switch and the hourly cap.</li>
+<li><b>UI-5</b>The run view's Outputs panel shows the folder path and file tree, opens the folder in Taxonomy and a file in the viewer, and downloads a file. A draft's files show as the same tree.</li>
 </ul></div>
 <div><h3>Performance</h3><ul>
 <li><b>PERF-1</b>The <code>pheasant://</code> resolver issues at most one manifest query per revision; a bound test counts statements, not time.</li>

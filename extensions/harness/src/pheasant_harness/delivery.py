@@ -223,9 +223,11 @@ class ArtifactAdapter(Adapter):
     person, searchable, browsable in the taxonomy view and removable like any
     artifact. A document is kept as a report; a code change as the files it
     changed (deleted files listed in its summary) with its release note as the
-    report text. The operation id is the artifact's session, which is what
-    reconciliation looks it up by: a crash after the save finds it instead of
-    saving a second copy. ``target`` is the title (default: the document's first
+    report text. The artifact's session is the title followed by twelve hex
+    digits of the operation id (``outputs.session_for``), so the saved folder
+    reads as the run's title; reconciliation looks it up by that suffix (or by
+    the bare operation id an older save used): a crash after the save finds it
+    instead of saving a second copy. ``target`` is the title (default: the document's first
     heading).
     """
 
@@ -237,11 +239,17 @@ class ArtifactAdapter(Adapter):
         return {**super().describe(), "keeps": "a Pheasant artifact in the artifacts source"}
 
     def _find(self, operation_id: str) -> str | None:
+        """The artifact this operation saved, under its readable session or the old one."""
+        from pheasant_harness.outputs import matches_session
+
+        short = operation_id.removeprefix("op_")[:12]
         rows = self.state.rows(
-            "SELECT id FROM saved_artifacts WHERE kb_id=? AND session_id=? ORDER BY created_at",
-            (self.harness.kb_id, operation_id),
+            "SELECT id, session_id FROM saved_artifacts WHERE kb_id=? "
+            "AND (session_id=? OR session_id LIKE ?) ORDER BY created_at",
+            (self.harness.kb_id, operation_id, f"%--{short}"),
         )
-        return rows[0]["id"] if rows else None
+        found = [r for r in rows if matches_session(r["session_id"], operation_id)]
+        return found[0]["id"] if found else None
 
     @staticmethod
     def _content(payload: bytes) -> tuple[str, list[dict], str]:
@@ -278,6 +286,7 @@ class ArtifactAdapter(Adapter):
         from pheasant_harness.connections import _who
         from pheasant_harness.diagrams import split
         from pheasant_harness.generated_files import materialize, report_with_files
+        from pheasant_harness.outputs import session_for
 
         found = self._find(operation_id)
         if found:
@@ -310,7 +319,7 @@ class ArtifactAdapter(Adapter):
                 files=files or None,
                 summary=f"Built and verified by the Pheasant harness ({operation_id}).",
                 principal=_who().get("actor"),
-                conversation_id=operation_id,
+                conversation_id=session_for(title, operation_id),
                 channel="api",
                 visual=diagram.get("visual"),
                 citations=diagram.get("citations"),

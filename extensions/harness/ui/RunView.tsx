@@ -6,6 +6,7 @@ import { McpAppFrame } from "@pheasant/ui/chat/McpAppFrame";
 import { harnessApi } from "./api";
 import { renderMarkdown } from "./markdown";
 import { CallsTable } from "./Connections";
+import { OutputsPanel } from "./Outputs";
 import type { Artifact, Evidence, RunDetail, RunEvent, RunWait, Verification } from "./types";
 
 const ACTIVE = new Set(["accepted", "running", "verifying", "delivering", "reconciling"]);
@@ -488,10 +489,10 @@ export function RunView({ runId }: { runId: string }) {
         <div className="hx-section-head">
           <h3 id="hx-output-title" className="hx-h2">Deliverable</h3>
           <div className="hx-output__links">
-            {committed.map((effect) => (
+            {!run.outputs ? committed.map((effect) => (
               <Link key={effect.operation_id} className="btn btn--small btn--primary"
                 to={`/artifacts?artifact=${encodeURIComponent(effect.downstream_id!)}`}>Open saved artifact</Link>
-            ))}
+            )) : null}
             {receipt ? <a className="btn btn--small" href={receipt} target="_blank" rel="noreferrer">Open pull request</a> : null}
           </div>
         </div>
@@ -504,6 +505,7 @@ export function RunView({ runId }: { runId: string }) {
           }
         }} />
       </section>
+      <OutputsPanel outputs={run.outputs} />
       <details className="hx-disclosure card hx-diagnostics" ref={diagnostics}>
         <summary><strong>Run details</strong>
           <span className="muted small">{run.evidence.length} evidence · {run.steps.length} steps</span></summary>

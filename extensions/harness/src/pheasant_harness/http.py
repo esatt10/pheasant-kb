@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from pheasant_harness import service
+from pheasant_harness import journal_push, service
 from pheasant_harness.common import QueueFull
 from pheasant_harness.models import (
     ApprovalRequest,
@@ -123,6 +123,15 @@ def register_harness_routes(app: FastAPI, *, services: Any) -> None:
     def events(run_id: str, after_seq: int = 0, limit: int = 500) -> dict:
         return service.run_events(services, run_id, after_seq, limit)
 
+    @app.get("/harness/runs/{run_id}/outputs")
+    def outputs(run_id: str) -> dict:
+        return service.run_outputs(services, run_id)
+
+    @app.get("/harness/runs/{run_id}/wait")
+    async def wait(run_id: str, after_seq: int = 0, timeout: float = 25.0) -> dict:
+        # Async so a held request costs no worker thread while it waits.
+        return await service.wait_run_async(services, run_id, after_seq, timeout)
+
     @app.get("/harness/runs/{run_id}/events/stream")
     async def stream(run_id: str, request: Request, after_seq: int = 0):
         """Server-sent events from ``after_seq``.
@@ -145,7 +154,9 @@ def register_harness_routes(app: FastAPI, *, services: Any) -> None:
                 ):
                     yield "event: end\ndata: {}\n\n"
                     return
-                await asyncio.sleep(0.5)
+                # Woken by the journal's own notification; the backstop
+                # re-reads anyway, so a lost hint costs a second or two.
+                await journal_push.wait_async(run_id, cursor, journal_push.BACKSTOP_SECONDS)
 
         return StreamingResponse(
             feed(),

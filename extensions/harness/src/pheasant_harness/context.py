@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
+from pheasant_harness import journal_push
 from pheasant_harness.blobs import BlobStore
 from pheasant_harness.broker import Broker
 from pheasant_harness.connections import Gateway
@@ -24,6 +26,14 @@ class Harness:
         self.broker = Broker(self)
         self.connections = Gateway(self)
         self.runs = RunStore(self.state, self.kb_id)
+        # Join the fleet's journal subject off the request path: a broker that
+        # is slow to answer must not hold the first request that built this.
+        threading.Thread(
+            target=journal_push.attach,
+            args=(self.config, self.kb_id),
+            name="pheasant-harness-journal",
+            daemon=True,
+        ).start()
 
 
 _CACHE: dict[tuple[int, str], Harness] = {}
