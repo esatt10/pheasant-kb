@@ -1955,6 +1955,25 @@ operator provisions, the users decide.
   record the operator answers: nothing in pheasant provisions. Each stack
   mirrors its usage totals into the directory, which is how the operator
   reads the whole fleet at once. `tests/test_fleet.py`.
+- **Several knowledge bases can also share one region** (`knowledge_bases.*`;
+  `services/knowledge_bases.py`, `services/kb_scope.py`, `registry/kb_names.py`,
+  table `knowledge_base_lifecycle`; `/knowledge-bases*`, MCP
+  `create_knowledge_base` with `placement: pool`, `manage_knowledge_base`,
+  `list_knowledge_bases(overview=)`; the top bar's switcher and Admin →
+  Knowledge bases). A pooled knowledge base is a row, not a stack: its sources
+  are `<kb>~<name>` (shown as `<name>`), and every service reads its knowledge
+  base through `ServiceContext.knowledge_base`, which resolves an argument,
+  then the request's binding (`/k/<kb>/` prefix or `X-Pheasant-Knowledge-Base`,
+  bound by `api/knowledge_base_routes.KnowledgeBaseBinding`), then the
+  configured one. `kb_scope.scope` adds the knowledge base's sources to
+  retrieval criteria; the configured knowledge base excludes pooled sources
+  and is byte-identical while none exists. `/graph*` and `/taxonomy` are
+  refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`) until they are
+  scoped. Short-lived ones expire to `archived` and a removal purges after
+  `purge_grace_hours`, both on the scheduler beat through the region's own
+  source removal. Isolation is query scope, not row-level security, so the
+  knowledge bases of one region are one trust domain.
+  `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
 - **An operator holds a kill switch and a monthly spend limit**
   (`telemetry/spend.py`, `services/region_controls.py`, `region_settings`
   section `region_controls`; `GET`/`PUT /region/controls`, MCP

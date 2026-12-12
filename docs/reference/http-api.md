@@ -44,7 +44,11 @@ grants anything:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/knowledge-bases` | List knowledge bases. |
+| GET | `/knowledge-bases` | Every knowledge base the caller may see, the configured one included (`configured` names it). Same operation as MCP `list_knowledge_bases`. |
+| POST | `/knowledge-bases` | Create a knowledge base on this region's shared resources: `name`, optional `description`, `ttl_days`, `visibility`, `template`/`copy_from`, `sources`. Same operation as MCP `create_knowledge_base` with `placement: pool`. |
+| GET | `/knowledge-bases/overview` | All of them with seven days of requests, totals, what expires soon and the settings (`security.manage`). |
+| GET · PATCH · DELETE | `/knowledge-bases/{id}` | Describe; change `description`, `ttl_days`, `visibility`, `pinned`; schedule removal after the grace period. |
+| POST | `/knowledge-bases/{id}/archive` · `/restore` · `/cancel-removal` | Make it read-only, active again, or keep it from removal. Same operations as MCP `manage_knowledge_base`. |
 | GET | `/knowledge-base/overview` | What the knowledge base holds, without searching: every source with its document count, totals and file types (`principal` scopes it under ACL enforcement). Same operation as MCP `describe_knowledge_base`. |
 | GET | `/documents` | The indexed documents, listed: `source_name`, `extension` (repeatable), `path_contains`, `path_prefix`, `exclude_document` (repeatable), `order` (`path` \| `recent`), `limit` (≤ 500), `offset`, `principal`. Returns `total` and `pagination.has_more`. Same operation as MCP `list_documents`. |
 | GET | `/documents/detail` | One document by `path` (relative, `<source>/<path>`, or a unique part), optional `source_name`: outline, symbols, `links_to`, `linked_from`, unresolved references; `candidates` when ambiguous, 404 `UNKNOWN_DOCUMENT` when absent. Same operation as MCP `describe_document`. |
@@ -90,6 +94,15 @@ grants anything:
 | POST | `/sources/{source_id}/promote` | Promote a runtime source to durable config. |
 | GET | `/sources/{source_id}/repo-map` | Repository map for a source. |
 | GET | `/sources/{source_id}/history` | Source sync/audit history. |
+
+Every route answers for the knowledge base a request names: a `/k/<kb>/`
+prefix on the path (`/k/q3-launch/search`) or the `X-Pheasant-Knowledge-Base`
+header, else the configured one. An unknown or removed knowledge base is
+`404 UNKNOWN_KNOWLEDGE_BASE`, another knowledge base's source `404
+UNKNOWN_SOURCE`, and `/graph…` and `/taxonomy` inside a pooled one `409
+KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`. See
+[Knowledge bases on one region](../how-to/knowledge-bases.md).
+
 
 ## Sync
 

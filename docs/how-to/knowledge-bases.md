@@ -1,0 +1,107 @@
+# Knowledge bases on one region
+
+A region can hold many knowledge bases at once. Each one has its own sources,
+documents, artifacts and answers, and all of them share the region's api,
+indexer, workers, database, queue and vectors. Creating one provisions
+nothing: it is a row, and it is usable the moment the call returns.
+
+This is the *pooled* way to have several knowledge bases. The other is a
+[fleet](hosted-regions.md), where each knowledge base is a whole stack of its
+own. Use a fleet when a knowledge base needs compute, people or a spend limit
+of its own. Otherwise, use the pool.
+
+## The configured knowledge base
+
+The region's own knowledge base (`pheasant.name`) stays exactly as it was.
+Its id is `config.knowledge_base_id`, its sources keep their names, and every
+surface that names no knowledge base answers from it. A region with no pooled
+knowledge base behaves byte for byte as it did before this feature existed.
+
+## Create one
+
+| Surface | How |
+|---|---|
+| Web UI | The knowledge base menu in the top bar, then **New knowledge base…**, or Admin → Knowledge bases → **New knowledge base**. Give it a name, how long to keep it and, optionally, sources one per line. **Create and switch** opens it. |
+| MCP | `create_knowledge_base(name, ttl_days=…, sources=[…])`. Where the region is not in a fleet, `placement` defaults to `pool`. |
+| HTTP | `POST /knowledge-bases` with `{"name": "q3-launch", "ttl_days": 7, "sources": ["https://…"]}`. |
+
+A name is 3 to 48 letters, digits or hyphens (it is slugged, so `Q3 Launch`
+becomes `q3-launch`). `sources` takes what the Add box takes: a path, a URL or
+`gdrive:…`. `template: copy` with `copy_from` re-registers another knowledge
+base's sources in the new one (they are indexed again, not shared).
+`visibility: owner` hides it from everyone but its creator and Admins.
+
+Creating, changing and removing need `sources.manage`. Changing a knowledge
+base someone else created needs `security.manage` too.
+
+## Use one
+
+Every operation reads the knowledge base it applies to in this order:
+
+1. an explicit `knowledge_base` argument (MCP tools that take one, HTTP routes
+   with `kb_id` in the path);
+2. the request's binding: a `/k/<kb>/` prefix on the path, or the
+   `X-Pheasant-Knowledge-Base` header (an empty header binds nothing);
+3. the configured knowledge base.
+
+So an agent can pass `knowledge_base` to each tool, and an HTTP client can
+send the header or prefix its URLs, and nothing else changes. The web UI
+keeps the open knowledge base in the browser and sends the header with every
+request; switching in the top bar resets what the page has loaded.
+
+Inside a pooled knowledge base, sources are stored as `<kb>~<name>` and every
+surface shows them as `<name>`. Search, answers, documents, the taxonomy
+view, sync, exports, quality and archive all see only that knowledge base's
+sources. The configured knowledge base never sees pooled sources. A source
+name from another knowledge base is refused as `UNKNOWN_SOURCE` (404), and an
+unknown or removed knowledge base as `UNKNOWN_KNOWLEDGE_BASE` (404).
+
+The graph surfaces (`/graph` and everything under it, `/taxonomy`) are not
+scoped yet, so over HTTP they are refused inside a pooled knowledge base with
+`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409) rather than showing every knowledge
+base's graph.
+
+## Lifetime
+
+A knowledge base is *long-lived* (no expiry) or *short-lived* (`ttl_days`).
+
+| Status | Meaning |
+|---|---|
+| `active` | Readable and writable. |
+| `archived` | Read-only, its sources paused. Set by **Archive**, or by the scheduler beat when `expires_at` passes on one that is not pinned. **Restore** makes it active again. |
+| `purge_scheduled` | **Remove** was asked. Read-only until `purge_after` (`purge_grace_hours`, 48 by default); **Keep it** (`cancel_purge`, `POST …/cancel-removal`) restores it. |
+| `purged` | Its sources were removed the way any source removal goes (local, or a queued `delete_source` task on a fleet). The row stays as the record. |
+
+The beat that archives and purges runs wherever the scheduler runs. A purge
+that fails part way stays `purge_scheduled`, and the next beat removes what is
+left. Pinning a knowledge base keeps it from expiring.
+
+MCP: `manage_knowledge_base(knowledge_base, action)`, where `action` is
+`describe`, `update`, `archive`, `restore`, `remove` or `cancel_removal`.
+HTTP: `GET`/`PATCH`/`DELETE /knowledge-bases/{id}` and
+`POST /knowledge-bases/{id}/archive|restore|cancel-removal`.
+
+## See all of them
+
+`GET /knowledge-bases` (and MCP `list_knowledge_bases`) lists every knowledge
+base the caller may see, the configured one included, each with its kind,
+status, documents, bytes, sources, last sync, owner and expiry.
+`GET /knowledge-bases/overview` (`list_knowledge_bases(overview=true)`,
+`security.manage`) adds the last seven days' requests per knowledge base,
+totals, what expires soon and the settings. Admin → Knowledge bases shows it.
+
+## Settings
+
+`knowledge_bases` in the config (see [configuration](../configuration.md)):
+`enabled`, `default_ttl_days`, `purge_grace_hours`, `max_pooled`. A running
+server reads them per call.
+
+## What it does not do yet
+
+- Isolation is by query scope in the services, not by database row-level
+  security. Treat the knowledge bases on one region as one trust domain: they
+  share its people and roles.
+- They share one indexer and its commit stream. A long sync in one delays the
+  others, as two sources in one knowledge base always have.
+- Usage is counted per region, and the spend limit is the region's.
+- Two knowledge bases that add the same repository each index it.
