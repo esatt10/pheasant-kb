@@ -104,9 +104,11 @@ class WatchTools:
         principal: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        from pheasant.services import watches
+        from pheasant.services import watch_notices
 
-        return watches.list_notices(self.services, principal, unread_only=unread_only, limit=limit)
+        return watch_notices.list_notices(
+            self.services, principal, unread_only=unread_only, limit=limit
+        )
 
     def mark_watch_notices_read(
         self,
@@ -115,9 +117,9 @@ class WatchTools:
         principal: str | None = None,
     ) -> dict:
         self._require_knowledge_base(knowledge_base)
-        from pheasant.services import watches
+        from pheasant.services import watch_notices
 
-        return watches.mark_notices_read(self.services, principal, ids)
+        return watch_notices.mark_notices_read(self.services, principal, ids)
 
 
 def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:

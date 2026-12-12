@@ -15,7 +15,14 @@ from typing import Any
 import pytest
 
 from pheasant.api.app import create_app
-from pheasant.services import ServiceContext, artifact_lifecycle, artifacts, watches
+from pheasant.services import (
+    ServiceContext,
+    artifact_lifecycle,
+    artifacts,
+    watch_notices,
+    watch_recheck,
+    watches,
+)
 from pheasant.services.errors import ArtifactNotFound
 from pheasant.sync import change_feed
 
@@ -65,7 +72,7 @@ def evidence(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         box["calls"] += 1
         return [dict(e) for e in box["entries"]]
 
-    monkeypatch.setattr(watches, "evidence", found)
+    monkeypatch.setattr(watch_recheck, "evidence", found)
     return box
 
 
@@ -111,12 +118,12 @@ def test_an_unchanged_fingerprint_asks_no_model_and_a_changed_one_versions_the_a
     watch = _watch(context, "ana@example.com")
     calls = answering["calls"]
 
-    tally = watches.recheck(context, {"docs"})
+    tally = watch_recheck.recheck(context, {"docs"})
     assert tally["unchanged"] == 1 and answering["calls"] == calls
 
     _change_sha(evidence, "b")
     answering["answer"] = "Refunds take 10 days [1]."
-    tally = watches.recheck(context, {"docs"})
+    tally = watch_recheck.recheck(context, {"docs"})
     assert tally["changed"] == 1
 
     now = watches.get_watch(context, watch["id"], "ana@example.com")
@@ -140,17 +147,17 @@ def test_a_sync_of_another_source_does_not_recheck_the_question(
 ) -> None:
     _watch(context, "ana@example.com")
     before = evidence["calls"]
-    assert watches.recheck(context, {"elsewhere"})["checked"] == 0
+    assert watch_recheck.recheck(context, {"elsewhere"})["checked"] == 0
     assert evidence["calls"] == before
 
 
 def test_moved_evidence_with_the_same_answer_tells_nobody(context, answering, evidence) -> None:
     watch = _watch(context, "ana@example.com")
     _change_sha(evidence, "b")
-    assert watches.recheck(context, {"docs"})["same_answer"] == 1
+    assert watch_recheck.recheck(context, {"docs"})["same_answer"] == 1
     assert watches.get_watch(context, watch["id"], "ana@example.com")["version"] == 1
     calls = answering["calls"]
-    assert watches.recheck(context, {"docs"})["unchanged"] == 1
+    assert watch_recheck.recheck(context, {"docs"})["unchanged"] == 1
     assert answering["calls"] == calls, "the stored fingerprint followed the evidence"
 
 
@@ -159,12 +166,12 @@ def test_over_the_cap_a_question_waits_for_the_next_pass(context, answering, evi
     context.config.artifacts.watch_reanswers_per_pass = 0
     _change_sha(evidence, "b")
     answering["answer"] = "Ten days."
-    assert watches.recheck(context, {"docs"})["deferred"] == 1
+    assert watch_recheck.recheck(context, {"docs"})["deferred"] == 1
     assert artifacts.get(context, watch["id"])["payload"]["watch"]["dirty"] is True
 
     context.config.artifacts.watch_reanswers_per_pass = 8
     # Dirty questions are due whatever synced.
-    assert watches.recheck(context, {"elsewhere"})["changed"] == 1
+    assert watch_recheck.recheck(context, {"elsewhere"})["changed"] == 1
 
 
 def test_deleting_tells_every_other_watcher_and_ends_their_watches(
@@ -176,17 +183,17 @@ def test_deleting_tells_every_other_watcher_and_ends_their_watches(
 
     with pytest.raises(ArtifactNotFound):
         artifacts.get(context, watch["id"])
-    told = watches.list_notices(context, "bo@example.com")
+    told = watch_notices.list_notices(context, "bo@example.com")
     assert told["unread"] == 1
     notice = told["notices"][0]
     assert notice["reason"] == "deleted" and notice["actor"] == "ana@example.com"
     assert notice["question"] == "How long do refunds take?"
     assert notice["last_answer"] == "Refunds take 5 days [1]."
-    assert watches.list_notices(context, "ana@example.com")["notices"] == []
+    assert watch_notices.list_notices(context, "ana@example.com")["notices"] == []
     assert watches.list_watches(context, "bo@example.com")["watches"] == []
 
-    watches.mark_notices_read(context, "bo@example.com")
-    assert watches.list_notices(context, "bo@example.com")["unread"] == 0
+    watch_notices.mark_notices_read(context, "bo@example.com")
+    assert watch_notices.list_notices(context, "bo@example.com")["unread"] == 0
 
 
 def test_archiving_pauses_and_restoring_resumes(context, answering, evidence) -> None:
@@ -197,14 +204,15 @@ def test_archiving_pauses_and_restoring_resumes(context, answering, evidence) ->
 
     paused = watches.list_watches(context, "bo@example.com")["watches"][0]
     assert paused["state"] == "paused" and paused["pause_reason"] == "archived"
-    notice = watches.list_notices(context, "bo@example.com")["notices"][0]
+    notice = watch_notices.list_notices(context, "bo@example.com")["notices"][0]
     assert notice["reason"] == "archived" and notice["restorable"] is True
-    assert watches.recheck(context, None)["checked"] == 0, "an archived question waits"
+    assert watch_recheck.recheck(context, None)["checked"] == 0, "an archived question waits"
 
     artifact_lifecycle.restore(context, selection, principal="ana@example.com")
     resumed = watches.list_watches(context, "bo@example.com")["watches"][0]
     assert resumed["state"] == "active"
-    reasons = [n["reason"] for n in watches.list_notices(context, "bo@example.com")["notices"]]
+    notices = watch_notices.list_notices(context, "bo@example.com")["notices"]
+    reasons = [n["reason"] for n in notices]
     assert reasons == ["restored", "archived"]
 
 
@@ -222,7 +230,7 @@ def test_a_bulk_delete_counts_watchers_first_and_batches_its_notices(
     )
     assert dry["watchers"] == 2
     artifact_lifecycle.delete_many(context, selection, principal="ana@example.com")
-    notices = watches.list_notices(context, "bo@example.com")["notices"]
+    notices = watch_notices.list_notices(context, "bo@example.com")["notices"]
     assert {n["reason"] for n in notices} == {"deleted_bulk"}
     assert len({n["batch_id"] for n in notices}) == 1 and notices[0]["batch_id"]
 
@@ -253,22 +261,22 @@ def test_any_artifact_can_be_watched_for_removal(context, answering, evidence) -
     )
     assert watched["kind"] == "report" and watched["created_question"] is False
     artifacts.delete(context, report["id"], "ana@example.com")
-    notice = watches.list_notices(context, "bo@example.com")["notices"][0]
+    notice = watch_notices.list_notices(context, "bo@example.com")["notices"][0]
     assert notice["title"] == "Refund notes" and notice["reason"] == "deleted"
 
 
 def test_losing_access_pauses_only_that_persons_watches(context, answering, evidence) -> None:
     watch = _watch(context, "ana@example.com")
     _watch(context, "bo@example.com")
-    assert watches.pause_principal(context, "bo@example.com") == 1
+    assert watch_notices.pause_principal(context, "bo@example.com") == 1
     bo = watches.list_watches(context, "bo@example.com")["watches"][0]
     assert bo["state"] == "paused" and bo["pause_reason"] == "access_lost"
-    notice = watches.list_notices(context, "bo@example.com")["notices"][0]
+    notice = watch_notices.list_notices(context, "bo@example.com")["notices"][0]
     assert notice["reason"] == "access_lost" and notice["question"] is None
     assert watches.get_watch(context, watch["id"], "ana@example.com")["state"] == "active"
-    assert watches.list_notices(context, "ana@example.com")["notices"] == []
+    assert watch_notices.list_notices(context, "ana@example.com")["notices"] == []
 
-    assert watches.resume_principal(context, "bo@example.com") == 1
+    assert watch_notices.resume_principal(context, "bo@example.com") == 1
     assert watches.list_watches(context, "bo@example.com")["watches"][0]["state"] == "active"
 
 
@@ -324,10 +332,10 @@ def test_the_consumer_ignores_the_artifacts_source(context, answering, evidence)
     _watch(context, "ana@example.com")
     before = evidence["calls"]
     only_artifacts = [change_feed.Change("x", "artifacts", "healthy", "t", {})]
-    assert watches.consume(context, only_artifacts) == {"checked": 0}
+    assert watch_recheck.consume(context, only_artifacts) == {"checked": 0}
     assert evidence["calls"] == before
     docs = [change_feed.Change("y", "docs", "healthy", "t", {"indexed_artifacts": 1})]
-    assert watches.consume(context, docs)["checked"] == 1
+    assert watch_recheck.consume(context, docs)["checked"] == 1
 
 
 def test_http_and_mcp_are_one_operation(loaded_config, answering, evidence) -> None:
@@ -357,7 +365,7 @@ def test_http_and_mcp_are_one_operation(loaded_config, answering, evidence) -> N
 
     _change_sha(evidence, "b")
     answering["answer"] = "Ten days."
-    watches.recheck(tools.services, {"docs"})
+    watch_recheck.recheck(tools.services, {"docs"})
     changes = client.get(f"/watches/{watch_id}/changes", params={"principal": "bo@x.com"})
     assert changes.json() == tools.list_watch_changes(kb, watch_id, principal="bo@x.com")
     assert changes.json()["changes"][0]["after"] == "Ten days."

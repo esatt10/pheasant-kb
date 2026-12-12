@@ -147,10 +147,10 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
     sources = {name: _apply_removal(context, name) for name in sorted(by_source)}
     # A kept artifact's files are documents like any other; removing its index
     # page retires the artifact (`services/artifacts.py`).
-    from pheasant.services import artifacts, watches
+    from pheasant.services import artifacts, watch_notices
 
     # A watcher reads which way it went: a whole folder, or the one README.
-    with watches.removing(
+    with watch_notices.removing(
         "folder_removed" if request.folders else "readme_removed",
         request.actor or request.principal,
     ):

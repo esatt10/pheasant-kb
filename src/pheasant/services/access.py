@@ -301,10 +301,10 @@ def grant_access(context: ServiceContext, request: GrantRequest) -> dict[str, An
         email=email,
         display_name=(request.display_name or "").strip() or None,
     )
-    from pheasant.services import watches
+    from pheasant.services import watch_notices
 
     for who in {email, subject} - {None}:
-        watches.resume_principal(context, str(who))
+        watch_notices.resume_principal(context, str(who))
     logger.info(
         "access granted: by=%s to=%s role=%s tenant=%s previous=%s",
         caller["principal"],
@@ -356,10 +356,10 @@ def revoke_access(
     _refuse_above(caller, row.get("role"), "remove a grant of")
     access_grants.delete(context.state, kb_id, grant_id)
     # What they watched is paused, and they are told; nobody else hears of it.
-    from pheasant.services import watches
+    from pheasant.services import watch_notices
 
     for who in {row.get("email"), row.get("subject")} - {None, ""}:
-        watches.pause_principal(context, str(who))
+        watch_notices.pause_principal(context, str(who))
     logger.info(
         "access revoked: by=%s from=%s role=%s tenant=%s",
         caller["principal"],

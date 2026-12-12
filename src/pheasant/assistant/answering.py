@@ -255,9 +255,15 @@ def answer_question(
     the route asked for is built — unless ``defer_visual``, which the
     streaming route uses to send the answer first and the picture after.
     """
-    from pheasant.assistant import conversation, inventory, inventory_answer, routing, search_answer
+    from pheasant.assistant import (
+        conversation,
+        inventory,
+        inventory_answer,
+        keyword_answers,
+        routing,
+        search_answer,
+    )
     from pheasant.assistant import keywords as first_words
-    from pheasant.assistant.remove_answer import answer as answer_removal
     from pheasant.assistant.retrieval import PheasantRetriever
     from pheasant.assistant.workflows import (
         WorkflowRequest,
@@ -400,11 +406,9 @@ def answer_question(
     asked = inventory.route(
         routed_question, mode=inventory_mode, state=state, visual=visual_route, history=turns
     )
-    # `@remove` is answered by `remove_answer`; an extension's keyword by the
-    # extension (`command_answer`). Neither searches, rewrites or calls a model.
-    commanding = directives.command is not None
-    unwatching = directives.watch == "unwatch"
-    if removing := directives.remove is not None or commanding or unwatching:
+    # `@remove`, `@unwatch` and an extension's keyword are answered by
+    # `keyword_answers`. None searches, rewrites or calls a model.
+    if removing := keyword_answers.handles(directives):
         asked = None
     if (
         asked is None
@@ -512,7 +516,7 @@ def answer_question(
     )
 
     result = None
-    inventory_data = removal = command = unwatched = None
+    inventory_data = None
     if asked is not None:
         result, inventory_data = inventory_answer.answer(
             asked,
@@ -556,31 +560,16 @@ def answer_question(
             None,
             "",
         )
-    if result is None and commanding:
-        from pheasant.assistant.command_answer import answer as answer_command
-
-        result, command = answer_command(
-            directives.command or "",
-            question,
-            run=run_command,
-            report=lambda step: _report(on_step, step),
-        )
-        visual_route, shape = "none", None
-    if result is None and unwatching:
-        from pheasant.assistant.watch_answer import answer as answer_unwatch
-
-        result, unwatched = answer_unwatch(
+    keyword_payload: dict[str, Any] = {}
+    if result is None and removing:
+        result, keyword_payload = keyword_answers.answer(
+            directives,
             question,
             previous=turns[-1].question if turns else None,
-            unwatch=unwatch,
-            report=lambda step: _report(on_step, step),
-        )
-        visual_route, shape = "none", None
-    if result is None and removing and not commanding:
-        result, removal = answer_removal(
-            directives.remove or (),
-            current_document=current_document if directives.scope == "document" else None,
+            current_document=current_document,
             remove=remove_documents,
+            unwatch=unwatch,
+            run=run_command,
             report=lambda step: _report(on_step, step),
         )
         visual_route, shape = "none", None
@@ -718,12 +707,7 @@ def answer_question(
         payload["scope"] = scope.as_dict()
         if scope.notes and inventory_data is None:
             payload["answer"] += "".join(f"\n\n_Note: {note}._" for note in scope.notes)
-    if removal is not None:
-        payload["archive"] = removal
-    if unwatched is not None:
-        payload["unwatch"] = unwatched
-    if command is not None:
-        payload["extension"] = command
+    payload.update(keyword_payload)
     if inventory_data is not None:
         payload["inventory"] = inventory_data
     elif inventory_mode != "off" and not directives.used and inventory.looks_close(question):

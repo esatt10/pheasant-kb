@@ -109,7 +109,7 @@ def delete_many(
     for record in chosen:
         store._load(context, record["id"], principal)
     summaries = [store.summary_of(record) for record in chosen]
-    from pheasant.services import watches
+    from pheasant.services import watch_notices, watches
 
     ids = [record["id"] for record in chosen]
     actor = store.owner(principal) or watches.ANONYMOUS
@@ -122,7 +122,7 @@ def delete_many(
             "artifacts": summaries,
             "watchers": watching,
         }
-    with watches.removing("deleted_bulk", actor, batch=True):
+    with watch_notices.removing("deleted_bulk", actor, batch=True):
         deleted = [store.delete(context, record["id"], principal)["deleted"] for record in chosen]
     return {"dry_run": False, "matched": len(chosen), "deleted": deleted, "watchers": watching}
 
@@ -149,7 +149,7 @@ def archive(
 
         # Stamped first: removing its index page must not retire it
         # (`artifacts.forget_removed` keeps an archived row).
-        from pheasant.services import watches
+        from pheasant.services import watch_notices, watches
 
         # Stamped and its watches paused together: a watcher is told it was
         # archived, and its watch resumes on restore.
@@ -158,7 +158,7 @@ def archive(
                 "UPDATE saved_artifacts SET archived_at=?, updated_at=? WHERE id=? AND kb_id=?",
                 (now, now, record["id"], context.config.knowledge_base_id),
             )
-            watches.notify_removal(
+            watch_notices.notify_removal(
                 context,
                 [record["id"]],
                 "archived_retention" if _system else "archived",
@@ -222,9 +222,10 @@ def restore(
             )
         restored.append(record["id"])
     if restored:
-        from pheasant.services import watches
+        from pheasant.services import watch_notices, watches
 
-        watches.notify_restored(context, restored, store.owner(principal) or watches.ANONYMOUS)
+        actor = store.owner(principal) or watches.ANONYMOUS
+        watch_notices.notify_restored(context, restored, actor)
     result: dict[str, Any] = {"restored": restored}
     if waiting:
         result["waiting"] = waiting

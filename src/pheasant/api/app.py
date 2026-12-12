@@ -1176,9 +1176,9 @@ def create_app(
         watch_thread: threading.Thread | None = None
         if role_policy.role in (Role.API, Role.ALL) and config.artifacts.watches_enabled:
             try:
-                from pheasant.services import watches
+                from pheasant.services import watch_recheck
 
-                feed = watches.runner(services)
+                feed = watch_recheck.runner(services)
                 watch_thread = threading.Thread(
                     target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
                 )

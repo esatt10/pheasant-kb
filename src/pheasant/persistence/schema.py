@@ -17,6 +17,7 @@ import re
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.sql import Dialect
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
+from pheasant.persistence.watch_tables import WATCH_SCHEMA
 
 #: Tables and indexes, shared by every backend.
 CORE_SCHEMA = """\
@@ -147,63 +148,6 @@ CREATE TABLE IF NOT EXISTS saved_artifacts (
   publication_state TEXT NOT NULL DEFAULT 'published'
 );
 CREATE INDEX IF NOT EXISTS idx_saved_artifacts_owner ON saved_artifacts(kb_id, owner, created_at);
--- Watched questions (services/watches.py). One row per watcher of a question
--- artifact; the question itself is a saved_artifacts row of kind 'question'.
-CREATE TABLE IF NOT EXISTS artifact_watchers (
-  kb_id TEXT NOT NULL,
-  artifact_id TEXT NOT NULL,
-  principal TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'active',
-  pause_reason TEXT,
-  last_seen_version INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (kb_id, artifact_id, principal)
-);
-CREATE INDEX IF NOT EXISTS idx_artifact_watchers_principal
-  ON artifact_watchers(kb_id, principal);
--- What changed between two answers of one watched question. Kept with the
--- question (deleted with it), so the history is the question's own.
-CREATE TABLE IF NOT EXISTS watch_changes (
-  id TEXT PRIMARY KEY,
-  kb_id TEXT NOT NULL,
-  artifact_id TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  trigger TEXT,
-  payload_json TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_watch_changes_artifact
-  ON watch_changes(kb_id, artifact_id, version);
--- A notice to one watcher that a watched artifact left (or came back). The
--- question text is copied in, so a notice outlives the artifact it is about.
-CREATE TABLE IF NOT EXISTS watch_notices (
-  id TEXT PRIMARY KEY,
-  kb_id TEXT NOT NULL,
-  principal TEXT NOT NULL,
-  artifact_id TEXT NOT NULL,
-  question TEXT,
-  title TEXT,
-  reason TEXT NOT NULL,
-  actor TEXT,
-  batch_id TEXT,
-  last_answer TEXT,
-  restorable INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  read_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_watch_notices_principal
-  ON watch_notices(kb_id, principal, created_at);
--- How far each consumer of the change feed (sync/change_feed.py) has read
--- sync_events: a (finished_at, id) position, so a restart resumes there.
-CREATE TABLE IF NOT EXISTS change_cursors (
-  consumer TEXT NOT NULL,
-  kb_id TEXT NOT NULL,
-  position_at TEXT NOT NULL,
-  position_id TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (consumer, kb_id)
-);
 -- Durable file projections. Coalesced per folder; acknowledgment never waits
 -- for the writing tier to wake. Retried by the single indexer after a crash.
 CREATE TABLE IF NOT EXISTS artifact_outbox (
@@ -348,8 +292,6 @@ CREATE TABLE IF NOT EXISTS sync_events (
 );
 -- Per source: its latest sync (`describe_source`, `wait_for_sync`), its artifacts' version.
 CREATE INDEX IF NOT EXISTS idx_sync_events_source ON sync_events(source_id, finished_at);
--- The change feed reads every source's events in (finished_at, id) order.
-CREATE INDEX IF NOT EXISTS idx_sync_events_finished ON sync_events(finished_at, id);
 CREATE INDEX IF NOT EXISTS idx_artifacts_source ON artifacts(source_id, last_indexed_at);
 CREATE TABLE IF NOT EXISTS source_checkpoints (
   source_id TEXT PRIMARY KEY,
@@ -1155,7 +1097,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 """
 
 # DDL kept beside the module that owns the table; core in every other sense.
-CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA
+CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + WATCH_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

@@ -17,7 +17,7 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field
 
 from pheasant.api.artifact_routes import channel
-from pheasant.services import watches
+from pheasant.services import watch_notices, watches
 
 
 class WatchBody(BaseModel):
@@ -69,13 +69,13 @@ def register_watch_routes(app: FastAPI, *, services: Any) -> None:
     ) -> dict:
         """What was removed or paused under the caller's watches, newest first."""
 
-        return watches.list_notices(services, principal, unread_only=unread_only, limit=limit)
+        return watch_notices.list_notices(services, principal, unread_only=unread_only, limit=limit)
 
     @app.post("/watches/notices/read")
     def mark_notices_read(body: NoticesRead) -> dict:
         """Mark notices read (all of the caller's unread ones without ``ids``)."""
 
-        return watches.mark_notices_read(services, body.principal, body.ids)
+        return watch_notices.mark_notices_read(services, body.principal, body.ids)
 
     @app.get("/watches/{watch_id}")
     def get_watch(watch_id: str, principal: str | None = None) -> dict:

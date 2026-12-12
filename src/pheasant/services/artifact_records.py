@@ -332,9 +332,9 @@ def retire(context: ServiceContext, artifact_id: str, principal: str | None = No
             (now, now, artifact_id, found.name),
         )
         deprecate(context.state, context.config.knowledge_base_id, artifact_id)
-        from pheasant.services import watches
+        from pheasant.services import watch_notices
 
-        watches.notify_removal(
+        watch_notices.notify_removal(
             context,
             [artifact_id],
             "record_superseded",

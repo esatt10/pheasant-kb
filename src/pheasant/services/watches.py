@@ -8,7 +8,7 @@ with the artifact: the watch id *is* the artifact id, and any artifact (a
 report, a saved thread, a composed result) can be watched the same way.
 
 **Re-checked after a sync, answered again only when its evidence moved.** The
-change feed (`sync/change_feed.py`) hands :func:`recheck` the syncs that
+change feed (`sync/change_feed.py`) hands `services.watch_recheck.recheck` the syncs that
 finished. For each question whose sources one of them touched, the evidence
 fingerprint is the ordinary search, run as the question's owner (so ACLs hold
 exactly as in chat), reduced to the documents and chunks it returned and each
@@ -19,29 +19,27 @@ before and after answers and which cited documents were added, removed or
 changed. Each watcher reads it as unread until they mark it seen.
 
 **No watcher loses a question without being told.** Every path that deletes,
-archives or retires a saved artifact calls :func:`notify_removal` inside the
+archives or retires a saved artifact calls `services.watch_notices.notify_removal` inside the
 transaction that removes the row (the fleet's `_defer_removal` included), so a
 removal and its notices commit together. A notice copies the question and its
 last answer, because it outlives the artifact. Archiving pauses the watches
 instead of ending them, and restoring resumes them with a ``restored`` notice.
 Losing access pauses only that person's watches (``access_lost``).
 
-One implementation for both surfaces (rule 13): `api/watch_routes.py` and
-`mcp_server/watch_tools.py` parse and call these functions.
+This module owns the watches; re-checking is `services/watch_recheck.py` and
+notices `services/watch_notices.py`. One implementation for both surfaces
+(rule 13): `api/watch_routes.py` and `mcp_server/watch_tools.py` parse and call
+these functions.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import secrets
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.security.authorization import require_permission
@@ -63,73 +61,6 @@ MAX_ANSWER_CHARS = 20_000
 
 ACTIVE, PAUSED = "active", "paused"
 STATES = (ACTIVE, PAUSED)
-
-#: Removal reasons (the proposal's codes). Archiving ones pause a watch and can
-#: be restored; the rest end it.
-REASONS = (
-    "deleted",
-    "deleted_bulk",
-    "archived_retention",
-    "archived",
-    "folder_removed",
-    "readme_removed",
-    "thread_deleted",
-    "output_retired",
-    "record_superseded",
-    "source_removed",
-    "access_lost",
-    "restored",
-)
-PAUSING = frozenset({"archived", "archived_retention", "access_lost"})
-RESTORABLE = frozenset({"archived", "archived_retention", "access_lost"})
-
-#: How a notice reads, by reason.
-REASON_LABELS: dict[str, str] = {
-    "deleted": "Deleted",
-    "deleted_bulk": "Deleted with others",
-    "archived_retention": "Archived by retention",
-    "archived": "Archived",
-    "folder_removed": "Removed with its folder",
-    "readme_removed": "Removed from the taxonomy",
-    "thread_deleted": "Thread deleted",
-    "output_retired": "Composed result retired",
-    "record_superseded": "Record retired",
-    "source_removed": "Source removed",
-    "access_lost": "Paused: you no longer have access",
-    "restored": "Restored",
-}
-
-
-@dataclass(frozen=True)
-class _Removal:
-    reason: str
-    actor: str | None
-    batch_id: str | None
-
-
-_REMOVING: ContextVar[_Removal | None] = ContextVar("pheasant_watch_removal", default=None)
-
-
-@contextmanager
-def removing(reason: str, actor: str | None = None, *, batch: bool = False) -> Iterator[None]:
-    """Say why the removals inside happen; the outermost reason wins.
-
-    `artifact_lifecycle.delete_many` deletes each artifact through
-    `artifacts.delete`, and a folder removal reaches `artifacts.forget_removed`
-    through `archive.archive_documents`: the path the person took is the
-    reason a watcher should read, not the helper it went through.
-    """
-
-    if _REMOVING.get() is not None:
-        yield
-        return
-    token = _REMOVING.set(
-        _Removal(reason, actor, f"batch-{secrets.token_hex(6)}" if batch else None)
-    )
-    try:
-        yield
-    finally:
-        _REMOVING.reset(token)
 
 
 def _ordered_id(prefix: str) -> str:
@@ -165,100 +96,6 @@ def _require_enabled(context: ServiceContext) -> None:
 
 def _in(values: list[str]) -> str:
     return ",".join("?" for _ in values)
-
-
-# --------------------------------------------------------------------------
-# Evidence: what an answer rests on, without asking a model
-
-
-def _sources_of(citations: list[dict[str, Any]] | None) -> list[str]:
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
-
-    seen: list[str] = []
-    for citation in citations or []:
-        source = citation.get("source_id") or citation.get("source")
-        if source and source != ARTIFACTS_SOURCE and source not in seen:
-            seen.append(str(source))
-    return seen
-
-
-def evidence(
-    context: ServiceContext, question: str, principal: str | None, sources: list[str]
-) -> list[dict[str, Any]]:
-    """The documents the question's search returns now, with each one's sha256."""
-
-    from pheasant.services import retrieval
-
-    found = retrieval.search(
-        context,
-        retrieval.SearchRequest(
-            query=question,
-            max_results=EVIDENCE_HITS,
-            principal=None if principal == ANONYMOUS else principal,
-            artifacts="exclude",
-            source_names=list(sources) or None,
-        ),
-    )
-    hits = found.get("results") or []
-    documents = [str(h.get("artifact_id")) for h in hits if h.get("artifact_id")]
-    shas: dict[str, Any] = {}
-    if documents:
-        unique = sorted(set(documents))
-        shas = {
-            str(r["id"]): r["sha256"]
-            for r in context.state.rows(
-                f"SELECT id, sha256 FROM artifacts WHERE id IN ({_in(unique)})", tuple(unique)
-            )
-        }
-    entries: dict[str, dict[str, Any]] = {}
-    for hit in hits:
-        document = str(hit.get("artifact_id") or hit.get("node_id") or "")
-        if not document:
-            continue
-        entry = entries.setdefault(
-            document,
-            {
-                "document": document,
-                "source": hit.get("source_id") or hit.get("source_name"),
-                "path": hit.get("relative_path") or hit.get("path"),
-                "sha256": shas.get(document),
-                "chunks": [],
-            },
-        )
-        chunk = hit.get("chunk_id") or hit.get("node_id")
-        if chunk and chunk not in entry["chunks"]:
-            entry["chunks"].append(str(chunk))
-    for entry in entries.values():
-        entry["chunks"].sort()
-    return sorted(entries.values(), key=lambda e: e["document"])
-
-
-def fingerprint(entries: list[dict[str, Any]]) -> str:
-    canonical = json.dumps(
-        [[e["document"], e.get("sha256"), e.get("chunks")] for e in entries],
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _document_changes(
-    before: list[dict[str, Any]], after: list[dict[str, Any]]
-) -> dict[str, list[dict[str, Any]]]:
-    old = {e["document"]: e for e in before}
-    new = {e["document"]: e for e in after}
-
-    def brief(e: dict[str, Any]) -> dict[str, Any]:
-        return {"document": e["document"], "source": e.get("source"), "path": e.get("path")}
-
-    return {
-        "added": [brief(new[d]) for d in sorted(set(new) - set(old))],
-        "removed": [brief(old[d]) for d in sorted(set(old) - set(new))],
-        "modified": [
-            brief(new[d])
-            for d in sorted(set(old) & set(new))
-            if old[d].get("sha256") != new[d].get("sha256")
-        ],
-    }
 
 
 # --------------------------------------------------------------------------
@@ -363,6 +200,8 @@ def _create_question(context: ServiceContext, request: WatchRequest, who: str) -
             question = str(result.get("question") or "").strip()
     if not question:
         raise InvalidRequest("watch_question needs a question, an answer_id or an artifact_id")
+    from pheasant.services.watch_recheck import _sources_of, evidence, fingerprint
+
     sources = list(request.sources or [])
     if result is None:
         result = _answer(context, question, who, sources)
@@ -548,7 +387,7 @@ def list_watches(
     """The caller's watches, newest change first, with unread counts."""
 
     require_permission("knowledge.use")
-    from pheasant.services import artifacts
+    from pheasant.services import artifacts, watch_notices
 
     if state is not None and state not in STATES:
         raise InvalidRequest(f"state must be one of {', '.join(STATES)}")
@@ -579,7 +418,7 @@ def list_watches(
     return {
         "watches": watches,
         "unread": sum(1 for w in watches if w["unread"]),
-        "unread_notices": _unread_notices(context, who),
+        "unread_notices": watch_notices.unread(context, who),
         "enabled": enabled(context),
     }
 
@@ -740,512 +579,3 @@ def list_changes(
         "version": _version(record),
         "changes": changes,
     }
-
-
-# --------------------------------------------------------------------------
-# Notices
-
-
-def _unread_notices(context: ServiceContext, who: str) -> int:
-    rows = context.state.rows(
-        "SELECT COUNT(*) AS n FROM watch_notices WHERE kb_id=? AND principal=? AND read_at IS NULL",
-        (_kb(context), who),
-    )
-    return int(rows[0]["n"]) if rows else 0
-
-
-def list_notices(
-    context: ServiceContext,
-    principal: str | None,
-    *,
-    unread_only: bool = False,
-    limit: int = 50,
-) -> dict[str, Any]:
-    """What happened to questions the caller watched: removed, archived, restored."""
-
-    require_permission("knowledge.use")
-    who = _who(principal)
-    clause = " AND read_at IS NULL" if unread_only else ""
-    rows = context.state.rows(
-        "SELECT id, artifact_id, question, title, reason, actor, batch_id, last_answer, "
-        "restorable, created_at, read_at FROM watch_notices "
-        f"WHERE kb_id=? AND principal=?{clause} ORDER BY created_at DESC, id DESC LIMIT ?",
-        (_kb(context), who, max(1, min(int(limit), 500))),
-    )
-    notices = []
-    for row in rows:
-        reason = str(row["reason"])
-        notices.append(
-            {
-                "id": row["id"],
-                "artifact_id": row["artifact_id"],
-                "question": row["question"],
-                "title": row["title"],
-                "reason": reason,
-                "label": REASON_LABELS.get(reason, reason),
-                "actor": row["actor"],
-                "batch_id": row["batch_id"],
-                "last_answer": row["last_answer"],
-                "restorable": bool(row["restorable"]),
-                "created_at": row["created_at"],
-                "read": row["read_at"] is not None,
-            }
-        )
-    return {"notices": notices, "unread": _unread_notices(context, who)}
-
-
-def mark_notices_read(
-    context: ServiceContext, principal: str | None, ids: list[str] | None = None
-) -> dict[str, Any]:
-    require_permission("knowledge.use")
-    who = _who(principal)
-    params: list[Any] = [_now(), _kb(context), who]
-    clause = ""
-    if ids:
-        clause = f" AND id IN ({_in(list(ids))})"
-        params.extend(ids)
-    context.state.execute(
-        f"UPDATE watch_notices SET read_at=? WHERE kb_id=? AND principal=? AND read_at IS NULL"
-        f"{clause}",
-        tuple(params),
-    )
-    return {"unread": _unread_notices(context, who)}
-
-
-def _records(context: ServiceContext, ids: list[str]) -> dict[str, dict[str, Any]]:
-    if not ids:
-        return {}
-    out = {}
-    for row in context.state.rows(
-        "SELECT id, kind, title, payload_json FROM saved_artifacts WHERE kb_id=? "
-        f"AND id IN ({_in(ids)})",
-        (_kb(context), *ids),
-    ):
-        try:
-            payload = json.loads(row["payload_json"] or "{}")
-        except ValueError:
-            payload = {}
-        out[str(row["id"])] = {"kind": row["kind"], "title": row["title"], "payload": payload}
-    return out
-
-
-def notify_removal(
-    context: ServiceContext,
-    artifact_ids: list[str],
-    reason: str | None = None,
-    actor: str | None = None,
-    *,
-    records: dict[str, dict[str, Any]] | None = None,
-    transaction: bool = False,
-) -> int:
-    """Tell every other watcher that these artifacts are going; the notices written.
-
-    Called *inside* the transaction that removes the rows (``transaction`` is
-    for a caller that holds none), so the removal and its notices commit
-    together or not at all. The reason and actor of an enclosing
-    :func:`removing` win over what the helper passed. Deleting ends the
-    watches; archiving and losing access pause them.
-    """
-
-    ids = [str(i) for i in artifact_ids if i]
-    if not ids:
-        return 0
-    state = context.state
-    rows = [
-        dict(r)
-        for r in state.rows(
-            "SELECT artifact_id, principal, state FROM artifact_watchers WHERE kb_id=? "
-            f"AND artifact_id IN ({_in(ids)})",
-            (_kb(context), *ids),
-        )
-    ]
-    if not rows:
-        return 0
-    outer = _REMOVING.get()
-    if outer is not None:
-        reason, actor, batch = outer.reason, outer.actor or actor, outer.batch_id
-    else:
-        batch = None
-    reason = reason or "deleted"
-    known = records if records is not None else _records(context, ids)
-    now = _now()
-    notices = []
-    for row in rows:
-        artifact_id = str(row["artifact_id"])
-        record = known.get(artifact_id) or {}
-        payload = record.get("payload") or {}
-        this_reason = reason
-        if this_reason == "deleted" and record.get("kind") == "thread":
-            this_reason = "thread_deleted"
-        if row["principal"] == actor and this_reason not in {"access_lost"}:
-            continue
-        notices.append(
-            (
-                _ordered_id("wn"),
-                _kb(context),
-                row["principal"],
-                artifact_id,
-                str(payload.get("question") or "")[:2000] or None,
-                record.get("title"),
-                this_reason,
-                actor,
-                batch,
-                str(payload.get("answer") or "")[:MAX_ANSWER_CHARS] or None,
-                1 if this_reason in RESTORABLE else 0,
-                now,
-            )
-        )
-
-    def write() -> None:
-        if notices:
-            state.conn.executemany(
-                "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, "
-                "reason, actor, batch_id, last_answer, restorable, created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                notices,
-            )
-        if reason in PAUSING:
-            state.conn.execute(
-                "UPDATE artifact_watchers SET state=?, pause_reason=?, updated_at=? "
-                f"WHERE kb_id=? AND artifact_id IN ({_in(ids)})",
-                (PAUSED, reason, now, _kb(context), *ids),
-            )
-        else:
-            state.conn.execute(
-                f"DELETE FROM artifact_watchers WHERE kb_id=? AND artifact_id IN ({_in(ids)})",
-                (_kb(context), *ids),
-            )
-
-    if transaction:
-        with state.conn:
-            write()
-    else:
-        write()
-    return len(notices)
-
-
-def notify_restored(
-    context: ServiceContext, artifact_ids: list[str], actor: str | None = None
-) -> int:
-    """Resume the watches an archive paused, and tell the same people."""
-
-    ids = [str(i) for i in artifact_ids if i]
-    if not ids:
-        return 0
-    paused = [
-        dict(r)
-        for r in context.state.rows(
-            "SELECT artifact_id, principal FROM artifact_watchers WHERE kb_id=? AND state=? "
-            "AND pause_reason IN ('archived','archived_retention') "
-            f"AND artifact_id IN ({_in(ids)})",
-            (_kb(context), PAUSED, *ids),
-        )
-    ]
-    if not paused:
-        return 0
-    known = _records(context, ids)
-    now = _now()
-    notices = [
-        (
-            _ordered_id("wn"),
-            _kb(context),
-            row["principal"],
-            str(row["artifact_id"]),
-            str((known.get(str(row["artifact_id"])) or {}).get("payload", {}).get("question") or "")
-            or None,
-            (known.get(str(row["artifact_id"])) or {}).get("title"),
-            "restored",
-            actor,
-            None,
-            None,
-            0,
-            now,
-        )
-        for row in paused
-        if row["principal"] != actor
-    ]
-    with context.state.conn:
-        if notices:
-            context.state.conn.executemany(
-                "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, "
-                "reason, actor, batch_id, last_answer, restorable, created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                notices,
-            )
-        context.state.conn.execute(
-            "UPDATE artifact_watchers SET state=?, pause_reason=NULL, updated_at=? "
-            "WHERE kb_id=? AND state=? AND pause_reason IN ('archived','archived_retention') "
-            f"AND artifact_id IN ({_in(ids)})",
-            (ACTIVE, now, _kb(context), PAUSED, *ids),
-        )
-    return len(notices)
-
-
-def pause_principal(context: ServiceContext, principal: str, reason: str = "access_lost") -> int:
-    """Pause everything one person watches (they lost access); tell only them."""
-
-    rows = context.state.rows(
-        "SELECT artifact_id FROM artifact_watchers WHERE kb_id=? AND principal=? AND state=?",
-        (_kb(context), principal, ACTIVE),
-    )
-    ids = [str(r["artifact_id"]) for r in rows]
-    if not ids:
-        return 0
-    known = _records(context, ids)
-    now = _now()
-    with context.state.conn:
-        context.state.conn.executemany(
-            "INSERT INTO watch_notices(id, kb_id, principal, artifact_id, question, title, "
-            "reason, actor, batch_id, last_answer, restorable, created_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            [
-                (
-                    _ordered_id("wn"),
-                    _kb(context),
-                    principal,
-                    artifact_id,
-                    None,  # nothing about the content: they can no longer read it
-                    (known.get(artifact_id) or {}).get("title"),
-                    reason,
-                    None,
-                    None,
-                    None,
-                    1,
-                    now,
-                )
-                for artifact_id in ids
-            ],
-        )
-        context.state.conn.execute(
-            "UPDATE artifact_watchers SET state=?, pause_reason=?, updated_at=? "
-            "WHERE kb_id=? AND principal=? AND state=?",
-            (PAUSED, reason, now, _kb(context), principal, ACTIVE),
-        )
-    return len(ids)
-
-
-def resume_principal(context: ServiceContext, principal: str) -> int:
-    """Access came back: the watches it paused resume."""
-
-    rows = context.state.rows(
-        "SELECT COUNT(*) AS n FROM artifact_watchers WHERE kb_id=? AND principal=? "
-        "AND pause_reason='access_lost'",
-        (_kb(context), principal),
-    )
-    count = int(rows[0]["n"]) if rows else 0
-    if count:
-        context.state.execute(
-            "UPDATE artifact_watchers SET state=?, pause_reason=NULL, updated_at=? "
-            "WHERE kb_id=? AND principal=? AND pause_reason='access_lost'",
-            (ACTIVE, _now(), _kb(context), principal),
-        )
-    return count
-
-
-# --------------------------------------------------------------------------
-# Re-checking after a sync
-
-
-def _due(context: ServiceContext, changed_sources: set[str] | None) -> list[dict[str, Any]]:
-    """Live, watched artifacts that ask a question and a change may have moved."""
-
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
-
-    rows = context.state.rows(
-        "SELECT DISTINCT s.id, s.kind, s.title, s.owner, s.payload_json FROM saved_artifacts s "
-        "JOIN artifact_watchers w ON w.kb_id=s.kb_id AND w.artifact_id=s.id "
-        "WHERE s.kb_id=? AND s.archived_at IS NULL AND w.state=? AND s.kind='question'",
-        (_kb(context), ACTIVE),
-    )
-    due = []
-    for row in rows:
-        payload = json.loads(row["payload_json"] or "{}")
-        watch_state = payload.get("watch") or {}
-        sources = set(watch_state.get("sources") or []) - {ARTIFACTS_SOURCE}
-        if (
-            changed_sources is None
-            or watch_state.get("dirty")
-            or not sources
-            or sources & changed_sources
-        ):
-            due.append(
-                {
-                    "id": str(row["id"]),
-                    "kind": row["kind"],
-                    "title": row["title"],
-                    "owner": row["owner"],
-                    "payload": payload,
-                }
-            )
-    return due
-
-
-def _save_version(
-    context: ServiceContext,
-    record: dict[str, Any],
-    payload: dict[str, Any],
-    change: dict[str, Any] | None,
-    trigger: str,
-) -> None:
-    """The artifact's next payload, its publication version and its change row, together."""
-
-    from pheasant.artifacts.publications import publish
-
-    now = _now()
-    with context.state.conn:
-        context.state.conn.execute(
-            "UPDATE saved_artifacts SET payload_json=?, updated_at=? WHERE id=? AND kb_id=?",
-            (json.dumps(payload, default=str), now, record["id"], _kb(context)),
-        )
-        if change is not None:
-            context.state.conn.execute(
-                "INSERT INTO watch_changes(id, kb_id, artifact_id, version, trigger, "
-                "payload_json, created_at) VALUES(?,?,?,?,?,?,?)",
-                (
-                    _ordered_id("wc"),
-                    _kb(context),
-                    record["id"],
-                    int(payload["version"]),
-                    trigger,
-                    json.dumps(change, default=str),
-                    now,
-                ),
-            )
-            publish(
-                context.state,
-                _kb(context),
-                record["id"],
-                {**record, "payload": payload},
-                transaction=False,
-            )
-
-
-def recheck_one(
-    context: ServiceContext,
-    record: dict[str, Any],
-    *,
-    trigger: str = "sync",
-    allow_answer: bool = True,
-) -> str:
-    """``unchanged``, ``changed``, ``deferred`` or ``same_answer`` for one question."""
-
-    payload = dict(record.get("payload") or {})
-    watch_state = dict(payload.get("watch") or {})
-    question = str(payload.get("question") or "").strip()
-    if not question:
-        return "unchanged"
-    who = record.get("owner") or ANONYMOUS
-    sources = list(watch_state.get("sources") or [])
-    entries = evidence(context, question, who, sources)
-    stamp = fingerprint(entries)
-    now = _now()
-    if stamp == watch_state.get("fingerprint") and not watch_state.get("dirty"):
-        return "unchanged"
-    if not allow_answer:
-        watch_state["dirty"] = True
-        payload["watch"] = watch_state
-        _save_version(context, record, payload, None, trigger)
-        return "deferred"
-    result = _answer(context, question, who, sources)
-    fields = _answer_fields(result)
-    documents = _document_changes(watch_state.get("evidence") or [], entries)
-    before = str(payload.get("answer") or "")
-    watch_state.update(
-        {"fingerprint": stamp, "evidence": entries, "checked_at": now, "dirty": False}
-    )
-    if fields["answer"].strip() == before.strip():
-        # The evidence moved and the answer did not: nobody is told, and the
-        # stored fingerprint follows the evidence so it is not asked again.
-        payload["watch"] = watch_state
-        payload["citations"] = fields["citations"]
-        _save_version(context, record, payload, None, trigger)
-        return "same_answer"
-    version = _version(record) + 1
-    watch_state["changed_at"] = now
-    payload.update({**fields, "version": version, "watch": watch_state})
-    change = {
-        "before": before[:MAX_ANSWER_CHARS],
-        "after": fields["answer"],
-        "documents": documents,
-        "citations": fields["citations"],
-    }
-    _save_version(context, record, payload, change, trigger)
-    try:
-        from pheasant.services import artifacts
-
-        artifacts._publish(context, {**record, "payload": payload, "archived_at": None})
-    except Exception:  # noqa: BLE001 - the row is the answer; landing is best-effort
-        logger.warning("could not land watched question %s", record["id"], exc_info=True)
-    return "changed"
-
-
-def recheck(
-    context: ServiceContext,
-    changed_sources: set[str] | None = None,
-    *,
-    trigger: str = "sync",
-) -> dict[str, int]:
-    """One pass: each due question checked once, at most the cap answered again."""
-
-    tally = {"checked": 0, "unchanged": 0, "changed": 0, "same_answer": 0, "deferred": 0}
-    if not enabled(context):
-        return tally
-    cap = int(getattr(context.config.artifacts, "watch_reanswers_per_pass", 8))
-    answered = 0
-    for record in _due(context, changed_sources):
-        try:
-            outcome = recheck_one(context, record, trigger=trigger, allow_answer=answered < cap)
-        except Exception:  # noqa: BLE001 - one question must not stop the rest
-            logger.warning(
-                "watched question %s could not be re-checked", record["id"], exc_info=True
-            )
-            continue
-        tally["checked"] += 1
-        tally[outcome] = tally.get(outcome, 0) + 1
-        if outcome in {"changed", "same_answer"}:
-            answered += 1
-    return tally
-
-
-def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
-    """The change feed's consumer: syncs that changed content, outside ``artifacts``."""
-
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
-
-    sources = {
-        str(c.source_id)
-        for c in changes
-        if c.changed_content and c.source_id and c.source_id != ARTIFACTS_SOURCE
-    }
-    if not sources:
-        return {"checked": 0}
-    return recheck(context, sources)
-
-
-def prune_notices(context: ServiceContext, *, now: datetime | None = None) -> None:
-    days = int(getattr(context.config.artifacts, "job_retention_days", 30) or 30)
-    cutoff = ((now or datetime.now(UTC)) - timedelta(days=days)).isoformat(timespec="seconds")
-    context.state.execute(
-        "DELETE FROM watch_notices WHERE kb_id=? AND created_at < ?", (_kb(context), cutoff)
-    )
-
-
-def runner(context: ServiceContext) -> Any:
-    """A change-feed runner with this module's consumer, for a serving process."""
-
-    from pheasant.sync.change_feed import Runner
-    from pheasant.sync.locks import SourceLease
-
-    feed = Runner(
-        context.state,
-        _kb(context),
-        lease=SourceLease(context.state, "__watches__"),
-        interval_seconds=float(getattr(context.config.artifacts, "watch_recheck_seconds", 15.0)),
-    )
-
-    def consumer(changes: list[Any]) -> None:
-        consume(context, changes)
-        prune_notices(context)
-
-    feed.register(CONSUMER, consumer)
-    return feed
