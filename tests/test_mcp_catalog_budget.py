@@ -29,7 +29,9 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 
 #: Bytes of `tools/list` JSON per owner, as an Admin (or stdio) is sent it.
 #: Measured 2026-12-05: core 122,858, harness 20,942, gtm 19,293.
-OWNER_CEILINGS = {"core": 126_000, "harness": 22_000, "gtm": 20_000}
+#: Raised 2026-12-12 for the five knowledge-gap tools (2,869 bytes with their
+#: descriptions cut to a line or two): core 126,774.
+OWNER_CEILINGS = {"core": 128_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

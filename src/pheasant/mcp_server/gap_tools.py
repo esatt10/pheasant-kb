@@ -130,26 +130,17 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 50,
         offset: int = 0,
     ) -> dict:
-        """List the questions this knowledge base could not answer, grouped.
-
-        A gap is one question asked in several wordings that got no results,
-        an answer that cited nothing, or an answer someone marked as not
-        answered. Each has its demand over the window (asks, people, surfaces),
-        a cause (missing, unreadable, vocabulary, weak_answer, pending), a
-        status (open, assigned, fix_applied, closed, rejected) and an owner.
-        status filters; with none, the gaps still being worked. sort is
-        demand, recent or oldest. enabled is false, with a reason, when the
-        queue or the interaction ledger it reads is off. A gap closes only when
-        a re-ask after a sync finds a new document that answers it.
-        """
+        """List questions this knowledge base could not answer, one gap per
+        question however it was worded, with demand, cause, status and owner.
+        status filters (default: open, assigned, fix_applied); sort is demand,
+        recent or oldest. enabled is false, with a reason, when it is off."""
 
         return tools.list_gaps(knowledge_base, status, cause, sort, limit, offset)
 
     @mcp.tool()
     @anticipated
     def describe_gap(knowledge_base: str, gap_id: str) -> dict:
-        """Describe one knowledge gap: its demand, cause with evidence, the
-        questions grouped into it, its history, and the actions open to you."""
+        """One gap: demand, cause and evidence, its questions, history, actions."""
 
         return tools.describe_gap(knowledge_base, gap_id)
 
@@ -166,16 +157,10 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         candidate_id: str | None = None,
         note: str | None = None,
     ) -> dict:
-        """Work a knowledge gap.
-
-        action is one of: assign (owner), add_source (target: a URL, folder or
-        repository, added like add_source), write_record (text: an artifact
-        record that answers it), accept_alias (candidate_id, defaulting to the
-        one its cause names), fix_applied (note), reject (reason, required:
-        the gap reopens only if asked twice as often again) or reopen. A fix
-        leaves the gap at fix_applied; the next re-ask that finds a new
-        document closes it. Needs artifacts.manage.
-        """
+        """Work a gap. action: assign (owner), add_source (target), write_record
+        (text), accept_alias (candidate_id), fix_applied (note), reject (reason)
+        or reopen. No action closes a gap; a re-ask that finds a new document
+        does."""
 
         return tools.update_gap(
             knowledge_base, gap_id, action, owner, reason, target, text, candidate_id, note
@@ -184,11 +169,8 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def recheck_gap(knowledge_base: str, gap_id: str) -> dict:
-        """Ask a gap's question again now, as its latest asker would.
-
-        Closes the gap, naming the document, only when a document it has not
-        already seen answers it; otherwise records the check. Re-asks also run
-        by themselves after every sync that changes a source."""
+        """Ask a gap's question again now; it closes only on a document it had
+        not seen before, which is named."""
 
         return tools.recheck_gap(knowledge_base, gap_id)
 
@@ -201,10 +183,7 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         reason: str | None = None,
         session_id: str | None = None,
     ) -> dict:
-        """Say that an answer from this knowledge base did not answer its question.
-
-        Give the question, or the interaction_id of the call (its question is
-        then read from the ledger). The mark joins the gap for that question,
-        or opens one, at once, and returns it."""
+        """Mark that an answer did not answer its question (give the question or
+        the call's interaction_id); opens or joins its gap and returns it."""
 
         return tools.mark_unanswered(knowledge_base, question, interaction_id, reason, session_id)
