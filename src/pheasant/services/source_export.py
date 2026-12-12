@@ -355,9 +355,9 @@ def _zip(source: str, kb_id: str, records: Any, include_chunks: bool, target: Bi
         for record, original in records:
             member = _member(record, original is not None)
             if original is not None:
-                archive.writestr(member, original)
+                _put(archive, member, original)
             elif record["content"] is not None:
-                archive.writestr(member, record["content"].encode("utf-8"))
+                _put(archive, member, record["content"].encode("utf-8"))
             else:
                 member = None
             row = {k: v for k, v in record.items() if k not in ("content", "chunks")}
@@ -368,11 +368,27 @@ def _zip(source: str, kb_id: str, records: Any, include_chunks: bool, target: Bi
                     json.dumps({"document_id": record["id"], **chunk}, ensure_ascii=False)
                 )
             written += 1
-        archive.writestr("manifest.jsonl", "".join(line + "\n" for line in manifest))
+        _put(archive, "manifest.jsonl", "".join(line + "\n" for line in manifest))
         if include_chunks:
-            archive.writestr("chunks.jsonl", "".join(line + "\n" for line in chunks))
-        archive.writestr("README.md", _readme(source, kb_id, written, include_chunks))
+            _put(archive, "chunks.jsonl", "".join(line + "\n" for line in chunks))
+        _put(archive, "README.md", _readme(source, kb_id, written, include_chunks))
     return written
+
+
+def _put(archive: zipfile.ZipFile, name: str, data: bytes | str) -> None:
+    """One member with a fixed timestamp, so one export's bytes do not depend on the clock.
+
+    ``writestr`` with a bare name stamps the current time, which put two exports of
+    the same documents a second apart into two different files.
+    """
+
+    info = zipfile.ZipInfo(name, date_time=_EPOCH)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    archive.writestr(info, data)
+
+
+_EPOCH = (1980, 1, 1, 0, 0, 0)
 
 
 def _readme(source: str, kb_id: str, documents: int, include_chunks: bool) -> str:
