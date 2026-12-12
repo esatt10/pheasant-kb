@@ -224,3 +224,172 @@ def test_markdown_is_not_a_pass_for_a_requested_png(region):  # noqa: F811
     detail = coordinator.detail(start["run_id"])
     assert not detail["effects"]
     assert any(v["observed"].get("missing") == [".png"] for v in detail["verifications"])
+
+
+@pytest.mark.parametrize("model_calls, expected", [(2, "succeeded"), (1, "partial")])
+def test_file_generation_recovers_invalid_reply_within_model_budget(region, model_calls, expected):  # noqa: F811
+    class Model:
+        calls = 0
+
+        def complete(self, system, prompt, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return '{"content":"truncated'
+            assert "previous attempt was unusable" in prompt
+            assert "Required file extensions: .csv" in prompt
+            return json.dumps(
+                {
+                    "content": "# Workshop worksheet",
+                    "files": [{"name": "worksheet.csv", "content": "topic,notes\nTiming,\n"}],
+                }
+            )
+
+    model = Model()
+    coordinator = region.coordinator(llm=model)
+    run = coordinator.start(
+        RunRequest(
+            workload="build_content",
+            question="Make a blank workshop worksheet.",
+            output={"file_formats": [".csv"]},
+            budget={"model_calls": model_calls},
+            destination={"adapter": "artifact"},
+        ),
+        actor="local",
+        client_key="worksheet",
+    )
+    final = coordinator.drive(run["run_id"])
+    assert final["state"] == expected, final["result"]
+    assert final["budget"]["spent"]["model_calls"] == model.calls == model_calls
+    if expected == "succeeded":
+        result = artifacts.get(region.services, final["result"]["receipt"]["downstream_id"])
+        assert any(f["name"] == "worksheet.csv" for f in result["payload"]["files"])
+    else:
+        assert not final["effects"]
+
+
+def test_file_build_reads_pinned_source_after_search_and_grep_miss(region):  # noqa: F811
+    source = write_tree(
+        region.workspace / "playbook",
+        {"clues.md": "# Read this\n\nThe checklists travel in the blue binder.\n"},
+    )
+
+    class Model:
+        def complete(self, system, prompt, **kwargs):
+            import re
+
+            cite = re.search(r"\[(E[0-9a-f]{8})\] read ", prompt)
+            assert cite and "blue binder" in prompt
+            return json.dumps(
+                {
+                    "content": f"# Cue card\nThe checklists travel in the blue binder. [{cite[1]}]",
+                    "files": [{"name": "card.txt", "content": "Checklists: blue binder."}],
+                }
+            )
+
+    coordinator = region.coordinator(llm=Model())
+    reg = region.register(source)
+    run = coordinator.start(
+        RunRequest(
+            workload="build_content",
+            question="Produce a TXT cue card for festival setup.",
+            inputs=[reg],
+            identifiers=["setup-sheet-name-no-longer-used"],
+            output={"file_formats": [".txt"]},
+            destination={"adapter": "artifact"},
+            discovery="off",
+        ),
+        actor="local",
+        client_key="cue-card",
+    )
+    final = coordinator.drive(run["run_id"])
+    assert final["state"] == "succeeded", coordinator.detail(run["run_id"])
+    assert any(
+        e["method"] == "read" and e["registration_id"] == reg
+        for e in coordinator.detail(run["run_id"])["evidence"]
+    )
+
+
+def test_source_free_bundle_does_not_certify_an_unsupported_number(region):  # noqa: F811
+    class Model:
+        def complete(self, *_args, **_kwargs):
+            return json.dumps(
+                {
+                    "content": "# Worksheet\nA printable draft.",
+                    "files": [{"name": "worksheet.txt", "content": "The law requires 40 days."}],
+                }
+            )
+
+    coordinator = region.coordinator(llm=Model())
+    run = coordinator.start(
+        RunRequest(
+            workload="build_content",
+            question="Create worksheet.txt.",
+            destination={"adapter": "artifact"},
+            max_repairs=0,
+        ),
+        actor="local",
+        client_key="unsupported-worksheet",
+    )
+    assert coordinator.drive(run["run_id"])["state"] == "partial"
+    detail = coordinator.detail(run["run_id"])
+    assert not detail["effects"]
+    grounding = next(c for c in detail["verifications"] if c["criterion_id"] == "claims-grounded")
+    assert grounding["observed"]["unsupported"] == ["The law requires 40 days."]
+
+
+def test_file_build_can_request_more_evidence_before_writing(region):  # noqa: F811
+    source = write_tree(
+        region.workspace / "festival",
+        {
+            "overview.md": "# Setup\n\nRead instructions in clues.md.\n",
+            "clues.md": "# Gear\n\nThe stage crew collects the cases.\n",
+        },
+    )
+    reg = region.register(source)
+
+    class Model:
+        calls = 0
+
+        def complete(self, system, prompt, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return json.dumps(
+                    {
+                        "actions": [
+                            {"tool": "read", "args": {"registration_id": reg, "path": "clues.md"}}
+                        ]
+                    }
+                )
+            import re
+
+            assert "The stage crew collects the cases." in prompt
+            cite = re.search(r'\[(E[0-9a-f]{8})\] read \{[^\n]+"path": "clues.md"', prompt)
+            assert cite
+            return json.dumps(
+                {
+                    "content": f"# Stage notes\nCase collection. [{cite[1]}]",
+                    "files": [{"name": "notes.txt", "content": "Stage crew: collect the cases."}],
+                }
+            )
+
+    model = Model()
+    coordinator = region.coordinator(llm=model)
+    run = coordinator.start(
+        RunRequest(
+            workload="build_content",
+            question="Create notes.txt from overview.md.",
+            inputs=[reg],
+            discovery="off",
+            destination={"adapter": "artifact"},
+        ),
+        actor="local",
+        client_key="consult-supporting-notes",
+    )
+    final = coordinator.drive(run["run_id"])
+    assert final["state"] == "succeeded", final["result"]
+    assert model.calls == 2
+    detail = coordinator.detail(run["run_id"])
+    assert [e["locator"]["path"] for e in detail["evidence"] if e["method"] == "read"] == [
+        "overview.md",
+        "clues.md",
+    ]

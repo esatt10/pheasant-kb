@@ -823,6 +823,10 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     public.discard("version")
     public.discard("ordered")
     public.discard("from_extension")
+    # Clearing finished extension entries changes the caller's Activity
+    # display, not the run, audit trail or deliverable. HTTP UI only;
+    # tests/test_harness_activity.py exercises the endpoint and isolation.
+    public.discard("clear_extension_activity")
     public.discard("memory_enabled")
     # `admit` is `answer`'s own refusal, public so the streaming route can
     # refuse with a status code before it opens a stream. `render_visual`

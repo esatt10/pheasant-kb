@@ -48,6 +48,13 @@ def activity(services, knowledge_base, limit):
     return activity_items(services, limit, knowledge_base)
 
 
+def clear_activity(services, knowledge_base, run_id):
+    from pheasant_harness.activity import dismiss
+    from pheasant_harness.service import actor, is_operator
+
+    return dismiss(services, knowledge_base, run_id, viewer=actor(), operator=is_operator())
+
+
 def extension() -> Extension:
     return Extension(
         id="harness",
@@ -68,6 +75,7 @@ def extension() -> Extension:
         ui_routes=("/harness",),
         telemetry=telemetry_summary,
         activity=activity,
+        clear_activity=clear_activity,
         # What an agent on /mcp/agent needs to start a verified run, follow it
         # and collect what it made. Everything else is on /mcp/harness.
         mcp_profiles={

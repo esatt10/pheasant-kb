@@ -4,8 +4,9 @@ import { api } from "../api/client";
 import { useArchiveRefresh } from "./archive";
 
 /**
- * "Remove from the index", for the open file or the folder shown:
- * `POST /documents/archive` (`documents`, or `folders` for every document
+ * Remove a source registration, or remove documents from the index.
+ * A source can be removed even if it has not indexed any documents.
+ * A file or folder within a source uses `POST /documents/archive` (`documents`, or `folders` for every document
  * beneath one), the operation `archive_documents` and `@remove` call. An
  * artifacts folder retires the artifacts in it.
  *
@@ -18,21 +19,26 @@ export function RemoveButton({
   source,
   path,
   onRemoved,
-  folder = false,
+  kind = "file",
 }: {
   source: string;
   path: string;
   onRemoved: () => void;
-  /** Remove every document beneath this folder. */
-  folder?: boolean;
+  kind?: "file" | "folder" | "source";
 }) {
   const [armed, setArmed] = useState(false);
   const refresh = useArchiveRefresh();
+  const target = `${source}/${path}`;
+  const folder = kind === "folder";
   const remove = useMutation({
-    mutationFn: () =>
-      folder ? api.archiveFolders([`${source}/${path}`]) : api.archiveDocuments([`${source}/${path}`]),
-    onSuccess: () => {
-      refresh();
+    mutationFn: async () => {
+      if (kind === "source") return (await api.removeSource(source)).status === "removal_queued";
+      if (folder) await api.archiveFolders([target]);
+      else await api.archiveDocuments([target]);
+      return false;
+    },
+    onSuccess: (queued) => {
+      refresh({ again: queued });
       onRemoved();
     },
   });
@@ -42,6 +48,13 @@ export function RemoveButton({
     return () => window.clearTimeout(timer);
   }, [armed]);
 
+  const label = kind === "source" ? "Remove source" : folder ? "Remove folder" : "Remove";
+  const confirm = kind === "source" ? "Confirm remove source" : "Confirm remove";
+  const title = kind === "source"
+    ? `Remove the source "${source}", including its indexed content and any uploaded files.`
+    : `Remove ${folder ? "every document in " : ""}${target} from the index and keep it out of later syncs. ` +
+      "Files from a folder can be reinstated from the Removed list; uploaded files are deleted.";
+
   return (
     <>
       <button data-permission="sources.manage"
@@ -49,19 +62,12 @@ export function RemoveButton({
         className={`scope-toggle scope-toggle--remove${armed ? " scope-toggle--armed" : ""}`}
         disabled={remove.isPending}
         onClick={() => (armed ? remove.mutate() : setArmed(true))}
-        title={
-          armed
-            ? folder
-              ? "Click again to remove every document in this folder from the index"
-              : "Click again to remove it from the index"
-            : `Remove ${folder ? "every document in " : ""}${source}/${path} from the index and keep it out of later syncs. ` +
-              "Files from a folder can be reinstated from the Removed list; uploaded files are deleted."
-        }
+        title={armed ? `Click again to confirm. ${title}` : title}
       >
         <span className="scope-toggle__icon" aria-hidden>
           🗑
         </span>
-        {remove.isPending ? "Removing…" : armed ? "Confirm remove" : folder ? "Remove folder" : "Remove"}
+        {remove.isPending ? "Removing…" : armed ? confirm : label}
       </button>
       {remove.isError ? (
         <span className="error small" role="alert">

@@ -1532,6 +1532,8 @@ export const api = {
   clearJob: (jobId: string) =>
     request<{ cleared: number }>(`/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
   clearJobs: () => request<{ cleared: number }>("/jobs", { method: "DELETE" }),
+  clearExtensionActivity: (itemId?: string) =>
+    request<{ cleared: number }>(`/activity/extensions${qs({ item_id: itemId })}`, { method: "DELETE" }),
 
   // Retrieval tuning
   retrieval: () => request<RetrievalResponse>("/assistant/retrieval"),

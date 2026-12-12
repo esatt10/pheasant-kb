@@ -49,6 +49,14 @@ def register_activity_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
             services, jobs, knowledge_base, limit=limit, active_only=active
         )
 
+    @app.delete("/activity/extensions")
+    def clear_extension_activity(
+        knowledge_base: str | None = None, item_id: str | None = None
+    ) -> dict:
+        """Dismiss finished extension work from Activity without removing its output."""
+
+        return activity_service.clear_extension_activity(services, knowledge_base, item_id)
+
     @app.get("/activity/stream")
     async def stream_activity(
         request: Request,

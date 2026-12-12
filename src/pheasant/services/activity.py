@@ -7,9 +7,8 @@ registry (``GET /jobs``, MCP ``get_job``). The UI stitched the two together in
 a region banner, a jobs tray and the Syncs page, each with its own wording, and
 an agent could follow a job but could not see the interval before it existed.
 
-This operation is a **read model** over the two, nothing more. It adds no
-store, no second job system and no write path: every item is computed, on each
-call, from :class:`pheasant.jobs.JobRegistry` (which already holds sync,
+The list is a **read model** over the two. It adds no job store: every item
+is computed on each call from :class:`pheasant.jobs.JobRegistry` (which already holds sync,
 upload, export, compose, research, evaluation and tuning jobs, local or shared
 across processes) and :func:`pheasant.services.index_queue.queue_status`.
 Retry and cancel stay where they are (``services.sync_control``).
@@ -126,6 +125,28 @@ def list_activity(
         "unavailable": unavailable,
         "version": version(items),
     }
+
+
+def clear_extension_activity(
+    context: ServiceContext, knowledge_base: str | None = None, item_id: str | None = None
+) -> dict[str, int]:
+    """Dismiss only finished extension Activity, leaving its records intact."""
+
+    from pheasant.extensions import installed_extensions
+
+    context.knowledge_base(knowledge_base)
+    hooks = {
+        extension.id: extension.clear_activity
+        for extension in installed_extensions()
+        if extension.clear_activity is not None
+    }
+    if item_id is None:
+        return {"cleared": sum(hook(context, knowledge_base, None) for hook in hooks.values())}
+    extension_id, _, entry_id = item_id.partition(":")
+    hook = hooks.get(extension_id)
+    if hook is None or not entry_id:
+        raise InvalidRequest(f"Activity item cannot be cleared: {item_id}")
+    return {"cleared": hook(context, knowledge_base, entry_id)}
 
 
 def compose(records: list[dict[str, Any]], queue: dict[str, Any]) -> list[dict[str, Any]]:
@@ -345,9 +366,12 @@ def _extension_items(
             logger.warning("activity of extension %s failed", extension.id, exc_info=True)
             unavailable.append(extension.id)
             continue
-        items.extend(
-            item for entry in raw if (item := from_extension(extension.id, entry)) is not None
-        )
+        for entry in raw:
+            item = from_extension(extension.id, entry)
+            if item is not None:
+                if extension.clear_activity is not None and not item["active"]:
+                    item["clearable"] = True
+                items.append(item)
     return items, unavailable
 
 

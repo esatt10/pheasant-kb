@@ -89,7 +89,14 @@ class RunStore:
             raise NotFound(f"Unknown harness run: {run_id}")
         return self._decode(rows[0])
 
-    def list(self, *, actor: str | None = None, limit: int = 50, states=None) -> list[dict]:
+    def list(
+        self,
+        *,
+        actor: str | None = None,
+        limit: int = 50,
+        states=None,
+        activity_for: str | None = None,
+    ) -> list[dict]:
         sql = "SELECT * FROM harness_runs WHERE kb_id=?"
         params: list = [self.kb]
         if actor is not None:
@@ -98,7 +105,18 @@ class RunStore:
         if states:
             sql += " AND state IN (" + ",".join("?" for _ in states) + ")"
             params.extend(states)
-        sql += " ORDER BY created_at DESC LIMIT ?"
+        if activity_for is not None:
+            terminal = ",".join("?" for _ in TERMINAL_STATES)
+            sql += (
+                f" AND (state NOT IN ({terminal}) OR NOT EXISTS ("
+                "SELECT 1 FROM harness_activity_dismissals d WHERE d.kb_id=harness_runs.kb_id "
+                "AND d.run_id=harness_runs.id AND d.viewer=?))"
+                f" ORDER BY CASE WHEN state IN ({terminal}) THEN 1 ELSE 0 END, updated_at DESC"
+            )
+            params.extend((*TERMINAL_STATES, activity_for, *TERMINAL_STATES))
+        else:
+            sql += " ORDER BY created_at DESC"
+        sql += " LIMIT ?"
         params.append(int(limit))
         return [self._decode(r) for r in self.state.rows(sql, tuple(params))]
 

@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextvars
 import json
 import platform
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -34,7 +35,7 @@ from pheasant.telemetry.usage import channel as usage_channel
 from pheasant.telemetry.usage import tally as usage_tally
 from pheasant_harness import budget, connections, delivery, faults, tools
 from pheasant_harness import ledger as ledger_mod
-from pheasant_harness.broker import TOOLS, WORKLOAD_CAPABILITIES
+from pheasant_harness.broker import TOOLS, WORKLOAD_CAPABILITIES, Decision
 from pheasant_harness.common import (
     POLICY_VERSION,
     SCHEMA_VERSION,
@@ -134,14 +135,26 @@ class Coordinator:
                     f"{existing['id']})"
                 )
             return {**self.status(existing["id"]), "reused": True}
-        from pheasant_harness.generated_files import python_requested, requested_formats
+        from pheasant_harness.generated_files import python_requested, requested_formats, supports
         from pheasant_harness.python_sandbox import endpoint
 
         if data.get("workload") == "build_content" and not data.get("facts"):
-            data["output"] = {
-                **(data.get("output") or {}),
-                "file_formats": sorted(requested_formats(data["question"])),
-            }
+            output = data.get("output") or {}
+            explicit = output.get("file_formats")
+            if explicit is None:
+                formats = requested_formats(data["question"])
+            else:
+                if not isinstance(explicit, list) or any(
+                    not isinstance(item, str)
+                    or not re.fullmatch(r"\.[a-zA-Z][a-zA-Z0-9_-]*", item)
+                    or not supports(f"deliverable{item.lower()}")
+                    for item in explicit
+                ):
+                    raise HarnessError(
+                        "output.file_formats must list supported extensions, such as .csv."
+                    )
+                formats = {item.lower() for item in explicit}
+            data["output"] = {**output, "file_formats": sorted(formats)}
         view = upgrade_request(workflow_version, data)
         if python_requested(view):
             if not endpoint() or self._planner_name(view) != ModelPlanner.name:
@@ -383,7 +396,7 @@ class Coordinator:
         if plan.ready:
             return self._candidate_ready(run, fence, current, plan.ready)
         if plan.proposals:
-            return self._dispatch(run, fence, current, plan.proposals)
+            return self._dispatch(run, fence, current, plan.proposals, from_planner=True)
         self._finish(
             run, fence, {"status": "partial", "reason": "the planner had nothing further to do"}
         )
@@ -446,7 +459,9 @@ class Coordinator:
 
     # ---------------------------------------------------------------- dispatch
 
-    def _dispatch(self, run: dict, fence: int, current, proposals: list[Proposal]) -> bool:
+    def _dispatch(
+        self, run: dict, fence: int, current, proposals: list[Proposal], *, from_planner=False
+    ) -> bool:
         usage = budget.usage(self.harness.state, run["id"])
         count = len(current.steps)
         admitted = []
@@ -456,6 +471,17 @@ class Coordinator:
             if any(s["identity"] == identity and s["status"] == "succeeded" for s in current.steps):
                 continue  # an equivalent call already answered; never repeat it for nothing
             decision = self.harness.broker.authorize(run, proposal.action, proposal.args, usage)
+            # Keep request-scope denials in the same audit trail. Even a
+            # syntactically valid planner-owned check/write must not bypass
+            # the coordinator's candidate verification and delivery gates.
+            if decision.allowed and from_planner and proposal.action in ("verify", "deliver"):
+                decision = Decision(
+                    False,
+                    decision.tool,
+                    decision.effect_class,
+                    decision.capability,
+                    f"{proposal.action} is controlled by the coordinator, not the planner",
+                )
             count += 1
             step_id = f"s{count:04d}"
             spec = self._step_row(run, step_id, proposal, identity, decision.as_dict())
@@ -477,7 +503,7 @@ class Coordinator:
                     statements=(self._insert_step(spec),),
                 )
                 progressed = True
-                if decision.reason and decision.reason.startswith("budget:"):
+                if proposal.required and decision.reason and decision.reason.startswith("budget:"):
                     self._finish(
                         run,
                         fence,
@@ -915,6 +941,20 @@ class Coordinator:
 
     def _candidate_ready(self, run: dict, fence: int, current, ready: dict[str, str]) -> bool:
         criteria = default_criteria(run["request"])
+        missing = sorted(
+            {c["target"] for c in criteria if c["required"] and c["target"] not in ready}
+        )
+        if missing:
+            self._finish(
+                run,
+                fence,
+                {
+                    "status": "partial",
+                    "reason": "required candidate targets are missing",
+                    "missing": missing,
+                },
+            )
+            return False
         # Checks on any other candidate no longer count; outstanding ones are superseded.
         stale = [
             s
