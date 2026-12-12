@@ -206,6 +206,7 @@ class PheasantTools(
         sync_mode: str = "incremental",
         urls: list[str] | None = None,
         connection: str | None = None,
+        crawl: bool = False,
     ) -> dict:
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
@@ -216,6 +217,14 @@ class PheasantTools(
         source = self._new_source(name, SourceType(source_type), path, list(urls or []))
         source.description, source.enabled = description, enabled
         source.connector.connection = self._connected(connection)
+        if crawl:
+            if source_type != "web_collection" or connection:
+                raise ValueError("Crawl requires an unauthenticated web collection")
+            from pheasant.sync.web_discovery import normalized
+
+            for seed in source.urls:
+                normalized(seed)
+            source.connector.crawl = True
         if include is not None:
             source.include = include
         if exclude is not None:

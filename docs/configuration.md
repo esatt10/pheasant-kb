@@ -2547,6 +2547,9 @@ Experimental non-filesystem connectors are disabled until explicitly enabled per
 | `api_content_field` | string | `content` | JSON field containing inline item content. |
 | `max_refresh_seconds` | integer | `259200` | `web_collection`: the longest a page goes unchecked (3 days). See `sources[].sync.interval_seconds`. |
 | `site_adapters` | bool | `true` | `web_collection`: read a page whose server sends only a JavaScript shell from that site's own API instead. Today: Terraform Registry provider docs (`registry.terraform.io/providers/…/docs/…`), indexed as the page's Markdown. `false` indexes what the URL returns. See [Web pages](how-to/sources.md#javascript-application-pages). |
+| `crawl` | bool | `false` | `web_collection`: discover linked pages and sitemap entries on the seed domains and their subdomains. Uses public, unauthenticated HTTP(S) and honors robots.txt. The sync checkpoint keeps discovered URLs across incremental syncs. |
+| `crawl_depth` | integer | `8` | Link hops from a seed, up to 32. Sitemap pages count as one hop. |
+| `crawl_max_urls` | integer | `20000` | Discovery capacity per collection, up to 100,000, in addition to explicit seed URLs. |
 
 Example `web_collection` source:
 

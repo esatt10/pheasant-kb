@@ -3,6 +3,7 @@
 HTTP = {
     ("GET", "/gtm/collections/{source_name}"): "knowledge.use",
     ("GET", "/gtm/catalogs/{source_name}/companies/{company_id}"): "knowledge.use",
+    ("DELETE", "/gtm/catalogs/{source_name}/companies/{company_id}"): "sources.manage",
     ("GET", "/gtm/naics"): "knowledge.use",
     ("GET", "/gtm/playbooks"): "knowledge.use",
     ("GET", "/gtm/technology-taxonomy"): "knowledge.use",
@@ -46,6 +47,7 @@ MCP = {
     "list_gtm_playbooks": "knowledge.use",
     "list_gtm_technologies": "knowledge.use",
     "get_gtm_company": "knowledge.use",
+    "remove_gtm_company": "sources.manage",
     "sync_gtm_company": "sources.manage",
     "describe_gtm_collection": "knowledge.use",
     "sync_gtm_collection": "sources.manage",

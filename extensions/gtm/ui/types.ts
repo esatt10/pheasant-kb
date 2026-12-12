@@ -284,6 +284,14 @@ export interface GtmTelemetry {
   errors_by_stage: Record<string, number>;
   /** What GTM's model calls cost: the region's usage totals over the gtm channel, and the research runs' share. */
   cost: (ChannelCost & { runs?: { costed: number; cost: number | null } }) | null;
+  company_costs?: {
+    source: string;
+    company_id: string;
+    model_calls: number;
+    unpriced_calls: number;
+    cost: number;
+    by_kind: Record<string, { model_calls: number; cost: number }>;
+  }[] | null;
   recent_runs: {
     run_id: string;
     company: string | null;

@@ -101,6 +101,10 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
     def catalog_company(source_name: str, company_id: str, field: str | None = None) -> dict:
         return gtm_catalog.company(services, source_name, company_id, field=field)
 
+    @app.delete("/gtm/catalogs/{source_name}/companies/{company_id}")
+    def remove_company(source_name: str, company_id: str) -> dict:
+        return gtm_catalog.remove(services, source_name, company_id)
+
     @app.get("/gtm/catalogs/{source_name}/companies/{company_id}/evidence")
     def catalog_evidence(
         source_name: str, company_id: str, field: str | None = None, revision: str | None = None

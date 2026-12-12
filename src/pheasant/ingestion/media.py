@@ -87,7 +87,13 @@ class MediaStore:
         temp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.partial")
         try:
             temp.write_bytes(content)
-            os.replace(temp, target)
+            try:
+                os.replace(temp, target)
+            except PermissionError:
+                # Windows can refuse to replace a file a concurrent writer
+                # just installed and a reader has open. The digest names it.
+                if not target.is_file():
+                    raise
         finally:
             if temp.exists():
                 temp.unlink()

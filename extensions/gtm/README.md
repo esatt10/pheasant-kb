@@ -23,7 +23,7 @@ seeds keep precedence.
 
 The `crawl_coverage` report distinguishes job URLs discovered in sitemaps from
 attributed postings read by the engine. Job details can contribute
-structured evidence before a page is rendered. Deep runs default to 80 page
+structured evidence before a page is rendered. Deep runs default to 160 page
 attempts and up to three renders. Each collection render consumes three attempts.
 The default posting limit follows the page budget. Set `job_limit` to specify a
 separate posting limit.

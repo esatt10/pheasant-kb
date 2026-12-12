@@ -47,6 +47,8 @@ export const gtmApi = {
     request<GtmTechnologyPage>(`/gtm/technologies${qs({ family, query: query || undefined, limit })}`),
   readGtmCompany: (source: string, company: string) =>
     request<GtmCompanyProfile>(`/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}`),
+  removeGtmCompany: (source: string, company: string) =>
+    request(`/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}`, { method: "DELETE" }),
   readGtmFieldEvidence: (source: string, company: string, field: string, revision: string, signal?: AbortSignal) =>
     request<GtmFieldEvidence>(
       `/gtm/catalogs/${encodeURIComponent(source)}/companies/${encodeURIComponent(company)}/evidence${qs({ field, revision })}`,

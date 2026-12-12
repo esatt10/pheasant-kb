@@ -104,15 +104,10 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
-        """Add a company to a GTM catalog: one source, one folder per company.
+        """Add or update one company in a GTM catalog (default: gtm-research).
 
-        Register several companies into ONE catalog, never a source each:
-        leave name unset ("gtm-research") or reuse one, with a company_id per
-        company (derived from target.company when unset). query_gtm_catalog
-        then compares them, and cached searches make later companies cheaper.
-        Recommended: target.dns_signals and target.acquisition.registries true.
-        industry_pack: an id from list_gtm_playbooks, else from the NAICS sector.
-        Syncs on demand unless refresh_interval_seconds is set; then wait_for_sync.
+        Reuse the catalog name for multiple companies. See the GTM research skill
+        for discovery settings and wait_for_sync.
         """
         return gtm_collections.register(tools.services, request, knowledge_base)
 
@@ -178,6 +173,12 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         return gtm_catalog.company(
             tools.services, source_name, company_id, field=field, knowledge_base=knowledge_base
         )
+
+    @mcp.tool()
+    @anticipated
+    def remove_gtm_company(knowledge_base: str, source_name: str, company_id: str) -> dict:
+        """Remove a company from its catalog and queue removal of its indexed documents."""
+        return gtm_catalog.remove(tools.services, source_name, company_id, knowledge_base)
 
     @mcp.tool()
     @anticipated

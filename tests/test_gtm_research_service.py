@@ -149,6 +149,29 @@ def test_a_catalog_sync_indexes_what_the_service_researched(
         client.__exit__(None, None, None)
 
 
+def test_a_restarted_service_indexes_completed_research(monkeypatch, loaded_config, service_mode):
+    tools, client, fetches = _region(monkeypatch, loaded_config, {"page": PAGE}, {"acme": "Acme"})
+    service = _service(tools.engine)
+    try:
+        service.step()
+        for future in list(service._running.values()):
+            future.result(timeout=120)
+        assert fetches
+        assert client.get(f"{PREFIX}/companies/acme").status_code == 404
+    finally:
+        service.stop()
+
+    restarted = _service(tools.engine)
+    try:
+        fetches.clear()
+        _drive(restarted)
+        assert not fetches
+        assert client.get(f"{PREFIX}/companies/acme").status_code == 200
+    finally:
+        restarted.stop()
+        client.__exit__(None, None, None)
+
+
 def test_an_index_pass_recovers_publisher_links_from_the_saved_archive(
     monkeypatch, loaded_config, service_mode
 ):

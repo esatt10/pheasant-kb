@@ -116,6 +116,7 @@ def create_mcp_server(
         sync_mode: str = "incremental",
         urls: list[str] | None = None,
         connection: str | None = None,
+        crawl: bool = False,
     ) -> dict:
         """Register a source: a folder/file path, or web pages by URL.
 
@@ -125,6 +126,8 @@ def create_mcp_server(
         URL is fetched, HTML is indexed as text, and pages are re-checked on
         their own schedule. Only public http(s) URLs are accepted here unless
         the operator enabled `security.allow_agent_private_urls`.
+        Set `crawl=true` on a public web collection to discover linked pages
+        and sitemaps on the seed domains and their subdomains on each sync.
 
         Set ``taxonomy`` for structured documentation (books, procedures,
         legal documents): each artifact's outline — Chapter / Article /
@@ -152,6 +155,7 @@ def create_mcp_server(
             sync_mode=sync_mode,
             urls=urls,
             connection=connection,
+            crawl=crawl,
         )
 
     @mcp.tool()

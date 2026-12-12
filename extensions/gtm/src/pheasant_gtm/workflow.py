@@ -749,6 +749,18 @@ def _discover_page(run: dict, link: str, label: str = "", *, job_sitemap: bool =
     _queue(run, link, role, priority, page_type=kind)
 
 
+def seed_discovery(run: dict, request: Request, pages: dict[str, int]) -> None:
+    """Carry a bounded set of native crawl leads until the company is verified."""
+    if not request.acquisition.follow_links or not pages:
+        return
+    site = url(request.website) if request.website else None
+    candidates = (link for link in pages if not site or same_site(link, site))
+    run["discovery_leads"] = sorted(
+        candidates,
+        key=lambda link: (-crawl.priority(link, crawl.page_type(link), run["as_of"]), link),
+    )[: 4 * request.page_limit]
+
+
 def _expand(run: dict, doc: Document, policy: Acquisition) -> None:
     if doc.quarantined:
         return
@@ -2592,6 +2604,9 @@ def _advance(
                 )
             _choose_identity(run, request)
     elif phase == "collect":
+        for link in run.pop("discovery_leads", ()):
+            if same_site(link, run["website"]):
+                _discover_page(run, link)
         if request.acquisition.registries:
             anchor = Document(**run["documents"][run["website"]])
             if registries.step(

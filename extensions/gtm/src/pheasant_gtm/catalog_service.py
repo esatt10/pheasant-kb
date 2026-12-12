@@ -36,6 +36,8 @@ from pheasant_gtm.technology import canonical_name
 _PUBLICATIONS = (
     " FROM gtm_catalog_publications p JOIN artifacts a ON a.source_id=p.source_id "
     "AND a.relative_path=p.company_id||'/company-context.md' AND a.sha256=p.revision "
+    "JOIN gtm_catalog_companies c ON (c.source_id,c.company_id)=(p.source_id,p.company_id) "
+    "AND c.removed_at IS NULL "
     f"WHERE p.source_id=? AND {ARTIFACT_SCOPE}"
 )
 _PROFILE = "CAST(p.profile_json AS jsonb)"
@@ -472,6 +474,23 @@ def set_field_overrides(
         **gtm_collections.refresh(context, source, knowledge_base),
         "company_id": company_id,
         "overrides": stored,
+    }
+
+
+def remove(
+    context: ServiceContext, source: str, company_id: str, knowledge_base: str | None = None
+) -> dict:
+    require_permission("sources.manage")
+    kb = _assert_catalog(context, source, knowledge_base)
+    if context.indexing is None:
+        raise InvalidRequest("This region has no source sync adapter")
+    gtm_catalog.remove(context.state, source, company_id)
+    return {
+        "knowledge_base": kb,
+        "source_name": source,
+        "company_id": company_id,
+        "status": "removed",
+        "sync": context.indexing.start_sync(source),
     }
 
 

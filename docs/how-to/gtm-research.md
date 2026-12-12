@@ -30,11 +30,16 @@ Register programmatically with `POST /gtm/collections` or `register_gtm_collecti
 }
 ```
 
-`input_source` is optional and points to an existing, enabled web collection. A GTM sync takes that collection's current URL list along with any inline `target.urls`, and fetches the public upstream pages directly. Update the upstream list with `edit_source_urls`, then resync the GTM source to apply it. Managed sources sync **on demand** by default: at registration with `sync_now`, on `sync_gtm_collection` or `sync_gtm_company`, and on a full sync. Nothing refreshes them on the scheduler beat, at startup or on a file change. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule; change it in Activity's History view.
+`input_source` is optional and points to an existing, enabled web collection. GTM gives inline `target.urls` first priority and supplements them with configured URLs from the web collection, up to 250 explicit URLs in total. When the web collection has crawling enabled, GTM also takes prioritized leads from its latest sync checkpoint. It verifies company identity before considering those leads, and applies its normal publisher, attribution, and research limits. Run the web collection sync before refreshing GTM to use newly discovered leads.
+
+Managed sources sync **on demand** by default. Register with `sync_now`, use `sync_gtm_collection` or `sync_gtm_company`, or run a full sync. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule, which you can change in Activity’s History view.
+
+To remove a company, use **Remove company** on its brief, call `remove_gtm_company`, or send `DELETE /gtm/catalogs/{source_name}/companies/{company_id}`. The company immediately leaves the catalog and its indexed documents are removed on the next sync. Repeating removal is safe. Register the same company ID to restore it with its saved manual values.
 
 | Operation | HTTP | MCP |
 | --- | --- | --- |
 | Register or update a collection | `POST /gtm/collections` | `register_gtm_collection` |
+| Remove a catalog company | `DELETE /gtm/catalogs/{source_name}/companies/{company_id}` | `remove_gtm_company` |
 | Inspect collection coverage and revisions | `GET /gtm/collections/{source_name}` | `describe_gtm_collection` |
 | Trigger an incremental refresh | `POST /gtm/collections/{source_name}/sync` | `sync_gtm_collection` |
 | Download full evidence for an analyst | `GET /gtm/collections/{source_name}/evidence` | |
@@ -324,7 +329,7 @@ rendering is refused, and the report records the gap.
 
 ### Deep company research
 
-Choose **Deep research** when registering a source or **Enable deep research and refresh** on an existing company brief. Deep mode defaults to 80 general page attempts. Set `page_limit` from 4 through 250 and optionally set `excerpt_limit` from 1 through 250. General attempts include failed page reads, retries, and weighted rendering. Sitemap inventory, identity checks, and targeted offering attempts have their own limits.
+Choose **Deep research** when registering a source or **Enable deep research and refresh** on an existing company brief. Deep mode defaults to 160 general page attempts. Set `page_limit` from 4 through 250 and optionally set `excerpt_limit` from 1 through 250. General attempts include failed page reads, retries, and weighted rendering. Sitemap inventory, identity checks, and targeted offering attempts have their own limits.
 
 Set these limits in registration, in **Research limits** on a company brief, in a catalog refresh with `?deep=true&page_limit=250&excerpt_limit=250`, or through `sync_gtm_company`. An excerpt-only change can reuse the company's saved pages. For an individual run, set the two values on the HTTP or MCP request, or use `pheasant gtm start --depth deep --page-limit 250 --excerpt-limit 250`.
 
