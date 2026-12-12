@@ -92,6 +92,9 @@ import type {
   GraphPath,
   HostPathReport,
   JobRecord,
+  KnowledgeGap,
+  KnowledgeGapDetail,
+  KnowledgeGapList,
   KnowledgeBaseInfo,
   KnowledgeBaseUpdate,
   RetrievalResponse,
@@ -1100,6 +1103,30 @@ export const api = {
   artifactsBulk: (action: "delete" | "archive" | "restore", ids: string[]) =>
     request<Record<string, unknown>>(`/artifacts/${action}`, { method: "POST", body: JSON.stringify({ ids }) }),
   artifact: (id: string) => request<Artifact>(`/artifacts/${encodeURIComponent(id)}`),
+  /** Questions people keep asking that the knowledge base does not answer. */
+  gaps: (params: { status?: string; cause?: string; sort?: string; limit?: number; offset?: number } = {}) =>
+    request<KnowledgeGapList>(`/gaps${qs(params)}`),
+  gap: (id: string) => request<KnowledgeGapDetail>(`/gaps/${encodeURIComponent(id)}`),
+  gapAction: (
+    id: string,
+    body: { action: string; owner?: string; reason?: string; target?: string; text?: string; candidate_id?: string; note?: string },
+  ) =>
+    request<{ action: string; result: Record<string, unknown>; gap: KnowledgeGapDetail }>(
+      `/gaps/${encodeURIComponent(id)}/actions`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  /** Ask a gap's question again now; it closes only if a new document answers it. */
+  recheckGap: (id: string) =>
+    request<{ closed: boolean; document: { source?: string; path?: string } | null; gap: KnowledgeGapDetail }>(
+      `/gaps/${encodeURIComponent(id)}/recheck`,
+      { method: "POST" },
+    ),
+  /** Say an answer did not answer the question; it joins (or opens) a gap at once. */
+  markUnanswered: (interactionId: string, body: { question: string; session_id?: string; reason?: string }) =>
+    request<{ recorded: boolean; feedback_id: string; gap: KnowledgeGap | null; new_gap?: boolean }>(
+      `/interactions/${encodeURIComponent(interactionId)}/feedback`,
+      { method: "POST", body: JSON.stringify({ verdict: "not_answered", ...body }) },
+    ),
   /** Keep an answer the stream kept (by its `answer_id`) as a report. */
   saveArtifact: (body: {
     answer_id?: string;

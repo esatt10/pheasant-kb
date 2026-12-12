@@ -27,6 +27,7 @@ from pheasant.mcp_server.archive_tools import ArchiveTools
 from pheasant.mcp_server.assistant_tools import AssistantTools
 from pheasant.mcp_server.connection_tools import ConnectionTools
 from pheasant.mcp_server.fleet_tools import FleetTools
+from pheasant.mcp_server.gap_tools import GapTools
 from pheasant.mcp_server.inventory_tools import InventoryTools
 from pheasant.mcp_server.job_tools import JobTools
 from pheasant.mcp_server.model_tools import ModelTools
@@ -98,6 +99,7 @@ class PheasantTools(
     ModelTools,
     FleetTools,
     JobTools,
+    GapTools,
 ):
     def __init__(self, config: PheasantConfig, *, vector: Any = None):
         self.config = config

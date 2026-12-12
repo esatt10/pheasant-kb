@@ -762,6 +762,19 @@ class OperatorRequired(ServiceError):
         )
 
 
+class GapNotFound(ServiceError):
+    status, code = 404, "UNKNOWN_GAP"
+
+    def __init__(self, gap_id: str) -> None:
+        super().__init__(f"Unknown knowledge gap: {gap_id}")
+
+
+class KnowledgeGapsDisabled(ServiceError):
+    """The gaps queue reads the interaction ledger; one of the two is off."""
+
+    status, code = 409, "KNOWLEDGE_GAPS_DISABLED"
+
+
 class SpendLimitRefused(ServiceError):
     """The month's model spend is at its limit (``telemetry/spend.py``).
 

@@ -51,7 +51,7 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, enrich_passes, follow_up, limits
+from pheasant.sync import archived, enrich_passes, follow_up, limits, post_sync
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
@@ -1962,9 +1962,10 @@ class SyncEngine:
                     enrich=enrich,
                 ),
             )
-            if source_name not in self._follow_ups:
-                return result
-            return follow_up.run(self, source_name, mode, result, on_progress, enrich, traced)
+            if source_name in self._follow_ups:
+                result = follow_up.run(self, source_name, mode, result, on_progress, enrich, traced)
+            post_sync.run(self, source_name, mode, result)  # best-effort, never fails the sync
+            return result
 
     def region_searcher(self) -> Any:
         """The region's search for a connector reading the index (`sync.follow_up`)."""

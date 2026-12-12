@@ -10,6 +10,7 @@ const PATHS: Record<string, string> = {
   artifacts: "M6 3h6l4 4v10H6zM12 3v4h4M8.5 11h5M8.5 14h5",
   activity: "M2 10h3l2-5 3 10 2-6 2 3h4",
   quality: "M4 16V9M9 16V5M14 16v-4M2 16h16",
+  gaps: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2v.5M10 14h.01",
   tuning: "M4 4v12M10 4v12M16 4v12M2 7h4M8 13h4M14 9h4",
   settings: "M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4",
   admin: "M10 2l6 3v4c0 4-2.6 7-6 9-3.4-2-6-5-6-9V5z",

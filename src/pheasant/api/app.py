@@ -26,6 +26,7 @@ from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
+from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
 from pheasant.api.inventory_routes import register_inventory_routes
 from pheasant.api.job_routes import register_job_routes
@@ -2077,6 +2078,7 @@ def create_app(
     register_sync_wait_routes(app, services=services)
     register_sync_pipeline_routes(app, services=services)
     register_sync_control_routes(app, services=services)
+    register_gap_routes(app, services=services)
     register_region_routes(app, services=services)
     register_access_routes(app, services=services)
     register_model_routes(app, services=services)
@@ -5207,6 +5209,7 @@ UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with t
         "/syncs",
         "/config",
         "/admin",
+        "/gaps",
     }
 )
 

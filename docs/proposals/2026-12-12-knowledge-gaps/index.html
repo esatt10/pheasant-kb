@@ -1,0 +1,201 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knowledge gaps proposal</title>
+<meta name="claude:search" content="A product proposal for pheasant-kb, an open-source knowledge base and search engine: a Knowledge gaps queue that groups questions the corpus could not answer, ranks them by demand, names a cause and a fix, and closes each gap only when a re-ask after a sync finds cited evidence. It holds a problem statement, objectives and key results, acceptance criteria across API, MCP and UI, mock-ups, a lifecycle diagram and screenshots of the current interface.">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#071a2e);--ink:light-dark(#10202f,#e8f1f8);--mut:light-dark(#4b5b6a,#a9bccb);--line:light-dark(#dfe6ec,#1d3a55);--sea:#0a2540;--sky:#8fd3ff;--pink:#ff5c8a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+code{overflow-wrap:anywhere;font-size:.92em;background:light-dark(#eef4f9,#10304d);padding:1px 5px;border-radius:4px}
+html{scroll-padding-top:72px}
+header{background:var(--sea);color:#fff;padding:40px 16px 0}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 14px}
+header p{color:var(--sky);max-width:70ch;margin:0 0 24px;font-size:17px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr);padding-bottom:32px}
+.hero svg{width:100%;height:auto;display:block;border-radius:12px}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+nav .w{display:flex;gap:20px;overflow-x:auto;padding:12px 16px}nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:700}
+nav a:hover{color:var(--pink)}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+h2{font-size:32px;line-height:1.1;margin:0 0 16px}
+h3{font-size:20px;margin:28px 0 8px}
+.txt{max-width:72ch}
+li{margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;margin-top:24px}
+figure{margin:0}figure img,figure svg{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--line)}
+figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:20px 0}
+.kpi{background:var(--sea);color:#fff;border-radius:12px;padding:16px}.kpi b{display:block;font-size:30px;font-weight:300;color:var(--sky)}
+.kpi span{font-size:14px}
+.tbl{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.new{display:inline-block;background:var(--pink);color:#fff;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700;vertical-align:middle}
+footer{background:var(--sea);color:var(--sky);padding:24px 0;font-size:14px}
+</style></head><body>
+<header><div class="w"><h1>Knowledge gaps: a queue of what nobody could find, that closes itself</h1>
+<p>pheasant-kb proposal · Dec 12, 2026 · a core feature built on the observation plane, the <code>retrieval-gap-v1</code> rule and watched questions. pheasant already notices questions the corpus keeps failing to answer. Today that evidence sits in candidate review beside alias proposals and in session digests. This makes each gap a tracked artifact with demand, a cause and a fix, and checks it again after every sync until an answer lands.</p>
+<div class="hero"><svg viewBox="0 0 1200 360" xmlns="http://www.w3.org/2000/svg" font-family="Hanken Grotesk,system-ui,sans-serif" role="img" aria-label="Flow: signals become a gap, a fix is applied, the next sync re-checks, and the gap closes">
+<rect width="1200" height="360" fill="#0d3050"/>
+<g fill="#fff" font-size="15">
+<text x="40" y="44" fill="#8fd3ff" font-size="13" font-weight="700">SIGNALS (already observed)</text>
+<rect x="40" y="60" width="250" height="44" rx="8" fill="#14456f"/><text x="56" y="88">Search returned nothing</text>
+<rect x="40" y="114" width="250" height="44" rx="8" fill="#14456f"/><text x="56" y="142">Answer said "not in sources"</text>
+<rect x="40" y="168" width="250" height="44" rx="8" fill="#14456f"/><text x="56" y="196">Answer marked not helpful <tspan fill="#ff5c8a" font-weight="700">new</tspan></text>
+<rect x="40" y="222" width="250" height="44" rx="8" fill="#14456f"/><text x="56" y="250">Eval case with no evidence</text>
+<rect x="40" y="276" width="250" height="44" rx="8" fill="#14456f"/><text x="56" y="304">Agent call via MCP, no hits</text>
+</g>
+<g stroke="#8fd3ff" stroke-width="2" fill="none"><path d="M290 82 C340 82 340 190 380 190"/><path d="M290 136 C340 136 340 190 380 190"/><path d="M290 190 H380"/><path d="M290 244 C340 244 340 190 380 190"/><path d="M290 298 C340 298 340 190 380 190"/></g>
+<rect x="380" y="120" width="250" height="140" rx="14" fill="#ff5c8a"/>
+<g fill="#fff"><text x="400" y="152" font-size="13" font-weight="700">GAP ARTIFACT</text><text x="400" y="184" font-size="20" font-weight="700">"who owns the kestrel</text><text x="400" y="208" font-size="20" font-weight="700">rota?"</text><text x="400" y="238" font-size="14">14 asks · 9 sessions · missing</text></g>
+<path d="M630 190 H700" stroke="#8fd3ff" stroke-width="3"/>
+<rect x="700" y="120" width="200" height="140" rx="14" fill="#14456f"/>
+<g fill="#fff"><text x="718" y="152" font-size="13" font-weight="700" fill="#8fd3ff">FIX</text><text x="718" y="180" font-size="15">Add a source</text><text x="718" y="204" font-size="15">Write a record</text><text x="718" y="228" font-size="15">Accept an alias</text><text x="718" y="252" font-size="15">Assign an owner</text></g>
+<path d="M900 190 H960" stroke="#8fd3ff" stroke-width="3"/>
+<rect x="960" y="120" width="200" height="140" rx="14" fill="#14456f"/>
+<g fill="#fff"><text x="978" y="152" font-size="13" font-weight="700" fill="#8fd3ff">NEXT SYNC</text><text x="978" y="182" font-size="15">Re-asks the cluster</text><text x="978" y="206" font-size="15">under the asker's ACL</text><text x="978" y="240" font-size="17" font-weight="700" fill="#8fd3ff">Closed · answered by</text><text x="978" y="260" font-size="14">runbooks/oncall.md</text></g>
+<path d="M1060 120 C1060 40 505 40 505 112" stroke="#ff5c8a" stroke-width="2" stroke-dasharray="6 6" fill="none"/><text x="700" y="34" fill="#ff5c8a" font-size="13">still unanswered → stays open, demand keeps counting</text>
+</svg></div></div></header>
+<nav><div class="w"><a href="#problem">Problem</a><a href="#okrs">Objectives</a><a href="#ac">Acceptance criteria</a><a href="#visuals">How it looks</a><a href="#research">Research</a></div></nav>
+<main>
+<section id="problem"><div class="w"><h2>The evidence of what's missing is collected, then buried</h2>
+<div class="txt">
+<p>pheasant already does the hard part. The observation plane records every call on every surface, <code>retrieval-gap-v1</code> proposes a record when a question returns nothing in at least 3 asks across 2 sessions, and each session digest lists what it "found nothing for". The docs call this the honest form of "usage expands the knowledge".</p>
+<p>But nobody can act on it well:</p>
+<ul>
+<li><b>It's mixed in with everything else.</b> Gap candidates sit in Artifacts › candidate review between <code>quarterly -&gt; capacity</code> and <code>seal -&gt; dna</code> alias proposals, with no sort by demand.</li>
+<li><b>It only counts empty result sets.</b> An answer that cited three passages and still said the sources don't cover the question is the more common failure in an answering system, and it counts as answered today.</li>
+<li><b>Near-identical asks stay separate.</b> "kestrel rota owner" and "who owns the kestrel rota" are two candidates, each below threshold.</li>
+<li><b>Nothing says why.</b> A gap can mean the content is missing, the asker can't see it (ACL), the source is unreadable or stale, or the words don't match. Each has a different fix and a different owner.</li>
+<li><b>Nothing closes it.</b> After someone adds the missing doc, no one re-asks, so a stale gap and a fixed one look the same.</li>
+</ul>
+<p>Every comparable product treats this as a working queue: GitBook ranks gaps by severity with a recommended fix and Open, Changed, Rejected and Resolved states; Document360 assigns unanswered queries to an expert and records how each was closed; SearchUnify warns that "no results" can be a permission or connection issue rather than missing content; Glean measures a knowledge gap detection rate and gives each failure an owner and a date.</p>
+</div></div></section>
+
+<section id="okrs"><div class="w"><h2>Make every gap visible, explained and closed on evidence</h2>
+<div class="kpis">
+<div class="kpi"><b>≥ 90%</b><span>of zero-result and "not in sources" asks land in a gap cluster within one formation beat</span></div>
+<div class="kpi"><b>≥ 80%</b><span>of gaps carry a cause a reviewer agrees with on a labelled sample of 100</span></div>
+<div class="kpi"><b>≥ 50%</b><span>of top-20 gaps by demand reach Closed within 14 days of opening on a dogfood region</span></div>
+<div class="kpi"><b>0 ms</b><span>added to p95 search and ask latency: no new work on the request path</span></div>
+</div>
+<div class="tbl"><table>
+<tr><th>Objective</th><th>Key results</th></tr>
+<tr><td><b>O1 · See what's missing, ranked by demand</b></td><td>KR1 gap clusters group paraphrases: ≥ 0.85 pairwise precision on a labelled set of 300 asks. KR2 each gap shows asks, distinct sessions, surfaces (UI, API, MCP, extension) and first and last seen. KR3 the default sort is by demand over 14 days.</td></tr>
+<tr><td><b>O2 · Know why, so the right person fixes it</b></td><td>KR4 every gap gets one cause: <i>missing</i>, <i>not visible to asker</i>, <i>source unreadable or stale</i>, <i>vocabulary mismatch</i>, or <i>weak answer</i>. KR5 ≥ 80% agreement with reviewers. KR6 "not visible" never reveals the hidden document's title, path or count to the asker.</td></tr>
+<tr><td><b>O3 · Close the loop without manual re-checks</b></td><td>KR7 after each sync, open gaps whose sources changed are re-asked using the watched-question re-check engine. KR8 a gap closes only when the re-ask returns cited evidence, and the closing document is named. KR9 a rejected gap reopens only if demand doubles.</td></tr>
+<tr><td><b>O4 · Same feature for people and agents</b></td><td>KR10 every gap action exists in API, MCP and UI with identical results. KR11 extensions' MCP subsets can expose gap tools and their own calls are attributed to them.</td></tr>
+</table></div>
+</div></section>
+
+<section id="ac"><div class="w"><h2>Done means three surfaces agree, nothing leaks, and nothing slows down</h2>
+<h3>Detection and clustering</h3>
+<ul>
+<li>Signals come from the existing interaction ledger only: zero-result searches, <code>ask_knowledge_base</code> answers flagged as unsupported by the answering workflow, a new optional "Not answered" mark on an answer, and evaluation cases with no evidence. No signal adds a write on the request path; the bounded in-memory handoff stays the only request-path cost.</li>
+<li>Clustering runs on the formation beat, reuses the region's embeddings, and is deterministic: two passes over unchanged observations produce the same gap ids, like session digests.</li>
+<li>Each gap is a typed artifact record (<code>kind: gap</code>, <code>org</code> scope, tag <code>formed</code>) that supersedes its earlier version, so <code>as_of</code> shows its history. <code>retrieval-gap-v1</code> candidates migrate into it; nothing is lost.</li>
+<li>Cause assignment respects <code>security.acl_enforced</code>: "not visible to asker" is shown only to admins, with the source name, never to the asker.</li>
+</ul>
+<h3>Working a gap</h3>
+<ul>
+<li>States: Open, Assigned, Fix applied, Closed, Rejected. Actions: assign an owner, add a source (the existing Add box and web discovery), write a memory record, accept an alias candidate, reject with a reason.</li>
+<li>After each sync, the re-check reuses watched questions: only gaps whose candidate sources changed are re-asked, under the original askers' principals. Closed shows the answering document and the diff of evidence.</li>
+<li>People who asked a gap's question in the UI can opt to be told when it closes; the notice goes to Activity.</li>
+</ul>
+<h3>Every surface</h3>
+<div class="tbl"><table>
+<tr><th>Capability</th><th>API</th><th>MCP</th><th>UI</th></tr>
+<tr><td>List and filter gaps</td><td><code>GET /gaps?status=&amp;cause=&amp;sort=demand</code></td><td><code>list_gaps</code></td><td>Quality › Gaps</td></tr>
+<tr><td>Evidence: asks, sessions, traces</td><td><code>GET /gaps/{id}</code></td><td><code>describe_gap</code></td><td>Gap drawer, links to Trace explorer</td></tr>
+<tr><td>Assign, apply fix, reject</td><td><code>POST /gaps/{id}/actions</code></td><td><code>update_gap</code></td><td>Drawer buttons and command bar</td></tr>
+<tr><td>Re-check now</td><td><code>POST /gaps/{id}/recheck</code></td><td><code>recheck_gap</code></td><td>"Ask again" button</td></tr>
+<tr><td>Mark an answer as not answered</td><td><code>POST /interactions/{id}/feedback</code></td><td><code>mark_unanswered</code></td><td>Under every answer in Ask</td></tr>
+</table></div>
+<p>A contract test calls each row on all three surfaces against one fixture region and compares the JSON.</p>
+<h3>Performance, measured in CI</h3>
+<ul>
+<li>p95 latency of <code>/search</code> and <code>/ask</code> within 2% of the 2.4.0 baseline in <code>benchmarks/</code>.</li>
+<li>Clustering 100,000 observations finishes in under 60 s on the reference runner and in bounded memory (keyset reads, as the Parquet export does).</li>
+<li>Post-sync re-check is capped per sync (default 50 gaps) and skips gaps whose sources didn't change; a sync of an untouched corpus re-asks nothing.</li>
+</ul>
+<h3>Extension coverage</h3>
+<ul>
+<li>Gap tools are declared once and served on <code>/mcp</code> and on any <code>/mcp/&lt;extension&gt;</code> that opts in. GTM and Harness calls are attributed to their extension, so a gap can be filtered by surface.</li>
+<li>An extension can register a cause and a fix action through the extension API, with tests in the extension suite. Existing extension tests stay green.</li>
+<li>With the observation plane off, gaps are off and every other feature behaves as today.</li>
+</ul>
+</div></section>
+
+<section id="visuals"><div class="w"><h2>From candidate review to a Gaps tab</h2>
+<div class="grid">
+<figure><img src="../../assets/ui/records.png" alt="Current Artifacts candidate review listing alias proposals"><figcaption>Today, real screenshot after the UI overhaul: gap candidates share candidate review with alias proposals like <code>quarterly -&gt; capacity</code>, with no demand ranking or cause.</figcaption></figure>
+<figure><img src="../../assets/ui/evaluation.png" alt="Current Quality page showing the knowledge effectiveness health vector"><figcaption>Today, real screenshot: Quality already shows evidence coverage (65 of 71). Gaps becomes the tab beside it, listing the 6 queries without evidence by name.</figcaption></figure>
+</div>
+<div class="grid">
+<figure><svg viewBox="0 0 640 420" xmlns="http://www.w3.org/2000/svg" font-family="Hanken Grotesk,system-ui,sans-serif" role="img" aria-label="Mock-up of the Quality Gaps tab">
+<rect width="640" height="420" fill="#fbfaf6"/><rect width="640" height="40" fill="#fff" stroke="#e5e2d8"/><text x="16" y="26" font-size="15" font-weight="700" fill="#2b2b2b">Quality</text>
+<g font-size="13"><text x="110" y="26" fill="#777">Effectiveness</text><text x="210" y="26" fill="#2b2b2b" font-weight="700">Gaps 21</text><rect x="206" y="34" width="62" height="3" fill="#5b6b3a"/></g>
+<g font-size="12"><rect x="16" y="54" width="70" height="26" rx="13" fill="#5b6b3a"/><text x="30" y="71" fill="#fff">Open 17</text><rect x="94" y="54" width="86" height="26" rx="13" fill="#eee"/><text x="106" y="71" fill="#333">Assigned 4</text><rect x="188" y="54" width="80" height="26" rx="13" fill="#eee"/><text x="200" y="71" fill="#333">Closed 31</text><text x="470" y="71" fill="#555">Sort: demand, 14 days ▾</text></g>
+<g font-size="13" fill="#2b2b2b">
+<rect x="16" y="92" width="608" height="62" rx="10" fill="#fff" stroke="#e5e2d8"/><text x="30" y="116" font-weight="700">who owns the kestrel rota</text><text x="30" y="140" fill="#666" font-size="12">14 asks · 9 sessions · UI, MCP · 5 wordings</text><rect x="470" y="104" width="64" height="22" rx="11" fill="#fde2e9"/><text x="480" y="119" fill="#b3204d" font-size="12">missing</text><text x="548" y="119" font-size="12" fill="#555">Assign ›</text>
+<rect x="16" y="162" width="608" height="62" rx="10" fill="#fff" stroke="#e5e2d8"/><text x="30" y="186" font-weight="700">staging database failover steps</text><text x="30" y="210" fill="#666" font-size="12">9 asks · 6 sessions · API · answered weakly</text><rect x="440" y="174" width="94" height="22" rx="11" fill="#fff3c4"/><text x="450" y="189" fill="#7a5a00" font-size="12">weak answer</text><text x="548" y="189" font-size="12" fill="#555">Assign ›</text>
+<rect x="16" y="232" width="608" height="62" rx="10" fill="#fff" stroke="#e5e2d8"/><text x="30" y="256" font-weight="700">invoice retry policy</text><text x="30" y="280" fill="#666" font-size="12">7 asks · 4 sessions · GTM extension</text><rect x="400" y="244" width="134" height="22" rx="11" fill="#e3eefc"/><text x="410" y="259" fill="#1d4f91" font-size="12">source unreadable</text><text x="548" y="259" font-size="12" fill="#555">Re-sync ›</text>
+<rect x="16" y="302" width="608" height="62" rx="10" fill="#fff" stroke="#e5e2d8"/><text x="30" y="326" font-weight="700">pheasant flock router</text><text x="30" y="350" fill="#666" font-size="12">6 asks · 6 sessions · UI · docs say "router"</text><rect x="418" y="314" width="116" height="22" rx="11" fill="#e6f2e0"/><text x="428" y="329" fill="#3e6b26" font-size="12">vocabulary</text><text x="548" y="329" font-size="12" fill="#555">Alias ›</text>
+</g><text x="16" y="400" font-size="11" fill="#888">Mock-up with sample questions</text></svg>
+<figcaption>Proposed: Quality › Gaps. One row per cluster, ranked by demand, each with its cause and the fix that matches it.</figcaption></figure>
+<figure><svg viewBox="0 0 640 420" xmlns="http://www.w3.org/2000/svg" font-family="Hanken Grotesk,system-ui,sans-serif" role="img" aria-label="Mock-up of an answer in Ask that says the knowledge base doesn't cover the question">
+<rect width="640" height="420" fill="#fbfaf6"/><text x="20" y="34" font-size="15" font-weight="700" fill="#2b2b2b">Ask</text>
+<rect x="300" y="52" width="320" height="40" rx="18" fill="#5b6b3a"/><text x="318" y="77" fill="#fff" font-size="14">Who owns the kestrel rota this month?</text>
+<rect x="20" y="110" width="520" height="170" rx="14" fill="#fff" stroke="#e5e2d8"/>
+<text x="38" y="140" font-size="14" fill="#2b2b2b" font-weight="700">The knowledge base doesn't cover this yet.</text>
+<text x="38" y="166" font-size="13" fill="#444">I found the on-call runbook and the rota tool's setup guide,</text><text x="38" y="186" font-size="13" fill="#444">but neither names an owner for the kestrel rota.</text>
+<rect x="38" y="204" width="170" height="26" rx="13" fill="#f1efe7"/><text x="50" y="221" font-size="12" fill="#333">runbooks/oncall.md</text><rect x="216" y="204" width="150" height="26" rx="13" fill="#f1efe7"/><text x="228" y="221" font-size="12" fill="#333">tools/rota-setup.md</text>
+<text x="38" y="262" font-size="12" fill="#666">13 others asked this in the last 2 weeks.</text>
+<rect x="20" y="296" width="200" height="40" rx="20" fill="#ff5c8a"/><text x="40" y="321" fill="#fff" font-size="14" font-weight="700">Tell me when it's answered</text>
+<rect x="232" y="296" width="140" height="40" rx="20" fill="#fff" stroke="#ccc"/><text x="252" y="321" font-size="14" fill="#333">Not answered</text>
+<text x="20" y="400" font-size="11" fill="#888">Mock-up with sample question and paths</text></svg>
+<figcaption>Proposed: when an answer can't be supported, Ask says so, shows what it did find, and lets the person follow the gap. "Not answered" adds the weak-answer signal.</figcaption></figure>
+</div>
+<div class="grid">
+<figure><svg viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" font-family="Hanken Grotesk,system-ui,sans-serif" role="img" aria-label="Gap lifecycle: Open, Assigned, Fix applied, Closed, with Rejected">
+<rect width="640" height="300" fill="#0d3050"/>
+<g font-size="15" fill="#fff" font-weight="700">
+<rect x="20" y="110" width="110" height="56" rx="12" fill="#ff5c8a"/><text x="48" y="144">Open</text>
+<rect x="170" y="110" width="120" height="56" rx="12" fill="#14456f"/><text x="192" y="144">Assigned</text>
+<rect x="330" y="110" width="130" height="56" rx="12" fill="#14456f"/><text x="350" y="144">Fix applied</text>
+<rect x="500" y="110" width="120" height="56" rx="12" fill="#8fd3ff"/><text x="530" y="144" fill="#0a2540">Closed</text>
+<rect x="170" y="220" width="120" height="50" rx="12" fill="#3a4f63"/><text x="192" y="251">Rejected</text></g>
+<g stroke="#8fd3ff" stroke-width="2" fill="none"><path d="M130 138H170"/><path d="M290 138H330"/><path d="M460 138H500"/><path d="M75 166 C75 245 120 245 170 245"/></g>
+<g fill="#cfe6f7" font-size="12"><text x="300" y="100">source, record or alias</text><text x="470" y="100">sync re-ask finds</text><text x="470" y="114">cited evidence</text>
+<text x="300" y="200">re-ask still empty → back to Open</text><path d="M395 166 C395 210 75 210 75 168" stroke="#ff5c8a" stroke-dasharray="5 5" fill="none"/>
+<text x="300" y="262">reopens only if demand doubles</text>
+<text x="20" y="40" font-size="14" fill="#8fd3ff" font-weight="700">Gap lifecycle</text><text x="20" y="62">Every transition is a superseding record, readable with as_of.</text></g></svg>
+<figcaption>Closing needs evidence, not a click: only a post-sync re-ask that returns cited passages moves a gap to Closed.</figcaption></figure>
+<figure><svg viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" font-family="Hanken Grotesk,system-ui,sans-serif" role="img" aria-label="Architecture: request path unchanged; clustering on the formation beat; re-check after sync">
+<rect width="640" height="300" fill="#fbfaf6"/>
+<g font-size="13" fill="#2b2b2b">
+<text x="20" y="30" font-weight="700">Request path (unchanged)</text>
+<rect x="20" y="42" width="160" height="44" rx="8" fill="#fff" stroke="#ccc"/><text x="34" y="69">/search · /ask · MCP</text>
+<rect x="210" y="42" width="170" height="44" rx="8" fill="#fff" stroke="#ccc"/><text x="224" y="69">bounded deque handoff</text>
+<rect x="410" y="42" width="200" height="44" rx="8" fill="#fff" stroke="#ccc"/><text x="424" y="69">interaction ledger</text>
+<text x="20" y="130" font-weight="700">Formation beat (background)</text>
+<rect x="20" y="142" width="180" height="44" rx="8" fill="#ffe1ea" stroke="#ff5c8a"/><text x="34" y="169">cluster + classify <tspan fill="#ff5c8a" font-weight="700">new</tspan></text>
+<rect x="230" y="142" width="170" height="44" rx="8" fill="#fff" stroke="#ccc"/><text x="244" y="169">gap artifact records</text>
+<rect x="430" y="142" width="180" height="44" rx="8" fill="#fff" stroke="#ccc"/><text x="444" y="169">API · MCP · UI</text>
+<text x="20" y="230" font-weight="700">After each sync</text>
+<rect x="20" y="242" width="250" height="44" rx="8" fill="#fff" stroke="#ccc"/><text x="34" y="269">watched-question re-check engine</text>
+<rect x="300" y="242" width="310" height="44" rx="8" fill="#ffe1ea" stroke="#ff5c8a"/><text x="314" y="269">re-ask changed gaps, close or keep <tspan fill="#ff5c8a" font-weight="700">new</tspan></text>
+</g><g stroke="#888" stroke-width="1.5" fill="none"><path d="M180 64H210"/><path d="M380 64H410"/><path d="M510 86 C510 120 110 110 110 142"/><path d="M200 164H230"/><path d="M400 164H430"/><path d="M270 264H300"/><path d="M455 242 V186" stroke="#ff5c8a"/></g></svg>
+<figcaption>Only two new pieces, both off the request path. Everything else is existing pheasant machinery.</figcaption></figure>
+</div>
+</div></section>
+
+<section id="research"><div class="w"><h2>Research behind it</h2>
+<div class="txt"><p>Registered in the live-kb source <code>pheasant-proposal-research</code> and retrieved with live-kb search and ask: Document360 unanswered queries, GitBook content gaps, SearchUnify content gap analysis, ServiceNow knowledge gaps from unsuccessful searches, HelpDocs search stats, Happeo knowledge gap detection, and Glean on testing whether an assistant knows information is missing. Adobe's unanswered-questions page couldn't be read (HTTP 403). Code read: <code>artifacts/formation.py</code> (<code>mine_gaps</code>), <code>telemetry/interactions.py</code>, <code>docs/observation-and-formation.md</code>, <code>docs/knowledge-effectiveness.md</code>, the candidate review UI.</p></div>
+</div></section>
+</main>
+<footer><div class="w">pheasant-kb daily proposal · Dec 12, 2026 · Knowledge gaps</div></footer>
+</body></html>

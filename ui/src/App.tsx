@@ -22,6 +22,7 @@ import "./shell/shell.css";
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
 const ArtifactsPage = lazy(() => import("./pages/ArtifactsPage").then((m) => ({ default: m.ArtifactsPage })));
 const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
+const GapsPage = lazy(() => import("./pages/GapsPage").then((m) => ({ default: m.GapsPage })));
 const TuningPage = lazy(() => import("./pages/TuningPage").then((m) => ({ default: m.TuningPage })));
 const ConfigPage = lazy(() => import("./pages/ConfigPage").then((m) => ({ default: m.ConfigPage })));
 const AdminPage = lazy(() => import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })));
@@ -71,6 +72,7 @@ export function App() {
                       )}
                       <Route path="/artifacts" element={<ArtifactsPage />} />
                       <Route path="/evaluation" element={<EvaluationPage />} />
+                      <Route path="/gaps" element={<GapsPage />} />
                       <Route
                         path="/tuning"
                         element={

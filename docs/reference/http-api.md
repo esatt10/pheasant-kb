@@ -207,6 +207,25 @@ widen the validity window.
 
 See [Agent records](../how-to/agent-records.md).
 
+## Knowledge gaps
+
+Questions people keep asking that the knowledge base does not answer. On when
+the interaction ledger (`observability.interactions.enabled`) and
+`memory.gaps.enabled` are both on; otherwise `GET /gaps` answers `enabled:
+false` with the reason and the writes answer `409 KNOWLEDGE_GAPS_DISABLED`.
+The same service backs the MCP tools `list_gaps`, `describe_gap`,
+`update_gap`, `recheck_gap` and `mark_unanswered`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/gaps` | The queue. Query: `status` (default: open, assigned and fix applied), `cause`, `sort` (`demand`/`recent`/`oldest`), `limit`, `offset`. Carries `counts` by status and `open_causes`. |
+| GET | `/gaps/{gap_id}` | One gap with `asks`, `history`, `cause_detail` and the `actions` the caller may take. `404 UNKNOWN_GAP` for an id it does not hold. |
+| POST | `/gaps/{gap_id}/actions` | Body: `action` (`assign`, `add_source`, `write_record`, `accept_alias`, `fix_applied`, `reject`, `reopen`) and its field (`owner`, `target`, `text`, `candidate_id`, `reason`). Needs `artifacts.manage`. Returns `{action, result, gap}`. |
+| POST | `/gaps/{gap_id}/recheck` | Ask the question again now. `{closed, document, gap}`: it closes only if a document the asks did not reach covers it. |
+| POST | `/interactions/{interaction_id}/feedback` | `{"verdict": "not_answered", "question": …, "reason": …, "session_id": …}`. Records the mark and puts the question in its gap at once. The web UI's **Not answered** button under an answer sends it. |
+
+See [Knowledge gaps](../how-to/knowledge-gaps.md).
+
 ## Knowledge effectiveness (evaluation plane)
 
 Off by default (`evaluation.enabled`). Everything these write lands in the
