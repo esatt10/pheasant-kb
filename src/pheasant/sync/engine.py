@@ -285,7 +285,7 @@ class SyncEngine:
         embedding_selection.apply_active(config, self.state)  # the admin's choice, if any
         self.vectors = (
             # `background`: embed off the commit loop -- see VectorIndexer.
-            vector_indexer_from_config(config, background=True)
+            vector_indexer_from_config(config, background=True, state=self.state)
             if initialize_indexing_components
             else None
         )
@@ -2489,6 +2489,7 @@ class SyncEngine:
                     {
                         "embedded_chunks": embedded_chunks,
                         "pruned_vectors": pruned_vectors,
+                        "reused_vectors": self.vectors.take_reused(source.name),
                     }
                 )
             # Synapse 21.3: record skipped-vs-fetched transfer counts per sync.

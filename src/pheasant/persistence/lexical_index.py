@@ -144,6 +144,7 @@ def migrate_lexical_index(store: Any) -> None:
 
     if store.lexical_index is None:
         return
+    reconcile_tsvector_index(store)
     wanted = bm25_index_name(store.bm25_counts) if store.bm25_counts else None
     present = {
         str(row["indexname"])
@@ -174,4 +175,42 @@ def migrate_lexical_index(store: Any) -> None:
         ) from exc
     logger.info("Building pg_textsearch BM25 index %s on chunks_fts", wanted)
     store.conn.execute(postgres_bm25_ddl(store.bm25_counts))
+    store.conn.commit()
+
+
+#: The GIN index over ``chunks_fts.search_vector`` (``POSTGRES_EXTRAS``).
+TSVECTOR_INDEX = "idx_chunks_fts_vector"
+
+
+def reconcile_tsvector_index(store: Any) -> None:
+    """Drop the tsvector GIN under ``pg_textsearch`` when asked; restore it otherwise.
+
+    Under ``pg_textsearch`` the BM25 index ranks every search with terms, and
+    the GIN serves only the paths that fall back to ``tsvector`` (a question
+    with no terms, a tuning bundle that moved a column weight, the per-term
+    document frequencies of that fallback). It is a large index maintained on
+    every chunk write for those, so ``storage.keep_tsvector_index: false``
+    drops it -- those fallbacks then scan ``chunks_fts`` -- and the column
+    stays, because they still read it. Under ``tsvector`` it is the index every
+    search uses, so it is always (re)built, whatever the setting says.
+    """
+
+    keep = bool(getattr(store, "keep_tsvector_index", True))
+    wanted = store.lexical_index != "pg_textsearch" or keep
+    present = bool(
+        store.rows(
+            "SELECT 1 FROM pg_indexes WHERE tablename = 'chunks_fts' AND indexname = ?",
+            (TSVECTOR_INDEX,),
+        )
+    )
+    if wanted == present:
+        return
+    if wanted:
+        logger.info("Building the tsvector index %s on chunks_fts", TSVECTOR_INDEX)
+        store.conn.execute(
+            f"CREATE INDEX IF NOT EXISTS {TSVECTOR_INDEX} ON chunks_fts USING GIN (search_vector)"
+        )
+    else:
+        logger.info("Dropping %s: pg_textsearch ranks searches here", TSVECTOR_INDEX)
+        store.conn.execute(f"DROP INDEX IF EXISTS {TSVECTOR_INDEX}")
     store.conn.commit()

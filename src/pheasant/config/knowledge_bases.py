@@ -32,3 +32,9 @@ class KnowledgeBaseSettings(ModelMixin):
     #: Pooled knowledge bases a region holds at once (archived ones count;
     #: purged ones do not).
     max_pooled: int = 200
+    #: Indexed content one pooled knowledge base may hold, in GB (``0``: no
+    #: limit of its own). Measured like ``storage.knowledge_base_limit_gb``, the
+    #: sum of its documents' sizes, and held at the same doors: a sync that
+    #: would add content is skipped, and an upload or quick add is refused. The
+    #: region's own limit still applies to everything together.
+    pooled_limit_gb: float = 0.0

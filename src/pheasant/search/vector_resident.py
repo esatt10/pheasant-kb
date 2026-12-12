@@ -61,7 +61,11 @@ logger = logging.getLogger(__name__)
 
 #: The columns a resident copy holds. Never ``payload_json``'s parse: payloads
 #: are ~180 bytes and only the top k are decoded per query.
-COLUMNS = ["chunk_id", "payload_json", "vector"]
+COLUMNS = ["chunk_id", "payload_json", "vector", "source_id"]
+
+#: Rows upcast per block when scoring an int8 copy: bounds the float32
+#: scratch to ~50 MB at 1536-d whatever the table holds.
+INT8_BLOCK_ROWS = 8192
 
 #: The shortest gap between two reloads. While a source indexes, the table
 #: gains a version every few seconds; reloading per version spent the api
@@ -122,7 +126,18 @@ class _Snapshot:
     did not load, and no update copies the rows it keeps.
     """
 
-    __slots__ = ("version", "ids", "payloads", "matrix", "n", "alive", "position")
+    __slots__ = (
+        "version",
+        "ids",
+        "payloads",
+        "matrix",
+        "n",
+        "alive",
+        "position",
+        "scales",
+        "codes",
+        "names",
+    )
 
     def __init__(
         self,
@@ -133,8 +148,17 @@ class _Snapshot:
         n: int | None = None,
         alive: np.ndarray | None = None,
         position: dict[str, int] | None = None,
+        scales: np.ndarray | None = None,
+        codes: np.ndarray | None = None,
+        names: dict[str, int] | None = None,
     ):
         self.version = version
+        #: int8 copies only: each row's dequantization factor (row = q * scale).
+        self.scales = scales
+        #: Each row's source as a small integer, and the name -> code table, so
+        #: a scoped query masks rows rather than filtering a top-k afterwards.
+        self.codes = codes
+        self.names = names if names is not None else {}
         self.ids = ids
         self.payloads = payloads
         self.matrix = matrix
@@ -157,9 +181,20 @@ class ResidentVectors:
     its own scan. It never answers from a table it has not read.
     """
 
-    def __init__(self, max_bytes: int, *, background: bool = True):
+    def __init__(
+        self,
+        max_bytes: int,
+        *,
+        background: bool = True,
+        dtype: str = "float32",
+        rescore: int = 4,
+    ):
         self.max_bytes = int(max_bytes)
         self.background = background
+        #: ``int8`` holds a quarter of the bytes; its top candidates are
+        #: re-scored on the table's own float32 vectors (``rescore`` x k).
+        self.dtype = dtype if dtype in {"float32", "int8"} else "float32"
+        self.rescore = max(1, int(rescore))
         self._snapshot: _Snapshot | None = None
         self._lock = threading.Lock()
         self._loading: int | None = None
@@ -169,9 +204,10 @@ class ResidentVectors:
         self._last_load: float | None = None
         self._refresher: threading.Thread | None = None
 
-    @staticmethod
-    def _bytes_for(table: Any) -> int:
+    def _bytes_for(self, table: Any) -> int:
         width = getattr(table.schema.field("vector").type, "list_size", None) or 0
+        if self.dtype == "int8":
+            return int(table.count_rows()) * (int(width) + 4)
         return int(table.count_rows()) * int(width) * 4
 
     def _load(self, table: Any, version: int) -> None:
@@ -201,7 +237,14 @@ class ResidentVectors:
                 # off a constrained API tier; its configured disk/ANN path can
                 # answer without risking the entire process for this cache.
                 available = _available_memory()
-                if available is not None and 6 * vector_bytes > available:
+                # A full read transits float32 whatever is kept (the Arrow
+                # column), so headroom is judged on float32 bytes.
+                transit = (
+                    int(table.count_rows())
+                    * int(getattr(table.schema.field("vector").type, "list_size", None) or 0)
+                    * 4
+                )
+                if available is not None and 6 * max(vector_bytes, transit // 2) > available:
                     self._oversized = version
                     with self._lock:
                         self._snapshot = None
@@ -209,7 +252,7 @@ class ResidentVectors:
                         "Resident vector reload exceeds container headroom; searching on disk"
                     )
                     return
-                snapshot = _full(table, version)
+                snapshot = _full(table, version, self.dtype)
             with self._lock:
                 self._snapshot = snapshot
             logger.info(
@@ -282,7 +325,7 @@ class ResidentVectors:
         self._refresher.start()
 
     def search(
-        self, table: Any, query_vec: list[float], k: int
+        self, table: Any, query_vec: list[float], k: int, scope: Any = None
     ) -> list[tuple[str, float, dict[str, Any]]] | None:
         snapshot = self._ensure(table)
         if snapshot is None or not snapshot.live:
@@ -294,12 +337,38 @@ class ResidentVectors:
         norm = float(np.linalg.norm(query))
         if norm == 0.0:
             return []
-        scores = rows @ (query / norm)
+        unit = query / norm
+        scores = _scores(snapshot, unit)
         if snapshot.alive is not None:
             scores[~snapshot.alive] = -np.inf
-        k = min(k, snapshot.live)
-        top = np.argpartition(-scores, k - 1)[:k]
+        candidates = snapshot.live
+        if scope is not None:
+            if snapshot.codes is None:
+                return None  # a copy without sources cannot scope; the disk prefilter can
+            admitted = _admitted_mask(snapshot, scope)
+            scores[~admitted] = -np.inf
+            if snapshot.alive is not None:
+                admitted = admitted & snapshot.alive
+            candidates = int(admitted.sum())
+            if candidates == 0:
+                return []
+        wanted = min(k, candidates)
+        if snapshot.scales is not None:
+            wanted = min(candidates, k * self.rescore)
+        top = np.argpartition(-scores, wanted - 1)[:wanted]
         top = top[np.argsort(-scores[top], kind="stable")]
+        if snapshot.scales is not None:
+            exact = _rescore(table, [snapshot.ids[i] for i in top], unit)
+            if exact is not None:
+                order = sorted(
+                    range(len(top)),
+                    key=lambda j: -exact.get(snapshot.ids[top[j]], float(scores[top[j]])),
+                )
+                top = top[order]
+                scores = scores.copy()
+                for i in top:
+                    scores[i] = exact.get(snapshot.ids[i], float(scores[i]))
+            top = top[: min(k, candidates)]
         return [
             (
                 snapshot.ids[i],
@@ -310,14 +379,114 @@ class ResidentVectors:
         ]
 
 
-def _full(table: Any, version: int) -> _Snapshot:
-    arrow = table.search().select(COLUMNS).limit(None).to_arrow()
+def _scores(snapshot: _Snapshot, unit: np.ndarray) -> np.ndarray:
+    """Cosine of every held row against a unit query (approximate for int8)."""
+
+    rows = snapshot.matrix[: snapshot.n]
+    if snapshot.scales is None:
+        return rows @ unit
+    out = np.empty(snapshot.n, dtype=np.float32)
+    for start in range(0, snapshot.n, INT8_BLOCK_ROWS):
+        block = rows[start : start + INT8_BLOCK_ROWS].astype(np.float32)
+        out[start : start + len(block)] = block @ unit
+    out *= snapshot.scales[: snapshot.n]
+    return out
+
+
+def _admitted_mask(snapshot: _Snapshot, scope: Any) -> np.ndarray:
+    """Which held rows the scope admits, from the per-row source codes."""
+
+    codes = snapshot.codes[: snapshot.n]
+    names = snapshot.names
+    if scope.include is not None:
+        wanted = [names[name] for name in scope.include if name in names]
+        mask = np.isin(codes, np.asarray(wanted, dtype=codes.dtype))
+    else:
+        mask = np.ones(snapshot.n, dtype=bool)
+    if scope.exclude:
+        dropped = [names[name] for name in scope.exclude if name in names]
+        if dropped:
+            mask &= ~np.isin(codes, np.asarray(dropped, dtype=codes.dtype))
+    return mask
+
+
+def _rescore(table: Any, chunk_ids: list[str], unit: np.ndarray) -> dict[str, float] | None:
+    """Exact cosines for an int8 copy's candidates, read from the table.
+
+    ``None`` when the read fails: the approximate order then stands, which
+    is still a ranked answer from vectors this process read.
+    """
+
+    if not chunk_ids:
+        return {}
+    try:
+        exact: dict[str, float] = {}
+        for start in range(0, len(chunk_ids), DELTA_FETCH_BATCH):
+            batch = chunk_ids[start : start + DELTA_FETCH_BATCH]
+            quoted = ", ".join("'" + chunk_id.replace("'", "''") + "'" for chunk_id in batch)
+            arrow = (
+                table.search()
+                .where(f"chunk_id IN ({quoted})")
+                .select(["chunk_id", "vector"])
+                .limit(None)
+            ).to_arrow()
+            if not arrow.num_rows:
+                continue
+            rows = _unit_rows(arrow.column("vector").combine_chunks(), arrow.num_rows)
+            for chunk_id, score in zip(
+                arrow.column("chunk_id").to_pylist(), rows @ unit, strict=True
+            ):
+                exact[chunk_id] = float(score)
+        return exact
+    except Exception:  # noqa: BLE001 - the approximate order is still an answer
+        logger.debug("int8 re-score failed; keeping the approximate order", exc_info=True)
+        return None
+
+
+def _quantize(matrix: np.ndarray, out: np.ndarray, scales: np.ndarray) -> None:
+    """Unit float32 rows into int8 ``out`` with per-row ``scales``, blockwise."""
+
+    for start in range(0, len(matrix), INT8_BLOCK_ROWS):
+        block = matrix[start : start + INT8_BLOCK_ROWS]
+        peak = np.abs(block).max(axis=1) if block.size else np.zeros(0, np.float32)
+        peak[peak == 0.0] = 1.0
+        factor = peak / 127.0
+        out[start : start + len(block)] = np.rint(block / factor[:, None]).astype(np.int8)
+        scales[start : start + len(block)] = factor
+
+
+def _source_codes(sources: list[Any], names: dict[str, int], out: np.ndarray, at: int = 0) -> None:
+    for offset, name in enumerate(sources):
+        key = str(name or "")
+        code = names.get(key)
+        if code is None:
+            code = names[key] = len(names)
+        out[at + offset] = code
+
+
+def _full(table: Any, version: int, dtype: str = "float32") -> _Snapshot:
+    columns = COLUMNS if "source_id" in table.schema.names else COLUMNS[:3]
+    arrow = table.search().select(columns).limit(None).to_arrow()
     ids = arrow.column("chunk_id").to_pylist()
     payloads = arrow.column("payload_json").to_pylist()
     spare = max(SPARE_MIN_ROWS, int(len(ids) * SPARE_SHARE))
+    capacity = len(ids) + spare
     flat = arrow.column("vector").combine_chunks()
-    matrix = _unit_rows(flat, len(ids), capacity=len(ids) + spare)
-    return _Snapshot(version, ids, payloads, matrix)
+    codes = names = None
+    if "source_id" in columns:
+        names = {}
+        codes = np.zeros(capacity, dtype=np.int32)
+        _source_codes(arrow.column("source_id").to_pylist(), names, codes)
+    if dtype == "int8":
+        unit = _unit_rows(flat, len(ids))
+        width = unit.shape[1] if unit.ndim == 2 else flat.type.list_size
+        matrix = np.zeros((capacity, width), dtype=np.int8)
+        scales = np.ones(capacity, dtype=np.float32)
+        _quantize(unit, matrix, scales)
+        del unit
+        return _Snapshot(version, ids, payloads, matrix, scales=scales, codes=codes, names=names)
+    matrix = _unit_rows(flat, len(ids), capacity=capacity)
+    return _Snapshot(version, ids, payloads, matrix, codes=codes, names=names)
 
 
 def _delta(table: Any, version: int, held: _Snapshot) -> _Snapshot | None:
@@ -347,7 +516,16 @@ def _delta(table: Any, version: int, held: _Snapshot) -> _Snapshot | None:
         added = [chunk_id for chunk_id in ids_now if chunk_id not in held.position]
         if not removed and not added:
             return _Snapshot(
-                version, held.ids, held.payloads, held.matrix, held.n, held.alive, held.position
+                version,
+                held.ids,
+                held.payloads,
+                held.matrix,
+                held.n,
+                held.alive,
+                held.position,
+                held.scales,
+                held.codes,
+                held.names,
             )
         if len(removed) + len(added) > DELTA_MAX_SHARE * max(1, held.live):
             return None
@@ -359,15 +537,27 @@ def _delta(table: Any, version: int, held: _Snapshot) -> _Snapshot | None:
         new_ids: list[str] = []
         new_payloads: list[str] = []
         at = held.n
+        columns = COLUMNS if held.codes is not None else COLUMNS[:3]
+        # A writer the readers have not seen yet: the next snapshot's table.
+        names = dict(held.names)
         for start in range(0, len(added), DELTA_FETCH_BATCH):
             batch = added[start : start + DELTA_FETCH_BATCH]
             quoted = ", ".join("'" + chunk_id.replace("'", "''") + "'" for chunk_id in batch)
             arrow = (
-                table.search().where(f"chunk_id IN ({quoted})").select(COLUMNS).limit(None)
+                table.search().where(f"chunk_id IN ({quoted})").select(columns).limit(None)
             ).to_arrow()
             rows = _unit_rows(arrow.column("vector").combine_chunks(), arrow.num_rows)
             # Beyond `held.n`: no reader of `held` looks here.
-            held.matrix[at : at + arrow.num_rows] = rows
+            if held.scales is not None:
+                _quantize(
+                    rows,
+                    held.matrix[at : at + arrow.num_rows],
+                    held.scales[at : at + arrow.num_rows],
+                )
+            else:
+                held.matrix[at : at + arrow.num_rows] = rows
+            if held.codes is not None:
+                _source_codes(arrow.column("source_id").to_pylist(), names, held.codes, at)
             at += arrow.num_rows
             new_ids.extend(arrow.column("chunk_id").to_pylist())
             new_payloads.extend(arrow.column("payload_json").to_pylist())
@@ -390,6 +580,9 @@ def _delta(table: Any, version: int, held: _Snapshot) -> _Snapshot | None:
             n,
             alive if not alive.all() else None,
             position,
+            held.scales,
+            held.codes,
+            names if held.codes is not None else None,
         )
     except Exception:  # noqa: BLE001 - the full read is always the answer
         logger.debug("resident vector delta failed; reading in full", exc_info=True)

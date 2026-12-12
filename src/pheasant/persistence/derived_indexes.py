@@ -34,6 +34,8 @@ def migrate_derived_indexes(store: Any) -> None:
     _graph_edges_hierarchy(store)
     _graph_artifact_lookup(store)
     _source_mutation_lookup(store)
+    _chunks_text_hash_lookup(store)
+    _large_text_compression(store)
 
 
 def _applied(store: Any, marker: str) -> bool:
@@ -120,4 +122,43 @@ def _graph_artifact_lookup(store: Any) -> None:
         "CREATE INDEX IF NOT EXISTS idx_graph_nodes_artifact "
         "ON graph_nodes(kb_id,artifact_id) WHERE artifact_id IS NOT NULL"
     )
+    _record(store, marker)
+
+
+def _chunks_text_hash_lookup(store: Any) -> None:
+    """Embedding reuse finds equal text by ``text_hash`` (`search.embedding_reuse`)."""
+
+    marker = "chunks_text_hash_lookup_v1"
+    if _applied(store, marker):
+        return
+    store.conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_text_hash ON chunks(text_hash)")
+    _record(store, marker)
+
+
+#: The columns holding a chunk's whole text, twice: the row and its search copy.
+COMPRESSED_TEXT_COLUMNS = (("chunks", "text"), ("chunks_fts", "text"))
+
+
+def _large_text_compression(store: Any) -> None:
+    """Compress large chunk text with lz4 rather than pglz, where the server has it.
+
+    A setting on the column, so no row is rewritten: values written from now
+    on are compressed with lz4 (faster to read and write than pglz, at a
+    similar ratio on prose), and existing values keep pglz until they are next
+    written. Text under ~2 KB is stored inline and compressed by neither. A
+    server built without lz4 keeps pglz and the marker is still recorded, so
+    the check is not repeated on every boot.
+    """
+
+    marker = "large_text_lz4_v1"
+    if _applied(store, marker):
+        return
+    supported = store.rows(
+        "SELECT 1 FROM pg_settings WHERE name = 'default_toast_compression' "
+        "AND 'lz4' = ANY(enumvals)"
+    )
+    if supported:
+        for table, column in COMPRESSED_TEXT_COLUMNS:
+            if column in store.backend.table_columns(table):
+                store.conn.execute(f"ALTER TABLE {table} ALTER COLUMN {column} SET COMPRESSION lz4")
     _record(store, marker)

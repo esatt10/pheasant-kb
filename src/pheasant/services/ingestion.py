@@ -139,8 +139,8 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
 
     if not request.items:
         raise InvalidRequest("A submission needs at least one item")
-    require_room(context)
     kb_id = context.knowledge_base(request.knowledge_base)
+    require_room(context, kb_id)
     submission_id = request.submission_id or f"sub-{uuid.uuid4().hex[:16]}"
     from pheasant.services import kb_scope, knowledge_bases
 

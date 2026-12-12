@@ -22,6 +22,11 @@ benchmark as the in-distribution case. Where the vectors fit in memory,
 ``search.vector_store.resident`` is exact and, on the lab, faster too: 61 ms
 for the vector arm against 91 ms with this index.
 
+``ivf_rq`` (RaBitQ, about one bit per dimension) is the smallest of the three
+and is not measured here: run the benchmark on a region's own vectors first.
+A scoped search filters before the top-k on any of them, through the bitmap
+index on ``source_id`` that ``reconcile_scope_index`` keeps.
+
 Re-measured on the same tier with real embeddings (14,174 x 1536-d,
 ``text-embedding-3-small``, LANCE_CPU_THREADS=1), against the exact scan's
 98 ms, recall against the exact top-40 for off-corpus queries:
@@ -59,7 +64,11 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 #: ``ann_index`` values and the LanceDB ``index_type`` each builds.
-INDEX_TYPES = {"ivf_hnsw_sq": "IVF_HNSW_SQ", "ivf_pq": "IVF_PQ"}
+INDEX_TYPES = {"ivf_hnsw_sq": "IVF_HNSW_SQ", "ivf_pq": "IVF_PQ", "ivf_rq": "IVF_RQ"}
+#: The scalar index that lets a scoped query (one knowledge base, one source)
+#: filter before it scans: without it LanceDB's prefilter reads source_id for
+#: every row, which is still exact and only slower.
+SCOPE_INDEX_COLUMN = "source_id"
 #: Rebuild once this share of rows arrived after the index was trained; until
 #: then LanceDB scans the unindexed rows exactly and merges them in, which is
 #: correct and only slower.
@@ -92,6 +101,10 @@ def _vector_index(table: Any) -> Any | None:
 
 
 def _build_options(kind: str, rows: int, width: int) -> dict[str, Any]:
+    if kind == "ivf_rq":
+        # RaBitQ: one bit per dimension plus a correction, re-ranked on full
+        # vectors like IVF_PQ. Same partition count as IVF_PQ.
+        return {"index_type": "IVF_RQ", "num_partitions": max(1, round(math.sqrt(rows)))}
     if kind == "ivf_pq":
         # sqrt(rows) partitions and 16 dimensions per sub-vector: the shape
         # the table above was measured at.
@@ -117,9 +130,15 @@ def _create(table: Any, options: dict[str, Any]) -> None:
     options = dict(options)
     index_type = options.pop("index_type")
     try:
-        from lancedb.index import HnswSq, IvfPq
+        import lancedb.index as lance_index
 
-        config_type = {"IVF_HNSW_SQ": HnswSq, "IVF_PQ": IvfPq}[index_type]
+        config_type = {
+            "IVF_HNSW_SQ": lance_index.HnswSq,
+            "IVF_PQ": lance_index.IvfPq,
+            "IVF_RQ": getattr(lance_index, "IvfRq", None),
+        }[index_type]
+        if config_type is None:
+            raise ImportError(f"{index_type} needs a newer LanceDB")
         config = config_type(distance_type="cosine", **options)
     except (ImportError, TypeError):
         config = None
@@ -146,6 +165,7 @@ def reconcile(table: Any, settings: Any) -> str:
     """
 
     kind = configured(getattr(settings, "ann_index", "none"))
+    reconcile_scope_index(table, settings)
     try:
         existing = _vector_index(table)
         if kind is None:
@@ -181,7 +201,41 @@ def reconcile(table: Any, settings: Any) -> str:
         return "failed"
 
 
-def query_table(table: Any, query_vec: list[float], k: int, settings: Any) -> list[dict]:
+def reconcile_scope_index(table: Any, settings: Any) -> str:
+    """Keep a BITMAP index on ``source_id`` once the table is big enough.
+
+    Below ``ann_min_rows`` nothing is built, so a small region's table is the
+    table it always was; above it a scoped query (a pooled knowledge base, a
+    source filter) prefilters through the bitmap rather than reading the
+    column. Maintenance, never correctness: a failure is logged and the
+    prefilter still answers.
+    """
+
+    try:
+        rows = int(table.count_rows())
+        if rows < int(getattr(settings, "ann_min_rows", 0) or 0):
+            return "below_min_rows"
+        for index in table.list_indices():
+            if list(getattr(index, "columns", []) or []) == [SCOPE_INDEX_COLUMN]:
+                stats = table.index_stats(index.name)
+                unindexed = int(getattr(stats, "num_unindexed_rows", 0) or 0)
+                if unindexed <= REFRESH_UNINDEXED_SHARE * max(1, rows):
+                    return "current"
+        try:
+            from lancedb.index import Bitmap
+        except ImportError:  # an older LanceDB: the keyword spelling it had then
+            table.create_scalar_index(SCOPE_INDEX_COLUMN, index_type="BITMAP", replace=True)
+        else:
+            table.create_index(SCOPE_INDEX_COLUMN, config=Bitmap(), replace=True)
+        return "built"
+    except Exception:  # noqa: BLE001 - an index is an optimisation
+        logger.warning("Vector scope index maintenance failed; filtering by scan", exc_info=True)
+        return "failed"
+
+
+def query_table(
+    table: Any, query_vec: list[float], k: int, settings: Any, where: str | None = None
+) -> list[dict]:
     """One top-k query on disk: projected, and shaped by ``settings``.
 
     Projected because without ``select`` every hit carries its whole vector
@@ -195,10 +249,17 @@ def query_table(table: Any, query_vec: list[float], k: int, settings: Any) -> li
     vector = [float(value) for value in query_vec]
     try:
         query = table.search(vector).distance_type("cosine").limit(k)
+        if where:
+            # prefilter: the top k *of the scope*, not the top k of the
+            # table filtered afterwards (which loses a small scope's rows).
+            query = query.where(where, prefilter=True)
         query = query.select(["chunk_id", "payload_json", "_distance"])
         return shape_query(query, settings, k).to_list()
     except (AttributeError, TypeError, ValueError):
-        return table.search(vector).distance_type("cosine").limit(k).to_list()
+        query = table.search(vector).distance_type("cosine").limit(k)
+        if where:
+            query = query.where(where, prefilter=True)
+        return query.to_list()
 
 
 def shape_query(query: Any, settings: Any, k: int) -> Any:

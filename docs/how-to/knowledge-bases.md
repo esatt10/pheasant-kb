@@ -90,10 +90,33 @@ status, documents, bytes, sources, last sync, owner and expiry.
 `security.manage`) adds the last seven days' requests per knowledge base,
 totals, what expires soon and the settings. Admin → Knowledge bases shows it.
 
+Each entry also carries `storage`: its passages, the bytes its vectors take on
+disk and in memory (vectors × dimensions × 4, or one byte with
+`resident_dtype: int8`), an estimate of its share of the database's content
+tables (their size shared by passage count), the embeddings it avoided in the
+last 30 days because a passage with the same text was already embedded, and,
+for a pooled one with `pooled_limit_gb` set, how much of that limit it uses.
+Model spend stays the region's: the monthly limit reads it that way, and
+splitting it would let one knowledge base's share hide another's.
+
+## When to add capacity
+
+Two measures say which part is short, and neither is a guess:
+
+- `pheasant_index_queue_depth` stays above zero for more than a few minutes:
+  syncs wait for preparation. Add workers (`PHEASANT_WORKERS`).
+- `pheasant_commit_authority_saturation` stays above 0.8: the one indexer is
+  busy committing, and more workers will not help. Move the busiest knowledge
+  bases to their own region (`pheasant shard plan --emit`).
+
+An autoscaler rule on the first and an alert on the second are enough; the
+api scales on requests as before.
+
 ## Settings
 
 `knowledge_bases` in the config (see [configuration](../configuration.md)):
-`enabled`, `default_ttl_days`, `purge_grace_hours`, `max_pooled`. A running
+`enabled`, `default_ttl_days`, `purge_grace_hours`, `max_pooled`,
+`pooled_limit_gb`. A running
 server reads them per call.
 
 ## What it does not do yet
@@ -102,6 +125,8 @@ server reads them per call.
   security. Treat the knowledge bases on one region as one trust domain: they
   share its people and roles.
 - They share one indexer and its commit stream. A long sync in one delays the
-  others, as two sources in one knowledge base always have.
+  others, as two sources in one knowledge base always have. Taking turns
+  between knowledge bases needs a queue subject per knowledge base, because
+  JetStream counts a delivery held back as an attempt.
 - Usage is counted per region, and the spend limit is the region's.
 - Two knowledge bases that add the same repository each index it.

@@ -27,6 +27,18 @@ export interface KnowledgeBaseEntry {
   created_at: string | null;
   copied_from: string | null;
   activity?: { requests_7d: number; last_request_at: string | null };
+  /** Admin overview only (`services/kb_storage.py`): what holding it costs. */
+  storage?: KnowledgeBaseStorage;
+}
+
+export interface KnowledgeBaseStorage {
+  chunks: number;
+  vector_bytes: { disk: number; resident: number; dimensions: number | null };
+  /** Content tables shared out by chunk count: an estimate, never exact. */
+  postgres_bytes: { estimate: number | null; basis: string };
+  reused_embeddings_30d: number;
+  limit_gb?: number;
+  limit_used?: number;
 }
 
 export interface KnowledgeBaseList {
@@ -43,6 +55,12 @@ export interface KnowledgeBaseOverview {
     archived: number;
     documents: number;
     bytes: number;
+    storage?: {
+      chunks: number;
+      vector_disk_bytes: number;
+      vector_resident_bytes: number;
+      postgres_content_bytes: number | null;
+    };
   };
   knowledge_bases: KnowledgeBaseEntry[];
   expiring_soon: { id: string; expires_at: string }[];
@@ -51,6 +69,7 @@ export interface KnowledgeBaseOverview {
     default_ttl_days: number;
     purge_grace_hours: number;
     max_pooled: number;
+    pooled_limit_gb?: number;
   };
 }
 

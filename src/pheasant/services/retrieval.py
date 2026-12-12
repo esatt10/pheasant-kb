@@ -44,6 +44,7 @@ from pheasant.search.criteria import (
     criteria_dict,
     scoped_sources,
 )
+from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
 from pheasant.telemetry import metrics
@@ -353,15 +354,14 @@ def _search(
             principal_groups=request.principal_groups,
             security=context.config.security,
             section=request.section,
-            memory=request.artifact_policy
-            if request.artifact_policy is not None
-            else request.memory,
+            memory=request.memory if request.artifact_policy is None else request.artifact_policy,
             explain=request.explain,
             **(
                 {"path_prefix": scope.path_prefix, "exclude": scope.exclusion}
                 if scope is not None
                 else {}
             ),
+            **_scope_kwargs(request.source_names, request.exclude_sources),
         )
     except Exception:
         metrics.REGISTRY.inc("pheasant_search_total", mode=request.mode, outcome="error")

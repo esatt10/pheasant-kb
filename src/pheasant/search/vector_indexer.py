@@ -74,8 +74,14 @@ class VectorIndexer:
         max_parallel_embeddings: int = 1,
         *,
         background: bool = False,
+        donors: Callable[[list[str]], dict[str, list[str]]] | None = None,
     ):
         self.embedder = embedder
+        #: ``text_hash -> chunk ids`` (`embedding_reuse`); None embeds every
+        #: new id, as this always did.
+        self.donors = donors
+        #: Chunks stored with a reused vector, per source, until taken.
+        self._reused: dict[str, int] = {}
         self.store = store
         self.max_parallel_embeddings = max(1, int(max_parallel_embeddings or 1))
         configure_parallelism = getattr(embedder, "configure_parallelism", None)
@@ -118,6 +124,8 @@ class VectorIndexer:
         with self._store_lock:
             existing = self.store.existing_ids(ids)
         pending = [chunk for chunk in chunk_rows if str(chunk["id"]) not in existing]
+        if pending and self.donors is not None:
+            pending = self._reuse(source_id, artifact_id, pending)
         if not pending:
             return 0
         with self._state:
@@ -141,6 +149,41 @@ class VectorIndexer:
             else:
                 self.flush_pending(on_progress=on_progress)
         return len(pending)
+
+    def _reuse(
+        self, source_id: str, artifact_id: str, pending: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Store the chunks whose text is already embedded; return the rest."""
+
+        from pheasant.search.embedding_reuse import record_reused, reusable_vectors
+
+        with self._store_lock:
+            reused = reusable_vectors(self.store, self.donors, pending)
+            if not reused:
+                return pending
+            hits = [chunk for chunk in pending if str(chunk["id"]) in reused]
+            self.store.upsert(
+                [str(chunk["id"]) for chunk in hits],
+                [reused[str(chunk["id"])] for chunk in hits],
+                [
+                    {
+                        "source_id": source_id,
+                        "artifact_id": artifact_id,
+                        "text_hash": chunk.get("text_hash"),
+                    }
+                    for chunk in hits
+                ],
+            )
+        with self._state:
+            self._reused[source_id] = self._reused.get(source_id, 0) + len(hits)
+        record_reused(len(hits))
+        return [chunk for chunk in pending if str(chunk["id"]) not in reused]
+
+    def take_reused(self, source_id: str) -> int:
+        """How many of ``source_id``'s chunks reused a vector since last asked."""
+
+        with self._state:
+            return self._reused.pop(source_id, 0)
 
     def flush_pending(self, on_progress: Callable[[int], None] | None = None) -> None:
         """Embed and upsert everything queued so far, across every file
