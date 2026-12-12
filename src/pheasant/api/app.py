@@ -44,6 +44,7 @@ from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
 from pheasant.api.sync_wait_routes import register_sync_wait_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
 from pheasant.api.watch_routes import register_watch_routes
+from pheasant.api.web_research_routes import register_web_research_routes
 from pheasant.assistant.credentials import SessionKeyStore
 from pheasant.config.loader import (
     ConfigError,
@@ -5154,6 +5155,7 @@ def create_app(
 
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
+    register_web_research_routes(app, services=services)
     register_watch_routes(app, services=services)
     register_knowledge_base_routes(app, services=services, remove_source=remove_source)
 

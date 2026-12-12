@@ -199,6 +199,10 @@ export function ChatPanel({
   // Whether saved artifacts (composed answers and reports) may be evidence;
   // the `artifacts` field search and answers take on every surface.
   const [useArtifacts, setUseArtifacts] = useState(true);
+  // Web research for the next answers: `auto` follows the region's default
+  // (Admin → Web research, `@web on|off`); the rest is the `web` field MCP and
+  // HTTP take, so the three surfaces mean the same thing.
+  const [webMode, setWebMode] = useState<"auto" | "fallback" | "always" | "off">("auto");
   // On a phone the controls under the composer were three rows of a 740px
   // screen; they fold behind one button there, closed until asked for. CSS
   // decides when (`.notebook--tabs`); on a wide pane the wrapper is `display:
@@ -308,6 +312,7 @@ export function ChatPanel({
           artifact_policy: null,
           conversation_id: state.conversationId,
           artifacts: useArtifacts ? null : "exclude",
+          web: webMode === "auto" ? null : webMode,
           history,
           depth: answerDepth,
           model_routing: state.modelRouting,
@@ -735,6 +740,22 @@ export function ChatPanel({
                 onChange={(event) => setUseArtifacts(event.target.checked)}
               />
               use artifacts
+            </label>
+            <label
+              className="composer__memory"
+              title="Search the web when the sources fall short: the region's default, only when the knowledge base is thin, every answer, or never"
+            >
+              web
+              <select
+                aria-label="Web research for this answer"
+                value={webMode}
+                onChange={(event) => setWebMode(event.target.value as typeof webMode)}
+              >
+                <option value="auto">default</option>
+                <option value="fallback">if needed</option>
+                <option value="always">always</option>
+                <option value="off">off</option>
+              </select>
             </label>
             {extractive ? (
               <>

@@ -85,6 +85,7 @@ import type {
   Artifact,
   ArtifactSettings,
   ArtifactSettingsView,
+  WebResearchSettings,
   ArtifactSummary,
   ConfigSection,
   ConfigSectionResult,
@@ -1026,6 +1027,8 @@ export const api = {
       artifact_policy?: string | null;
       /** Saved artifacts as evidence: include (default), exclude, only. */
       artifacts?: string | null;
+      /** Web research for this answer: auto (the region's default), fallback, always, off. */
+      web?: string | null;
       /** Keep a composed answer as an artifact; unset follows the region's auto-save. */
       save?: boolean | null;
       /** The conversation this question belongs to: what a kept artifact is filed under. */
@@ -1172,6 +1175,10 @@ export const api = {
     return request<{ artifacts: ArtifactSummary[] }>(`/artifacts${suffix ? `?${suffix}` : ""}`);
   },
   artifactSettings: () => request<ArtifactSettingsView>("/artifacts/settings"),
+  /** The region's web research: off, fallback (when the knowledge base is thin) or always. */
+  webResearch: () => request<WebResearchSettings>("/research/settings"),
+  configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>) =>
+    request<WebResearchSettings>("/research/settings", { method: "PUT", body: JSON.stringify(changes) }),
   configureArtifacts: (changes: Partial<ArtifactSettings>) =>
     request<ArtifactSettingsView>("/artifacts/settings", { method: "PUT", body: JSON.stringify(changes) }),
   /** Delete, archive or restore several artifacts at once, by id. */

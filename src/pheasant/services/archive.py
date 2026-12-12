@@ -436,3 +436,21 @@ def _overall(results: Any, done: str) -> str:
 
 def _now() -> str:
     return datetime.now(tz=UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def remover(context: ServiceContext, request: Any) -> Callable[[list[str]], dict]:
+    """``@remove``'s operation for an answer: :func:`archive_documents`, as the asker."""
+
+    def remove(names: list[str]) -> dict[str, Any]:
+        return archive_documents(
+            context,
+            ArchiveRequest(
+                documents=names,
+                knowledge_base=request.knowledge_base,
+                principal=request.principal,
+                principal_groups=request.principal_groups,
+                actor=request.principal or "assistant",
+            ),
+        )
+
+    return remove

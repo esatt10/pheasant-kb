@@ -97,6 +97,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         decision_model: str | None = None,
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
+        web: str | bool | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -148,6 +149,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 decision_model=decision_model,
                 model_routing=model_routing,
                 attachments=attachments,
+                web=web,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -306,6 +308,7 @@ def register_assistant_tools(
         decision_model: str | None = None,
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
+        web: str | bool | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -384,6 +387,8 @@ def register_assistant_tools(
         Send model or model_routing, not both. Runtime overrides need no save
         permission; configure_model_routing saves defaults for Contributor/Admin.
 
+        web: off, fallback or always also reads the web (unset: the region's).
+
         session names the conversation (a stable opaque string): recorded,
         never enforced or verified, like principal; the region can keep one
         refined memory per session.
@@ -421,6 +426,7 @@ def register_assistant_tools(
             decision_model=decision_model,
             model_routing=model_routing,
             attachments=attachments,
+            web=web,
         )
 
     @mcp.tool(meta=app_meta())

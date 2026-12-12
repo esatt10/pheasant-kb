@@ -18,6 +18,7 @@ from pheasant.config.artifact_learning import (
 )
 from pheasant.config.assistant_decisions import AssistantDecisionsSettings
 from pheasant.config.assistant_voice import AssistantVoiceSettings
+from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.config.connections import ConnectionSettings
 from pheasant.config.exclusions import (
     DEFAULT_EXCLUDES as DEFAULT_EXCLUDES,
@@ -1056,6 +1057,8 @@ class AssistantSettings(ModelMixin):
     decisions: AssistantDecisionsSettings = field(default_factory=AssistantDecisionsSettings)
     # Dictation in the composer through a live transcription model.
     voice: AssistantVoiceSettings = field(default_factory=lambda: AssistantVoiceSettings())
+    # Web research when the knowledge base cannot answer (off by default).
+    web: AssistantWebSettings = field(default_factory=lambda: AssistantWebSettings())
 
     def __post_init__(self) -> None:
         if self.reasoning_effort is not None and self.reasoning_effort not in {"none", "low"}:

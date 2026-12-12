@@ -6,6 +6,7 @@ import { ModelsPanel } from "../admin/ModelsPanel";
 import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
 import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
+import { WebResearchPanel } from "../admin/WebResearchPanel";
 import { useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
 
@@ -21,6 +22,9 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   { id: "telemetry", label: "Telemetry", permission: "security.manage" },
   // Read by an Admin; changed by an operator admin only (the server says which).
   { id: "controls", label: "Controls", permission: "security.manage" },
+  // Whether answers search the web, and keep what they cite: a Contributor's
+  // setting, like the rest of `settings.manage`.
+  { id: "web", label: "Web research", permission: "settings.manage" },
   { id: "fleet", label: "Knowledge bases", permission: "security.manage" },
 ];
 
@@ -74,6 +78,7 @@ export function AdminPage() {
       {current.id === "usage" ? <UsagePanel /> : null}
       {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
       {current.id === "controls" ? <ControlsPanel /> : null}
+      {current.id === "web" ? <WebResearchPanel /> : null}
       {current.id === "fleet" ? (
         <>
           {/* The ones sharing this region first, then the fleet's other regions. */}
