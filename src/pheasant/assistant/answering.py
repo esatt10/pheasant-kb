@@ -235,6 +235,7 @@ def answer_question(
     current_directory: str | None = None,
     remove_documents: Any = None,
     run_command: Any = None,
+    unwatch: Any = None,
     source_names: list[str] | None = None,
     intent: str | None = None,
     exclude_sources: list[str] | None = None,
@@ -402,7 +403,8 @@ def answer_question(
     # `@remove` is answered by `remove_answer`; an extension's keyword by the
     # extension (`command_answer`). Neither searches, rewrites or calls a model.
     commanding = directives.command is not None
-    if removing := directives.remove is not None or commanding:
+    unwatching = directives.watch == "unwatch"
+    if removing := directives.remove is not None or commanding or unwatching:
         asked = None
     if (
         asked is None
@@ -510,7 +512,7 @@ def answer_question(
     )
 
     result = None
-    inventory_data = removal = command = None
+    inventory_data = removal = command = unwatched = None
     if asked is not None:
         result, inventory_data = inventory_answer.answer(
             asked,
@@ -561,6 +563,16 @@ def answer_question(
             directives.command or "",
             question,
             run=run_command,
+            report=lambda step: _report(on_step, step),
+        )
+        visual_route, shape = "none", None
+    if result is None and unwatching:
+        from pheasant.assistant.watch_answer import answer as answer_unwatch
+
+        result, unwatched = answer_unwatch(
+            question,
+            previous=turns[-1].question if turns else None,
+            unwatch=unwatch,
             report=lambda step: _report(on_step, step),
         )
         visual_route, shape = "none", None
@@ -708,6 +720,8 @@ def answer_question(
             payload["answer"] += "".join(f"\n\n_Note: {note}._" for note in scope.notes)
     if removal is not None:
         payload["archive"] = removal
+    if unwatched is not None:
+        payload["unwatch"] = unwatched
     if command is not None:
         payload["extension"] = command
     if inventory_data is not None:

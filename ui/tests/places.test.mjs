@@ -56,3 +56,11 @@ test("sections keep their order and group consecutive places", () => {
 test("the breakpoints shell.css repeats", () => {
   assert.deepEqual({ ...BREAKPOINTS }, { compact: 600, expanded: 1240 });
 });
+
+test("Watches is in More, under Workspace, and found by @watch", () => {
+  const { more, primary } = navigation([], everyone);
+  const watches = more.find((place) => place.id === "watches");
+  assert.equal(watches.section, "Workspace");
+  assert.ok(!primary.some((place) => place.id === "watches"), "the five primary places stay five");
+  assert.ok(watches.keywords.includes("@watch"));
+});

@@ -62,6 +62,7 @@ def _defer_removal(
     actor: str | None,
     *,
     artifact_id: str | None = None,
+    watch_actor: str | None = None,
 ) -> None:
     from pheasant.persistence import artifact_outbox
 
@@ -77,6 +78,9 @@ def _defer_removal(
             [(ARTIFACTS_SOURCE, f"{folder}/{name}", "removed", _now(), actor) for name in names],
         )
         if artifact_id:
+            from pheasant.services import watches
+
+            watches.notify_removal(context, [artifact_id], None, watch_actor or actor)
             context.state.conn.execute(
                 "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
                 (artifact_id, context.config.knowledge_base_id),

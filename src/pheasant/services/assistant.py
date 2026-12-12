@@ -269,8 +269,9 @@ def answer(
             routed = routing_trace is not None and routing_trace.get("selected") is not None
             if routed:
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
+            asked, watching = _watch_keyword(context, request)
             payload = answer_question(
-                request.question,
+                asked,
                 search=context.searcher,
                 knowledge_base=context.knowledge_base(request.knowledge_base),
                 config=config,
@@ -303,6 +304,7 @@ def answer(
                 current_directory=request.current_directory,
                 remove_documents=_remover(context, request),
                 run_command=chat_commands.commander(context, request),
+                unwatch=_unwatcher(context, request),
                 source_names=source_names,
                 exclude_sources=exclude_sources,
                 intent=request.intent,
@@ -330,6 +332,8 @@ def answer(
             )
             if kept is not None:
                 payload["artifact"] = kept
+            if watching is not None:
+                payload["watch"] = _keep_watched(context, request, watching, payload)
             if research_spend is not None:
                 route = payload.get("route") or {}
                 if route.get("research") == "deep":
@@ -372,6 +376,71 @@ def _remover(context: ServiceContext, request: AnswerRequest) -> Callable[[list[
         )
 
     return remove
+
+
+def _unwatcher(context: ServiceContext, request: AnswerRequest) -> Callable[[str], dict]:
+    """``@unwatch``'s operation: `services.watches`, as the asker."""
+
+    from pheasant.services import watches
+
+    def unwatch(words: str) -> dict[str, Any]:
+        return watches.unwatch_words(context, words, request.principal)
+
+    return unwatch
+
+
+def _watch_keyword(context: ServiceContext, request: AnswerRequest) -> tuple[str, str | None]:
+    """The question to answer, and the question to watch once it is answered.
+
+    ``@watch <question>`` is answered as an ordinary question and then kept as
+    a watched one. ``@watch`` alone watches the previous question, so that is
+    what is answered. Keywords switched off, or watching switched off, leave
+    the question as it was asked.
+    """
+
+    from pheasant.assistant import keywords as first_words
+    from pheasant.assistant.conversation import normalize_history
+    from pheasant.services import watches
+
+    settings = getattr(context.config, "assistant", None)
+    if getattr(settings, "keywords", True) is False:
+        return request.question, None
+    directives = first_words.read(request.question)
+    if directives.watch != "watch" or not watches.enabled(context):
+        return request.question, None
+    text = directives.text.strip()
+    if not text:
+        turns = normalize_history(request.history) or []
+        previous = turns[-1].question if turns else None
+        if not previous:
+            return request.question, None
+        return str(previous), str(previous)
+    return request.question, text
+
+
+def _keep_watched(
+    context: ServiceContext, request: AnswerRequest, question: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep the answer just written as a watched question (``@watch``)."""
+
+    from pheasant.services import watches
+    from pheasant.services.errors import ServiceError
+
+    if payload.get("refusal") or not str(payload.get("answer") or "").strip():
+        return {"status": "not watched", "reason": "there was no answer to watch"}
+    try:
+        return watches.watch(
+            context,
+            watches.WatchRequest(
+                question=question,
+                principal=request.principal,
+                answer=payload,
+                conversation_id=request.conversation_id,
+                channel=request.channel,
+            ),
+        )
+    except ServiceError as exc:
+        return {"status": "not watched", "reason": str(exc)}
 
 
 #: Passages one visual may be drawn from. A diagram of thirty sources is a

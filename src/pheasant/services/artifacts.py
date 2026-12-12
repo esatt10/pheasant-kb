@@ -172,8 +172,11 @@ def _store(
     published: bool = True,
     replaces: str | None = None,
     visibility_scope: str = "org",
+    permission: str = "artifacts.manage",
 ) -> dict[str, Any]:
-    require_permission("artifacts.manage")
+    # A watched question is saved by anyone who may ask one
+    # (`services.watches`), so its caller names the permission it holds.
+    require_permission(permission)
     from pheasant.services import artifact_settings
 
     if not artifact_settings.current(context).enabled:
@@ -677,22 +680,45 @@ def delete(
     folder = (record.get("payload") or {}).get("folder")
     names = [name for name, _text in source_files(record)]
     if folder and _deferred(context):
-        _defer_removal(context, folder, names, owner(principal), artifact_id=artifact_id)
+        _defer_removal(
+            context,
+            folder,
+            names,
+            owner(principal),
+            artifact_id=artifact_id,
+            watch_actor=_actor(principal),
+        )
         _wake_projection(context)
         return {"deleted": record["id"], "title": record["title"], "removed_files": names}
     removed = _remove(context, folder, names, owner(principal)) if folder else []
-    _forget(context, artifact_id)
+    _forget(context, artifact_id, actor=_actor(principal))
     return {"deleted": record["id"], "title": record["title"], "removed_files": removed}
 
 
-def _forget(context: ServiceContext, artifact_id: str) -> None:
+def _actor(principal: str | None) -> str:
+    from pheasant.services.watches import ANONYMOUS
+
+    return owner(principal) or ANONYMOUS
+
+
+def _forget(
+    context: ServiceContext,
+    artifact_id: str,
+    *,
+    reason: str | None = None,
+    actor: str | None = None,
+) -> None:
     from pheasant.artifacts.publications import deprecate
+    from pheasant.services import watches
 
     deprecate(context.state, context.config.knowledge_base_id, artifact_id)
-    context.state.execute(
-        "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
-        (artifact_id, context.config.knowledge_base_id),
-    )
+    # Its watchers are told in the transaction that removes it: both or neither.
+    with context.state.conn:
+        watches.notify_removal(context, [artifact_id], reason, actor)
+        context.state.conn.execute(
+            "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
+            (artifact_id, context.config.knowledge_base_id),
+        )
 
 
 def forget_removed(context: ServiceContext, source_name: str, paths: list[str]) -> None:
@@ -726,7 +752,7 @@ def forget_removed(context: ServiceContext, source_name: str, paths: list[str]) 
         ):
             continue
         if INDEX_FILE in names:
-            _forget(context, artifact_id)
+            _forget(context, artifact_id, reason="readme_removed")
             continue
         payload = record["payload"]
         payload["files"] = [f for f in payload.get("files") or [] if f.get("name") not in names]

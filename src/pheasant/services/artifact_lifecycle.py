@@ -109,10 +109,22 @@ def delete_many(
     for record in chosen:
         store._load(context, record["id"], principal)
     summaries = [store.summary_of(record) for record in chosen]
+    from pheasant.services import watches
+
+    ids = [record["id"] for record in chosen]
+    actor = store.owner(principal) or watches.ANONYMOUS
+    # The confirm says whose watches end, before anything is deleted.
+    watching = watches.watcher_count(context, ids, excluding=actor)
     if dry_run:
-        return {"dry_run": True, "matched": len(chosen), "artifacts": summaries}
-    deleted = [store.delete(context, record["id"], principal)["deleted"] for record in chosen]
-    return {"dry_run": False, "matched": len(chosen), "deleted": deleted}
+        return {
+            "dry_run": True,
+            "matched": len(chosen),
+            "artifacts": summaries,
+            "watchers": watching,
+        }
+    with watches.removing("deleted_bulk", actor, batch=True):
+        deleted = [store.delete(context, record["id"], principal)["deleted"] for record in chosen]
+    return {"dry_run": False, "matched": len(chosen), "deleted": deleted, "watchers": watching}
 
 
 def _now() -> str:
@@ -137,10 +149,21 @@ def archive(
 
         # Stamped first: removing its index page must not retire it
         # (`artifacts.forget_removed` keeps an archived row).
-        context.state.execute(
-            "UPDATE saved_artifacts SET archived_at=?, updated_at=? WHERE id=? AND kb_id=?",
-            (now, now, record["id"], context.config.knowledge_base_id),
-        )
+        from pheasant.services import watches
+
+        # Stamped and its watches paused together: a watcher is told it was
+        # archived, and its watch resumes on restore.
+        with context.state.conn:
+            context.state.conn.execute(
+                "UPDATE saved_artifacts SET archived_at=?, updated_at=? WHERE id=? AND kb_id=?",
+                (now, now, record["id"], context.config.knowledge_base_id),
+            )
+            watches.notify_removal(
+                context,
+                [record["id"]],
+                "archived_retention" if _system else "archived",
+                None if _system else (store.owner(principal) or watches.ANONYMOUS),
+            )
         deprecate(context.state, context.config.knowledge_base_id, record["id"])
         folder = (record.get("payload") or {}).get("folder")
         if folder:
@@ -198,6 +221,10 @@ def restore(
                 context.state, context.config.knowledge_base_id, record["id"], content
             )
         restored.append(record["id"])
+    if restored:
+        from pheasant.services import watches
+
+        watches.notify_restored(context, restored, store.owner(principal) or watches.ANONYMOUS)
     result: dict[str, Any] = {"restored": restored}
     if waiting:
         result["waiting"] = waiting

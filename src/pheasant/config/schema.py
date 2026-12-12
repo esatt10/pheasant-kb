@@ -1914,8 +1914,9 @@ class ReadinessSettings(ModelMixin):
     concurrency_probe_items: int = 5
 
 
-#: Artifact kinds: composed ``files``, a saved ``report``, a whole ``thread``.
-ARTIFACT_KINDS = ("files", "report", "thread")
+#: Artifact kinds: composed ``files``, a saved ``report``, a whole ``thread``,
+#: and a watched ``question`` (`services/watches.py`).
+ARTIFACT_KINDS = ("files", "report", "thread", "question")
 
 
 @dataclass
@@ -1954,10 +1955,24 @@ class ArtifactsSettings(ModelMixin):
     job_retention_days: int = 30
     #: Extract headings for artifact browsing, section scope and graph traversal.
     taxonomy_enabled: bool = True
+    #: Watched questions (`services/watches.py`): a saved question re-checked
+    #: after every sync, re-answered only when its evidence changed.
+    watches_enabled: bool = True
+    #: How often the api reads the change feed for finished syncs to re-check
+    #: watched questions against. Zero turns the re-check off (watching,
+    #: unwatching and removal notices still work).
+    watch_recheck_seconds: float = 15.0
+    #: Watched questions one re-check pass re-answers at most; the rest wait
+    #: for the next pass, so one sync cannot hold the answer slots.
+    watch_reanswers_per_pass: int = 8
 
     def __post_init__(self) -> None:
         if self.job_retention_days < 0:
             raise ValueError("artifacts.job_retention_days cannot be negative")
+        if self.watch_recheck_seconds < 0:
+            raise ValueError("artifacts.watch_recheck_seconds cannot be negative")
+        if self.watch_reanswers_per_pass < 1:
+            raise ValueError("artifacts.watch_reanswers_per_pass must be at least 1")
 
 
 @dataclass

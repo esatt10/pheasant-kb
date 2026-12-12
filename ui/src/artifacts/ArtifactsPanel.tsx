@@ -336,6 +336,15 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
       onBack();
     },
   });
+  // Watching an artifact tells you before it is deleted or archived; a
+  // question artifact is also asked again after a sync (`POST /artifacts/{id}/watch`).
+  const watching = useMutation({
+    mutationFn: async (on: boolean): Promise<unknown> => (on ? api.watch({ artifact_id: id }) : api.unwatch(id)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["watches"] }),
+  });
+  const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), retry: false });
+  const isWatched =
+    watching.isSuccess ? watching.variables : Boolean(watched.data?.watches.some((w) => w.artifact_id === id));
   useEffect(() => {
     setFile(null);
     setCopied(false);
@@ -379,7 +388,7 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
       setCopied(false);
     }
   };
-  const error = (download.error ?? remove.error) as Error | null;
+  const error = (download.error ?? remove.error ?? watching.error) as Error | null;
 
   return (
     <div className="artifact">
@@ -394,6 +403,21 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
             {data.owner ? ` · ${data.owner}` : ""}
           </span>
         </div>
+        {watched.data?.enabled ? (
+          <button
+            type="button"
+            className="btn btn--small"
+            onClick={() => watching.mutate(!isWatched)}
+            disabled={watching.isPending || Boolean(data.archived_at)}
+            title={
+              isWatched
+                ? "Stop watching this artifact"
+                : "Be told before this artifact is deleted or archived; a question is also asked again after a sync"
+            }
+          >
+            {isWatched ? "Unwatch" : "Watch"}
+          </button>
+        ) : null}
         {data.folder ? (
           <button
             type="button"

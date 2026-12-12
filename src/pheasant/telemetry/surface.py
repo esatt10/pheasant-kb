@@ -53,6 +53,7 @@ class Surface(StrEnum):
     HARNESS = "harness"
     GTM = "gtm"
     INDEXING = "indexing"
+    WATCHES = "watches"
 
 
 SURFACES: tuple[str, ...] = tuple(surface.value for surface in Surface)
@@ -75,6 +76,7 @@ LABELS: dict[str, str] = {
     "harness": "Agentic harness",
     "gtm": "GTM extension",
     "indexing": "Indexing",
+    "watches": "Watched questions",
     UNATTRIBUTED: "Unattributed",
 }
 

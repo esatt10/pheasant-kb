@@ -357,7 +357,7 @@ export interface VoiceSession {
 export interface AnswerKeyword {
   keyword: string;
   aliases: string[];
-  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent";
+  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch";
   group: string;
   summary: string;
   example: string;
@@ -800,6 +800,10 @@ export interface ChatAnswer {
   scope?: AnswerScope;
   /** What `@remove` removed (`POST /documents/archive`'s answer). */
   archive?: ArchiveResult;
+  /** `@watch`: the watch the answer was kept as, or why it was not. */
+  watch?: Watch | { status: "not watched"; reason: string };
+  /** `@unwatch`: what stopped being watched. */
+  unwatch?: { status: string; unwatched: string[] };
 }
 
 /** One document `services.archive` removed, reinstated, or holds out. */
@@ -2265,4 +2269,80 @@ export interface ConnectionsResponse {
   connections: ConnectionRecord[];
   providers: ConnectionProvider[];
   vault: { available: boolean; key_source: string | null; reason: string | null };
+}
+
+/** A question (or artifact) someone watches (`services/watches.py`). */
+export interface Watch {
+  id: string;
+  artifact_id: string;
+  kind: string;
+  title: string;
+  question: string | null;
+  owner: string | null;
+  state: "active" | "paused";
+  pause_reason: string | null;
+  version: number;
+  last_seen_version: number;
+  unread: number;
+  /** A question is asked again after a sync; anything else is watched for removal. */
+  rechecked: boolean;
+  sources: string[];
+  checked_at: string | null;
+  changed_at: string | null;
+  watchers: number;
+  watching_since: string | null;
+  archived: boolean;
+  latest?: { answer?: string; citations?: unknown[] };
+  created_question?: boolean;
+  already_watching?: boolean;
+}
+
+export interface WatchList {
+  watches: Watch[];
+  unread: number;
+  unread_notices: number;
+  enabled: boolean;
+}
+
+export interface WatchDocumentChange {
+  source?: string;
+  path?: string;
+  document?: string;
+}
+
+/** One new answer to a watched question, and what moved to cause it. */
+export interface WatchChange {
+  id: string;
+  version: number;
+  trigger: string;
+  created_at: string;
+  unread: boolean;
+  before?: string;
+  after?: string;
+  documents?: { added?: WatchDocumentChange[]; modified?: WatchDocumentChange[]; removed?: WatchDocumentChange[] };
+  citations?: unknown[];
+}
+
+export interface WatchChanges {
+  watch: string;
+  title: string;
+  question: string | null;
+  version: number;
+  changes: WatchChange[];
+}
+
+/** What happened to something the person watched: removed, archived, restored. */
+export interface WatchNotice {
+  id: string;
+  artifact_id: string;
+  question: string | null;
+  title: string;
+  reason: string;
+  label: string;
+  actor: string | null;
+  batch_id: string | null;
+  last_answer: string | null;
+  restorable: boolean;
+  created_at: string;
+  read: boolean;
 }

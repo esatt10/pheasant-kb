@@ -42,6 +42,11 @@ question so a rule notices. A keyword says it directly:
   ``@current @remove`` removes the open document. A name must name one
   document; a folder or connector document can be reinstated, an upload is
   deleted. Nothing is searched and no model is called.
+* **Watching**: ``@watch <question>`` answers the question and watches it
+  (``services.watches``): it is checked again after each sync of the sources
+  it drew on. A bare ``@watch`` watches the previous question. ``@unwatch``
+  stops watching the previous question, ``@unwatch <question or id>`` a named
+  one, and ``@unwatch all`` every watch; it searches nothing and calls no model.
 
 A keyword counts only as the **first word** of the message (several may lead
 it: ``@detailed @table …``), so a question that merely mentions one, or an
@@ -70,7 +75,7 @@ class Keyword:
     """One first-word keyword and what it asks for."""
 
     name: str
-    #: ``inventory`` | ``search`` | ``form`` | ``depth`` | ``visual``
+    #: ``inventory`` | ``search`` | ``form`` | ``depth`` | ``visual`` | ``watch`` …
     kind: str
     value: str
     summary: str
@@ -182,6 +187,23 @@ KEYWORDS: tuple[Keyword, ...] = (
         "@remove notes/old-runbook.md",
         ("archive",),
         group="Change the index",
+    ),
+    Keyword(
+        "watch",
+        "watch",
+        "watch",
+        "Answer the question and watch it: checked again after each sync, and you are "
+        "told when the answer changes. Alone, watches the previous question.",
+        "@watch how long do refunds take",
+        group="Watching",
+    ),
+    Keyword(
+        "unwatch",
+        "watch",
+        "unwatch",
+        "Stop watching the previous question, a named one (its words or id), or `all`.",
+        "@unwatch all",
+        group="Watching",
     ),
     Keyword(
         "search",
@@ -373,6 +395,8 @@ class Directives:
     intent: str | None = None
     #: An extension's chat keyword (``harness``), its words in ``text``.
     command: str | None = None
+    #: ``watch`` or ``unwatch``; the question or target is ``text``.
+    watch: str | None = None
 
     @property
     def any(self) -> bool:
@@ -392,6 +416,7 @@ class Directives:
             **({"remove": list(self.remove)} if self.remove is not None else {}),
             **({"intent": self.intent} if self.intent else {}),
             **({"command": self.command} if self.command else {}),
+            **({"watch": self.watch} if self.watch else {}),
         }
 
 
@@ -428,6 +453,9 @@ def read(question: str) -> Directives:
         if keyword.kind == "command":
             found["command"] = keyword.name
             break
+        if keyword.kind == "watch":
+            found["watch"] = keyword.value
+            break
         if keyword.kind == "form":
             found["form"] = keyword.value
             if keyword.value == "brief":
@@ -452,6 +480,7 @@ def read(question: str) -> Directives:
         remove=found.get("remove"),  # type: ignore[arg-type]
         intent=found.get("intent"),  # type: ignore[arg-type]
         command=found.get("command"),  # type: ignore[arg-type]
+        watch=found.get("watch"),  # type: ignore[arg-type]
     )
 
 

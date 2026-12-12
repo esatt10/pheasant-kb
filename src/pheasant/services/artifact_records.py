@@ -332,6 +332,15 @@ def retire(context: ServiceContext, artifact_id: str, principal: str | None = No
             (now, now, artifact_id, found.name),
         )
         deprecate(context.state, context.config.knowledge_base_id, artifact_id)
+        from pheasant.services import watches
+
+        watches.notify_removal(
+            context,
+            [artifact_id],
+            "record_superseded",
+            effective_principal(principal),
+            records={artifact_id: {"kind": held.get("kind"), "title": held.get("title")}},
+        )
     if context.engine is not None and (context.indexing is None or context.indexing.local):
         context.engine.sync_source(found.name, "incremental")
     elif context.indexing is not None:
