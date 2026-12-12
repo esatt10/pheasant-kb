@@ -170,6 +170,7 @@ RULES: tuple[Rule, ...] = (
             "/taxonomy",
             "/telemetry",
             "/tuning",
+            "/watches",
             # Extensions register their own families.
             "/harness",
             "/gtm",

@@ -17,6 +17,7 @@ import re
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.sql import Dialect
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
+from pheasant.persistence.watch_tables import WATCH_SCHEMA
 
 #: Tables and indexes, shared by every backend.
 CORE_SCHEMA = """\
@@ -1096,7 +1097,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 """
 
 # DDL kept beside the module that owns the table; core in every other sense.
-CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA
+CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + WATCH_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

@@ -276,7 +276,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 267 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 268 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1752,6 +1752,28 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   An unnamed fenced block takes its language's extension (`block-1.html`),
   because whether a file is drawn is read off its name.
   `tests/test_artifacts.py`.
+- **A question can be watched, and a watched artifact is never lost quietly**
+  (`services/watches.py`, `sync/change_feed.py`, `assistant/watch_answer.py`;
+  tables `artifact_watchers`, `watch_changes`, `watch_notices`,
+  `change_cursors`; `/watches*`, `/artifacts/{id}/watch`, MCP
+  `watch_question` / `list_watches` / `update_watch` / `unwatch` /
+  `list_watch_changes` / `list_watch_notices` / `mark_watch_notices_read`, the
+  chat's `@watch` / `@unwatch`, the UI's Watches page). A watched question is a
+  `saved_artifacts` row of kind `question`; its id is the watch id and each
+  watcher is one row, so any artifact can be watched. The re-check is a
+  consumer of the change feed, a cursor per consumer over `sync_events`
+  (`change_feed.Runner` under one `__watches__` lease; a failing consumer keeps
+  its cursor), which any other "after a sync" feature should reuse rather than
+  poll. Its evidence is fingerprinted from the ordinary search run as the
+  owner (documents, their sha256, chunks); an unchanged fingerprint calls no
+  model, a changed one re-asks through `services.assistant.answer` (channel
+  `watches`) and a different answer is the next version with a
+  `watch_changes` row. At most `watch_reanswers_per_pass` re-asks a pass; the
+  rest are marked and wait. Every path that deletes, archives or retires a
+  saved artifact writes notices inside the same transaction
+  (`watches.removing()` around it, `notify_removal`): archive, retention and
+  lost access pause, the rest end, restore resumes, and the actor is not told.
+  `@unwatch` asks no model and runs no search. `tests/test_watched_questions.py`.
 - **A dropped stream is not a lost answer** (`services/answer_resume.py`,
   table `answer_streams`; `GET /assistant/chat/answers/{id}`). The UI sends
   a random `answer_id` with each question and the region keeps that answer's

@@ -45,6 +45,7 @@ stack as its reference.
 | Research a business for GTM and HubSpot | [GTM company research](how-to/gtm-research.md) |
 | Build or install an extension | [Extension protocol](extensions.md) |
 | Keep composed files, reports and threads | [Keep what pheasant generates](how-to/artifacts.md) |
+| Be told when an answer changes, or before a saved artifact goes | [Watched questions](how-to/watched-questions.md) |
 | Give a coding agent your knowledge base | [Attach to a coding agent](how-to/attach-to-coding-agent.md) · [MCP tools](mcp_tools.md) |
 | Let agents record and recall facts | [Give your agents durable records](how-to/agent-records.md) |
 | Add sources and keep them fresh | [Configure sources](how-to/sources.md) · [Sync schedules](how-to/sync-schedules.md) · [SharePoint and OneDrive](how-to/sharepoint-onedrive.md) |

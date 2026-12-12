@@ -46,7 +46,14 @@ VIEW_HEADER_POLICY = "sandbox allow-scripts; " + DOCUMENT_POLICY
 #: Files a reader can see drawn rather than as source.
 PREVIEWABLE = {".html", ".htm", ".md", ".markdown", ".svg"}
 
-KIND_LABELS = {"files": "Composed files", "report": "Report", "thread": "Conversation"}
+KIND_LABELS = {
+    "files": "Composed files",
+    "report": "Report",
+    "thread": "Conversation",
+    "question": "Watched question",
+}
+#: Kinds whose body is the payload's ``answer`` rather than a files summary.
+ANSWER_KINDS = ("report", "thread", "question")
 
 _MARKDOWN = (
     MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False})
@@ -370,7 +377,7 @@ def overview(artifact: dict[str, Any], *, theme: str | None = None) -> str:
     citations = payload.get("citations") or []
     cited = {int(c["index"]) for c in citations if str(c.get("index", "")).isdigit()}
     parts = [_header(artifact)]
-    if artifact.get("kind") in ("report", "thread"):
+    if artifact.get("kind") in ANSWER_KINDS:
         parts.append(markdown_html(payload.get("answer") or "", cited))
     elif payload.get("summary"):
         parts.append(markdown_html(payload["summary"], cited))
@@ -508,7 +515,7 @@ def markdown_export(artifact: dict[str, Any]) -> str:
     parts = [f"# {artifact.get('title') or 'Artifact'}"]
     if payload.get("question"):
         parts.append(f"> {payload['question']}")
-    if artifact.get("kind") in ("report", "thread"):
+    if artifact.get("kind") in ANSWER_KINDS:
         parts.append(remap(str(payload.get("answer") or ""), links))
     elif payload.get("summary"):
         parts.append(remap(str(payload["summary"]), links))

@@ -7191,3 +7191,23 @@ select.text-input {
 .cost-summary { display: flex; flex-direction: column; gap: calc(6px * var(--sp)); margin-block: calc(8px * var(--sp)); }
 .cost-summary .stat-row { flex-wrap: wrap; }
 .cost-summary p { margin: 0; }
+
+/* Watches (`pages/WatchesPage.tsx`) */
+.watches__notices { border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 12px 14px; margin: 12px 0; }
+.watches__notices-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.watches__notices h2 { font-size: 15px; margin: 0; }
+.watches__notices ul, .watches__list, .watches__changes { list-style: none; padding: 0; margin: 8px 0 0; }
+.watches__notice { padding: 6px 0; border-top: 1px solid var(--border); }
+.watches__notice:first-child { border-top: 0; }
+.watches__item { padding: 12px 0; border-top: 1px solid var(--border); }
+.watches__item--unread .watches__title { font-weight: 700; }
+.watches__row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.watches__title { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.watches__title:hover { text-decoration: underline; }
+.watches__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.watches__change { border-left: 3px solid var(--border); padding: 4px 0 4px 10px; margin: 8px 0; }
+.watches__change--unread { border-left-color: var(--accent); }
+.watches__diff { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.watches__diff p { margin: 2px 0 0; white-space: pre-wrap; }
+.watches__before { color: var(--muted, inherit); text-decoration: line-through; text-decoration-color: var(--border); }
+@media (max-width: 600px) { .watches__diff { grid-template-columns: 1fr; } }

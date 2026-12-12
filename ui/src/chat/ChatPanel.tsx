@@ -832,6 +832,18 @@ function AnswerTurn({
       showArtifacts();
     },
   });
+  // Watching asks this question again after a sync when the documents behind
+  // the answer move; the answer shown here is kept as its first version.
+  const watchedAlready = Boolean(answer.watch && "id" in answer.watch);
+  const watch = useMutation({
+    mutationFn: () =>
+      api.watch({
+        question: answer.question,
+        answer_id: answerId ?? undefined,
+        conversation_id: state.conversationId,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["watches"] }),
+  });
   // A visual asked for after the fact — of the whole answer, or of one
   // passage — or redrawn in the view. Held on the turn in the session rather
   // than here, so it outlives this component: a re-render, a new question or
@@ -975,6 +987,20 @@ function AnswerTurn({
         </p>
       ) : null}
       {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
+      {answer.route?.intent !== "unwatch" && answer.question && (answer.mode === "llm" || watchedAlready) ? (
+        <p className="msg__hint">
+          <button
+            type="button"
+            className="btn btn--small"
+            onClick={() => watch.mutate()}
+            disabled={watchedAlready || watch.isPending || watch.isSuccess}
+            title="Ask this question again after a sync when the documents behind the answer change, and tell me what changed"
+          >
+            {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch this question"}
+          </button>
+          {watch.isError ? <span className="error small"> {(watch.error as Error).message}</span> : null}
+        </p>
+      ) : null}
       {!answer.artifact && answer.mode === "llm" && answerId ? (
         <p className="msg__hint">
           <button data-permission="artifacts.manage"

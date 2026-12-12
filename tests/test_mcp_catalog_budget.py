@@ -29,7 +29,10 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 
 #: Bytes of `tools/list` JSON per owner, as an Admin (or stdio) is sent it.
 #: Measured 2026-12-05: core 122,858, harness 20,942, gtm 19,293.
-OWNER_CEILINGS = {"core": 126_000, "harness": 22_000, "gtm": 20_000}
+#: Raised core to 129,000 on 2026-12-12 for watched questions (#187): its seven
+#: tools add 4,649 bytes, past the 2,095 left, and seven is what the design
+#: merged in #182 asked for. Measured then: core 128,554.
+OWNER_CEILINGS = {"core": 129_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

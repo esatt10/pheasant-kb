@@ -92,4 +92,13 @@ def retire(context: ServiceContext, artifact_id: str) -> dict:
             )
     result = get(context, artifact_id)
     publications.deprecate(context.state, context.config.knowledge_base_id, artifact_id)
+    from pheasant.services import watch_notices
+
+    watch_notices.notify_removal(
+        context,
+        [artifact_id],
+        "output_retired",
+        records={artifact_id: {"kind": result.get("kind"), "title": result.get("title")}},
+        transaction=True,
+    )
     return {"deleted": artifact_id, "title": result["title"], "removed_files": []}
