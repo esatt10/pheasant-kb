@@ -1,4 +1,4 @@
-"""Keep the Sources action menu usable on a scrolled phone screen."""
+"""Exercise source management in the full browser UI."""
 
 import os
 from pathlib import Path
@@ -79,7 +79,33 @@ def _check_menu(browser, url, sync_api):
         page.close()
 
 
-def test_source_actions_fit_above_the_phone_navigation(loaded_config, monkeypatch):
+def _check_empty_source_removal(browser, url, sync_api):
+    page = browser.new_page(viewport={"width": 1440, "height": 960})
+    try:
+        page.goto(f"{url}/sources")
+        page.get_by_role("button", name="More for failed-import").click()
+        page.get_by_role("menuitem", name="Browse files").click()
+        taxonomy = page.get_by_role("region", name="Source browser")
+        sync_api.expect(taxonomy.get_by_text("This folder holds nothing indexed.")).to_be_visible()
+        taxonomy.get_by_role("button", name="Remove source", exact=True).click()
+        with page.expect_response(
+            lambda response: (
+                response.url.endswith("/sources/failed-import")
+                and response.request.method == "DELETE"
+            )
+        ) as removal:
+            taxonomy.get_by_role("button", name="Confirm remove source").click()
+        assert removal.value.ok, removal.value.text()
+        sync_api.expect(taxonomy.get_by_role("button", name="Remove source")).to_have_count(0)
+        assert not any(
+            source["name"] == "failed-import"
+            for source in page.request.get(f"{url}/sources").json()
+        )
+    finally:
+        page.close()
+
+
+def test_source_actions_fit_above_the_phone_navigation(loaded_config, monkeypatch, tmp_path):
     from pheasant.api.app import create_app
 
     required = os.environ.get("PHEASANT_REQUIRE_BROWSER") == "1"
@@ -91,7 +117,26 @@ def test_source_actions_fit_above_the_phone_navigation(loaded_config, monkeypatc
         sync_api = pytest.importorskip("playwright.sync_api")
 
     monkeypatch.setenv("PHEASANT_UI_DIST", str(DIST))
-    server, thread, url = serve(create_app(loaded_config))
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.registry.source_registry import SourceRegistry
+
+    app = create_app(loaded_config)
+    source = PheasantConfig.model_validate(
+        {
+            "sources": [
+                {
+                    "name": "failed-import",
+                    "type": "markdown_folder",
+                    "path": str(tmp_path / "missing"),
+                    "sync": {"on_startup": False},
+                }
+            ]
+        }
+    ).sources[0]
+    SourceRegistry(loaded_config, app.state.state).install(source.model_dump(mode="json"))
+    result = app.state.engine.sync_source(source.name, "incremental")
+    assert result.status == "path_missing" and result.indexed_artifacts == 0
+    server, thread, url = serve(app)
     try:
         with sync_api.sync_playwright() as playwright:
             try:
@@ -101,6 +146,7 @@ def test_source_actions_fit_above_the_phone_navigation(loaded_config, monkeypatc
 
             try:
                 _check_menu(browser, url, sync_api)
+                _check_empty_source_removal(browser, url, sync_api)
             finally:
                 browser.close()
             if Path(playwright.webkit.executable_path).is_file():
