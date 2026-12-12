@@ -175,6 +175,25 @@ actually behind. See [Monitor indexing](../how-to/monitor-indexing.md).
 | GET | `/nodes/content` | Fetch a node's content. |
 | GET | `/nodes/explain` | Explain why a node matched / its provenance. |
 
+### The `live` argument
+
+`POST /search`, `/search/batch` and `/assistant/chat` accept `live`:
+`"include"`, `"exclude"` or `"only"` (live sources and no index); unset takes
+`search.live.default`. A query or question that starts with a live source's
+`@key` (`@linear open bugs`) is scoped to that source. Responses that asked a
+live source carry a `live` block (each source's outcome, results and time),
+and its hits carry `origin: "live"`. See [live sources](../how-to/live-sources.md).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/live-sources` | Every live source with its `@key`, mode and endpoint, and whether live search is on. |
+| POST | `/live-sources` | Register one: `name`, `endpoint`, optional `key`, `connection`, `description`, `live` (`mode`, `adapter`, `search_tool`, `fetch_tool`, `tools`, `arguments`, `max_results`, `timeout_seconds`). Probes the server first. A key that is taken is a 409 `LIVE_KEY_TAKEN`. |
+| GET | `/live-sources/{name}` | One source: how it is reached, its key, kept items, the last day's calls and its ten latest calls. |
+| POST | `/live-sources/{name}/test` | The tools pheasant may call on it (writes shown refused) and, with `query`, one search of it. |
+| POST | `/live-sources/{name}/keep` | Keep a result (`item_id`): index it as a document of the source. 422 `LIVE_TOOL_NOT_ALLOWED` in `live` mode. |
+| POST | `/live-sources/{name}/forget` | Stop keeping one (`item_id`); the next sync removes it. |
+| GET / PUT | `/live-sources/settings` | Read or change `search.live` at runtime (`enabled`, `default`, `timeout_seconds`, `max_results`, `calls_per_minute`); PUT needs `settings.manage`. A search naming a live source while it is off is a 409 `LIVE_SOURCES_OFF`. |
+
 ### The `artifacts` argument
 
 `POST /search`, `/search/batch` and `/assistant/chat` accept `artifacts`, the

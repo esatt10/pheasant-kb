@@ -493,15 +493,28 @@ def build_citations(results: list[dict], limit: int) -> list[dict]:
 #: How a passage read from a file attached to the question (and not yet
 #: indexed) is labelled, to the model and to the reader.
 ATTACHMENT_LABEL = "added just now, not yet indexed"
+#: And a passage a live source returned for this question.
+LIVE_LABEL = "read from a live source just now, not stored here"
 
 
 def attachment_origin(item: Any) -> dict:
-    """``origin`` and ``receipt_id`` for a passage read from an attachment.
+    """``origin`` and ``receipt_id`` for a passage read from an attachment, or
+    ``origin`` and ``item_id`` for one a live source returned.
 
     Absent otherwise, so a question with no attachment returns the citation
     shape it always did.
     """
-    if not isinstance(item, dict) or item.get("origin") != "attachment":
+    if not isinstance(item, dict):
+        return {}
+    if item.get("origin") == "live":
+        # Read from a live source now and not stored: the reader's Keep button
+        # needs the item's id, and the link is where it lives.
+        return {
+            "origin": "live",
+            "item_id": item.get("item_id"),
+            **({"url": item["url"]} if item.get("url") else {}),
+        }
+    if item.get("origin") != "attachment":
         return {}
     return {"origin": "attachment", "receipt_id": item.get("receipt_id")}
 
@@ -753,6 +766,8 @@ def build_prompt(
             header += f" — remembered ({scope}, asserted {asserted})"
         if citation.get("origin") == "attachment":
             header += f" — {ATTACHMENT_LABEL}"
+        elif citation.get("origin") == "live":
+            header += f" — {LIVE_LABEL}"
         lines.append(header + prompt_note(citation.get("okf")))
         document = documents.get(citation["index"])
         if document is not None:

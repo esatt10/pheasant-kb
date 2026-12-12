@@ -194,6 +194,9 @@ class SearchRequest:
     #: ``include`` (default) / ``exclude`` / ``only``: saved artifacts in
     #: the results, like ``memory`` for memory records (`services.artifacts.scope`).
     artifacts: Any = None
+    #: ``include`` / ``exclude`` / ``only``: live sources asked now beside the
+    #: index (`services.live_sources.plan`); ``None`` takes the region's default.
+    live: str | None = None
     #: Post-filters applied after the merge. Every one of these is a reason to
     #: over-fetch, which is why they travel together.
     exclude_sources: list[str] | None = None
@@ -280,6 +283,7 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
 
     models.follow(context)  # the embedding model an admin switched to, if it moved
     # A malformed expansion is refused before anything is retrieved.
+    request, live = _live(context, request, kb_id)
     request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
     # Before the arms run, not after. A pinned search whose corpus has moved
     # must not spend the retrieval and then discard it: the caller is going to
@@ -289,7 +293,39 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.telemetry import usage as metering
 
     with metering.METER.timed(metering.SEARCH):
-        return _search(context, request, kb_id, snapshot)
+        return _search(context, request, kb_id, snapshot, live)
+
+
+def _live(context: ServiceContext, request: SearchRequest, kb_id: str) -> tuple:
+    """The request with any live ``@key`` taken off its query and made its source
+    scope, and the live sources it asks (`services.live_sources`)."""
+
+    from pheasant.services import live_sources
+
+    query, keyed, switch = live_sources.keyed(context, kb_id, request.query)
+    if keyed or switch:
+        names = [source.name for source in keyed]
+        request = replace(
+            request,
+            query=query,
+            live=switch or request.live,
+            **(
+                {"source_name": names[0] if len(names) == 1 else None, "source_names": names}
+                if names
+                else {}
+            ),
+        )
+    plan = live_sources.plan(
+        context,
+        kb_id,
+        request.live,
+        source_name=request.source_name,
+        source_names=request.source_names,
+        exclude_sources=request.exclude_sources,
+        scoped=bool(request.section or request.path_prefix),
+        keyed_sources=keyed,
+    )
+    return request, plan
 
 
 def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:
@@ -322,7 +358,7 @@ def _require_snapshot(context: ServiceContext, snapshot_id: str | None) -> Any:
 
 
 def _search(
-    context: ServiceContext, request: SearchRequest, kb_id: str, snapshot: Any
+    context: ServiceContext, request: SearchRequest, kb_id: str, snapshot: Any, live: Any = None
 ) -> dict[str, Any]:
     """One retrieval, once the knowledge base and any snapshot pin are settled."""
 
@@ -362,6 +398,7 @@ def _search(
                 if scope is not None
                 else {}
             ),
+            **({"live": live} if live is not None else {}),
         )
     except Exception:
         metrics.REGISTRY.inc("pheasant_search_total", mode=request.mode, outcome="error")
@@ -584,8 +621,14 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
 
     for query in queries:
         if query not in answered:  # each a search, metered as `search` meters one
+            # A query's own @key scopes that query alone (`services.live_sources`).
+            asked, live = _live(context, replace(request.criteria, query=query), kb_id)
+            if live is not None or asked.query != query:
+                asked = replace(_scoped(asked, context, kb_id), expand=None)
+            else:
+                asked = replace(criteria, query=query)
             with metering.METER.timed(metering.SEARCH):
-                answered[query] = _search(context, replace(criteria, query=query), kb_id, snapshot)
+                answered[query] = _search(context, asked, kb_id, snapshot, live=live)
         searches.append(answered[query])
 
     merged = _merge_batch(searches)
@@ -613,6 +656,9 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
         payload["criteria"] = criteria.criteria_block()
     if expansion_block is not None:
         payload["expansion"] = expansion_block
+    live_runs = [p["live"] for p in answered.values() if p.get("live")]
+    if live_runs:
+        payload["live"] = live_runs
     if request.per_query:
         payload["searches"] = [{"query": query, **searches[i]} for i, query in enumerate(queries)]
     return payload

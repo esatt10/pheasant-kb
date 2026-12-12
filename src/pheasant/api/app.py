@@ -34,6 +34,7 @@ from pheasant.api.knowledge_base_routes import (
     install_knowledge_base_binding,
     register_knowledge_base_routes,
 )
+from pheasant.api.live_source_routes import register_live_source_routes
 from pheasant.api.model_routes import register_model_routes
 from pheasant.api.readiness_routes import register_readiness_routes
 from pheasant.api.region_routes import register_region_routes
@@ -90,7 +91,7 @@ from pheasant.security.service_auth import (
     inbound_configured,
     inbound_method,
 )
-from pheasant.services import ServiceContext, ServiceError
+from pheasant.services import ServiceContext, ServiceError, live_sources
 from pheasant.services import assistant as assistant_service
 from pheasant.services import graph as graph_service
 from pheasant.services import retrieval as retrieval_service
@@ -2102,6 +2103,7 @@ def create_app(
     register_inventory_routes(app, services=services)
     register_archive_routes(app, services=services)
     register_source_url_routes(app, services=services)
+    register_live_source_routes(app, services=services)
     register_connection_routes(app, services=services, config=config)
     register_sync_wait_routes(app, services=services)
     register_sync_pipeline_routes(app, services=services)
@@ -4947,7 +4949,7 @@ def create_app(
             "ready": selected is not None,
             "credential_source": selected.get("source") if selected else None,
             # First-word keywords, for the composer to offer as you type.
-            "keywords": keyword_catalog(settings),
+            "keywords": keyword_catalog(settings) + live_sources.keyword_rows(services),
         }
 
     @app.post("/assistant/key")

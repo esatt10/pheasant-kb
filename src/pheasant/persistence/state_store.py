@@ -16,6 +16,7 @@ from pheasant.persistence.lexical_index import (
     migrate_lexical_index,
     validate_lexical_index,
 )
+from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_COLUMNS
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
 
@@ -298,6 +299,7 @@ class StateStore:
                 "chunks": "page_end",
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
+                **LIVE_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(

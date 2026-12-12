@@ -130,6 +130,7 @@ dev = [
 [project.entry-points."pheasant.connectors"]
 gdrive = "pheasant.connectors.gdrive:GDriveConnector"
 sharepoint = "pheasant.connectors.sharepoint:SharePointConnector"
+live = "pheasant.federation.connector:LiveConnector"
 
 [project.scripts]
 pheasant = "pheasant.cli:app"

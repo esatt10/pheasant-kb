@@ -97,6 +97,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         decision_model: str | None = None,
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
+        live: str | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -148,6 +149,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 decision_model=decision_model,
                 model_routing=model_routing,
                 attachments=attachments,
+                live=live,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -306,6 +308,7 @@ def register_assistant_tools(
         decision_model: str | None = None,
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
+        live: str | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -390,6 +393,8 @@ def register_assistant_tools(
 
         attachments: your submit_documents receipt ids, read now (no
         wait_for_sync); while "confirmation" is "pending", ask again later.
+
+        live: live sources as on search_context; a leading @<key> asks one.
         """
 
         return tools.ask_knowledge_base(
@@ -421,6 +426,7 @@ def register_assistant_tools(
             decision_model=decision_model,
             model_routing=model_routing,
             attachments=attachments,
+            live=live,
         )
 
     @mcp.tool(meta=app_meta())

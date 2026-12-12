@@ -521,7 +521,7 @@ PROVIDERS: tuple[Provider, ...] = (
                 ),
             ),
         ),
-        source_types=("api", "web_collection"),
+        source_types=("api", "web_collection", "live"),
     ),
     Provider(
         id="openai",

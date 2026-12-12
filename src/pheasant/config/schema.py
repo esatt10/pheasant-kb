@@ -32,6 +32,7 @@ from pheasant.config.flagship import with_table_defaults
 from pheasant.config.fleet import FleetSettings
 from pheasant.config.identity import ApiAuthSettings, EntraSettings, ServiceIdentitySettings
 from pheasant.config.knowledge_bases import KnowledgeBaseSettings
+from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
 from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
 from pheasant.config.retired import resolve_source_type
@@ -550,6 +551,7 @@ class SearchSettings(ModelMixin):
     # extra isn't installed. 34.4 benchmark: a consistent 2-8x win, growing
     # with edge count, at every scale tested (500-64,000 edges).
     wasm_relationship_search: bool = False
+    live: LiveSearchSettings = field(default_factory=LiveSearchSettings)  # live sources
 
 
 @dataclass
@@ -1312,6 +1314,8 @@ class SourceConfig(ModelMixin):
     #: Per-source override of ``sync.limits``. ``None`` inherits the global
     #: block; set it to widen or tighten one source without touching others.
     limits: SyncLimitsSettings | None = None
+    #: A ``live`` source's adapter, mode and @key (``config/live_sources.py``).
+    live: LiveSourceSettings | None = None
 
 
 @dataclass

@@ -29,7 +29,14 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
-from pheasant.services import ServiceContext, attachments, source_guides, usage_traces, watch_chat
+from pheasant.services import (
+    ServiceContext,
+    attachments,
+    live_sources,
+    source_guides,
+    usage_traces,
+    watch_chat,
+)
 from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for the routes
     AnswerPermit,
     acquire,
@@ -133,6 +140,8 @@ class AnswerRequest:
     #: Receipt ids of files the asker just added (`services.attachments`):
     #: read now, before they are indexed, and confirmed once they are.
     attachments: list[str] | None = None
+    #: ``include`` / ``exclude`` / ``only`` live sources (`services.live_sources`).
+    live: str | None = None
 
 
 def admit(context: ServiceContext, request: AnswerRequest) -> None:
@@ -281,6 +290,9 @@ def answer(
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
             asked, watching = watch_chat.watch_keyword(context, request)
             attached = attachments.reader(context, request.attachments, request.knowledge_base)
+            asked, source_name, source_names, live = live_sources.for_answer(
+                context, kb_id, request, asked, source_name, source_names, exclude_sources
+            )
             payload = answer_question(
                 asked,
                 search=context.searcher,
@@ -320,7 +332,9 @@ def answer(
                 exclude_sources=exclude_sources,
                 intent=request.intent,
                 attachments=attached or None,
+                live=live,
             )
+            live_sources.report(payload, live)
             attachments.outcome(attached, payload)
             from pheasant.assistant.citation_targets import locate_all
 

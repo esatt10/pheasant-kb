@@ -357,7 +357,7 @@ export interface VoiceSession {
 export interface AnswerKeyword {
   keyword: string;
   aliases: string[];
-  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch";
+  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source";
   group: string;
   summary: string;
   example: string;
@@ -420,10 +420,36 @@ export interface Citation {
    *  from a path that starts with a scope directory. */
   memory?: CitationMemory;
   artifact?: CitationMemory & { semantic_type?: string };
-  /** `attachment`: read from a file added with the question, before indexing. */
-  origin?: "attachment";
+  /** `attachment`: read from a file added with the question, before indexing.
+   *  `live`: returned by a live source for this question, not stored here. */
+  origin?: "attachment" | "live";
   /** The attachment's receipt id when `origin` is `attachment`. */
   receipt_id?: string;
+  /** The live source's id for the item, which Keep stores, when `origin` is `live`. */
+  item_id?: string;
+  /** Where a live item lives in its own system. */
+  url?: string;
+}
+
+/** One live source (`GET /live-sources`): another system asked at question time. */
+export interface LiveSourceRow {
+  name: string;
+  /** `@linear`: the keyword that searches this source alone. */
+  key: string;
+  adapter: "mcp" | "http";
+  mode: "live" | "keep_cited" | "sync_selected";
+  endpoint: string | null;
+  connection: string | null;
+  description: string | null;
+  calls?: { calls_24h: number; outcomes_24h: Record<string, number>; mean_ms_24h: number | null };
+}
+
+export interface LiveSourceList {
+  /** Whether the region asks live sources at all. */
+  enabled: boolean;
+  /** What an unscoped search does: ask them (`include`) or not (`exclude`). */
+  default: "include" | "exclude";
+  sources: LiveSourceRow[];
 }
 
 /** A file added with a question (`POST /assistant/attachments`). */

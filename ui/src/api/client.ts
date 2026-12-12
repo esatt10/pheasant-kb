@@ -54,6 +54,8 @@ import type {
   ArchiveResult,
   ArchivedListing,
   LedgerDetail,
+  LiveSourceList,
+  LiveSourceRow,
   LedgerPage,
   PipelineDetail,
   PipelineList,
@@ -1012,6 +1014,8 @@ export const api = {
       intent?: "knowledge" | "procedural" | "compose" | null;
       /** One file, or everything under one folder, of `source_name`. */
       path_prefix?: string | null;
+      /** Live sources: null for the region's default, "exclude" or "only". */
+      live?: "include" | "exclude" | "only" | null;
       /** Documents to leave out: names, `source/path`s or artifact ids. */
       exclude_documents?: string[] | null;
       /** What `@current` and `@dir` mean: the open file and folder, as `source/path`. */
@@ -1433,6 +1437,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ paths }),
     }),
+  /** Live sources: other systems (an MCP server, a search API) asked at question time. */
+  liveSources: () => request<LiveSourceList>("/live-sources"),
+  registerLiveSource: (body: {
+    name: string;
+    endpoint: string;
+    key?: string | null;
+    connection?: string | null;
+    description?: string | null;
+    live?: Record<string, unknown>;
+  }) => request<{ source: LiveSourceRow }>("/live-sources", { method: "POST", body: JSON.stringify(body) }),
+  /** Turn live sources on or off, or set whether an unscoped search asks them. */
+  updateLiveSettings: (changes: { enabled?: boolean; default?: "include" | "exclude" }) =>
+    request<Record<string, unknown>>("/live-sources/settings", { method: "PUT", body: JSON.stringify(changes) }),
+  /** Read one live result whole and index it as a document of its source. */
+  keepLiveItem: (name: string, itemId: string) =>
+    request<{ kept: { item_id: string; title?: string }; relative_path: string; source: string }>(
+      `/live-sources/${encodeURIComponent(name)}/keep`,
+      { method: "POST", body: JSON.stringify({ item_id: itemId }) },
+    ),
   /** Add or remove a web collection's pages, keeping the rest. */
   editSourceUrls: (name: string, change: { add?: string[]; remove?: string[] }) =>
     request<{ status: string; urls: string[] }>(`/sources/${encodeURIComponent(name)}/urls`, {

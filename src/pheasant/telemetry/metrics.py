@@ -724,6 +724,9 @@ def register_default_metrics(version: str) -> None:
         ("reason",),
     )
     register_trace_counters(REGISTRY)
+    from pheasant.federation.telemetry import register as register_live
+
+    register_live(REGISTRY)  # pheasant_live_calls_total, pheasant_live_call_seconds
     REGISTRY.gauge(
         "pheasant_interaction_rows",
         "Interaction rows currently in the hot store (/state).",

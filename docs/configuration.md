@@ -662,6 +662,11 @@ because BM25 normalizes each column by *that column's* length while
 | `ranking.max_results_default` | integer | `10` | Default result count cap. |
 | `ranking.filter_overfetch` | float | `3.0` | How far past `max_results` the arms fetch when a post-filter will remove candidates afterwards — ACL, memory policy, section, **and** the retrieval criteria a caller passes (`exclude_sources`, `node_types`, `min_score`, `source_types`). One parameter for every over-fetch: the surfaces each carried a hardcoded `× 4` until 35.9, so raising this moved some filters and not others while the tuning glossary said it governed the `filters` stage. Clamped to `(1.0, 10.0)`; below 1.0 would turn an over-fetch into a truncation. |
 | `wasm_relationship_search` | bool | `false` | Run `graph_search._scan_edges` through the vendored WASM accelerator instead of pure Python. Needs the `[wasm]` extra; falls back to pure Python on any failure or if the extra is missing — never a correctness dependency. A consistent, growing win (2-8x at 34.4's benchmark scale) on the relationship-search query path. **The Docker image turns this on** in a config it generates itself, since it always installs the `[wasm]` extra. |
+| `live.enabled` | bool | `true` | Whether [live sources](how-to/live-sources.md) are asked at all, by any surface. An operator changes it at runtime (`PUT /live-sources/settings`, MCP `live_sources` `on`/`off`, the Sources page), stored in `region_settings` and followed by every replica within seconds. Has no effect until a live source is registered. |
+| `live.default` | `include` \| `exclude` | `include` | Whether a search or answer with no `live` argument asks live sources. A leading `@<key>` asks its source either way. |
+| `live.timeout_seconds` | float | `2.5` | One live source's deadline per search; a source that has not answered is reported `timeout` and the search answers with the rest. At most 30. |
+| `live.max_results` | int | `8` | Results kept from one live source per search. |
+| `live.calls_per_minute` | int | `60` | Calls one process makes to one live source per minute; past it the source is reported `rate_limited` and not asked. |
 
 ---
 

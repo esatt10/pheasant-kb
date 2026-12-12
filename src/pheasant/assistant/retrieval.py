@@ -343,8 +343,12 @@ class PheasantRetriever:
         source_names: list[str] | None = None,
         exclude_sources: list[str] | None = None,
         attachments: Any = None,
+        live: Any = None,
     ) -> None:
         self.search_engine = search
+        # Live sources this question asks beside the index (a
+        # `federation.arm.LiveQuery`), on every hybrid search of the loop.
+        self.live = live
         # Files attached to this question and not yet indexed
         # (`services.attachments.Reader`): read now, and offered beside every
         # search's hits so each search of the answering loop sees them.
@@ -549,6 +553,7 @@ class PheasantRetriever:
             tuple(sorted(self.exclude_sources or ())),
             self.path_prefix,
             id(self.exclusion),
+            id(self.live),
         )
         if cache_key in self._cache:
             return self._with_attachments(
@@ -592,6 +597,7 @@ class PheasantRetriever:
                 if self.path_prefix or self.exclusion
                 else {}
             ),
+            **({"live": self.live} if self.live is not None and mode == "hybrid" else {}),
         )
         failed_arms = payload.get("arm_failures") or []
         if mode in {"hybrid", "vector"} and "vector" not in failed_arms:
@@ -851,7 +857,7 @@ class PheasantRetriever:
             score=float(item.get("score") or 0.0),
             # An attachment's chunk is the whole of what is known of it until
             # it is indexed, so it is not cut to a search preview.
-            snippet=snippet[: 4000 if item.get("origin") == "attachment" else 900],
+            snippet=snippet[: 4000 if item.get("origin") in ("attachment", "live") else 900],
             mode=mode,
             heading_path=(item.get("heading_path") or provenance.get("heading_path")) or None,
             source_type=(item.get("source_type") or provenance.get("source_type")) or None,
