@@ -6,6 +6,7 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 HTTP_PERMISSIONS = {
     ("DELETE", "/access/grants/{grant_id}"): "settings.manage",
     ("DELETE", "/access/organizations/{tenant_id}"): "security.manage",
+    ("DELETE", "/activity/extensions"): "knowledge.use",
     ("DELETE", "/artifacts/{artifact_id}"): "artifacts.manage",
     ("DELETE", "/assistant/key"): "security.manage",
     ("DELETE", "/connections/{name}"): "security.manage",

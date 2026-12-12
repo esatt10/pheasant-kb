@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { OverflowMenu } from "@pheasant/ui/components/OverflowMenu";
 import { McpAppFrame } from "@pheasant/ui/chat/McpAppFrame";
 import { harnessApi } from "./api";
 import { renderMarkdown } from "./markdown";
@@ -8,8 +9,19 @@ import { CallsTable } from "./Connections";
 import type { Artifact, Evidence, RunDetail, RunEvent, RunWait, Verification } from "./types";
 
 const ACTIVE = new Set(["accepted", "running", "verifying", "delivering", "reconciling"]);
-const LIFECYCLE = ["accepted", "running", "verifying", "delivering", "succeeded"] as const;
-const TABS = ["Deliverable", "Verification", "Evidence", "Steps", "Connections", "Journal", "Sandboxes"] as const;
+const STATUS: Record<RunDetail["state"], string> = {
+  accepted: "Waiting to start",
+  running: "Working",
+  waiting: "Needs your attention",
+  verifying: "Checking the result",
+  delivering: "Saving the result",
+  reconciling: "Checking delivery",
+  succeeded: "Complete",
+  partial: "Partially complete",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+const TABS = ["Verification", "Evidence", "Steps", "Connections", "Journal", "Sandboxes"] as const;
 type Tab = (typeof TABS)[number];
 
 const short = (digest: string | null | undefined, size = 12) =>
@@ -17,30 +29,32 @@ const short = (digest: string | null | undefined, size = 12) =>
 const when = (stamp: number | null | undefined) => (stamp ? new Date(stamp * 1000).toLocaleTimeString() : "—");
 
 function tone(state: string): string {
-  if (["succeeded", "pass", "committed", "destroyed", "success", "allowed", "approved", "enabled"].includes(state)) return "pill--ok";
+  if (["succeeded", "delivered", "verified", "pass", "committed", "destroyed", "success", "allowed", "approved", "enabled"].includes(state)) return "pill--ok";
   if (["partial", "waiting", "reconciling", "skipped", "inconclusive", "uncertain", "superseded", "closed", "no policy", "unsupported"].includes(state)) return "pill--warn";
   if (["failed", "fail", "cancelled", "denied", "conflict", "quarantined", "permanent_error", "refused", "rejected", "disabled"].includes(state)) return "pill--danger";
   return "pill--accent";
 }
 
-export function Pill({ value }: { value: string }) {
-  return <span className={`pill ${tone(value)}`}>{value.replace(/_/g, " ")}</span>;
+export function Pill({ value, label }: { value: string; label?: string }) {
+  return <span className={`pill ${tone(value)}`}>{label ?? value.replace(/_/g, " ")}</span>;
 }
 
-function Lifecycle({ state }: { state: string }) {
-  const reached = Math.max(LIFECYCLE.indexOf(state as (typeof LIFECYCLE)[number]), state === "reconciling" ? 3 : -1);
-  const side = !LIFECYCLE.includes(state as (typeof LIFECYCLE)[number]);
-  return (
-    <ol className="hx-life" aria-label="Run lifecycle">
-      {LIFECYCLE.map((stage, index) => (
-        <li key={stage} className={`hx-life__stage${index < reached ? " is-done" : ""}${index === reached ? " is-current" : ""}`}>
-          <span className="hx-life__dot" />{stage}
-        </li>
-      ))}
-      {side ? <li className="hx-life__side"><Pill value={state} /></li> : null}
-    </ol>
-  );
+function download(name: string, content: BlobPart) {
+  const url = URL.createObjectURL(new Blob([content], { type: "application/octet-stream" }));
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = name.split(/[\\/]/).pop() || "artifact";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const safeReceipt = (raw: unknown) => {
+  if (typeof raw !== "string") return null;
+  try {
+    const url = new URL(raw);
+    return ["https:", "http:"].includes(url.protocol) ? url.href : null;
+  } catch { return null; }
+};
 
 function Meter({ label, spent, limit, unit = "" }: { label: string; spent: number; limit: number; unit?: string }) {
   const share = limit ? Math.min(1, spent / limit) : 0;
@@ -77,21 +91,33 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
       try {
         const result = JSON.parse(block[1]);
         if (result?.visual?.type === "diagram" && result.visual.status === "ok" && Array.isArray(result.citations)) {
-          return { html: renderMarkdown(markdown.slice(0, block.index), figures), result, files };
+          const narrative = markdown.slice(0, block.index);
+          return { html: renderMarkdown(narrative, figures), markdown: narrative, result, files };
         }
       } catch { /* An older or malformed artifact still has a Markdown preview. */ }
     }
-    return { html: renderMarkdown(markdown, figures), result: null, files };
+    return { html: renderMarkdown(markdown, figures), markdown, result: null, files };
   }, [body, artifact.media_type, figures]);
   if (content.isLoading) return <p className="muted">Loading artifact…</p>;
   if (content.error) return <p className="error">{(content.error as Error).message}</p>;
   if (!body) return null;
+  const save = <button type="button" className="btn btn--small" onClick={() => download(
+    artifact.name,
+    body.content_base64 ? Uint8Array.from(atob(body.content_base64), (char) => char.charCodeAt(0)).buffer : document?.markdown ?? body.content ?? "",
+  )}>Download artifact</button>;
   if (body.content_base64) {
-    return <img className="hx-figure" alt={artifact.name} src={`data:${body.media_type};base64,${body.content_base64}`} />;
+    const preview = /^image\/(png|jpeg|gif|webp|avif)$/i.test(body.media_type);
+    return <div className="hx-preview">
+      {save}
+      {preview
+        ? <img className="hx-figure" alt={artifact.name} src={`data:${body.media_type};base64,${body.content_base64}`} />
+        : <p className="muted">No inline preview for this file. Download it to open it.</p>}
+    </div>;
   }
   if (document) {
     return (
       <>
+      <div className="hx-preview__actions">{save}</div>
       {document.result ? <McpAppFrame result={document.result} title="Harness diagram" /> : null}
       <div className="hx-md" dangerouslySetInnerHTML={{ __html: document.html }}
         onClick={(event) => {
@@ -101,6 +127,9 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
       {document.files.map((file, index) => (
         <details key={index}>
           <summary><span className="mono">{file.name}</span>{file.description ? <span> · {file.description}</span> : null}</summary>
+          {/\.(pdf|docx|png|jpe?g|gif|webp)$/i.test(file.name)
+            ? <p className="muted small">Rendering source. Open the saved artifact to get the finished file after delivery.</p>
+            : <button type="button" className="btn btn--small" onClick={() => download(file.name, file.content)}>Download file</button>}
           <pre className="code-view hx-pre">{file.content}</pre>
         </details>
       ))}
@@ -120,34 +149,41 @@ function ArtifactView({ runId, artifact, figures, onCite }: {
       </div>
     );
   }
-  return <pre className="code-view hx-pre">{body.content}</pre>;
+  return <>{save}<pre className="code-view hx-pre">{body.content}</pre></>;
 }
 
 function Deliverable({ detail, onCite }: { detail: RunDetail; onCite: (id: string) => void }) {
-  const candidates = detail.result?.candidates ?? {};
+  const candidates = detail.result?.candidates;
   const ordered = useMemo(() => {
-    const final = new Set(Object.values(candidates));
+    const final = new Set(Object.values(candidates ?? {}));
     return [...detail.artifacts].sort((a, b) => Number(final.has(b.digest)) - Number(final.has(a.digest)) || b.created_at - a.created_at);
   }, [detail.artifacts, candidates]);
   const [chosen, setChosen] = useState<string | null>(null);
   const active = ordered.find((a) => a.digest === chosen) ?? ordered[0];
   const figures = useFigures(detail);
   const patch = detail.steps.filter((s) => s.action === "apply_patch" && s.observation?.candidate === active?.digest)[0];
-  if (!active) return <p className="muted">No artifact yet. The runtime inspects before it drafts.</p>;
+  if (!active) return <p className="muted">{ACTIVE.has(detail.state)
+    ? "No output yet. Drafts and files appear here as the run works."
+    : detail.state === "waiting" ? "No output yet. See what the run is waiting for above."
+      : "This run produced no previewable output."}</p>;
   return (
     <div className="hx-deliverable">
-      <div className="hx-artifacts" role="listbox" aria-label="Artifacts">
+      <div className="hx-artifacts" role="group" aria-label="Artifacts">
         {ordered.map((artifact) => {
           const checks = detail.verifications.filter((v) => v.artifact_digest === artifact.digest);
           const failed = checks.some((v) => v.outcome === "fail");
-          const final = detail.state === "succeeded" && Object.values(candidates).includes(artifact.digest);
+          const isCandidate = Object.values(candidates ?? {}).includes(artifact.digest);
+          const final = detail.state === "succeeded" && isCandidate;
+          const passed = checks.length > 0 && checks.every((v) => v.outcome === "pass");
           return (
-            <button key={artifact.digest} role="option" aria-selected={artifact === active}
+            <button key={artifact.digest} type="button" aria-pressed={artifact === active}
               className={`hx-artifact${artifact === active ? " is-active" : ""}`} onClick={() => setChosen(artifact.digest)}>
               <span className="hx-artifact__name">{artifact.name}</span>
               <span className="hx-artifact__meta">
                 <span className="mono">{short(artifact.digest, 10)}</span>
-                {final ? <Pill value="delivered" /> : Object.values(candidates).includes(artifact.digest) ? <Pill value="verified" /> : checks.length ? <Pill value={failed ? "fail" : "pass"} /> : <span className="muted">{artifact.kind}</span>}
+                {final ? <Pill value="delivered" /> : failed ? <Pill value="fail" label="Check failed" />
+                  : passed ? <Pill value="pass" label="Checks passed" />
+                    : <span className="muted">{isCandidate ? "candidate" : artifact.kind}</span>}
               </span>
             </button>
           );
@@ -376,12 +412,16 @@ function ApprovalCard({ runId, wait, onDone }: { runId: string; wait: RunWait; o
 
 export function RunView({ runId }: { runId: string }) {
   const client = useQueryClient();
-  const [tab, setTab] = useState<Tab>("Deliverable");
+  const [tab, setTab] = useState<Tab>("Verification");
   const [focus, setFocus] = useState<string | null>(null);
+  const diagnostics = useRef<HTMLDetailsElement>(null);
   const detail = useQuery({
     queryKey: ["harness-run", runId],
     queryFn: () => harnessApi.detail(runId),
-    refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.state) ? 1000 : false),
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state && ACTIVE.has(state) ? 1000 : state === "waiting" ? 5000 : false;
+    },
   });
   const refresh = () => { client.invalidateQueries({ queryKey: ["harness-run", runId] }); client.invalidateQueries({ queryKey: ["harness-runs"] }); };
   const resume = useMutation({ mutationFn: () => harnessApi.resume(runId, { approve: true }), onSuccess: refresh });
@@ -392,35 +432,48 @@ export function RunView({ runId }: { runId: string }) {
   });
   const run = detail.data;
   if (detail.isLoading) return <p className="muted">Loading run…</p>;
-  if (detail.error) return <p className="error" role="alert">{(detail.error as Error).message}</p>;
+  if (detail.error && !detail.data) return <p className="error" role="alert">{detail.error.message} <button className="btn btn--small" onClick={() => detail.refetch()}>Retry</button></p>;
   if (!run) return null;
   const spent = run.budget.spent, limits = run.budget.limits;
   const result = run.result;
   const handoff = result?.handoff;
   const uncertain = run.effects.find((effect) => effect.state === "uncertain");
+  const working = ACTIVE.has(run.state);
+  const cancellable = (working || run.state === "waiting") && !run.cancel_requested;
+  const committed = run.effects.filter((effect) => effect.adapter === "artifact" && effect.state === "committed" && effect.downstream_id);
+  const receipt = safeReceipt(result?.receipt?.pull_request);
+  const problem = cancel.error ?? resume.error ?? resolve.error;
+  const activeStep = [...run.steps].reverse().find((step) => step.current_attempt && !step.outcome);
   return (
     <section className="hx-run" aria-label="Run">
       <header className="hx-run__head">
         <div>
-          <p className="hx-eyebrow"><span className="mono">{run.run_id}</span> · {run.workload.replace("_", " ")} · {run.class} lane · tenant {run.tenant}</p>
+          <p className="hx-eyebrow">{run.workload.replace(/_/g, " ")}</p>
           <h2 className="hx-run__title">{run.question}</h2>
         </div>
-        <div className="hx-run__actions">
-          {ACTIVE.has(run.state) || run.state === "waiting" ? <button className="btn btn--small btn--danger" onClick={() => cancel.mutate()}>Cancel</button> : null}
-        </div>
+        <OverflowMenu label="Run actions" items={[
+          { id: "activity", label: "Open Activity", to: "/activity" },
+          ...(cancellable ? [{ id: "cancel", label: "Cancel run", confirm: "Confirm cancel run",
+            danger: true, disabled: cancel.isPending, onSelect: () => cancel.mutate() }] : []),
+        ]} />
       </header>
-      <Lifecycle state={run.state} />
+      <div className="hx-run__status" role="status">
+        <Pill value={run.state} label={run.cancel_requested && working ? "Cancelling" : STATUS[run.state]} />
+        {working && activeStep ? <span className="muted small">{activeStep.action.replace(/_/g, " ")}</span> : null}
+        {detail.error ? <span className="muted small">Live updates interrupted. Showing the last update.</span> : null}
+      </div>
+      {problem ? <p className="error" role="alert">{problem.message}</p> : null}
       {run.state === "waiting" && run.wait?.kind === "approval" ? <ApprovalCard runId={run.run_id} wait={run.wait} onDone={refresh} /> : null}
       {run.state === "waiting" && run.wait && run.wait.kind !== "approval" ? (
         <div className="hx-banner hx-banner--warn"><span>Waiting: {run.wait.reason}. The workspace was released; resuming checks authority again.</span>
-          <button className="btn btn--small btn--primary" onClick={() => resume.mutate()}>Approve and resume</button></div>
+          <button className="btn btn--small btn--primary" disabled={resume.isPending} onClick={() => resume.mutate()}>Approve and resume</button></div>
       ) : null}
       {uncertain ? (
         <div className="hx-banner hx-banner--warn">
           <span>Effect <span className="mono">{uncertain.operation_id}</span> may have reached <strong>{uncertain.adapter}</strong>. It cannot be deduplicated or observed, so it will not be repeated until someone checks the target.</span>
           <span className="hx-banner__buttons">
-            <button className="btn btn--small" onClick={() => resolve.mutate({ op: uncertain.operation_id, disposition: "applied" })}>It was applied</button>
-            <button className="btn btn--small btn--ghost" onClick={() => resolve.mutate({ op: uncertain.operation_id, disposition: "not_applied" })}>It was not</button>
+            <button className="btn btn--small" disabled={resolve.isPending} onClick={() => resolve.mutate({ op: uncertain.operation_id, disposition: "applied" })}>It was applied</button>
+            <button className="btn btn--small btn--ghost" disabled={resolve.isPending} onClick={() => resolve.mutate({ op: uncertain.operation_id, disposition: "not_applied" })}>It was not</button>
           </span>
         </div>
       ) : null}
@@ -431,64 +484,80 @@ export function RunView({ runId }: { runId: string }) {
             {result.unverified ? ` Unverified: ${Object.values(result.unverified).flat().join(", ")}.` : ""}</span>
         </div>
       ) : null}
-      <div className="hx-cards">
-        <div className="card hx-card">
-          <h3>Budget</h3>
-          <Meter label="Tool calls" spent={spent.tool_calls ?? 0} limit={limits.tool_calls} />
-          <Meter label="Sandbox seconds" spent={spent.sandbox_seconds ?? 0} limit={limits.sandbox_seconds} />
-          <Meter label="Bytes scanned" spent={spent.bytes_scanned ?? 0} limit={limits.bytes_scanned} unit="MB" />
-          <Meter label="Model calls" spent={spent.model_calls ?? 0} limit={limits.model_calls} />
-        </div>
-        <div className="card hx-card">
-          <h3>Ownership</h3>
-          <div className="kv">
-            <div className="kv__row"><span className="kv__key">Fence</span><span className="kv__value">{run.fence}</span></div>
-            <div className="kv__row"><span className="kv__key">Lease</span><span className="kv__value">{run.lease.held ? `held by ${run.lease.owner}` : "free"}</span></div>
-            <div className="kv__row"><span className="kv__key">Journal</span><span className="kv__value">{run.last_seq} events</span></div>
-            <div className="kv__row"><span className="kv__key">Workflow</span><span className="kv__value">v{run.workflow_version} · {String(run.versions.planner)}</span></div>
-            <div className="kv__row"><span className="kv__key">Integrity</span><span className="kv__value">{run.integrity.ok ? "every object present" : `${run.integrity.missing.length} missing`}</span></div>
+      <section className="hx-output" aria-labelledby="hx-output-title">
+        <div className="hx-section-head">
+          <h3 id="hx-output-title" className="hx-h2">Deliverable</h3>
+          <div className="hx-output__links">
+            {committed.map((effect) => (
+              <Link key={effect.operation_id} className="btn btn--small btn--primary"
+                to={`/artifacts?artifact=${encodeURIComponent(effect.downstream_id!)}`}>Open saved artifact</Link>
+            ))}
+            {receipt ? <a className="btn btn--small" href={receipt} target="_blank" rel="noreferrer">Open pull request</a> : null}
           </div>
         </div>
-        <div className="card hx-card">
-          <h3>Delivery</h3>
-          {run.effects.length ? run.effects.map((effect) => (
-            <div className="kv" key={effect.operation_id}>
-              <div className="kv__row"><span className="kv__key">Operation</span><span className="kv__value">{effect.operation_id}</span></div>
-              <div className="kv__row"><span className="kv__key">Target</span><span className="kv__value">{effect.adapter}{effect.target ? ` → ${effect.target}` : ""}</span></div>
-              <div className="kv__row"><span className="kv__key">State</span><span className="kv__value"><Pill value={effect.state} /> dispatched {effect.dispatch_count}×</span></div>
-              {effect.disposition ? <div className="kv__row"><span className="kv__key">Disposition</span><span className="kv__value">{effect.disposition}</span></div> : null}
+        <Deliverable detail={run} onCite={(id) => {
+          setFocus(id);
+          setTab("Evidence");
+          if (diagnostics.current) {
+            diagnostics.current.open = true;
+            diagnostics.current.querySelector<HTMLElement>("summary")?.focus();
+          }
+        }} />
+      </section>
+      <details className="hx-disclosure card hx-diagnostics" ref={diagnostics}>
+        <summary><strong>Run details</strong>
+          <span className="muted small">{run.evidence.length} evidence · {run.steps.length} steps</span></summary>
+        <div className="hx-cards">
+          <div className="card hx-card">
+            <h3>Budget</h3>
+            <Meter label="Tool calls" spent={spent.tool_calls ?? 0} limit={limits.tool_calls} />
+            <Meter label="Sandbox seconds" spent={spent.sandbox_seconds ?? 0} limit={limits.sandbox_seconds} />
+            <Meter label="Bytes scanned" spent={spent.bytes_scanned ?? 0} limit={limits.bytes_scanned} unit="MB" />
+            <Meter label="Model calls" spent={spent.model_calls ?? 0} limit={limits.model_calls} />
+          </div>
+          <div className="card hx-card">
+            <h3>Run record</h3>
+            <div className="kv">
+              <div className="kv__row"><span className="kv__key">Run ID</span><span className="kv__value mono">{run.run_id}</span></div>
+              <div className="kv__row"><span className="kv__key">Lane</span><span className="kv__value">{run.class} · {run.tenant}</span></div>
+              <div className="kv__row"><span className="kv__key">Fence</span><span className="kv__value">{run.fence}</span></div>
+              <div className="kv__row"><span className="kv__key">Lease</span><span className="kv__value">{run.lease.held ? `held by ${run.lease.owner}` : "free"}</span></div>
+              <div className="kv__row"><span className="kv__key">Journal</span><span className="kv__value">{run.last_seq} events</span></div>
+              <div className="kv__row"><span className="kv__key">Workflow</span><span className="kv__value">v{run.workflow_version} · {String(run.versions.planner)}</span></div>
+              <div className="kv__row"><span className="kv__key">Integrity</span><span className="kv__value">{run.integrity.ok ? "every object present" : `${run.integrity.missing.length} missing`}</span></div>
             </div>
-          )) : <p className="muted">Nothing delivered. Delivery waits for every required check on the exact candidate.</p>}
-          {result?.receipt?.pull_request ? (
-            <p className="hx-receipt-link">Pull request: <a href={String(result.receipt.pull_request)} target="_blank" rel="noreferrer">{String(result.receipt.pull_request)}</a></p>
-          ) : null}
-          {result?.receipt?.files_changed ? <p className="muted">{String(result.receipt.files_changed)} file(s) in one commit</p> : null}
-          {run.effects.filter((e) => e.adapter === "artifact" && e.state === "committed" && e.downstream_id).map((e) => (
-            <p key={e.operation_id} className="hx-receipt-link">
-              <Link to={`/artifacts?artifact=${encodeURIComponent(e.downstream_id ?? "")}`}>Open saved artifact</Link>
-            </p>
-          ))}
-          {handoff ? <p className="hx-handoff"><Pill value={`${handoff.verified_criteria.length} verified`} />{" "}
-            {handoff.unverified_criteria.length ? <Pill value={`${handoff.unverified_criteria.length} unverified`} /> : null}{" "}
-            {handoff.coverage_gaps.length ? <span className="muted">gap: {handoff.coverage_gaps.join(", ")}</span> : null}</p> : null}
+          </div>
+          <div className="card hx-card">
+            <h3>Delivery</h3>
+            {run.effects.length ? run.effects.map((effect) => (
+              <div className="kv" key={effect.operation_id}>
+                <div className="kv__row"><span className="kv__key">Operation</span><span className="kv__value">{effect.operation_id}</span></div>
+                <div className="kv__row"><span className="kv__key">Target</span><span className="kv__value">{effect.adapter}{effect.target ? ` → ${effect.target}` : ""}</span></div>
+                <div className="kv__row"><span className="kv__key">State</span><span className="kv__value"><Pill value={effect.state} /> dispatched {effect.dispatch_count}×</span></div>
+                {effect.disposition ? <div className="kv__row"><span className="kv__key">Disposition</span><span className="kv__value">{effect.disposition}</span></div> : null}
+              </div>
+            )) : <p className="muted">Nothing delivered. Delivery waits for every required check on the exact candidate.</p>}
+            {handoff ? <p className="hx-handoff"><Pill value={`${handoff.verified_criteria.length} verified`} />{" "}
+              {handoff.unverified_criteria.length ? <Pill value={`${handoff.unverified_criteria.length} unverified`} /> : null}{" "}
+              {handoff.coverage_gaps.length ? <span className="muted">gap: {handoff.coverage_gaps.join(", ")}</span> : null}</p> : null}
+          </div>
         </div>
-      </div>
-      <div className="tabs hx-tabs" role="tablist">
-        {TABS.map((name) => (
-          <button key={name} role="tab" aria-selected={tab === name} className={`tab${tab === name ? " active" : ""}`} onClick={() => setTab(name)}>
-            {name}{name === "Evidence" ? ` ${run.evidence.length}` : name === "Steps" ? ` ${run.steps.length}` : name === "Connections" ? ` ${run.connection_calls?.length ?? 0}` : ""}
-          </button>
-        ))}
-      </div>
-      <div className="hx-tabpanel">
-        {tab === "Deliverable" ? <Deliverable detail={run} onCite={(id) => { setFocus(id); setTab("Evidence"); }} /> : null}
-        {tab === "Verification" ? <VerificationMatrix detail={run} /> : null}
-        {tab === "Evidence" ? <EvidenceList detail={run} focus={focus} /> : null}
-        {tab === "Steps" ? <StepsTable detail={run} /> : null}
-        {tab === "Connections" ? <CallsTable calls={run.connection_calls ?? []} showRun={false} /> : null}
-        {tab === "Journal" ? <Journal runId={run.run_id} live={ACTIVE.has(run.state)} /> : null}
-        {tab === "Sandboxes" ? <Sandboxes detail={run} /> : null}
-      </div>
+        <div className="tabs hx-tabs" role="group" aria-label="Run details">
+          {TABS.map((name) => (
+            <button key={name} type="button" aria-pressed={tab === name} className={`tab${tab === name ? " active" : ""}`} onClick={() => setTab(name)}>
+              {name}{name === "Evidence" ? ` ${run.evidence.length}` : name === "Steps" ? ` ${run.steps.length}` : name === "Connections" ? ` ${run.connection_calls?.length ?? 0}` : ""}
+            </button>
+          ))}
+        </div>
+        <div className="hx-tabpanel">
+          {tab === "Verification" ? <VerificationMatrix detail={run} /> : null}
+          {tab === "Evidence" ? <EvidenceList detail={run} focus={focus} /> : null}
+          {tab === "Steps" ? <StepsTable detail={run} /> : null}
+          {tab === "Connections" ? <CallsTable calls={run.connection_calls ?? []} showRun={false} /> : null}
+          {tab === "Journal" ? <Journal runId={run.run_id} live={ACTIVE.has(run.state)} /> : null}
+          {tab === "Sandboxes" ? <Sandboxes detail={run} /> : null}
+        </div>
+      </details>
     </section>
   );
 }

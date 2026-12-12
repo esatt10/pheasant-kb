@@ -8,6 +8,7 @@ import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
 import { useUiExtensions } from "../extensions";
 import { dismissTransfer, useBackground, type Transfer } from "../state/background";
+import { usePermissions } from "../state/permissions";
 
 const SyncsPage = lazy(() => import("./SyncsPage").then((module) => ({ default: module.SyncsPage })));
 
@@ -31,6 +32,7 @@ export function ActivityPage() {
   const view = params.get("view") === "history" ? "history" : "now";
   const { items, listing, connection, refresh } = useActivity();
   const { transfers } = useBackground();
+  const { can } = usePermissions();
   const [filter, setFilter] = useState<Filter>("all");
 
   const active = items.filter((item) => item.active);
@@ -44,9 +46,23 @@ export function ActivityPage() {
     };
   }, [filter, items, active, attention]);
 
+  const canClearJobs = can("jobs.manage");
+  const hasFinishedJobs = canClearJobs && finished.some((item) => item.job_id);
+  const hasFinishedExtensions = finished.some((item) => item.clearable);
   const clear = useMutation({
-    mutationFn: (jobId?: string) => (jobId ? api.clearJob(jobId) : api.clearJobs()),
-    onSuccess: refresh,
+    mutationFn: async (item?: ActivityItem) => {
+      if (item) {
+        if (item.job_id) await api.clearJob(item.job_id);
+        else if (item.clearable) await api.clearExtensionActivity(item.id);
+        return;
+      }
+      const results = await Promise.allSettled([
+        ...(hasFinishedJobs ? [api.clearJobs()] : []),
+        ...(hasFinishedExtensions ? [api.clearExtensionActivity()] : []),
+      ]);
+      for (const result of results) if (result.status === "rejected") throw result.reason;
+    },
+    onSettled: refresh,
   });
 
   const setView = (next: "now" | "history") => {
@@ -93,12 +109,14 @@ export function ActivityPage() {
             <span className="activity__connection muted small" role="status">
               {connection === "live" ? "Live" : connection === "polling" ? "Updating every few seconds" : connection === "offline" ? "Can't reach the server" : "Connecting…"}
             </span>
-            {finished.some((item) => item.job_id) ? (
-              <button type="button" className="btn btn--small" data-permission="jobs.manage" onClick={() => clear.mutate(undefined)} disabled={clear.isPending}>
+            {hasFinishedJobs || hasFinishedExtensions ? (
+              <button type="button" className="btn btn--small" onClick={() => clear.mutate(undefined)} disabled={clear.isPending}>
                 Clear finished
               </button>
             ) : null}
           </div>
+
+          {clear.error ? <p className="error small" role="alert">{clear.error.message}</p> : null}
 
           {listing?.unavailable?.length ? (
             <p className="muted small">
@@ -133,7 +151,12 @@ export function ActivityPage() {
               <h2 className="activity__group-title">Finished</h2>
               <ul className="activity__list">
                 {shown.finished.map((item) => (
-                  <ActivityRow key={item.id} item={item} onClear={item.job_id ? () => clear.mutate(item.job_id!) : undefined} />
+                  <ActivityRow
+                    key={item.id}
+                    item={item}
+                    onClear={(item.job_id && canClearJobs) || item.clearable ? () => clear.mutate(item) : undefined}
+                    clearing={clear.isPending}
+                  />
                 ))}
               </ul>
             </section>
@@ -199,7 +222,9 @@ function tone(item: ActivityItem): string {
   return "ok";
 }
 
-function ActivityRow({ item, onClear }: { item: ActivityItem; onClear?: () => void }) {
+function ActivityRow({ item, onClear, clearing }: {
+  item: ActivityItem; onClear?: () => void; clearing?: boolean;
+}) {
   const extensions = useUiExtensions();
   const { noteRequested } = useActivity();
   const sync = useMutation({
@@ -277,7 +302,7 @@ function ActivityRow({ item, onClear }: { item: ActivityItem; onClear?: () => vo
             </Link>
           ) : null}
           {onClear ? (
-            <button type="button" className="btn btn--small btn--quiet" data-permission="jobs.manage" onClick={onClear} aria-label={`Clear ${item.label}`}>
+            <button type="button" className="btn btn--small btn--quiet" onClick={onClear} disabled={clearing} aria-label={`Clear ${item.label}`}>
               Clear
             </button>
           ) : null}

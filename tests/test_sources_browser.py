@@ -79,6 +79,28 @@ def _check_menu(browser, url, sync_api):
         page.close()
 
 
+def _check_mobile_taxonomy_switch(browser, url, sync_api):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    try:
+        page.goto(url)
+        chat = page.get_by_role("tab", name="Chat")
+        sources = page.get_by_role("tab", name="Sources")
+        sources.tap()
+        page.get_by_title("Browse architecture-notes's folders and files beside the chat").tap()
+        taxonomy = page.get_by_role("region", name="Source browser")
+        sync_api.expect(taxonomy.get_by_role("navigation", name="Folder")).to_contain_text(
+            "architecture-notes"
+        )
+        chat.tap()
+        sync_api.expect(taxonomy).to_have_count(0)
+        sources.tap()
+        sync_api.expect(taxonomy.get_by_role("navigation", name="Folder")).to_contain_text(
+            "architecture-notes"
+        )
+    finally:
+        page.close()
+
+
 def _check_empty_source_removal(browser, url, sync_api):
     page = browser.new_page(viewport={"width": 1440, "height": 960})
     try:
@@ -86,6 +108,17 @@ def _check_empty_source_removal(browser, url, sync_api):
         page.get_by_role("button", name="More for failed-import").click()
         page.get_by_role("menuitem", name="Browse files").click()
         taxonomy = page.get_by_role("region", name="Source browser")
+        sync_api.expect(taxonomy.get_by_text("This folder holds nothing indexed.")).to_be_visible()
+        rail = page.locator('[data-tile="sources"]')
+        composer = page.locator(".composer textarea")
+        sync_api.expect(rail).to_have_count(0)
+        sync_api.expect(composer).to_be_visible()
+
+        page.get_by_role("button", name="Show sources", exact=True).click()
+        sync_api.expect(rail).to_be_visible()
+        sync_api.expect(taxonomy).to_have_count(0)
+        page.get_by_role("button", name="Taxonomy", exact=True).click()
+        sync_api.expect(rail).to_have_count(0)
         sync_api.expect(taxonomy.get_by_text("This folder holds nothing indexed.")).to_be_visible()
         taxonomy.get_by_role("button", name="Remove source", exact=True).click()
         with page.expect_response(
@@ -146,6 +179,7 @@ def test_source_actions_fit_above_the_phone_navigation(loaded_config, monkeypatc
 
             try:
                 _check_menu(browser, url, sync_api)
+                _check_mobile_taxonomy_switch(browser, url, sync_api)
                 _check_empty_source_removal(browser, url, sync_api)
             finally:
                 browser.close()

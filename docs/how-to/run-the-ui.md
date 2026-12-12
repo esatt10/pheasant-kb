@@ -40,9 +40,14 @@ Everything else (Quality, Settings, Admin and any extension's pages) is under
   *Stalled* or *Done*, with its outcome. **History** holds the sync pipelines
   and schedules that used to be the Syncs page (`/syncs` redirects there).
   Agents read the same list with `list_activity`, and scripts with
-  `GET /activity` or `GET /activity/stream`.
+  `GET /activity` or `GET /activity/stream`. Clear a finished Harness run
+  from Activity without deleting the run or its outputs.
 - **Sources:** each row has one main button, **Sync**, and a ⋯ menu for the
   rest.
+- **Ask:** on desktop, the docked **Taxonomy** browser takes the place of the
+  Sources rail while you browse, leaving the conversation in view. **Show
+  sources** brings the rail back without changing your scope or losing your
+  place in Taxonomy. On phones, the Chat and Sources tabs work as before.
 
 ## Develop the UI
 

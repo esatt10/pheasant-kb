@@ -54,6 +54,7 @@ export interface ActivityItem {
   task_id: string | null;
   request_id: string | null;
   extension?: string | null;
+  clearable?: boolean;
   link?: string | null;
   attempts?: number | null;
   max_attempts?: number | null;

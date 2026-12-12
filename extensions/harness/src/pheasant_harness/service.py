@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.security.authorization import allowed
@@ -283,10 +284,21 @@ def _owned(services: Any, run_id: str) -> Coordinator:
     return coordinator
 
 
-def list_runs(services: Any, limit: int = 50, knowledge_base: str | None = None) -> dict:
+def list_runs(
+    services: Any,
+    limit: int = 50,
+    knowledge_base: str | None = None,
+    *,
+    for_activity: bool = False,
+) -> dict:
     _kb(services, knowledge_base)
     harness = harness_for(services)
-    rows = harness.runs.list(actor=None if is_operator() else actor(), limit=limit)
+    who = actor()
+    rows = harness.runs.list(
+        actor=None if is_operator() else who,
+        limit=limit,
+        activity_for=who if for_activity else None,
+    )
     return {
         "runs": [
             {
@@ -323,10 +335,12 @@ _WAITING_DETAIL = "Waiting on a person or an outside system"
 
 
 def activity_items(services: Any, limit: int = 50, knowledge_base: str | None = None) -> list[dict]:
-    """The caller's runs as Activity items: the same rows ``list_runs`` answers."""
+    """Visible runs not dismissed by this viewer, in the Activity shape."""
 
     items = []
-    for run in list_runs(services, limit=limit, knowledge_base=knowledge_base)["runs"]:
+    for run in list_runs(services, limit=limit, knowledge_base=knowledge_base, for_activity=True)[
+        "runs"
+    ]:
         state = run["state"]
         done = state not in _ACTIVITY_STATE
         question = (run.get("question") or "").strip()
@@ -340,8 +354,10 @@ def activity_items(services: Any, limit: int = 50, knowledge_base: str | None = 
                 "phase": state,
                 "detail": _WAITING_DETAIL if state == "waiting" else None,
                 "origin": "harness",
-                "started_at": run["created_at"],
-                "finished_at": run["updated_at"] if done else None,
+                "started_at": datetime.fromtimestamp(run["created_at"], UTC).isoformat(),
+                "finished_at": datetime.fromtimestamp(run["updated_at"], UTC).isoformat()
+                if done
+                else None,
                 "link": f"/harness?run={run['run_id']}",
             }
         )

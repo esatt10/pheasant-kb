@@ -252,7 +252,23 @@ export function Notebook() {
     if (browserOpen) setMobileTab("sources");
   }, [browserKey, browserOpen]);
 
-  if (overview.isSuccess && !hasContent) {
+  // The panel is a tab group. On a desktop it holds whichever tabs are
+  // docked; a phone gives the taxonomy view a section of its own and keeps
+  // the rest together, wherever they were on a wider window.
+  const groupTabs: PanelTab[] = compact ? PHONE_PANEL_TABS : state.docked;
+  const isDocked = (tab: PanelTab) => groupTabs.includes(tab);
+  const activeTab: PanelTab | undefined =
+    groupTabs.includes(state.panelTab) && (state.panelTab !== "taxonomy" || browserOpen)
+      ? state.panelTab
+      : (groupTabs.find((tab) => tab !== "taxonomy" || browserOpen) ?? groupTabs[0]);
+  const taxonomyInPanel = !compact && browserOpen && activeTab === "taxonomy"
+    && !state.panelCollapsed && Object.values(layout).some((column) => column.includes("panel"));
+  const lastUtilityTab = useRef<PanelTab>("artifacts");
+  useEffect(() => {
+    if (!compact && activeTab && activeTab !== "taxonomy") lastUtilityTab.current = activeTab;
+  }, [activeTab, compact]);
+
+  if (overview.isSuccess && !hasContent && !browserOpen) {
     return (
       <EmptyState
         overview={overview.data}
@@ -263,15 +279,6 @@ export function Notebook() {
     );
   }
 
-  // The panel is a tab group. On a desktop it holds whichever tabs are
-  // docked; a phone gives the taxonomy view a section of its own and keeps
-  // the rest together, wherever they were on a wider window.
-  const groupTabs: PanelTab[] = compact ? PHONE_PANEL_TABS : state.docked;
-  const isDocked = (tab: PanelTab) => groupTabs.includes(tab);
-  const activeTab: PanelTab | undefined =
-    groupTabs.includes(state.panelTab) && (state.panelTab !== "taxonomy" || browserOpen)
-      ? state.panelTab
-      : (groupTabs.find((tab) => tab !== "taxonomy" || browserOpen) ?? groupTabs[0]);
   const dock = (tab: PanelTab) => (compact || isDocked(tab) ? undefined : () => dispatch({ type: "dock-tab", tab }));
   /** A panel tab as a tile of its own. */
   const tabSpec = (tab: Exclude<PanelTab, "taxonomy">): TileSpec => ({
@@ -288,7 +295,9 @@ export function Notebook() {
     sources: {
       id: "sources",
       title: "Sources",
-      visible: true,
+      // The docked Taxonomy already lists the sources. Keep only one
+      // navigator beside Ask, without changing the saved rail or tile layout.
+      visible: !taxonomyInPanel,
       collapsed: railCollapsed,
       onToggle: () =>
         narrow ? setNarrowRailOpen((open) => !open) : dispatch({ type: "toggle-rail" }),
@@ -516,7 +525,7 @@ export function Notebook() {
           "--nb-inner": sideTrack("inner", "var(--inner)"),
           "--nb-igrip": sideOpen("inner") ? "8px" : "0px",
           "--nb-rgrip": sideOpen("right") ? "8px" : "0px",
-          "--nb-right": sideTrack("right", "var(--panel)"),
+          "--nb-right": sideTrack("right", taxonomyInPanel ? "min(var(--panel), 50%)" : "var(--panel)"),
         } as CSSProperties
       }
     >
@@ -591,7 +600,7 @@ export function Notebook() {
           it. A folded tile's content is dropped, except the chat's: an answer
           being written must still land in the thread when it is unfolded. So
           is the content of a tile the layout does not place. */}
-      {!railCollapsed && placed.has("sources")
+      {specs.sources.visible && !railCollapsed && placed.has("sources")
         ? createPortal(
             <TileScope spec={specs.sources}>
               <aside className="pane pane--rail">
@@ -644,14 +653,24 @@ export function Notebook() {
               <TileGrip />
               <span className="pane__title">Chat</span>
               <div className="pane__actions">
-                {/* On a phone the Taxonomy tab is this button. */}
-                {browserOpen || compact ? null : (
+                {/* The phone already switches between Chat and Sources with its tabs. */}
+                {compact ? null : (
                   <button
+                    type="button"
                     className="btn btn--small"
-                    onClick={() => dispatch({ type: "open-browser", source: state.sourceFilter, path: "", within: true })}
-                    title="Browse a source's folders and files (or type @taxonomy)"
+                    onClick={() => {
+                      if (taxonomyInPanel) {
+                        const previous = groupTabs.includes(lastUtilityTab.current)
+                          ? lastUtilityTab.current : groupTabs.find((tab) => tab !== "taxonomy");
+                        if (previous) dispatch({ type: "open-tab", tab: previous });
+                        else dispatch({ type: "close-browser" });
+                      } else {
+                        selectTab("taxonomy");
+                      }
+                    }}
+                    title={taxonomyInPanel ? "Return to source selection" : "Browse folders and files (or type @taxonomy)"}
                   >
-                    Taxonomy
+                    {taxonomyInPanel ? "Show sources" : "Taxonomy"}
                   </button>
                 )}
                 {state.turns.length > 0 ? (

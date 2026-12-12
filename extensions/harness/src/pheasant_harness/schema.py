@@ -344,6 +344,19 @@ CREATE TABLE IF NOT EXISTS harness_run_costs (
 """
 
 
+# A dismissal is only a viewer's preference. The run and its journal,
+# artifacts and billing stay intact.
+_ACTIVITY_DISMISSALS = """
+CREATE TABLE IF NOT EXISTS harness_activity_dismissals (
+  kb_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  viewer TEXT NOT NULL,
+  PRIMARY KEY (kb_id, run_id, viewer),
+  FOREIGN KEY (kb_id, run_id) REFERENCES harness_runs(kb_id, id) ON DELETE CASCADE
+)
+"""
+
+
 def _statements(text: str) -> tuple[str, ...]:
     return tuple(s.strip() for s in text.split(";") if s.strip())
 
@@ -353,4 +366,5 @@ MIGRATIONS = (
     _statements(_CONNECTIONS),
     _statements(_ATTACHMENTS_AND_TELEMETRY),
     _statements(_RUN_COSTS),
+    _statements(_ACTIVITY_DISMISSALS),
 )

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { harnessApi } from "./api";
 import { ConnectionsPanel } from "./Connections";
 import { Composer } from "./Composer";
@@ -83,7 +83,7 @@ function Places({ registrations }: { registrations: Registration[] }) {
   );
 }
 
-function RunsRail({ selected, onOpen }: { selected: string | null; onOpen: (runId: string) => void }) {
+function RunHistory() {
   const [filter, setFilter] = useState("");
   const [state, setState] = useState<"all" | "active" | "waiting" | "done" | "problem">("all");
   const runs = useQuery({
@@ -102,11 +102,11 @@ function RunsRail({ selected, onOpen }: { selected: string | null; onOpen: (runI
   }), [all, filter, state]);
   const live = all.filter((run) => ACTIVE.includes(run.state)).length;
   return (
-    <aside className="hx-rail" aria-label="Runs">
+    <section className="hx-history" aria-label="Run history">
       <div className="hx-section-head">
-        <h3 className="section__title">Runs <span className="muted">({all.length}{live ? ` · ${live} working` : ""})</span></h3>
+        <h2 className="section__title">Recent runs <span className="muted">({all.length}{live ? ` · ${live} working` : ""})</span></h2>
       </div>
-      <div className="hx-rail__filters">
+      <div className="hx-history__filters">
         <input className="text-input text-input--small" placeholder="Find a run…" value={filter}
           onChange={(e) => setFilter(e.target.value)} aria-label="Find a run" />
         <select className="text-input text-input--small" value={state} onChange={(e) => setState(e.target.value as typeof state)} aria-label="Show">
@@ -118,61 +118,60 @@ function RunsRail({ selected, onOpen }: { selected: string | null; onOpen: (runI
         </select>
       </div>
       {runs.isLoading ? <p className="muted">Loading…</p> : null}
-      <ul className="hx-runlist hx-scroll">
+      {runs.error ? <p className="error" role="alert">{runs.error.message} <button className="btn btn--small" onClick={() => runs.refetch()}>Retry</button></p> : null}
+      <ul className="hx-runlist">
         {shown.map((run) => (
           <li key={run.run_id}>
-            <button className={`hx-runitem${run.run_id === selected ? " is-active" : ""}`} onClick={() => onOpen(run.run_id)}>
+            <Link className="hx-runitem" to={`/harness?run=${encodeURIComponent(run.run_id)}`}>
               <span className="hx-runitem__top"><Pill value={run.state} /><span className="muted">{run.workload.replace(/_/g, " ")}</span>
                 <span className="muted hx-runitem__time">{ago(run.updated_at)}</span></span>
               <span className="hx-runitem__q">{run.question}</span>
-            </button>
+            </Link>
           </li>
         ))}
         {runs.data && !shown.length ? <li className="muted hx-empty">{all.length ? "No run matches." : "No runs yet. Describe what to build to start one, or type @harness in the chat."}</li> : null}
       </ul>
-    </aside>
+    </section>
   );
 }
 
 export function HarnessPage() {
   const [search, setSearch] = useSearchParams();
   const selected = search.get("run");
-  const view = search.get("view");
+  const viewParam = search.get("view");
+  const view = viewParam === "runs" || viewParam === "places" || viewParam === "connections" ? viewParam : null;
   const composing = !view && (search.get("new") === "1" || !selected);
   const registrations = useQuery({ queryKey: ["harness-registrations"], queryFn: harnessApi.registrations });
   const regs = registrations.data?.registrations ?? [];
   const tabs = [
-    { id: "work", label: "Runs", active: !view, go: () => setSearch(selected ? { run: selected } : {}) },
-    { id: "places", label: `Places (${regs.length})`, active: view === "places", go: () => setSearch({ view: "places" }) },
-    { id: "connections", label: "Connections", active: view === "connections", go: () => setSearch({ view: "connections" }), permission: "sources.manage" },
+    { id: "build", label: "Build", active: composing, to: composing ? `/harness?${search}` : "/harness?new=1" },
+    { id: "runs", label: "Run history", active: view === "runs" || (!view && !composing), to: "/harness?view=runs" },
+    { id: "places", label: "Places", active: view === "places", to: "/harness?view=places" },
+    { id: "connections", label: "Connections", active: view === "connections", to: "/harness?view=connections", permission: "sources.manage" },
   ];
   return (
     <div className="page page--wide hx-page">
       <header className="page__header hx-header">
         <div>
           <h1>Harness</h1>
-          <p className="muted">Build and change things from what Pheasant knows: work in a repository, branch and folder, attach files, and keep the verified result as an artifact or a commit. In the chat, start one with <span className="mono">@harness</span>.</p>
+          <p className="muted">Create a deliverable or make a tested change with Pheasant.</p>
         </div>
-        <div className="hx-head-actions">
-          <nav className="tabs" role="tablist" aria-label="Harness views">
-            {tabs.map((tab) => (
-              <button key={tab.id} role="tab" aria-selected={tab.active} className={`tab${tab.active ? " active" : ""}`}
-                data-permission={tab.permission} onClick={tab.go}>{tab.label}</button>
-            ))}
-          </nav>
-          <button className="btn btn--primary" onClick={() => setSearch({ new: "1" })}>New run</button>
-        </div>
+        <nav className="tabs hx-tabs" aria-label="Harness views">
+          {tabs.map((tab) => (
+            <Link key={tab.id} aria-current={tab.active ? "page" : undefined}
+              className={`tab${tab.active ? " active" : ""}`} data-permission={tab.permission} to={tab.to}>{tab.label}</Link>
+          ))}
+        </nav>
       </header>
       {view === "places" ? <Places registrations={regs} />
         : view === "connections" ? <ConnectionsPanel />
+        : view === "runs" ? <RunHistory />
         : (
-          <div className="hx-layout">
-            <RunsRail selected={composing ? null : selected} onOpen={(runId) => setSearch({ run: runId })} />
-            <main className="hx-main">
-              {composing
-                ? <Composer registrations={regs} initialPrompt={search.get("prompt") ?? ""} onStarted={(runId) => setSearch({ run: runId })} />
-                : <RunView key={selected!} runId={selected!} />}
-            </main>
+          <div className="hx-main">
+            {composing
+              ? <Composer key={search.get("prompt") ?? ""} registrations={regs} initialPrompt={search.get("prompt") ?? ""}
+                  onStarted={(runId) => setSearch({ run: runId })} />
+              : <RunView key={selected!} runId={selected!} />}
           </div>
         )}
     </div>

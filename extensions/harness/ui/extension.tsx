@@ -19,7 +19,7 @@ export default {
   nav: { section: "Build", icon: "agent", order: 10 },
   commands: [
     { id: "new-run", label: "Start a harness run", keywords: ["build", "change", "repository", "@harness"], to: "/harness?new=1" },
-    { id: "runs", label: "Harness runs", keywords: ["build", "history"], to: "/harness" },
+    { id: "runs", label: "Harness runs", keywords: ["build", "history"], to: "/harness?view=runs" },
     { id: "places", label: "Harness places", keywords: ["folder", "git", "repository"], to: "/harness?view=places" },
   ],
   activityKinds: { run: { label: "Harness run", icon: "agent" } },

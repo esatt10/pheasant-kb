@@ -172,6 +172,10 @@ class Extension:
     #: object with ``start()`` and ``stop()``, or ``None`` to run nothing here.
     #: GTM researches catalog companies here so the writer is not held for it.
     background: Callable[[BackgroundContext], Any] | None = None
+    #: Dismiss finished Activity entries without deleting underlying work.
+    #: Receives context, knowledge base and an unqualified entry id (or None
+    #: for all finished entries visible to the caller). Returns the count.
+    clear_activity: Callable[[Any, str | None, str | None], int] | None = None
 
 
 @cache
