@@ -129,14 +129,13 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     ) -> dict:
         """Create a knowledge base.
 
-        ``placement: pool`` (the default where this region is not in a fleet)
-        makes one on this region's shared resources at once: pass its id as
-        ``knowledge_base`` to any tool. ``ttl_days`` archives it after that
-        many days (0 never); ``visibility: owner`` hides it from others;
-        ``template: copy`` with ``copy_from`` copies another's sources;
-        ``sources`` adds paths or URLs as add_source does.
-        ``placement: slot`` claims a fleet slot instead (Admin only), with
-        ``admins``; FLEET_NO_CAPACITY means call request_capacity."""
+        ``placement: pool`` (default outside a fleet) makes one on this
+        region's resources at once; pass its id as ``knowledge_base`` to any
+        tool. ``ttl_days`` archives it after that many days (0 never);
+        ``visibility: owner`` hides it; ``template: copy`` + ``copy_from``
+        copies another's sources; ``sources``: paths or URLs to add.
+        ``placement: slot`` claims a fleet slot (Admin, with ``admins``);
+        FLEET_NO_CAPACITY: call request_capacity."""
 
         return tools.create_knowledge_base(
             name, description, admins, placement, ttl_days, visibility, template, copy_from, sources
@@ -152,11 +151,10 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         description: str | None = None,
         visibility: str | None = None,
     ) -> dict:
-        """Describe or change a knowledge base created on this region.
+        """Describe or change a knowledge base made on this region.
 
-        ``action``: describe; archive (read-only, reversible); restore;
-        remove (removed after the grace period, until then cancel_removal);
-        update (``ttl_days``, ``pinned``, ``description``, ``visibility``)."""
+        ``action``: describe; archive (read-only); restore; remove (after a
+        grace period; cancel_removal undoes it); update (the other fields)."""
 
         return tools.manage_knowledge_base(
             knowledge_base, action, ttl_days, pinned, description, visibility

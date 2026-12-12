@@ -97,9 +97,9 @@ def create_mcp_server(
     @mcp.tool()
     @anticipated
     def list_knowledge_bases(overview: bool = False) -> dict:
-        """Return this region's knowledge bases: size, freshness, kind and expiry.
+        """This region's knowledge bases: size, freshness, kind, expiry.
 
-        ``overview`` (Admin) adds totals and each one's recent activity."""
+        ``overview`` (Admin) adds totals and recent activity."""
 
         return tools.list_knowledge_bases(overview)
 

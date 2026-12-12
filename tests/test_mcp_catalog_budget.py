@@ -35,7 +35,10 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised core to 132,000 on 2026-12-12 when knowledge gaps (#188) met watched
 #: questions on main: the five gap tools (2,869 bytes) on top of 128,554.
 #: Measured then: core 131,423.
-OWNER_CEILINGS = {"core": 132_000, "harness": 22_000, "gtm": 20_000}
+#: Raised core to 133,000 on 2026-12-12 for many knowledge bases per region
+#: (#190), on Evan's word in review: create/manage/list_knowledge_bases add
+#: 1,293 bytes after trimming, on top of #188. Measured then: core 132,716.
+OWNER_CEILINGS = {"core": 133_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

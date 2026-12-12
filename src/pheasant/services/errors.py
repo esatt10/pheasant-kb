@@ -818,5 +818,4 @@ def database_exception_types() -> tuple[type[BaseException], ...]:
     return (pg_driver.OperationalError, pg8000.exceptions.InterfaceError)
 
 
-# The pooled knowledge bases' refusals, listed here for the contract's table.
-from pheasant.services.kb_errors import *  # noqa: E402,F401,F403
+from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)
