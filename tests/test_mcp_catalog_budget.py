@@ -44,7 +44,11 @@ NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
 TOOL_CEILING = 7_500
 #: `/mcp/agent` with both extensions (53,275) and with none.
-AGENT_CEILING = 56_000
+#: Raised to 58,500 on 2026-12-12 for the harness overhaul (#185): six harness
+#: tools join the agent URL (attach files, wait, resume, approve, cancel,
+#: outputs; 3,136 bytes) so an agent can follow and answer a run without the
+#: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
+AGENT_CEILING = 58_500
 AGENT_CORE_CEILING = 46_000
 
 
