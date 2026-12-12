@@ -69,7 +69,7 @@ A knowledge base is *long-lived* (no expiry) or *short-lived* (`ttl_days`).
 |---|---|
 | `active` | Readable and writable. |
 | `archived` | Read-only, its sources paused. Set by **Archive**, or by the scheduler beat when `expires_at` passes on one that is not pinned. **Restore** makes it active again. |
-| `purge_scheduled` | **Remove** was asked. Read-only until `purge_after` (`purge_grace_hours`, 48 by default); **Keep it** (`cancel_purge`, `POST …/cancel-removal`) restores it. |
+| `purge_scheduled` | **Remove** was asked. Read-only until `purge_after` (`purge_grace_hours`, 48 by default); **Keep it** (`cancel_purge`, `POST …/cancel-removal`) puts it back to `archived`, and **Restore** then makes it active. |
 | `purged` | Its sources were removed the way any source removal goes (local, or a queued `delete_source` task on a fleet). The row stays as the record. |
 
 The beat that archives and purges runs wherever the scheduler runs. A purge
