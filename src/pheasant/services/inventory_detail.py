@@ -45,7 +45,7 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 from pheasant.services.inventory import (
     ARTIFACT_SCOPE,
@@ -114,6 +114,7 @@ def source(
 
     kb_id = context.knowledge_base(knowledge_base)
     row = _registered(context, name)
+    kb_scope.require_source(context, kb_id, str(row["name"]))
     source_name = str(row["name"])
     everything = _artifacts(context, principal, principal_groups)
     own = [r for r in everything if str(r["source_id"]) == source_name]
@@ -240,6 +241,7 @@ def document(
         raise InvalidRequest("path must name a document")
     if source_name:
         _registered(context, source_name)
+        kb_scope.require_source(context, kb_id, source_name)
     found = _find(context, wanted, source_name, principal, principal_groups)
     if not found:
         raise DocumentNotFound(path)
@@ -459,6 +461,7 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
     for name in (request.source_name, request.other_source):
         if name:
             _registered(context, name)
+            kb_scope.require_source(context, kb_id, name)
     if request.other_source and not request.source_name:
         raise InvalidRequest("other_source needs source_name: links between which two sources?")
     if request.direction not in (None, "in", "out"):

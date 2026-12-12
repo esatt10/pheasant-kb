@@ -63,7 +63,9 @@ CEILINGS: dict[str, int] = {
     # by reading this one module (a refusal defined elsewhere is a code no
     # client can learn, CLAUDE.md traps), so it is one unit by necessity.
     # Crossed 800 with `DEEP_RESEARCH_BUSY`; new refusals are short classes.
-    "services/errors.py": 820,
+    # Raised to 821 when knowledge gaps' two refusals (#188) met the pooled
+    # knowledge bases' re-export of `services/kb_errors.py` (#190).
+    "services/errors.py": 821,
     # Raised to 3206 for `backup`/`restore` refusing a Postgres region (whose
     # data is not under /state) with the refusal text `persistence/backup.py`
     # owns, instead of writing an archive that holds none of it.

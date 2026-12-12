@@ -111,6 +111,15 @@ IDs remain unchanged until they reach the storage-safe limit. Longer values
 keep their source and prefix context and end in a deterministic
 `:sha256=<digest>` suffix; the original reference remains in node attributes.
 
+**Decision (2026-12-12): sources of a pooled knowledge base.** A knowledge
+base created on a region's shared resources
+([how-to](how-to/knowledge-bases.md)) stores each source as
+`<kb>~<name>`, so its ids read `file:<kb>~<name>:<path>:branch=<b>`. The
+grammar is unchanged: `~` is one more character of `<source_id>`, which no
+configured source name may contain together with a pooled knowledge base's
+id. Every id of the configured knowledge base is unchanged, so no migration
+is owed. Surfaces show the name without the prefix (`registry/kb_names.py`).
+
 ## Web collection paths
 
 A listed URL's relative path is `{host}/{path}`, each segment reduced to

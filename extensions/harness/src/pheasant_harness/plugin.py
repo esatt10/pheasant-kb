@@ -76,14 +76,22 @@ def extension() -> Extension:
         telemetry=telemetry_summary,
         activity=activity,
         clear_activity=clear_activity,
-        # What an agent on /mcp/agent needs to start a verified run, follow it
-        # and collect what it made. Everything else is on /mcp/harness.
+        # What an agent on /mcp/agent needs to start a verified run, attach
+        # what it works from, follow it without polling, answer what it asks
+        # (input, an approval), stop it, and find what it made. Operator tools
+        # (registry grants, effect resolution, sandboxes) stay on /mcp/harness.
         mcp_profiles={
             "agent": (
                 "harness_contract",
                 "harness_start_run",
+                "harness_attach_files",
                 "harness_run_status",
                 "harness_run_events",
+                "harness_wait_run",
+                "harness_resume_run",
+                "harness_decide_approval",
+                "harness_cancel_run",
+                "harness_run_outputs",
                 "harness_get_artifact",
             )
         },

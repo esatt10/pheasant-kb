@@ -63,7 +63,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import CapabilityUnsupported, InvalidRequest
 from pheasant.services.inventory import ARTIFACT_SCOPE, extension_of, reader
 
@@ -127,6 +127,7 @@ def _select(context: ServiceContext, request: ExportRequest) -> _Selection:
         raise InvalidRequest(f"format must be one of {', '.join(FORMATS)}; got {request.format!r}")
     offset = max(0, int(request.offset))
     source = str(_registered(context, request.source_name)["name"])
+    kb_scope.require_source(context, kb_id, source)
     prefix = str(request.path_prefix or "").strip().strip("/")
     rows = _rows(context, source, request.principal, request.principal_groups, prefix)
     if prefix and not rows:

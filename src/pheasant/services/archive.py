@@ -47,7 +47,7 @@ from typing import Any
 from pheasant.ingestion.landing import owned_upload_directory
 from pheasant.persistence import archive
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import (
     AmbiguousDocument,
     DocumentNotFound,
@@ -109,10 +109,18 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
     require_permission("sources.manage")
 
     kb_id = context.knowledge_base(request.knowledge_base)
-    names = _requested(request.documents, request.folders)
-    from pheasant.services import scope
+    from pheasant.services import knowledge_bases, scope
 
-    chosen: dict[str, Any] = _folder_rows(context, request)
+    knowledge_bases.require_writable(context, kb_id)
+    names = _requested(request.documents, request.folders)
+
+    chosen: dict[str, Any] = {
+        key: row
+        for key, row in _folder_rows(context, request).items()
+        if kb_scope.owns(
+            context.state, kb_id, str(row["source_id"]), context.config.knowledge_base_id
+        )
+    }
     for name in names:
         rows = scope.named(
             context,
@@ -121,6 +129,7 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
             principal=request.principal,
             principal_groups=request.principal_groups,
         )
+        rows = kb_scope.visible_rows(context, kb_id, rows, key="source_id")
         if not rows:
             raise DocumentNotFound(f"{name} (no document by that name to remove)")
         if len(rows) > 1:
@@ -172,6 +181,7 @@ def reinstate_documents(context: ServiceContext, request: ArchiveRequest) -> dic
     kb_id = context.knowledge_base(request.knowledge_base)
     names = _requested(request.documents, request.folders)
     held = _readable(context, _held(context, request.source_name), request)
+    held = kb_scope.visible_rows(context, kb_id, held, key="source_id")
     chosen: dict[tuple[str, str], dict[str, Any]] = {}
     for folder in _folder_names(request.folders):
         source_name, prefix = _split_folder(context, folder, request.source_name)
@@ -220,6 +230,7 @@ def archived_documents(context: ServiceContext, request: ArchivedRequest) -> dic
 
     kb_id = context.knowledge_base(request.knowledge_base)
     rows = _readable(context, _held(context, request.source_name), request)
+    rows = kb_scope.visible_rows(context, kb_id, rows, key="source_id")
     prefix = str(request.path_prefix or "").strip("/")
     if prefix:
         rows = [

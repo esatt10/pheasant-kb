@@ -35,6 +35,22 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS knowledge_base_lifecycle (
+  kb_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  visibility TEXT NOT NULL,
+  owner TEXT,
+  template TEXT,
+  copied_from TEXT,
+  expires_at TEXT,
+  archived_at TEXT,
+  purge_after TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT
+);
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY,
   knowledge_base_id TEXT NOT NULL,

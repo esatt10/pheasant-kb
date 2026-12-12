@@ -12,6 +12,7 @@ from pheasant.services.inventory import ARTIFACT_SCOPE, MEMORY_ARTIFACT_TYPE
 from pheasant_harness import connections as connections_mod
 from pheasant_harness import discovery as discovery_mod
 from pheasant_harness import investigate, python_sandbox, runner
+from pheasant_harness import outputs as outputs_mod
 from pheasant_harness.broker import TOOLS
 from pheasant_harness.common import (
     POLICY_VERSION,
@@ -401,6 +402,7 @@ def run_detail(services: Any, run_id: str, knowledge_base: str | None = None) ->
     coordinator = _owned(services, run_id)
     detail = _redact(coordinator.detail(run_id), _readable(services))
     detail["connection_calls"] = coordinator.harness.connections.calls(run_id=run_id, limit=500)
+    detail["outputs"] = outputs_mod.outputs(coordinator.harness, coordinator.runs.get(run_id))
     return detail
 
 
@@ -420,6 +422,105 @@ def run_events(
         "next_after_seq": events[-1]["seq"] if events else after_seq,
         "state": coordinator.runs.get(run_id)["state"],
     }
+
+
+def run_outputs(services: Any, run_id: str, knowledge_base: str | None = None) -> dict:
+    """What a run made and where it went: folder, full path, files as a tree."""
+    _kb(services, knowledge_base)
+    coordinator = _owned(services, run_id)
+    return outputs_mod.outputs(coordinator.harness, coordinator.runs.get(run_id))
+
+
+#: The longest one wait call holds a request: under common proxy idle limits.
+WAIT_SECONDS = 55.0
+
+
+def _wait_look(coordinator: Coordinator, run_id: str, after_seq: int) -> dict | None:
+    """The wait's answer if something changed (new events, or the run ended), else None."""
+
+    from pheasant_harness.store import TERMINAL_STATES
+
+    run = coordinator.runs.get(run_id)
+    events = coordinator.runs.events(run_id, after_seq, 500, operator=is_operator())
+    if not events and run["state"] not in TERMINAL_STATES:
+        return None
+    return _wait_answer(coordinator, run_id, after_seq, events, timed_out=False)
+
+
+def _wait_answer(
+    coordinator: Coordinator, run_id: str, after_seq: int, events: list, *, timed_out: bool
+) -> dict:
+    return {
+        "run_id": run_id,
+        "events": events,
+        "next_after_seq": events[-1]["seq"] if events else after_seq,
+        "timed_out": timed_out,
+        "status": coordinator.status(run_id),
+    }
+
+
+def wait_run(
+    services: Any,
+    run_id: str,
+    after_seq: int = 0,
+    timeout: float = 25.0,
+    knowledge_base: str | None = None,
+) -> dict:
+    """Hold until the run's journal moves past ``after_seq``, it ends, or time runs out.
+
+    An agent following a run polled ``harness_run_status`` in a loop. This is
+    the same answer once something changed: the new events and the run's
+    status, or ``timed_out`` when nothing did (call again with the same
+    ``after_seq``). It waits on the journal's own notification
+    (``journal_push``), re-reading at most every ``BACKSTOP_SECONDS``.
+    """
+
+    import time
+
+    from pheasant_harness import journal_push
+
+    _kb(services, knowledge_base)
+    coordinator = _owned(services, run_id)
+    deadline = time.monotonic() + max(0.0, min(float(timeout), WAIT_SECONDS))
+    while True:
+        found = _wait_look(coordinator, run_id, after_seq)
+        if found is not None:
+            return found
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _wait_answer(coordinator, run_id, after_seq, [], timed_out=True)
+        journal_push.wait(run_id, after_seq, min(remaining, journal_push.BACKSTOP_SECONDS))
+
+
+async def wait_run_async(
+    services: Any,
+    run_id: str,
+    after_seq: int = 0,
+    timeout: float = 25.0,
+    knowledge_base: str | None = None,
+) -> dict:
+    """``wait_run`` for an event loop: reads in a thread, waits without one."""
+
+    import asyncio
+    import time
+
+    from pheasant_harness import journal_push
+
+    _kb(services, knowledge_base)
+    coordinator = await asyncio.to_thread(_owned, services, run_id)
+    deadline = time.monotonic() + max(0.0, min(float(timeout), WAIT_SECONDS))
+    while True:
+        found = await asyncio.to_thread(_wait_look, coordinator, run_id, after_seq)
+        if found is not None:
+            return found
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return await asyncio.to_thread(
+                _wait_answer, coordinator, run_id, after_seq, [], timed_out=True
+            )
+        await journal_push.wait_async(
+            run_id, after_seq, min(remaining, journal_push.BACKSTOP_SECONDS)
+        )
 
 
 def decide_approval(

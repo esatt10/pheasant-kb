@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest
 from pheasant.services.sync_pipelines import (
     RECENT_RUNS,
@@ -70,6 +70,7 @@ def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, A
             f"state must be one of {', '.join(DOCUMENT_STATES)}; got {request.state!r}"
         )
     source = _registered(context, request.source_name)
+    kb_scope.require_source(context, kb_id, str(source["name"]))
     ledger = _ledger(context, source, request.principal, request.principal_groups)
     now = time.time()
     counts = ledger.counts(now)
@@ -109,6 +110,7 @@ def document(
 
     kb_id = context.knowledge_base(knowledge_base)
     source = _registered(context, name)
+    kb_scope.require_source(context, kb_id, str(source["name"]))
     row = _ledger(context, source, principal, principal_groups).by_key.get(path.strip())
     if row is None:
         from pheasant.services.errors import DocumentNotFound
@@ -134,8 +136,9 @@ def recheck(
 ) -> dict[str, Any]:
     """Make the named pages due now (a web pipeline) and start a sync."""
 
-    context.knowledge_base(knowledge_base)
+    kb_id = context.knowledge_base(knowledge_base)
     source = _registered(context, name)
+    kb_scope.require_source(context, kb_id, str(source["name"]))
     if not paths:
         raise InvalidRequest("name at least one document to recheck")
     marked = 0

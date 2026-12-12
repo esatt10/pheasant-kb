@@ -1,0 +1,179 @@
+import { FormEvent, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getActiveKnowledgeBase, onKnowledgeBaseChanged, setActiveKnowledgeBase } from "../api/client";
+import { expiresIn, knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
+
+const NEW = "__new__";
+
+/**
+ * Which knowledge base this browser works in, in the top bar.
+ *
+ * Switching is one choice: the choice is kept in local storage, every request
+ * from then on carries it (`api/client.ts`), and every cached answer is
+ * dropped so each page reads the new knowledge base. Nothing reloads and no
+ * page knows it happened. A region with no pooled knowledge base shows its
+ * name as before, with "New knowledge base…" as the only other choice.
+ */
+export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string }) {
+  const queryClient = useQueryClient();
+  const [active, setActive] = useState(getActiveKnowledgeBase);
+  const [creating, setCreating] = useState(false);
+  const list = useQuery({
+    queryKey: ["knowledge-bases"],
+    queryFn: knowledgeBases.list,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  useEffect(() => onKnowledgeBaseChanged(() => setActive(getActiveKnowledgeBase())), []);
+
+  // An older region has no /knowledge-bases: the name alone, as before.
+  if (list.isError || !list.data) {
+    return fallbackName ? (
+      <span className="topbar__kb" title={fallbackName}>
+        {fallbackName}
+      </span>
+    ) : null;
+  }
+
+  const { configured } = list.data;
+  const entries = list.data.knowledge_bases.filter((entry) => entry.lifecycle !== "purged");
+  const current = active || configured;
+
+  function choose(id: string) {
+    if (id === NEW) {
+      setCreating(true);
+      return;
+    }
+    setActiveKnowledgeBase(id === configured ? null : id);
+    // Every cached read belongs to the knowledge base it was asked of.
+    void queryClient.resetQueries();
+  }
+
+  return (
+    <>
+      <select
+        className="topbar__kb topbar__kb-switch"
+        aria-label="Knowledge base"
+        value={current}
+        onChange={(event) => choose(event.target.value)}
+      >
+        {entries.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {label(entry)}
+          </option>
+        ))}
+        <option value={NEW}>New knowledge base…</option>
+      </select>
+      {creating ? (
+        <NewKnowledgeBaseDialog
+          onClose={() => setCreating(false)}
+          onCreated={(entry) => {
+            setCreating(false);
+            choose(entry.id);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function label(entry: KnowledgeBaseEntry): string {
+  const name = entry.name;
+  if (entry.lifecycle === "archived") return `${name} (archived)`;
+  if (entry.lifecycle === "purge_scheduled") return `${name} (being removed)`;
+  const expires = entry.kind === "short" ? expiresIn(entry.expires_at) : null;
+  return expires ? `${name} (expires ${expires})` : name;
+}
+
+/**
+ * A knowledge base in the shared pool: a name, how long it lives, and what to
+ * add at once. It costs the region no new compute, so it needs no approval.
+ */
+export function NewKnowledgeBaseDialog({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (entry: KnowledgeBaseEntry) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [lifetime, setLifetime] = useState("0");
+  const [sources, setSources] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const entry = await knowledgeBases.create({
+        name: name.trim(),
+        ttl_days: Number(lifetime),
+        sources: sources
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["knowledge-bases"] });
+      onCreated(entry);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal modal--narrow" onClick={(event) => event.stopPropagation()}>
+        <header className="modal__header">
+          <h2>New knowledge base</h2>
+          <button className="btn btn--ghost btn--icon" type="button" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </header>
+        <form className="admin-form" onSubmit={submit}>
+          <label className="field">
+            <span>Name</span>
+            <input value={name} onChange={(event) => setName(event.target.value)} autoFocus required />
+          </label>
+          <label className="field">
+            <span>Keep it</span>
+            <select value={lifetime} onChange={(event) => setLifetime(event.target.value)}>
+              <option value="0">Until I remove it</option>
+              <option value="1">For a day</option>
+              <option value="7">For a week</option>
+              <option value="30">For a month</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Add now (optional, one per line)</span>
+            <textarea
+              rows={3}
+              value={sources}
+              placeholder="A folder, a web page or a repository"
+              onChange={(event) => setSources(event.target.value)}
+            />
+          </label>
+          <p className="muted small admin-form__wide">
+            It shares this region's indexer and search, so it is ready as soon as its sources sync. A
+            short-lived one is archived when its time is up and can be restored.
+          </p>
+          {error ? <div className="banner banner--error admin-form__wide">{error}</div> : null}
+          <div className="admin-form__wide">
+            <button className="btn btn--primary" type="submit" disabled={busy || !name.trim()}>
+              {busy ? "Creating…" : "Create and switch"}
+            </button>
+            <button className="btn" type="button" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

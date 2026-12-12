@@ -21,7 +21,7 @@ from tests.harness_support import BADGE_EDIT, PYTEST, events
 
 pytest.importorskip("pheasant_harness")
 
-from pheasant_harness import attachments, faults, investigate, service  # noqa: E402
+from pheasant_harness import attachments, faults, investigate, outputs, service  # noqa: E402
 from pheasant_harness.common import HarnessError  # noqa: E402
 from pheasant_harness.connections import ConnectionDenied  # noqa: E402
 
@@ -341,7 +341,11 @@ def test_a_document_is_kept_as_a_pheasant_artifact_once(world):
     row = rows[0]
     assert row["id"] == final["result"]["receipt"]["downstream_id"]
     assert row["title"] == "Exception badge rules" and row["kind"] == "report"
-    assert row["session_id"] == final["result"]["receipt"]["operation_id"]
+    # The artifact's session folder reads as the run's title; it still ends in the
+    # operation id, which is how a retry after the crash found it rather than saving twice.
+    assert row["session_id"] == outputs.session_for(
+        "Exception badge rules", final["result"]["receipt"]["operation_id"]
+    )
     payload = json.loads(row["payload_json"])
     assert "discount above 15% need an exception badge" in payload["answer"]
 
