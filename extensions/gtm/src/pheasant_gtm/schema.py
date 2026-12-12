@@ -104,4 +104,5 @@ CREATE TABLE IF NOT EXISTS gtm_catalog_costs (
   PRIMARY KEY (source_id, company_id, day, kind)
 )""",
     ),
+    ("ALTER TABLE gtm_catalog_companies ADD COLUMN IF NOT EXISTS removed_at DOUBLE PRECISION",),
 )

@@ -36,7 +36,7 @@ from pheasant_gtm import (
     web_archive,
     workflow,
 )
-from pheasant_gtm.catalog import Request, ordered_fields
+from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Request, ordered_fields
 from pheasant_gtm.context import (
     SOURCES_DOCUMENT,
     curated,
@@ -126,7 +126,7 @@ def effective_target(state, settings: dict, seeds: list[str]) -> Request:
         if not row or row["type"] != "web_collection" or not row["enabled"]:
             raise ValueError("GTM input source must be an enabled web collection")
         seeds = [*seeds, *json.loads(row["config_json"]).get("urls", [])]
-    config["urls"] = list(dict.fromkeys(seeds))
+    config["urls"] = list(dict.fromkeys(seeds))[:MAX_RESEARCH_LIMIT]
     config["review"], config["decisions"] = False, False
     if os.getenv(REGISTRIES_ENV, "").strip().lower() in {"1", "on", "true"}:
         # A region that reaches the public registries reads them for every
@@ -341,8 +341,7 @@ class GTMConnector(SourceConnector):
         snapshot = json.loads(row["state_json"])["snapshot"]
         if snapshot.get("target_key") != _target_key(target):
             return False
-        self._publish(row, settings, target, snapshot)
-        return True
+        return self._publish(row, settings, target, snapshot)
 
     def _research_company(self, row: dict, index: int, total: int) -> str | None:
         """Research and publish one catalog company. Returns its failure, if any."""
@@ -392,8 +391,8 @@ class GTMConnector(SourceConnector):
             # Keep the prior publication and allow other companies to proceed.
             gtm_catalog.checked(self.state, name, row, time.time(), failed=True)
             return str(exc)[:300]
-        self._publish(row, settings, target, snapshot, progress=(index - 1, total))
-        gtm_catalog.checked(self.state, name, row, time.time())
+        if self._publish(row, settings, target, snapshot, progress=(index - 1, total)):
+            gtm_catalog.checked(self.state, name, row, time.time())
         return None
 
     def _escalations(self, policy) -> native_description.Budget:
@@ -463,12 +462,7 @@ class GTMConnector(SourceConnector):
 
         policy = target.enrichment
         previous = snapshot.get("native_cache") or None
-        searcher = None
-        if policy.enabled and policy.native and self.region_searcher is not None:
-            try:
-                searcher = self.region_searcher()
-            except Exception:  # noqa: BLE001 - the packet writer still describes it
-                logger.warning("GTM could not open the region's search", exc_info=True)
+        searcher = self._searcher(policy)
         if searcher is None:
             snapshot.pop("describe_pending", None)
             return None
@@ -615,7 +609,7 @@ class GTMConnector(SourceConnector):
         snapshot: dict,
         *,
         progress: tuple[int, int | None] = (0, None),
-    ) -> None:
+    ) -> bool:
         if self.listing_progress and target.enrichment.enabled:
             self.listing_progress(
                 "researching", *progress, f"{row['company_id']} · preparing grounded descriptions"
@@ -679,8 +673,9 @@ class GTMConnector(SourceConnector):
         content = markdown(ordered_fields(target), report, target.company, profile)
         content += f"\n<!-- GTM catalog metadata {digest} -->\n"
         revision = sha256(content.encode()).hexdigest()
-        gtm_catalog.checkpoint(self.state, self.source.name, row, {"snapshot": snapshot})
-        gtm_catalog.prepare(self.state, self.source.name, row, revision, profile, content, evidence)
+        return gtm_catalog.prepare(
+            self.state, self.source.name, row, revision, profile, content, evidence, snapshot
+        )
 
     @telemetry.refresh("refresh")
     def _collect(
@@ -710,6 +705,11 @@ class GTMConnector(SourceConnector):
             or pending.get("run", {}).get("version") != workflow.CHECKPOINT_VERSION
         ):
             run = workflow.initialize(target)
+            settings = json.loads(row["settings_json"]) if row else self.source.extension_settings
+            if input_source := (settings or {}).get("input_source"):
+                checkpoint = self.state.get_source_checkpoint(input_source) or {}
+                cursor = checkpoint.get("cursor") or {}
+                workflow.seed_discovery(run, target, (cursor.get("crawl") or {}).get("pages") or {})
             # Managed syncs publish deterministic context. They never build a
             # passage packet for an individual run's reviewer.
             run["review_passages"] = {}
@@ -898,7 +898,44 @@ class GTMConnector(SourceConnector):
             run["tasks"],
             time.time(),
         )
-        save({"snapshot": snapshot})
+        if row is None:
+            save({"snapshot": snapshot})
+        return snapshot
+
+    def _single_projection(self, target: Request, snapshot: dict) -> None:
+        report, profile, _ = self._projection(target, snapshot)
+        pages = snapshot["web_pages"]
+        content = markdown(ordered_fields(target), report, target.company, profile)
+        snapshot["sources_markdown"] = sources_markdown(
+            ordered_fields(target), report, target.company, profile, pages
+        )
+        self._single_inputs = web_archive.inputs(self._page_items(pages), profile["evidence"])
+        if self._single_inputs:
+            encoded = json.dumps(self._single_inputs, sort_keys=True).encode()
+            content += f"\n<!-- GTM web inputs {sha256(encoded).hexdigest()} -->\n"
+        snapshot.update(
+            revision=sha256(content.encode()).hexdigest(),
+            markdown=content,
+            enrichment=profile["enrichment"],
+        )
+
+    def _redescribed(self, target: Request) -> dict | None:
+        """On the engine's follow-up pass, the last snapshot described from the index.
+
+        Nothing is collected: the pass exists because the previous one admitted
+        pages that are indexed now.
+        """
+
+        if not getattr(self, "following_up", False):
+            return None
+        record = gtm_collections.load(self.state, self.source.name)
+        snapshot = record.get("snapshot") or {}
+        if not snapshot.get("describe_pending") or snapshot.get("target_key") != _target_key(
+            target
+        ):
+            return None
+        self._single_projection(target, snapshot)
+        gtm_collections.save(self.state, self.source.name, {**record, "snapshot": snapshot})
         return snapshot
 
     def _single_projection(self, target: Request, snapshot: dict) -> None:

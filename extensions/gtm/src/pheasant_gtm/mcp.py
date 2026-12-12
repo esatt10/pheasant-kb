@@ -181,6 +181,12 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
+    def remove_gtm_company(knowledge_base: str, source_name: str, company_id: str) -> dict:
+        """Remove a company from its catalog and queue removal of its indexed documents."""
+        return gtm_catalog.remove(tools.services, source_name, company_id, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
     def sync_gtm_company(
         knowledge_base: str,
         source_name: str,

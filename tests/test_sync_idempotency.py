@@ -773,6 +773,69 @@ def test_a_web_collection_resync_is_free_and_state_is_unchanged(tmp_path: Path) 
     assert [dict(r) for r in snapshot] == [dict(r) for r in after]
 
 
+def test_web_crawl_resumes_discovery_without_reindexing_old_pages(tmp_path, monkeypatch):
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.sync import web_discovery
+
+    root = "https://example.com"
+    careers = "https://careers.example.com"
+    replies = {
+        root + "/robots.txt": (200, "text/plain", "User-agent: *\nDisallow: /private"),
+        root + "/sitemap.xml": (
+            200,
+            "application/xml",
+            "<urlset><url><loc>https://example.com/investors</loc></url></urlset>",
+        ),
+        root + "/": (
+            200,
+            "text/html",
+            '<a href="https://careers.example.com/jobs?utm_source=home#top">Jobs</a>'
+            '<a href="https://not-example.com/">Unrelated</a><a href="/private">Private</a>',
+        ),
+        root + "/investors": (200, "text/html", "<p>Quarterly financial reports.</p>"),
+        careers + "/jobs": (200, "text/html", "<p>Current engineering positions.</p>"),
+    }
+    requested = []
+
+    def get(address, headers, timeout):
+        requested.append(address)
+        status, mime, body = replies.get(address, (404, "text/plain", ""))
+        return status, {"Content-Type": mime}, body.encode()
+
+    monkeypatch.setattr(web_discovery, "_get", get)
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "crawl-idempotency",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(tmp_path),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "ingestion": {"extractor": {"html_text": True}},
+            "sources": [
+                {
+                    "name": "web",
+                    "type": "web_collection",
+                    "urls": [root + "/"],
+                    "connector": {"allow_experimental": True, "crawl": True},
+                }
+            ],
+        }
+    )
+    engine = SyncEngine(config)
+    assert engine.sync_source("web", "validate_only").status == "validated"
+    assert requested == [root + "/robots.txt", root + "/"]
+    requested.clear()
+    assert engine.sync_source("web", "incremental").indexed_artifacts == 2
+    assert engine.sync_source("web", "incremental").indexed_artifacts == 1
+    assert engine.sync_source("web", "incremental").indexed_artifacts == 0
+    assert requested.count(root + "/") == 1
+    assert requested.count(careers + "/jobs") == 1
+    assert root + "/private" not in requested
+    assert all("not-example.com" not in address for address in requested)
+    assert engine.sync_source("web", "full").indexed_artifacts == 3
+
+
 def test_a_document_embedding_an_image_resyncs_to_the_same_state(tmp_path: Path) -> None:
     """The image path adds three things a re-sync must not disturb: an
     `embeds` edge (resolved in the global post-pass, which re-runs every sync),

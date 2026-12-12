@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pheasant_gtm.catalog import DEEP_PAGE_LIMIT
+
 DOCUMENT = "company-context.md"
 BATCH_SIZE = 20
 # A failed company is checked again this long after the failure, whether or not
@@ -27,13 +29,26 @@ def register(state: Any, source: str, company: str, settings: dict, interval: in
         state.execute_returning(
             "INSERT INTO gtm_catalog_companies(source_id,company_id,settings_json,refresh_seconds) "
             "VALUES(?,?,?,CAST(? AS integer)) ON CONFLICT(source_id,company_id) DO UPDATE SET "
-            "settings_json=excluded.settings_json, checked_at=NULL, "
+            "settings_json=excluded.settings_json, checked_at=NULL, removed_at=NULL, "
             "refresh_seconds=COALESCE(CAST(? AS integer),gtm_catalog_companies.refresh_seconds) "
-            "WHERE gtm_catalog_companies.settings_json<>excluded.settings_json OR "
+            "WHERE gtm_catalog_companies.removed_at IS NOT NULL OR "
+            "gtm_catalog_companies.settings_json::jsonb<>excluded.settings_json::jsonb OR "
             "gtm_catalog_companies.refresh_seconds IS DISTINCT FROM "
             "COALESCE(CAST(? AS integer),gtm_catalog_companies.refresh_seconds) "
             "RETURNING company_id",
             (source, company, payload, interval, interval, interval),
+        )
+    )
+
+
+def remove(state: Any, source: str, company: str) -> bool:
+    """Remove a company from sync listings while retaining its revisions and inputs."""
+    return bool(
+        state.execute_returning(
+            "UPDATE gtm_catalog_companies SET removed_at=EXTRACT(EPOCH FROM clock_timestamp()), "
+            "requested_at=NULL WHERE source_id=? AND company_id=? AND removed_at IS NULL "
+            "RETURNING company_id",
+            (source, company),
         )
     )
 
@@ -128,7 +143,7 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
         "LEFT JOIN artifacts a ON a.source_id=c.source_id "
         "AND a.relative_path=c.company_id||'/company-context.md' "
-        'WHERE c.source_id=? ORDER BY c.company_id COLLATE "C" LIMIT ?',
+        'WHERE c.source_id=? AND c.removed_at IS NULL ORDER BY c.company_id COLLATE "C" LIMIT ?',
         (source, STATUS_LIMIT + 1),
     )
     companies = []
@@ -207,7 +222,7 @@ def failure_summary(failure: dict) -> dict:
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at,checked_at "
-        "FROM gtm_catalog_companies WHERE source_id=? "
+        "FROM gtm_catalog_companies WHERE source_id=? AND removed_at IS NULL "
         "AND (? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
         "(refresh_seconds IS NULL AND jsonb_exists(state_json::jsonb,'failed') "
         "AND checked_at+?<=?) OR "
@@ -237,7 +252,8 @@ def outdated_reports(state: Any, source: str, version: str) -> list[dict]:
         "SELECT c.company_id,c.settings_json,c.state_json,c.requested_at "
         "FROM gtm_catalog_companies c JOIN gtm_catalog_publications p "
         "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
-        "WHERE c.source_id=? AND c.checked_at IS NOT NULL AND c.requested_at IS NULL "
+        "WHERE c.source_id=? AND c.removed_at IS NULL "
+        "AND c.checked_at IS NOT NULL AND c.requested_at IS NULL "
         "AND NOT jsonb_exists(c.state_json::jsonb, 'pending') "
         "AND NOT jsonb_exists(c.state_json::jsonb, 'failed') "
         "AND jsonb_exists(c.state_json::jsonb->'snapshot','web_pages') "
@@ -253,7 +269,8 @@ def describe_pending(state: Any, source: str) -> list[dict]:
 
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at "
-        "FROM gtm_catalog_companies WHERE source_id=? AND checked_at IS NOT NULL "
+        "FROM gtm_catalog_companies WHERE source_id=? AND removed_at IS NULL "
+        "AND checked_at IS NOT NULL "
         "AND requested_at IS NULL "
         "AND NOT jsonb_exists(state_json::jsonb, 'pending') "
         "AND NOT jsonb_exists(state_json::jsonb, 'failed') "
@@ -271,8 +288,24 @@ def indexed(state: Any, source: str, company: str) -> bool:
         state.rows(
             "SELECT 1 FROM gtm_catalog_companies c JOIN artifacts a ON a.source_id=c.source_id "
             "AND a.relative_path=c.company_id||'/'||? AND a.sha256=c.revision "
-            "WHERE c.source_id=? AND c.company_id=?",
+            "WHERE c.source_id=? AND c.company_id=? AND c.removed_at IS NULL",
             (DOCUMENT, source, company),
+        )
+    )
+
+
+def unindexed_publication(state: Any, source: str) -> bool:
+    """Whether a staged profile still needs to be committed by the indexer."""
+    return bool(
+        state.rows(
+            "SELECT 1 FROM gtm_catalog_companies c WHERE c.source_id=? AND c.revision IS NOT NULL "
+            "AND ((c.removed_at IS NULL AND NOT EXISTS "
+            "(SELECT 1 FROM artifacts a WHERE a.source_id=c.source_id "
+            "AND a.relative_path=c.company_id||'/'||? AND a.sha256=c.revision)) "
+            "OR (c.removed_at IS NOT NULL AND EXISTS "
+            "(SELECT 1 FROM artifacts a WHERE a.source_id=c.source_id "
+            "AND a.relative_path=c.company_id||'/'||?))) LIMIT 1",
+            (source, DOCUMENT, DOCUMENT),
         )
     )
 
@@ -287,7 +320,8 @@ def needs_publication(
         "OR EXISTS (SELECT 1 FROM gtm_catalog_publications p WHERE "
         "(p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
         f"AND {_OVERRIDES_CHANGED}) "
-        "AS pending FROM gtm_catalog_companies c WHERE source_id=? AND company_id=?",
+        "AS pending FROM gtm_catalog_companies c WHERE source_id=? AND company_id=? "
+        "AND removed_at IS NULL",
         (indexed_revision, indexed_revision, source, company),
     )
     return not rows or rows[0]["pending"]
@@ -297,7 +331,7 @@ def checkpoint(state: Any, source: str, row: dict, record: dict) -> None:
     state.execute(
         "UPDATE gtm_catalog_companies SET "
         f"state_json=(CAST(? AS jsonb) || {_KEPT_OVERRIDES})::text "
-        "WHERE source_id=? AND company_id=? AND settings_json=?",
+        "WHERE source_id=? AND company_id=? AND settings_json=? AND removed_at IS NULL",
         (
             json.dumps(record, separators=(",", ":")),
             source,
@@ -312,7 +346,7 @@ def checked(state: Any, source: str, row: dict, now: float, *, failed: bool = Fa
         "UPDATE gtm_catalog_companies SET checked_at="
         "?-CASE WHEN ? AND refresh_seconds IS NOT NULL THEN refresh_seconds-? ELSE 0 END,"
         "requested_at=NULL "
-        "WHERE source_id=? AND company_id=? AND settings_json=? "
+        "WHERE source_id=? AND company_id=? AND settings_json=? AND removed_at IS NULL "
         "AND requested_at IS NOT DISTINCT FROM CAST(? AS double precision)",
         (
             now,
@@ -335,7 +369,7 @@ def request_all(state: Any, source: str) -> int:
         state.execute_returning(
             "UPDATE gtm_catalog_companies SET checked_at=NULL, "
             "requested_at=COALESCE(requested_at,EXTRACT(EPOCH FROM clock_timestamp())) "
-            "WHERE source_id=? RETURNING company_id",
+            "WHERE source_id=? AND removed_at IS NULL RETURNING company_id",
             (source,),
         )
     )
@@ -370,7 +404,7 @@ def request_refresh(
             f"(CASE WHEN {target}->>'depth'='deep' THEN {settings} ELSE "
             f"jsonb_set({settings},'{{target}}',{promoted} || "
             f"jsonb_build_object('depth','deep','page_limit',"
-            f"GREATEST(CAST({target}->>'page_limit' AS integer),80))) END "
+            f"GREATEST(CAST({target}->>'page_limit' AS integer),{DEEP_PAGE_LIMIT}))) END "
             ")"
         )
     for key, value in (("page_limit", page_limit), ("excerpt_limit", excerpt_limit)):
@@ -387,12 +421,18 @@ def request_refresh(
         and (excerpt_limit is not None or (enrichment is not None and not deep))
     ):
         settings = f"({settings} || '{{\"enrichment_refresh\":true}}'::jsonb)"
+    # Repeating an identical in-flight request keeps its place and lease.
+    # Only a changed request or one made after completion starts another pass.
     return bool(
         state.execute_returning(
-            "UPDATE gtm_catalog_companies SET checked_at=NULL, "
-            f"settings_json=({settings})::text, "
-            "requested_at=EXTRACT(EPOCH FROM clock_timestamp()) "
-            "WHERE source_id=? AND company_id=? RETURNING company_id",
+            "UPDATE gtm_catalog_companies SET "
+            f"(settings_json, checked_at, requested_at)=(SELECT next.settings::text, "
+            "CASE WHEN requested_at IS NULL OR settings_json::jsonb<>next.settings "
+            "THEN NULL ELSE checked_at END, "
+            "CASE WHEN requested_at IS NULL OR settings_json::jsonb<>next.settings "
+            "THEN EXTRACT(EPOCH FROM clock_timestamp()) ELSE requested_at END "
+            f"FROM (SELECT {settings} AS settings) next) "
+            "WHERE source_id=? AND company_id=? AND removed_at IS NULL RETURNING company_id",
             (*args, source, company),
         )
     )
@@ -406,26 +446,34 @@ def prepare(
     profile: dict,
     markdown: str,
     evidence: dict,
-) -> None:
+    snapshot: dict,
+) -> bool:
     company = row["company_id"]
     # The old published revision is still readable until the ordinary writer
     # commits the replacement artifact. Keep both through a crash or cancel.
-    state.execute(
-        "INSERT INTO gtm_catalog_publications VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+    staged = state.execute_returning(
+        "WITH staged AS (UPDATE gtm_catalog_companies SET revision=?, "
+        f"state_json=(CAST(? AS jsonb) || {_KEPT_OVERRIDES})::text "
+        "WHERE source_id=? AND company_id=? AND removed_at IS NULL AND settings_json=? "
+        "AND requested_at IS NOT DISTINCT FROM CAST(? AS double precision) "
+        "RETURNING source_id, company_id, revision), published AS ("
+        "INSERT INTO gtm_catalog_publications "
+        "SELECT source_id,company_id,revision,?,?,? FROM staged ON CONFLICT DO NOTHING "
+        "RETURNING revision) SELECT revision FROM staged",
         (
+            revision,
+            json.dumps({"snapshot": snapshot}, separators=(",", ":")),
             source,
             company,
-            revision,
+            row["settings_json"],
+            row["requested_at"],
             json.dumps(profile, separators=(",", ":")),
             markdown,
             json.dumps(evidence, separators=(",", ":")),
         ),
     )
-    state.execute(
-        "UPDATE gtm_catalog_companies SET revision=? WHERE source_id=? AND company_id=? "
-        "AND settings_json=?",
-        (revision, source, company, row["settings_json"]),
-    )
+    if not staged:
+        return False
     state.execute(
         "DELETE FROM gtm_catalog_publications p WHERE p.source_id=? AND p.company_id=? "
         "AND p.revision<>? AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.source_id=p.source_id "
@@ -434,12 +482,14 @@ def prepare(
         "c.company_id=p.company_id AND c.revision=p.revision)",
         (source, company, revision, path(company)),
     )
+    return True
 
 
 def settings(state: Any, source: str, company: str) -> dict | None:
     """The company's registered settings, or None when it is not in the catalog."""
     rows = state.rows(
-        "SELECT settings_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+        "SELECT settings_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=? "
+        "AND removed_at IS NULL",
         (source, company),
     )
     return json.loads(rows[0]["settings_json"]) if rows else None
@@ -449,7 +499,7 @@ def overrides(state: Any, source: str, company: str) -> dict | None:
     """The company's manual field values, or None when it is not in the catalog."""
     rows = state.rows(
         "SELECT COALESCE(state_json::jsonb->'overrides','{}'::jsonb) AS overrides "
-        "FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+        "FROM gtm_catalog_companies WHERE source_id=? AND company_id=? AND removed_at IS NULL",
         (source, company),
     )
     return rows[0]["overrides"] if rows else None
@@ -468,7 +518,7 @@ def set_overrides(
         "UPDATE gtm_catalog_companies SET state_json=(CASE WHEN "
         f"{merged}='{{}}'::jsonb THEN state_json::jsonb - 'overrides' ELSE "
         f"jsonb_set(state_json::jsonb,'{{overrides}}',{merged}) END)::text "
-        "WHERE source_id=? AND company_id=? "
+        "WHERE source_id=? AND company_id=? AND removed_at IS NULL "
         "RETURNING COALESCE(state_json::jsonb->'overrides','{}'::jsonb) AS overrides",
         (json.dumps(values), cleared, json.dumps(values), cleared, source, company),
     )
@@ -484,7 +534,7 @@ def listings(state: Any, source: str) -> list[dict]:
         "WHERE p.source_id=c.source_id AND p.company_id=c.company_id "
         "AND p.revision=c.revision) AS sources_sha256 "
         "FROM gtm_catalog_companies c WHERE c.source_id=? "
-        "AND c.revision IS NOT NULL ORDER BY c.company_id",
+        "AND c.revision IS NOT NULL AND c.removed_at IS NULL ORDER BY c.company_id",
         (source,),
     )
 
@@ -503,7 +553,8 @@ def archive_inventory(state: Any, source: str) -> dict[str, tuple[dict, list[dic
         "SELECT company_id, (SELECT jsonb_object_agg(key, value - 'text') FROM "
         "jsonb_each(state_json::jsonb#>'{snapshot,web_pages}')) AS pages "
         ", state_json::jsonb#>'{snapshot,profile,source_outcomes}' AS outcomes "
-        "FROM gtm_catalog_companies WHERE source_id=? AND revision IS NOT NULL",
+        "FROM gtm_catalog_companies WHERE source_id=? AND revision IS NOT NULL "
+        "AND removed_at IS NULL",
         (source,),
     )
     return {row["company_id"]: (row["pages"] or {}, row["outcomes"] or []) for row in rows}

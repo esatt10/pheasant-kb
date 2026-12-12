@@ -60,6 +60,7 @@ SETTLE_SECONDS = 3.0
 YIELD_SECONDS = 15 * 60
 #: How long one reading of "are other sources syncing?" stands while held.
 BUSY_RECHECK_SECONDS = 10.0
+RECOVERY_SECONDS = 60.0
 
 
 def enabled() -> bool:
@@ -205,6 +206,7 @@ class ResearchService:
         self._holding: dict[str, float] = {}
         self._busy: tuple[float, bool] | None = None
         self._running_seen: dict[str, tuple[float, bool]] = {}
+        self._recover_at = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -257,9 +259,9 @@ class ResearchService:
         True while anything is running or waiting to be indexed.
         """
 
-        self._flush()
         if not self._held():
             return False
+        self._flush()
         from pheasant_gtm import catalog_store as gtm_catalog
         from pheasant_gtm.connector import report_version
 
@@ -268,7 +270,16 @@ class ResearchService:
             free = self.workers - len(self._running)
         from pheasant.sync.pipeline import runs_automatically
 
-        for source in catalog_sources(self.state):
+        sources = catalog_sources(self.state)
+        now = time.monotonic()
+        if now >= self._recover_at:
+            for source in sources:
+                if gtm_catalog.unindexed_publication(self.state, source.name):
+                    with self._lock:
+                        self._ready.setdefault(source.name, now)
+            self._recover_at = now + RECOVERY_SECONDS
+
+        for source in sources:
             if free <= 0:
                 break
             name = source.name

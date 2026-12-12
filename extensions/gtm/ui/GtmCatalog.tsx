@@ -177,6 +177,14 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
   });
+  const remove = useMutation({
+    mutationFn: (company: string) => gtmApi.removeGtmCompany(source, company),
+    onSuccess: () => {
+      navigate(gtmLocation(source));
+      queryClient.invalidateQueries({ queryKey: ["gtm-catalog", source] });
+      queryClient.invalidateQueries({ queryKey: ["index-queue"] });
+    },
+  });
   // A company's documents (its profile and the pages it was read from) open in
   // the taxonomy view, where the text, the page and the folder are beside each other.
   const openDocument = (path: string) => {
@@ -293,7 +301,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
               <p role="status">{researchProgress(selectedStatus) ?? (selectedStatus.failure
                 ? failureText(selectedStatus.failure) : "Company registered. Research has yet to be requested.")}</p>
             </> : null}
-            {profile.error || refresh.error ? <p className="error" role="alert">{(profile.error ?? refresh.error)?.message}</p> : null}
+            {profile.error || refresh.error || remove.error ? <p className="error" role="alert">{(profile.error ?? refresh.error ?? remove.error)?.message}</p> : null}
             {data ? <>
           <header className="gtm-brief-header">
             <h2>{data.company}</h2>
@@ -306,6 +314,10 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
               onClick={() => refresh.mutate({ company: data.company_id, productPageLimit: 48 })}>Research offerings</button>
             {!data.research ? <button className="btn btn--small" data-permission="sources.manage" disabled={refresh.isPending} onClick={() => refresh.mutate({ company: data.company_id, deep: true })}>Enable deep research and refresh</button> : null}
             {refresh.isSuccess ? <span role="status">Refresh requested</span> : null}
+            <button className="btn btn--small" data-permission="sources.manage" disabled={remove.isPending}
+              onClick={() => {
+                if (window.confirm(`Remove ${data.company} from this catalog?`)) remove.mutate(data.company_id);
+              }}>Remove company</button>
           </div>
           {data.research ? <p className="muted small">
             Deep research · {data.research.documents} documents · {data.research.passages} indexed passages

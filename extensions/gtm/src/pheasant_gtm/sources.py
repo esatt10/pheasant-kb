@@ -25,6 +25,7 @@ from xml.etree import ElementTree
 from bs4 import BeautifulSoup
 
 from pheasant.security.url_policy import _addresses, _is_public
+from pheasant.web_sitemap import sitemap_locations
 from pheasant_gtm import crawl
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Kind, now_iso
 from pheasant_gtm.guard import suspicious
@@ -1077,23 +1078,15 @@ def _feed(target: str, body: str, kind: Kind) -> Document:
 
 def sitemap(target: str, body: str) -> dict:
     """Read sitemap inventory without applying page-text relevance filters."""
-    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", body, re.I):
-        raise FetchError("unsupported XML declaration")
     try:
-        tree = ElementTree.fromstring(body)
-    except ElementTree.ParseError as exc:
-        raise FetchError("malformed sitemap") from exc
-    kind = tree.tag.rsplit("}", 1)[-1]
-    if kind not in {"sitemapindex", "urlset"}:
-        raise FetchError("not a sitemap")
+        kind, locations = sitemap_locations(body)
+    except ValueError as exc:
+        raise FetchError(str(exc).lower()) from exc
     entries: dict[str, str] = {}
     size = 0
     truncated = False
-    for entry in tree:
-        if entry.tag.rsplit("}", 1)[-1] != ("sitemap" if kind == "sitemapindex" else "url"):
-            continue
-        loc = next((child.text for child in entry if child.tag.rsplit("}", 1)[-1] == "loc"), None)
-        if isinstance(loc, str) and not suspicious(loc):
+    for loc in locations:
+        if not suspicious(loc):
             try:
                 address = url(loc, target)
             except ValueError:
