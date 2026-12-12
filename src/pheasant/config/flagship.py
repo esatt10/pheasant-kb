@@ -237,6 +237,7 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "steering_enabled": True,
         "usage_tracking": True,
         "about_max_targets": 12,
+        "gaps": {"enabled": True},
     },
     "assistant": {
         "provider": "openai",

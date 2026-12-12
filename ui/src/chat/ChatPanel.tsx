@@ -832,6 +832,16 @@ function AnswerTurn({
       showArtifacts();
     },
   });
+  // "This did not answer my question": the turn's question joins (or opens)
+  // its knowledge gap at once, the same mark an agent leaves over MCP.
+  const notAnswered = useMutation({
+    mutationFn: () =>
+      api.markUnanswered(answerId ?? "", {
+        question: answer.question ?? "",
+        session_id: state.conversationId ?? undefined,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gaps"] }),
+  });
   // Watching asks this question again after a sync when the documents behind
   // the answer move; the answer shown here is kept as its first version.
   const watchedAlready = Boolean(answer.watch && "id" in answer.watch);
@@ -1017,6 +1027,20 @@ function AnswerTurn({
             {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
           </button>
           {saveReport.isError ? <span className="error small"> {(saveReport.error as Error).message}</span> : null}
+        </p>
+      ) : null}
+      {answerId && answer.question ? (
+        <p className="msg__hint">
+          <button
+            type="button"
+            className="btn btn--small btn--ghost"
+            onClick={() => notAnswered.mutate()}
+            disabled={notAnswered.isPending || notAnswered.isSuccess}
+            title="Tell the knowledge base this did not answer the question, so it shows up in Knowledge gaps"
+          >
+            {notAnswered.isSuccess ? "Marked not answered" : notAnswered.isPending ? "Marking…" : "Not answered"}
+          </button>
+          {notAnswered.isError ? <span className="error small"> {(notAnswered.error as Error).message}</span> : null}
         </p>
       ) : null}
       <div className="msg__meta">

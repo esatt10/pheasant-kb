@@ -138,6 +138,47 @@ class MemoryFormationSettings(ModelMixin):
 
 
 @dataclass
+class KnowledgeGapSettings(ModelMixin):
+    """The knowledge gaps queue: questions the region could not answer.
+
+    Reads the observation plane (``observability.interactions``) for searches
+    that returned nothing and answers that cited nothing, plus the "Not
+    answered" marks people leave, groups them into gaps, ranks them by demand
+    and re-asks each one after the syncs that could have fixed it. A gap
+    closes only when a re-ask finds a document that was not there before.
+
+    **No model runs in this path.** Grouping is token overlap, the cause is
+    read off what a re-search returns and what syncs failed, and the re-ask is
+    the region's own text and vector search, so a pass is reproducible.
+
+    Off on the standalone table; on in pheasant-kb, whose ledger is on. With
+    the ledger off there is nothing to read and the queue stays empty, saying
+    why. See ``docs/how-to/knowledge-gaps.md``.
+    """
+
+    enabled: bool = False
+    #: Demand is counted over this many days of asks. The asks are copied out
+    #: of the ledger as they are grouped, so the window may outlive the
+    #: ledger's own ``hot_retention_days``.
+    window_days: int = 14
+    #: Two questions join one gap when their content words overlap at least
+    #: this much (Jaccard over the search tokenizer's words).
+    similarity: float = 0.5
+    #: Ledger rows read in one pass. A first pass over a busy ledger resumes
+    #: from where the last one stopped rather than reading it all at once.
+    max_rows_per_pass: int = 2000
+    #: Gaps whose cause is worked out in one pass (each costs one search).
+    max_causes_per_pass: int = 50
+    #: Gaps re-asked after one sync, most asked first.
+    recheck_cap: int = 50
+    #: A re-ask closes a gap only when a new document holds at least this
+    #: share of the question's content words.
+    close_coverage: float = 0.6
+    #: Seconds between scheduled scans on the beat.
+    scan_interval_seconds: int = 300
+
+
+@dataclass
 class MemorySettings(ModelMixin):
     """Agent-memory consolidation policy (Step 33.2).
 
@@ -255,3 +296,8 @@ class MemorySettings(ModelMixin):
     #: Reading the observation plane and proposing records. Off by default;
     #: see `MemoryFormationSettings` and ``docs/observation-and-formation.md``.
     formation: MemoryFormationSettings = field(default_factory=MemoryFormationSettings)
+
+    # --- knowledge gaps (unanswered questions -> a queue) ------------------
+    #: Grouping what the region could not answer and closing it on evidence.
+    #: See `KnowledgeGapSettings` and ``docs/how-to/knowledge-gaps.md``.
+    gaps: KnowledgeGapSettings = field(default_factory=KnowledgeGapSettings)

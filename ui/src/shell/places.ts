@@ -78,6 +78,16 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["effectiveness", "evaluation", "metrics"],
   },
   {
+    id: "gaps",
+    to: "/gaps",
+    label: "Knowledge gaps",
+    icon: "gaps",
+    group: "more",
+    section: "Workspace",
+    order: 12,
+    keywords: ["unanswered", "missing", "questions", "gaps"],
+  },
+  {
     id: "tuning",
     to: "/tuning",
     label: "Tuning",

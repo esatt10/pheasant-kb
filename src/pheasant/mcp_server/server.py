@@ -14,6 +14,7 @@ from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
+from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
@@ -870,6 +871,7 @@ def create_mcp_server(
     register_model_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
+    register_gap_tools(mcp, tools, anticipated)
 
     for extension in installed_extensions():
         if extension.register_mcp is not None:

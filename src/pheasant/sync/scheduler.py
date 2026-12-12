@@ -128,6 +128,41 @@ class SchedulerService:
         except Exception:  # noqa: BLE001 - upkeep must never break the beat
             logger.debug("Sync request ledger upkeep failed", exc_info=True)
 
+    def _gap_upkeep(self) -> None:
+        """Group the questions the region could not answer (`artifacts.gaps`).
+
+        Outside ``sync_lock``, at most once per ``memory.gaps.scan_interval_seconds``,
+        bounded per pass, and a no-op unless gaps and the ledger are both on.
+        Idempotent, so a second process scanning the same rows changes nothing.
+        """
+
+        from pheasant.artifacts import gaps
+
+        config = self.engine.config
+        if not gaps.enabled(config):
+            return
+        now = time.monotonic()
+        if now - getattr(self, "_gaps_at", -1e9) < float(config.memory.gaps.scan_interval_seconds):
+            return
+        self._gaps_at = now
+        try:
+            report = gaps.scan(
+                config,
+                self.engine.state,
+                config.knowledge_base_id,
+                searcher=self.engine.region_searcher(),
+            )
+        except Exception:  # noqa: BLE001 - upkeep must never break the beat
+            logger.warning("Knowledge gaps scan failed", exc_info=True)
+            return
+        if report.created or report.reopened:
+            logger.info(
+                "Knowledge gaps: %s new, %s reopened from %s ask(s)",
+                report.created,
+                report.reopened,
+                report.asks,
+            )
+
     def _evaluation_upkeep(self) -> None:
         """Run an effectiveness batch when the region has materially changed.
 
@@ -310,6 +345,7 @@ class SchedulerService:
             # rather than one long one. No-ops fast when observation is off.
             self._log_upkeep()
             self._request_ledger_upkeep()
+            self._gap_upkeep()
             for task in list(self.upkeep):
                 try:
                     task()

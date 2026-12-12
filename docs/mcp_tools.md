@@ -248,6 +248,11 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `seal_snapshot` | Seal the current state as a run's reference snapshot. Idempotent over an unchanged region, because the id is a digest of the state. Pin a search to the returned `snapshot_id` and this region answers from that state **or refuses** — it does not hold older corpus versions, so the guarantee is that two runs naming one snapshot cannot silently have seen different corpora. |
 | `get_snapshot` | A snapshot's manifest, and whether the region still stands where it says. Drift names the manifest *sections* that moved: `corpus` means somebody indexed, `retrieval` means a tuning bundle was applied, `memory` means a record was written. |
 | `list_snapshots` | Every snapshot this region holds, saying which are sealed. |
+| `list_gaps` | The knowledge gaps queue: questions asked in the last `memory.gaps.window_days` that found nothing, got an answer citing nothing, or were marked not answered, grouped by similarity, most asked first. `status`, `cause`, `sort` (`demand`/`recent`/`oldest`), `limit`, `offset`. Says `enabled: false` with the reason when the interaction ledger or `memory.gaps` is off. See [Knowledge gaps](how-to/knowledge-gaps.md). |
+| `describe_gap` | One gap: its demand, likely cause (`missing`, `not_visible`, `unreadable`, `vocabulary`, `weak_answer`), the questions that make it up and its history. `not_visible` is shown only to an operator admin; anyone else reads `missing`. |
+| `update_gap` | Work a gap: `assign`, `add_source` (`target`, as `add_source`), `write_record` (`text`), `accept_alias` (`candidate_id`), `fix_applied`, `reject` (`reason` required) or `reopen`. Needs `artifacts.manage`. No action closes a gap: only a re-ask that finds a new document does. |
+| `recheck_gap` | Ask a gap's question again now. It closes only if a document the original asks did not reach now covers it. A sync already re-asks every open gap it could answer. |
+| `mark_unanswered` | Say an answer did not answer: `question` (or `interaction_id`) and an optional `reason`. The question joins its gap at once, or opens one. In the agent profile. |
 
 `submit_documents` carries each binary document as base64 inside one MCP JSON
 request. Pheasant defaults to **64 MiB per HTTP MCP request**, configured by

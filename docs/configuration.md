@@ -111,6 +111,7 @@ standalone is selected:
 | `memory.steering_enabled` | `true` | `false` |
 | `memory.usage_tracking` | `true` | `false` |
 | `memory.about_max_targets` | `12` | `3` |
+| `memory.gaps.enabled` | `true` | `false` |
 | `assistant.provider` | `openai` | `auto` |
 | `assistant.model` | `gpt-6-luna` | unset |
 | `assistant.base_url` | `https://api.openai.com/v1` | unset |
