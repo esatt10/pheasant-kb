@@ -64,7 +64,7 @@ def index_page(record: dict[str, Any]) -> str:
     lines.append("")
     body = (
         payload.get("answer")
-        if record.get("kind") in ("report", "thread")
+        if record.get("kind") in render.ANSWER_KINDS
         else payload.get("summary")
     )
     if body:

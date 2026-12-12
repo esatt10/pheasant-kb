@@ -57,6 +57,16 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["jobs", "syncs", "queue", "background", "history", "progress"],
   },
   {
+    id: "watches",
+    to: "/watches",
+    label: "Watches",
+    icon: "watch",
+    group: "more",
+    section: "Workspace",
+    order: 5,
+    keywords: ["watched", "questions", "changes", "notices", "@watch"],
+  },
+  {
     id: "quality",
     to: "/evaluation",
     label: "Quality",

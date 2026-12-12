@@ -1881,6 +1881,9 @@ artifacts:
   retention_kinds: []
   job_retention_days: 30
   taxonomy_enabled: true
+  watches_enabled: true
+  watch_recheck_seconds: 15
+  watch_reanswers_per_pass: 8
   learning: {}  # Same policy fields listed under the deprecated memory section.
 ```
 
@@ -1895,6 +1898,9 @@ artifacts:
 | `retention_kinds` | `[]` | The kinds retention applies to (`files`, `report`, `thread`); empty is all. |
 | `job_retention_days` | `30` | Keep finished sync, evaluation and tuning jobs for this many days; `0` disables age cleanup. Active jobs are preserved. Deleting history never changes a published output. |
 | `taxonomy_enabled` | `true` | Build taxonomy viewpoints for typed artifact sources, including adopted legacy sources. |
+| `watches_enabled` | `true` | Allow [watched questions](how-to/watched-questions.md): `@watch`, the Watch buttons, `/watches` and the watch MCP tools. Off, watching is refused; removal notices already written stay readable. |
+| `watch_recheck_seconds` | `15` | How often the region looks for finished syncs to re-check watched questions against. `0` stops the re-check; watching, unwatching and removal notices still work. Re-checking without a changed document calls no model. |
+| `watch_reanswers_per_pass` | `8` | The most watched questions asked again in one pass. The rest are marked and asked on the next pass, so one large sync cannot start dozens of answers at once. |
 | `learning` | inherited legacy policy | Formation, evidence, reinforcement, steering, synthesis, compaction, validity and session retention policy. Edit through `/config/section/artifacts`. |
 
 Typed assertions use `POST /artifacts/records` or MCP `record_artifact`.

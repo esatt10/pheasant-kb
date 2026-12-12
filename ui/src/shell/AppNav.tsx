@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useActivity } from "../activity/ActivityProvider";
+import { api } from "../api/client";
 import { badge } from "../activity/model";
 import { useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
@@ -26,6 +28,11 @@ export function AppNav() {
 
   const { primary, more } = navigation(extensions, can);
   const activity = badge(items);
+  // New answers to watched questions and unread removal notices: one count,
+  // read once a minute (`GET /watches`), so a person sees it from any page.
+  const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: 60_000, retry: false });
+  const watchCount = (watched.data?.unread ?? 0) + (watched.data?.unread_notices ?? 0);
+  const watchBadge = watchCount ? { count: watchCount, tone: "accent", noun: "new" } : undefined;
   const moreCurrent = more.some((place) => isCurrent(place, location.pathname));
 
   useEffect(() => setMoreOpen(false), [location.pathname]);
@@ -80,7 +87,11 @@ export function AppNav() {
             <ul>
               {places.map((place) => (
                 <li key={place.id}>
-                  <PlaceLink place={place} current={isCurrent(place, location.pathname)} />
+                  <PlaceLink
+                    place={place}
+                    current={isCurrent(place, location.pathname)}
+                    badge={place.id === "watches" ? watchBadge : undefined}
+                  />
                 </li>
               ))}
             </ul>
@@ -98,7 +109,7 @@ function PlaceLink({
 }: {
   place: Place;
   current: boolean;
-  badge?: { count: number; tone: string };
+  badge?: { count: number; tone: string; noun?: string };
 }) {
   return (
     <NavLink
@@ -116,7 +127,7 @@ function PlaceLink({
         ) : null}
       </span>
       <span className="appnav__label">{place.label}</span>
-      {count && count.count ? <span className="visually-hidden">, {count.count} running</span> : null}
+      {count && count.count ? <span className="visually-hidden">, {count.count} {count.noun ?? "running"}</span> : null}
     </NavLink>
   );
 }

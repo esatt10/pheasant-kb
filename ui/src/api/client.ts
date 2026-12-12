@@ -1,5 +1,9 @@
 import { browserTraceparent } from "../telemetry";
 import type {
+  Watch,
+  WatchChanges,
+  WatchList,
+  WatchNotice,
   ModelRoutingPolicy,
   ModelRoutingSettings,
   MemoryConsolidateResponse,
@@ -1140,6 +1144,20 @@ export const api = {
     citations?: unknown[];
   }) =>
     request<Artifact>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
+  /** Watch a question, the answer kept under `answer_id`, or an artifact (`services/watches.py`). */
+  watch: (body: { question?: string; answer_id?: string; artifact_id?: string; conversation_id?: string | null }) =>
+    request<Watch>("/watches", { method: "POST", body: JSON.stringify(body) }),
+  watches: (state?: "active" | "paused") =>
+    request<WatchList>(`/watches${state ? `?state=${state}` : ""}`),
+  watchChanges: (id: string) => request<WatchChanges>(`/watches/${encodeURIComponent(id)}/changes`),
+  /** Mark what is shown as seen, or pause and resume re-checking. */
+  updateWatch: (id: string, changes: { state?: "active" | "paused"; seen?: boolean }) =>
+    request<Watch>(`/watches/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  unwatch: (id: string) =>
+    request<{ status: string; unwatched: string[] }>(`/watches/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  watchNotices: () => request<{ notices: WatchNotice[]; unread: number }>("/watches/notices"),
+  readWatchNotices: (ids?: string[]) =>
+    request<{ unread: number }>("/watches/notices/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) }),
   deleteArtifact: (id: string) =>
     request<{ deleted: string }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /**

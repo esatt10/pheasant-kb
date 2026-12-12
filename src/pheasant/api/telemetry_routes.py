@@ -9,7 +9,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pheasant.extensions import extension_ui_routes
 
 _UI_ROUTES = frozenset(
-    {"/", "/graph", "/artifacts", "/evaluation", "/tuning", "/sources", "/syncs", "/config"}
+    {
+        "/",
+        "/graph",
+        "/artifacts",
+        "/watches",
+        "/evaluation",
+        "/tuning",
+        "/sources",
+        "/syncs",
+        "/config",
+    }
 )
 
 

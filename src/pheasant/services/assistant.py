@@ -29,7 +29,7 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
-from pheasant.services import ServiceContext, usage_traces
+from pheasant.services import ServiceContext, usage_traces, watch_chat
 from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for the routes
     AnswerPermit,
     acquire,
@@ -269,8 +269,9 @@ def answer(
             routed = routing_trace is not None and routing_trace.get("selected") is not None
             if routed:
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
+            asked, watching = watch_chat.watch_keyword(context, request)
             payload = answer_question(
-                request.question,
+                asked,
                 search=context.searcher,
                 knowledge_base=context.knowledge_base(request.knowledge_base),
                 config=config,
@@ -303,6 +304,7 @@ def answer(
                 current_directory=request.current_directory,
                 remove_documents=_remover(context, request),
                 run_command=chat_commands.commander(context, request),
+                unwatch=watch_chat.unwatcher(context, request),
                 source_names=source_names,
                 exclude_sources=exclude_sources,
                 intent=request.intent,
@@ -330,6 +332,8 @@ def answer(
             )
             if kept is not None:
                 payload["artifact"] = kept
+            if watching is not None:
+                payload["watch"] = watch_chat.keep_watched(context, request, watching, payload)
             if research_spend is not None:
                 route = payload.get("route") or {}
                 if route.get("research") == "deep":

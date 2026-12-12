@@ -39,6 +39,7 @@ from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
 from pheasant.api.sync_wait_routes import register_sync_wait_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
+from pheasant.api.watch_routes import register_watch_routes
 from pheasant.assistant.credentials import SessionKeyStore
 from pheasant.config.loader import (
     ConfigError,
@@ -1168,6 +1169,23 @@ def create_app(
                 keep_warm(search, config.knowledge_base_id, stop=keep_warm_stop)
             except Exception:
                 logger.warning("Could not start the keep-warm thread", exc_info=True)
+        # Watched questions are re-checked after each finished sync
+        # (`services/watches.py`, over the change feed in
+        # `sync/change_feed.py`). One process at a time holds the feed's
+        # lease, so N api replicas re-check once.
+        watch_stop = threading.Event()
+        watch_thread: threading.Thread | None = None
+        if role_policy.role in (Role.API, Role.ALL) and config.artifacts.watches_enabled:
+            try:
+                from pheasant.services import watch_recheck
+
+                feed = watch_recheck.runner(services)
+                watch_thread = threading.Thread(
+                    target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
+                )
+                watch_thread.start()
+            except Exception:
+                logger.warning("Could not start watched-question re-checks", exc_info=True)
         try:
             if mcp_asgi_app is None:
                 yield
@@ -1176,6 +1194,9 @@ def create_app(
                     yield
         finally:
             keep_warm_stop.set()
+            watch_stop.set()
+            if watch_thread is not None:
+                watch_thread.join(timeout=10)
             buffer = getattr(app.state, "interaction_buffer", None)
             if buffer is not None:
                 app.state.interaction_buffer = None
@@ -5124,6 +5145,7 @@ def create_app(
 
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
+    register_watch_routes(app, services=services)
 
     # Mounted *before* the UI so the SPA catch-all cannot swallow /mcp.
     if mcp_asgi_app is not None:
@@ -5193,8 +5215,8 @@ def _mcp_asgi_app(config: PheasantConfig, vector: Any = None):
         return None
 
 
-#: The bundled UI's client-side routes (`ui/src/App.tsx`). Three of them are
-#: also GET API routes (`/sources`, `/graph`, `/config`), so the 404 fallback
+#: The bundled UI's client-side routes (`ui/src/App.tsx`). Several of them are
+#: also GET API routes (`/sources`, `/graph`, `/config`, `/watches`), so the 404 fallback
 #: below never reaches them: a browser refreshing the Sources tab was answered
 #: by the API and shown JSON. `tests/test_api_ui_routes.py` reads App.tsx and
 #: fails when this set and the router disagree.
@@ -5203,6 +5225,7 @@ UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with t
         "/activity",
         "/graph",
         "/artifacts",
+        "/watches",
         "/evaluation",
         "/tuning",
         "/sources",

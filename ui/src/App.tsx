@@ -20,6 +20,7 @@ import "./shell/shell.css";
 // time it is opened: the graph canvas alone is most of what used to be one
 // 1.4 MB script.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
+const WatchesPage = lazy(() => import("./pages/WatchesPage").then((m) => ({ default: m.WatchesPage })));
 const ArtifactsPage = lazy(() => import("./pages/ArtifactsPage").then((m) => ({ default: m.ArtifactsPage })));
 const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
 const GapsPage = lazy(() => import("./pages/GapsPage").then((m) => ({ default: m.GapsPage })));
@@ -71,6 +72,7 @@ export function App() {
                         )),
                       )}
                       <Route path="/artifacts" element={<ArtifactsPage />} />
+                      <Route path="/watches" element={<WatchesPage />} />
                       <Route path="/evaluation" element={<EvaluationPage />} />
                       <Route path="/gaps" element={<GapsPage />} />
                       <Route
