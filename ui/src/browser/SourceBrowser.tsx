@@ -61,6 +61,9 @@ export function SourceBrowser({
   });
 
   const first = listing.data?.pages[0];
+  // A failed import may be registered without any indexed files to remove.
+  const emptySourceRoot = browser.source && !browser.path
+    && (first?.totals.documents === 0 || listing.isError);
   const folders = first?.directories ?? [];
   const files = useMemo(() => listing.data?.pages.flatMap((page) => page.files) ?? [], [listing.data]);
   const needle = filter.trim().toLowerCase();
@@ -149,10 +152,18 @@ export function SourceBrowser({
           {browser.source && first?.source === browser.source ? (
             <ExportButton key={`export:${browser.source}/${first.path}`} source={browser.source} path={first.path} />
           ) : null}
-          {browser.source && first?.source === browser.source && first.path ? (
+          {emptySourceRoot && browser.source ? (
+            <RemoveButton
+              key={`source:${browser.source}`}
+              kind="source"
+              source={browser.source}
+              path=""
+              onRemoved={() => go(null, "")}
+            />
+          ) : browser.source && first?.source === browser.source && first.path ? (
             <RemoveButton
               key={`${browser.source}/${first.path}`}
-              folder
+              kind="folder"
               source={browser.source}
               path={first.path}
               onRemoved={() => go(browser.source, first.path.split("/").slice(0, -1).join("/"))}

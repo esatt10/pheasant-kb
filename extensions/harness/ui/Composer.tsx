@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@pheasant/ui/api/client";
 import { AttachButton } from "@pheasant/ui/chat/AttachButton";
@@ -19,6 +19,11 @@ const MODES = [
   { id: "build_content", label: "Build content", hint: "Create reports, images, Word and PDF documents, web pages, or source files." },
   { id: "build_python", label: "Build and test Python", hint: "Generate Python files and run their tests in an isolated sandbox." },
   { id: "code_change", label: "Change code", hint: "Isolated workspace, your tests, an independent check; one commit when it passes." },
+] as const;
+
+const FILE_FORMATS = [
+  [".pdf", "PDF"], [".docx", "Word"], [".html", "Web page"], [".md", "Markdown"],
+  [".csv", "CSV"], [".json", "JSON"], [".png", "PNG"], [".svg", "SVG"],
 ] as const;
 
 /** What read an attached file, in words. */
@@ -209,6 +214,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
   const [kbSelection, setKbSelection] = useState<Set<string> | null>(null);
   const [tab, setTab] = useState<"connection" | "registered" | "attach">("connection");
   const [deliver, setDeliver] = useState<Deliver>("artifact");
+  const [formats, setFormats] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [branch, setBranch] = useState("");
   const [base, setBase] = useState("");
@@ -225,7 +231,7 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
   const writer = repo ? connections.find((c) => c.name === repo.connection && c.actions.includes("write")) : undefined;
   const drive = connections.find((c) => c.provider === "google_drive" && c.actions.includes("write"));
   useEffect(() => { if (repo) { setBase(repo.ref ?? ""); setBranch((b) => b || `harness/${slug(prompt || "change")}`); } }, [repo?.connection, repo?.location, repo?.ref]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hint = useMemo(() => MODES.find((m) => m.id === mode)?.hint, [mode]);
+  const hint = MODES.find((m) => m.id === mode)?.hint;
   const readable = registrations.filter((r) => r.authorized && !r.revoked && r.resolver !== "attachment");
   const add = (input: Input) => setInputs((now) => [...now.filter((i) => i.label !== input.label), input]);
   const sourceNames = kbSources.data?.sources ?? [];
@@ -295,11 +301,12 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
         } else ids.push(input.id);
       }
       const request: Record<string, unknown> = {
-        workload: buildPython ? "build_content" : mode, question: prompt, inputs: ids, discovery: selectedSources.length ? "auto" : "off",
+        workload: buildPython ? "build_content" : mode, question: prompt.trim(), inputs: ids, discovery: selectedSources.length ? "auto" : "off",
         identifiers: list(identifiers), symbols: list(symbols),
         destination: target(), acceptance: [...checksToCriteria(checks), ...(parseJson(acceptance, []) as Record<string, unknown>[])],
       };
       if (buildPython) request.output = { sandbox: "python" };
+      if (mode === "build_content" && formats.length) request.output = { file_formats: formats };
       if (mode === "code_change") {
         request.test_command = testCommand.split(/\s+/).filter(Boolean);
         request.proposals = parseJson(proposals, []);
@@ -307,24 +314,32 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
       }
       return harnessApi.start({ request, source_names: selectedSources, client_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
     },
-    onMutate: () => dictation.cancel(),
+    onMutate: () => { setError(null); dictation.cancel(); },
     onSuccess: (status) => { client.invalidateQueries({ queryKey: ["harness-runs"] }); client.invalidateQueries({ queryKey: ["harness-registrations"] }); onStarted(status.run_id); },
     onError: (failure: Error) => setError(failure.message),
   });
-  const canStart = !start.isPending && !!prompt.trim() && (hasSource || mode !== "code_change");
+  const missing = mode === "code_change" && !hasSource ? "Choose a repository or a workspace under Inputs."
+    : deliver === "branch" && (!writer || !branch.trim()) ? "Choose a writable repository and branch."
+    : deliver === "branch" && mode === "build_content" && !filePath.trim() ? "Enter the destination file path."
+    : deliver === "drive" && (!drive || !driveFolder.trim()) ? "Choose a writable Drive folder and file name."
+    : null;
+  const selectingKnowledge = mode !== "code_change" && kbSources.isPending;
+  const canStart = !start.isPending && !quickAttach.isPending && !selectingKnowledge && !!prompt.trim() && !missing;
+  const inputSummary = [
+    mode !== "code_change" && selectedSources.length ? `${selectedSources.length} KB source${selectedSources.length === 1 ? "" : "s"}` : "",
+    inputs.length ? `${inputs.length} added` : "",
+  ].filter(Boolean).join(" · ") || "Optional";
+  const deliverySummary = [
+    { artifact: "Pheasant artifact", branch: "Git branch", drive: "Drive", record: "Run only" }[deliver],
+    ...(mode === "build_content" ? formats.map((format) => format.slice(1).toUpperCase()) : []),
+  ].join(" · ");
 
   return (
     <form className="hx-composer" onSubmit={(e) => { e.preventDefault(); if (canStart) start.mutate(); }}>
       <div className="card hx-composer__task">
-        <div className="hx-modes" role="radiogroup" aria-label="What to do">
-          {modes.map((m) => (
-            <button key={m.id} type="button" role="radio" aria-checked={mode === m.id}
-              className={`hx-workload${mode === m.id ? " hx-workload--active" : ""}`} onClick={() => {
-                setMode(m.id);
-                if (m.id === "build_python" && (deliver === "branch" || deliver === "drive")) setDeliver("artifact");
-              }}>{m.label}</button>
-          ))}
-          <span className="muted hx-hint">{hint}</span>
+        <div className="hx-new__head">
+          <h2 className="hx-h2">What do you want to build?</h2>
+          <p className="muted small">Describe the output, who it’s for, and what it should cover.</p>
         </div>
         <div className="hx-promptbox">
           <textarea ref={promptRef} className="text-input hx-prompt" rows={4} required value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -349,9 +364,29 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
             </span>
           ))}
         </div>
+        <div className="hx-launch">
+          {modes.length > 1 ? (
+            <label className="hx-launch__mode"><span className="muted small">Work type</span>
+              <select className="text-input" value={mode} onChange={(e) => {
+                setMode(e.target.value);
+                if (e.target.value === "build_python" && (deliver === "branch" || deliver === "drive")) setDeliver("artifact");
+              }}>{modes.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
+            </label>
+          ) : null}
+          <button className="btn btn--primary" type="submit" disabled={!canStart}>
+            {start.isPending ? "Starting…" : mode === "code_change" ? "Start change" : "Start run"}
+          </button>
+        </div>
+        <p className="muted hx-hint">{hint} See progress here or in Activity.</p>
+        {missing || selectingKnowledge ? <p className="muted small hx-hint" role="status">{missing ?? "Loading KB sources…"}</p> : null}
+        {mode !== "code_change" && kbSources.isError ? <p className="muted small hx-hint" role="status">
+          KB sources are unavailable. Retry under Inputs, or start with only the inputs you added.
+        </p> : null}
+        {error ? <p className="error hx-hint" role="alert">{error}</p> : null}
       </div>
 
-      <section className="card hx-composer__where">
+      <details className="card hx-composer__where hx-disclosure">
+        <summary><strong>Inputs</strong><span className="muted small">{inputSummary}</span></summary>
         {mode !== "code_change" ? (
           <details className="hx-kb-sources">
             <summary>
@@ -411,10 +446,10 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
             ))}
           </>
         ) : null}
-      </section>
+      </details>
 
-      <section className="card hx-composer__deliver">
-        <h3>Where the result goes</h3>
+      <details className="card hx-composer__deliver hx-disclosure">
+        <summary><strong>Save result to</strong><span className="muted small">{deliverySummary}</span></summary>
         <div className="hx-deliver" role="radiogroup" aria-label="Deliver to">
           {([
             ["artifact", "Keep as a Pheasant artifact", "Searchable, filed by day and person, linked to its sources."],
@@ -431,10 +466,27 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
             );
           })}
         </div>
-        {deliver === "artifact" ? (
-          <label className="field"><span>Title</span>
-            <input className="text-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Defaults to the result's first heading" /></label>
-        ) : null}
+        <div className="hx-grid2">
+          {mode === "build_content" ? (
+            <fieldset className="hx-format-picker">
+              <legend>Required file formats</legend>
+              <p className="muted small">Leave blank to infer formats from your request.</p>
+              <div>
+                {FILE_FORMATS.map(([extension, label]) => (
+                  <label className="hx-check" key={extension}>
+                    <input type="checkbox" checked={formats.includes(extension)}
+                      onChange={(e) => setFormats(e.target.checked ? [...formats, extension] : formats.filter((f) => f !== extension))} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          {deliver === "artifact" ? (
+            <label className="field"><span>Title</span>
+              <input className="text-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Defaults to the result's first heading" /></label>
+          ) : null}
+        </div>
         {deliver === "branch" ? (
           <div className="hx-grid3">
             <label className="field"><span>New or existing branch</span>
@@ -455,13 +507,10 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
           <label className="field"><span>Folder id / file name</span>
             <input className="text-input mono" value={driveFolder} onChange={(e) => setDriveFolder(e.target.value)} placeholder="1AbC…/brief.md" /></label>
         ) : null}
-      </section>
+      </details>
 
-      <details className="card hx-composer__advanced">
-        <summary>
-          <strong>Help it get this right</strong>
-          <span className="muted"> — optional: what it must find, and how to tell when it is done</span>
-        </summary>
+      <details className="card hx-composer__advanced hx-disclosure">
+        <summary><strong>Checks and search hints</strong><span className="muted small">Optional</span></summary>
         <fieldset className="hx-fieldset">
           <legend>When is the result good enough?</legend>
           <p className="muted small">Each line becomes a check the result must pass before it is kept. A failing check is shown on the run, and the run tries again or stops.</p>
@@ -514,13 +563,6 @@ export function Composer({ registrations, onStarted, initialPrompt = "" }: { reg
         </details>
       </details>
 
-      {error ? <p className="error" role="alert">{error}</p> : null}
-      {!hasSource && mode === "code_change" && !kbSources.isLoading ? <p className="muted small">Choose a repository or another place to start.</p> : null}
-      <div className="hx-new__actions">
-        <button className="btn btn--primary" type="submit" disabled={!canStart}>
-          {start.isPending ? "Starting…" : mode === "code_change" ? "Start the change" : "Start building"}
-        </button>
-      </div>
     </form>
   );
 }

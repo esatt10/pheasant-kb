@@ -165,6 +165,9 @@ class GTMConnector(SourceConnector):
         sources = self._snapshot.get("sources_markdown")
         return [
             *pages,
+            *self._research_links(
+                self._snapshot["profile"]["source_outcomes"], self._snapshot["web_pages"]
+            ),
             *self._history_items(archived, None),
             ConnectorItem(
                 identity=f"gtm:{self.source.name}:{DOCUMENT}",
@@ -204,6 +207,12 @@ class GTMConnector(SourceConnector):
             for item in observations.items(rows, self.source.name, company)
             if self._allows_relative_path(item.relative_path)
         ]
+
+    def _research_links(
+        self, outcomes: list[dict], pages: dict, company: str | None = None
+    ) -> list[ConnectorItem]:
+        item = web_archive.link_index(outcomes, pages, self.source.name, company)
+        return [item] if item and self._allows_relative_path(item.relative_path) else []
 
     def _catalog_items(self) -> list[ConnectorItem]:
         name = self.source.name
@@ -286,12 +295,14 @@ class GTMConnector(SourceConnector):
                 "republished_company_ids": republished,
             }
         }
-        inventories = gtm_catalog.page_inventory(self.state, name)
+        inventories = gtm_catalog.archive_inventory(self.state, name)
         archived = observations.history(self.state, name)
         items = []
         for row in gtm_catalog.listings(self.state, name):
             company = row["company_id"]
-            items.extend(self._page_items(inventories.get(company, {}), company))
+            pages, outcomes = inventories.get(company, ({}, []))
+            items.extend(self._page_items(pages, company))
+            items.extend(self._research_links(outcomes, pages, company))
             items.extend(self._history_items(archived.get(company, []), company))
             if not self._allows_relative_path(gtm_catalog.path(company)):
                 continue
@@ -927,7 +938,47 @@ class GTMConnector(SourceConnector):
         gtm_collections.save(self.state, self.source.name, {**record, "snapshot": snapshot})
         return snapshot
 
+    def _single_projection(self, target: Request, snapshot: dict) -> None:
+        report, profile, _ = self._projection(target, snapshot)
+        pages = snapshot["web_pages"]
+        content = markdown(ordered_fields(target), report, target.company, profile)
+        snapshot["sources_markdown"] = sources_markdown(
+            ordered_fields(target), report, target.company, profile, pages
+        )
+        self._single_inputs = web_archive.inputs(self._page_items(pages), profile["evidence"])
+        if self._single_inputs:
+            encoded = json.dumps(self._single_inputs, sort_keys=True).encode()
+            content += f"\n<!-- GTM web inputs {sha256(encoded).hexdigest()} -->\n"
+        snapshot.update(
+            revision=sha256(content.encode()).hexdigest(),
+            markdown=content,
+            enrichment=profile["enrichment"],
+        )
+
+    def _redescribed(self, target: Request) -> dict | None:
+        """On the engine's follow-up pass, the last snapshot described from the index.
+
+        Nothing is collected: the pass exists because the previous one admitted
+        pages that are indexed now.
+        """
+
+        if not getattr(self, "following_up", False):
+            return None
+        record = gtm_collections.load(self.state, self.source.name)
+        snapshot = record.get("snapshot") or {}
+        if not snapshot.get("describe_pending") or snapshot.get("target_key") != _target_key(
+            target
+        ):
+            return None
+        self._single_projection(target, snapshot)
+        gtm_collections.save(self.state, self.source.name, {**record, "snapshot": snapshot})
+        return snapshot
+
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
+        if links := item.metadata.get("research_links"):
+            return ConnectorPayload(
+                item, links.encode(), mime_type=item.mime_type, sha256=item.sha256
+            )
         if revision := item.metadata.get("sources_of"):
             saved = gtm_catalog.publication(
                 self.state, self.source.name, item.metadata["company_id"], revision

@@ -757,6 +757,9 @@ CONFORMED = {
     # Driven through both surfaces in tests/test_sync_cancellation.py, refusal
     # text included: a cancel needs a sync running to accept it.
     "cancel_sync": ("POST /sources/{name}/cancel", "cancel_sync"),
+    # Driven through both surfaces in tests/test_activity.py, refusal text
+    # included, over a queue-enabled region with tasks waiting.
+    "list_activity": ("GET /activity", "list_activity"),
 }
 
 
@@ -767,6 +770,7 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
 
     import inspect
 
+    from pheasant.services import activity as activity_service
     from pheasant.services import archive as archive_service
     from pheasant.services import assistant as assistant_service
     from pheasant.services import graph as graph_service
@@ -796,6 +800,7 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
         archive_service,
         sync_control_service,
         voice_service,
+        activity_service,
     ):
         for name, value in vars(module).items():
             if name.startswith("_") or not inspect.isfunction(value):
@@ -810,6 +815,18 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     # all have to agree on, and a private copy per caller is how a region ends
     # up reporting memory off while it is on.
     public.discard("require_readable")
+    # `list_activity`'s own pieces: `compose` joins jobs and queue tasks into
+    # items, `from_extension` shapes an extension's, `ordered` sorts them and
+    # `version` fingerprints them. Public so the event stream and the
+    # tests can use them; neither surface offers either as an operation.
+    public.discard("compose")
+    public.discard("version")
+    public.discard("ordered")
+    public.discard("from_extension")
+    # Clearing finished extension entries changes the caller's Activity
+    # display, not the run, audit trail or deliverable. HTTP UI only;
+    # tests/test_harness_activity.py exercises the endpoint and isolation.
+    public.discard("clear_extension_activity")
     public.discard("memory_enabled")
     # `admit` is `answer`'s own refusal, public so the streaming route can
     # refuse with a status code before it opens a stream. `render_visual`

@@ -98,6 +98,12 @@ extension. With `html_text: true` that means its text, without tags,
 `<script>` or `<style>` bodies. A listed `.pdf` (or other document
 format) is extracted like a local one.
 
+### Discover pages from seeds
+
+In the web collection form, turn on **Discover linked pages on these public domains and their subdomains**. Use the site's home page as a seed to cover the domain, and add known hosts or pages as additional seeds. A sync reads sitemaps and follows links up to eight hops by default. Use the normal source schedule or run incremental syncs to continue walking the discovered links.
+
+For HTTP registration, set `connector.crawl` to `true` on a `web_collection`. In MCP, pass `crawl=true` to `register_source`. The same source keeps its discovery checkpoint and page freshness history across syncs and restarts. Each incremental pass fetches up to 250 pages and checks up to eight sitemaps. Use `connector.crawl_depth` and `connector.crawl_max_urls` to configure the collection's depth and URL capacity. Discovered pages stay in the inventory until the collection's crawl scope changes. Use document archival to hold individual pages out of the index.
+
 ### JavaScript application pages
 
 Some sites send a script, not the page: the HTML is an empty shell, often

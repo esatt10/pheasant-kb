@@ -1,8 +1,9 @@
 """Background work over MCP: exports as jobs, and waiting on any job.
 
 A mixin plus a registration function, like ``fleet_tools.py``. Adapters over
-``services.export_jobs`` and ``services.job_wait``, the operations behind
-``POST /sources/{name}/exports`` and ``GET /jobs/{id}/wait``. The job record
+``services.export_jobs``, ``services.job_wait`` and ``services.activity``, the
+operations behind ``POST /sources/{name}/exports``, ``GET /jobs/{id}/wait`` and
+``GET /activity``. The job record
 is shared with HTTP, so an export started here shows in the UI's jobs tray and
 the same request over either surface returns the same job.
 """
@@ -48,6 +49,15 @@ class JobTools:
         from pheasant.services import job_wait
 
         return job_wait.wait_for_job(self.jobs, job_id, timeout_seconds)
+
+    def list_activity(
+        self, knowledge_base: str, limit: int = 50, active_only: bool = False
+    ) -> dict:
+        from pheasant.services import activity
+
+        return activity.list_activity(
+            self.services, self.jobs, knowledge_base, limit=limit, active_only=active_only
+        )
 
 
 def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
@@ -99,3 +109,22 @@ def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         """
 
         return tools.wait_for_job(job_id, timeout_seconds)
+
+    @mcp.tool()
+    @anticipated
+    def list_activity(knowledge_base: str, limit: int = 50, active_only: bool = False) -> dict:
+        """Every action in the region as one item, from requested to done: the
+        same list the UI's Activity view shows (GET /activity).
+
+        Each item's state is waiting (published, no indexer has claimed it yet;
+        retry or lapsed say why it is waiting again), claimed, running, stalled
+        or done (outcome: succeeded, failed, cancelled, dead or published).
+        Unlike list_jobs it includes syncs that are published but not yet
+        claimed, so an agent can tell a busy indexer from a missing one; the
+        item keeps one id from waiting to done (its job_id once claimed, for
+        get_job and wait_for_job). origin says which surface started it (ui,
+        api, mcp, cli). queue.unlisted_waiting counts waiting syncs the queue
+        cannot list. Cancel with cancel_sync.
+        """
+
+        return tools.list_activity(knowledge_base, limit, active_only)

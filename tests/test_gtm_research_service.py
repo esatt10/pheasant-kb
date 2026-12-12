@@ -9,6 +9,7 @@ parallel, and each finished company asks for the short sync that indexes it.
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -122,6 +123,11 @@ def test_a_catalog_sync_indexes_what_the_service_researched(
         # Both due companies go to the pool in one round, side by side.
         service.step()
         assert {company for _, company in service._running} == {"acme", "acme-two"}
+        for future in service._running.values():
+            future.result(timeout=120)
+        waiting = _standing(client, "acme")
+        assert waiting["publication_pending"] and not waiting["published"]
+        assert client.get(f"{PREFIX}/companies/acme").status_code == 404
         _drive(service)
         assert fetches
         for company in ("acme", "acme-two"):
@@ -163,6 +169,58 @@ def test_a_restarted_service_indexes_completed_research(monkeypatch, loaded_conf
         assert client.get(f"{PREFIX}/companies/acme").status_code == 200
     finally:
         restarted.stop()
+        client.__exit__(None, None, None)
+
+
+def test_an_index_pass_recovers_publisher_links_from_the_saved_archive(
+    monkeypatch, loaded_config, service_mode
+):
+    tools, client, fetches = _region(monkeypatch, loaded_config, {"page": PAGE})
+    service = _service(tools.engine)
+    try:
+        _drive(service)
+        [row] = tools.state.rows(
+            "SELECT state_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=?",
+            (SOURCE, "acme"),
+        )
+        record = json.loads(row["state_json"])
+        # Old snapshots record confirmed site roots and discovery feeds even
+        # when there is no admitted page body to put under pages/.
+        feed = SITE + "warehouse-discovery-feed/"
+        rejected = "https://unrelated.example/company-feed/"
+        record["snapshot"]["profile"]["source_outcomes"].extend(
+            [
+                {"url": feed, "attributed": True, "quarantined": False},
+                {"url": rejected, "attributed": True, "quarantined": True},
+            ]
+        )
+        tools.state.execute(
+            "UPDATE gtm_catalog_companies SET state_json=? WHERE source_id=? AND company_id=?",
+            (json.dumps(record), SOURCE, "acme"),
+        )
+
+        fetches.clear()
+        report = tools.engine.sync_source(SOURCE, "incremental")
+        assert report.indexed_artifacts == 1
+        assert not fetches
+        path = "acme/research-links.md"
+        tree = client.get("/documents/tree", params={"path": "acme", "source_name": SOURCE}).json()
+        assert any(file["path"] == path for file in tree["files"])
+        document = client.get(
+            "/documents/content", params={"path": path, "source_name": SOURCE}
+        ).json()
+        assert f"<{feed}>" in document["content"] and rejected not in document["content"]
+        assert "no page text" in document["content"]
+        results = tools.search_context(
+            loaded_config.knowledge_base_id,
+            "warehouse discovery feed",
+            source_name=SOURCE,
+            mode="text",
+        )
+        assert path in json.dumps(results)
+        assert tools.engine.sync_source(SOURCE, "incremental").indexed_artifacts == 0
+    finally:
+        service.stop()
         client.__exit__(None, None, None)
 
 

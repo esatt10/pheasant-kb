@@ -21,18 +21,28 @@ def requested(question: str) -> bool:
 
 
 class _MeasuredModel:
-    def __init__(self, model: Any):
+    def __init__(self, model: Any, remaining: dict):
         self.model = model
+        self.remaining = remaining
         self.spent = {"model_calls": 0, "model_tokens": 0}
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.model, name)
 
     def complete(self, system: str, user: str, **kwargs: Any) -> str:
+        input_tokens = (len(system) + len(user) + 3) // 4
+        cap = min(
+            int(kwargs["max_output_tokens"]),
+            int(self.remaining["model_tokens"] - self.spent["model_tokens"] - input_tokens),
+        )
+        if self.spent["model_calls"] >= self.remaining["model_calls"] or cap < 256:
+            raise ValueError("model budget exhausted")
+        if self.remaining["spend_usd"] <= 0:
+            raise ValueError("spend budget exhausted")
         self.spent["model_calls"] += 1
-        self.spent["model_tokens"] += (len(system) + len(user)) // 4
-        reply = self.model.complete(system, user, **kwargs)
-        self.spent["model_tokens"] += len(reply) // 4
+        self.spent["model_tokens"] += input_tokens
+        reply = self.model.complete(system, user, **{**kwargs, "max_output_tokens": cap})
+        self.spent["model_tokens"] += (len(reply) + 3) // 4
         return reply
 
 
@@ -59,7 +69,7 @@ def compose(ledger: Any, llm: Any) -> tuple[str | None, str | None, dict]:
     prompt = "\n\n".join(
         f"[{i}] {citations[i - 1]['title']}\n{text}" for i, text in evidence.items()
     )
-    model = _MeasuredModel(llm)
+    model = _MeasuredModel(llm, ledger.remaining())
     visual = build_diagram(
         ledger.request["question"], citations, model, prompt=prompt, evidence=evidence
     )

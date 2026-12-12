@@ -54,7 +54,7 @@ export function SourceRail({
     queryFn: () => api.browse({ source: null, path: "" }),
     enabled: !waiting && sources.length > 0,
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    // Activity refreshes it when a sync starts or ends; no idle timer.
     gcTime: 0,
     refetchOnWindowFocus: false,
   });

@@ -232,6 +232,8 @@ export function setActiveConversation(id: string | null): void {
  * samples them rather than recording each one, and never given the
  * conversation: a poll is not something the person asked. */
 const POLLED_PATHS = new Set([
+  "/activity",
+  "/activity/stream",
   "/jobs",
   "/queue",
   "/overview",
@@ -1530,6 +1532,8 @@ export const api = {
   clearJob: (jobId: string) =>
     request<{ cleared: number }>(`/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
   clearJobs: () => request<{ cleared: number }>("/jobs", { method: "DELETE" }),
+  clearExtensionActivity: (itemId?: string) =>
+    request<{ cleared: number }>(`/activity/extensions${qs({ item_id: itemId })}`, { method: "DELETE" }),
 
   // Retrieval tuning
   retrieval: () => request<RetrievalResponse>("/assistant/retrieval"),

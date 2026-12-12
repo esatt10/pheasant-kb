@@ -19,9 +19,35 @@ With pheasant-kb running ([Run pheasant-kb](../pheasant-kb/index.md)):
 The browser keeps the token for the session only. On a region that signs in
 with Entra, **Sign in** replaces the token ([Host a region](hosted-regions.md)).
 
-A deep link (`/sources`, `/syncs`, `/artifacts`, `/admin`) reloads into the app
+A deep link (`/sources`, `/activity`, `/artifacts`, `/admin`; the old `/syncs` redirects to Activity) reloads into the app
 rather than the API route of the same name: a document navigation gets the UI,
 `fetch()` and `curl` get the API.
+
+## Getting around
+
+The same five places sit in the same order at every width: **Ask**, **Sources**,
+**Graph**, **Artifacts** and **Activity**. On a phone they are a bar along the
+bottom edge; from 600px they are a rail on the left, labelled from 1240px.
+Everything else (Quality, Settings, Admin and any extension's pages) is under
+**More**.
+
+- **Command bar:** Ctrl K or ⌘K, or the search button in the top bar, jumps to
+  a place, runs an action (sync everything, connect an agent, switch theme),
+  syncs one source, asks a question or opens a search hit. Arrow keys move,
+  Enter runs and Escape closes.
+- **Activity:** every sync, export, cleanup and extension run, from the moment
+  you press it until it finishes: *Requested*, *Waiting*, *Claimed*, *Running*,
+  *Stalled* or *Done*, with its outcome. **History** holds the sync pipelines
+  and schedules that used to be the Syncs page (`/syncs` redirects there).
+  Agents read the same list with `list_activity`, and scripts with
+  `GET /activity` or `GET /activity/stream`. Clear a finished Harness run
+  from Activity without deleting the run or its outputs.
+- **Sources:** each row has one main button, **Sync**, and a ⋯ menu for the
+  rest.
+- **Ask:** on desktop, the docked **Taxonomy** browser takes the place of the
+  Sources rail while you browse, leaving the conversation in view. **Show
+  sources** brings the rail back without changing your scope or losing your
+  place in Taxonomy. On phones, the Chat and Sources tabs work as before.
 
 ## Develop the UI
 
@@ -86,6 +112,6 @@ curl -fsSI http://127.0.0.1:8765/ | head -1
 |---|---|---|
 | Every panel says the API refused | No token, or an old one | Paste the current token into **Connect API** (it changes only if the `pheasant-secrets` volume is deleted) |
 | A banner says the region is waking | The database is starting after a scale-to-zero | It clears by itself once every part reports ready (`GET /region/status`) |
-| The jobs tray shows a sync as queued and nothing moves | No indexer is draining the queue | `docker compose ps indexer`; `GET /queue` shows the depth |
-| The page is up, the canvas is empty | Nothing indexed yet | Add a source, then watch it on the **Syncs** page |
+| Activity shows a sync as waiting and nothing moves | No indexer is draining the queue | `docker compose ps indexer`; `GET /queue` shows the depth |
+| The page is up, the canvas is empty | Nothing indexed yet | Add a source, then watch it in **Activity** |
 | `port is already allocated` | 8765 in use | Set `PHEASANT_PORT` in `.env` |

@@ -78,6 +78,9 @@ class Ledger:
                 "step": s["step_id"],
                 "action": s["action"],
                 "outcome": (s.get("result") or {}).get("outcome"),
+                "reason": str(
+                    self.observation(s).get("reason") or self.observation(s).get("error") or ""
+                )[:160],
             }
             for s in self.steps
             if s["status"] in ("failed", "denied")
@@ -98,26 +101,38 @@ class Ledger:
                 k: self.request.get(k) for k in ("workload", "question", "audience", "purpose")
             },
             "accepted_revisions": self.revisions,
-            "failed_avenues": self.failed_avenues(),
+            "failed_avenues": self.failed_avenues()[-12:],
             "budget_remaining": self.remaining(),
         }
         text = json.dumps(head, sort_keys=True)
+        # Read/inspect results are grounds for the draft, not search hits or
+        # inventory metadata. Keep authoritative excerpts first and prioritize
+        # the newest repair observations when there isn't space for everything.
+        evidence = sorted(
+            reversed(self.evidence),
+            key=lambda row: row["method"] not in ("read", "inspect"),
+        )
         full = [
             f"[{e['id']}] {e['method']} {json.dumps(e['locator'])}: {e['extract']}"
-            for e in self.evidence
+            for e in evidence
         ]
         body = "\n".join(full)
         if len(text) + len(body) <= limit:
             return text + "\n" + body, False
+        # Compact only large extracts rather than turning all observations
+        # into context-free fragments after a single long read.
         compact = [
             f"[{e['id']}] {e['method']} {e['locator'].get('path', '')} "
-            f"{e['locator'].get('lines', '')}: {e['extract'][:60].replace(chr(10), ' ')}…"
-            for e in self.evidence
+            f"{e['locator'].get('lines', '')}: {e['extract'][:900].replace(chr(10), ' ')}"
+            + ("…" if len(e["extract"]) > 900 else "")
+            for e in evidence
         ]
         budget_left = max(0, limit - len(text))
         kept, used = [], 0
         for line in compact:
             if used + len(line) + 1 > budget_left:
+                if budget_left - used >= 80:
+                    kept.append(line[: budget_left - used - 2] + "…")
                 break
             kept.append(line)
             used += len(line) + 1

@@ -112,8 +112,8 @@ the allow-list entry to add.
 
 ## Watching a long index
 
-A first index of a large repository takes minutes. The jobs tray at the bottom
-of every page shows each running job with its phase (`listing` → `indexing` →
+A first index of a large repository takes minutes. **Activity** (in the main
+navigation on every page) shows each running job with its phase (`listing` → `indexing` →
 `enriching` → `saving`), a counter and the file it is on. Over HTTP:
 
 ```bash

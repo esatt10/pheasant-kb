@@ -20,6 +20,7 @@ import dataclasses
 import io
 import json
 import math
+import os
 import struct
 import threading
 import wave
@@ -912,3 +913,91 @@ def test_telemetry_agrees_over_http_and_mcp(region):
     for key in ("runs", "workloads", "verifications", "traces", "usage"):
         assert over_http[key] == over_mcp[key], key
     assert tested_http["outcome"] == tested_mcp["outcome"] == "not_configured"
+
+
+@pytest.mark.skipif(
+    not os.environ.get("PHEASANT_HARNESS_UI_DIST"),
+    reason="Set PHEASANT_HARNESS_UI_DIST to a UI bundle built with the Harness extension.",
+)
+def test_harness_browser_starts_a_run_and_reads_its_deliverable(region, monkeypatch):
+    """Exercise the real UI and API from request to downloadable output."""
+    import re
+    from pathlib import Path
+
+    from tests.fake_realtime import serve, stop
+
+    dist = os.environ["PHEASANT_HARNESS_UI_DIST"]
+    assert (Path(dist) / "index.html").is_file()
+    from playwright import sync_api
+
+    class Model:
+        def complete(self, system, prompt, **kwargs):
+            cite = re.search(r"E[0-9a-f]{8}", prompt)
+            assert cite
+            return json.dumps(
+                {
+                    "content": f"# Rollback brief\n\nThe on-call manager approves every rollback. [{cite.group()}]",
+                    "files": [
+                        {"name": "roles.csv", "content": "action,owner\nrollback,on-call manager\n"}
+                    ],
+                }
+            )
+
+    model = Model()
+    monkeypatch.setattr(service, "_llm", lambda _services: model)
+    monkeypatch.setenv("PHEASANT_UI_DIST", dist)
+    server, thread, url = serve(create_app(region.config))
+    try:
+        with sync_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(
+                    viewport={"width": 390, "height": 860}, is_mobile=True, has_touch=True
+                )
+                page.goto(f"{url}/harness?new=1")
+                task = page.get_by_role("textbox", name="Task")
+                sync_api.expect(task).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= 390")
+                sync_api.expect(page.get_by_role("heading", name="Recent runs")).to_have_count(0)
+                sync_api.expect(page.get_by_role("button", name="Start run")).to_be_disabled()
+                page.get_by_text("Save result to", exact=True).click()
+                page.get_by_role("checkbox", name="CSV").check()
+                page.get_by_text("Save result to", exact=True).click()
+                task.fill("Brief the on-call team on who approves a rollback")
+                with page.expect_response(
+                    lambda response: (
+                        response.url.endswith("/harness/runs") and response.request.method == "POST"
+                    )
+                ) as submitted:
+                    page.get_by_role("button", name="Start run").click()
+                assert submitted.value.ok, submitted.value.text()
+                run_id = submitted.value.json()["run_id"]
+                assert submitted.value.request.post_data_json["request"]["output"][
+                    "file_formats"
+                ] == [".csv"]
+                page.wait_for_url(f"**/harness?run={run_id}")
+                sync_api.expect(page.get_by_text("Waiting to start", exact=True)).to_be_visible()
+                final = region.coordinator(llm=model).drive(run_id)
+                assert final["state"] == "succeeded", final["result"]
+                sync_api.expect(page.get_by_text("Complete", exact=True)).to_be_visible()
+                sync_api.expect(page.get_by_role("heading", name="Rollback brief")).to_be_visible()
+                sync_api.expect(
+                    page.get_by_role("link", name="Open saved artifact")
+                ).to_be_visible()
+                sync_api.expect(page.get_by_role("heading", name="Budget")).not_to_be_visible()
+                page.get_by_text("roles.csv", exact=True).click()
+                with page.expect_download() as download:
+                    page.get_by_role("button", name="Download file", exact=True).click()
+                assert download.value.suggested_filename == "roles.csv"
+                assert "rollback,on-call manager" in download.value.path().read_text()
+                page.get_by_text("Run details", exact=True).click()
+                sync_api.expect(page.get_by_role("heading", name="Budget")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= 390")
+                page.get_by_role("link", name="Run history").click()
+                sync_api.expect(page.get_by_role("heading", name="Recent runs")).to_be_visible()
+                page.get_by_role("link", name=re.compile("Brief the on-call team")).click()
+                page.wait_for_url(f"**/harness?run={run_id}")
+            finally:
+                browser.close()
+    finally:
+        stop(server, thread)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { CancelSyncButton } from "../components/CancelSyncButton";
-import { OPEN_JOBS_EVENT } from "../hooks/useRegion";
+import { useActivity } from "../activity/ActivityProvider";
 import type {
   LedgerDocument,
   PipelineDetail,
@@ -46,7 +46,11 @@ const LEDGER_STATES: { id: string; label: string }[] = [
   { id: "little_text", label: "Little or no text" },
 ];
 
-export function SyncsPage() {
+/**
+ * Inside Activity (`?view=history`) the page drops its own heading: Activity's
+ * says where you are, and `/syncs` now leads there.
+ */
+export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState("all");
   const [filter, setFilter] = useState("");
@@ -56,7 +60,9 @@ export function SyncsPage() {
   const list = useQuery({
     queryKey: ["pipelines"],
     queryFn: api.pipelines,
-    refetchInterval: (query) => (query.state.data?.totals.running ? 3000 : 15000),
+    // Activity refreshes ["pipelines"] whenever a sync starts or ends, so an
+    // idle page needs no timer; a running one still ticks its counters.
+    refetchInterval: (query) => (query.state.data?.totals.running ? 3000 : false),
   });
   const rows = list.data?.pipelines ?? [];
   useEffect(() => {
@@ -80,10 +86,10 @@ export function SyncsPage() {
 
   const totals = list.data?.totals ?? {};
   return (
-    <div className="page page--wide syncs">
+    <div className={embedded ? "syncs syncs--embedded" : "page page--wide syncs"}>
       <div className="page__header syncs__header">
         <div>
-          <h1>Syncs</h1>
+          {embedded ? <h2>Sync pipelines</h2> : <h1>Syncs</h1>}
           <p className="muted">
             One pipeline per source, made when the source is added. Change how and when each one runs here; adding a
             source stays one field.
@@ -205,6 +211,7 @@ const CLAIM_WAIT_MS = 120_000;
 
 function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: () => void }) {
   const queryClient = useQueryClient();
+  const { noteRequested } = useActivity();
   // When "Run now" was answered. On a fleet the answer is `queued`: nothing
   // runs until an indexer claims the task, and for that interval the button
   // looked untouched -- so it was pressed again (two syncs, 3 s apart, found
@@ -247,8 +254,8 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
     mutationFn: () => api.syncSource(name, "incremental", false),
     onSuccess: () => {
       setRequestedAt(Date.now());
-      // The jobs tray is where its progress shows, once an indexer has it.
-      window.dispatchEvent(new Event(OPEN_JOBS_EVENT));
+      // Activity shows it at once as requested, and its progress once an indexer has it.
+      noteRequested(name, `Sync ${name}`);
       refresh();
     },
   });

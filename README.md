@@ -93,12 +93,29 @@ Azure Container Apps: the same image, tiers, PostgreSQL and NATS. See
 ### Point it at your sources
 
 <p align="center">
-  <img src="docs/assets/ui/sources.png" alt="The Sources page: three sources listed with their type, path and health, each with sync, edit and promote actions" width="900">
+  <img src="docs/assets/ui/sources.png" alt="The Sources page shows each source's type, path and health, with a Sync button and an overflow menu" width="900">
 </p>
 
 A source is a path, a URL, a glob or a ZIP; pheasant infers the rest. Sync is
 **incremental by default**—re-syncing a corpus nothing has touched does no
 work, because unchanged content is skipped by checksum before it is even read.
+
+### Navigate and track work
+
+Ask, Sources, Graph, Artifacts and Activity stay in the same order on desktop,
+tablet and phone. Use **Ctrl+K** or **⌘K** to open the command bar, search indexed
+content, and jump to a page or action.
+
+<p align="center">
+  <img src="docs/assets/ui/command-bar.png" alt="The command bar lists navigation and actions over the Notebook" width="900">
+</p>
+
+**Activity** follows syncs, uploads, exports and extension runs from request to
+outcome. Open **Pipelines & history** to review a source's sync history.
+
+<p align="center">
+  <img src="docs/assets/ui/activity.png" alt="Activity shows a completed source sync started from the web and offers filters for running work and issues" width="900">
+</p>
 
 ### Ask it things
 
@@ -124,7 +141,7 @@ documents relate to each other.
 ### Browse it like a file collection
 
 <p align="center">
-  <img src="docs/assets/ui/taxonomy.png" alt="The Notebook in four tiles: the sources rail, the taxonomy view open on handbook › runbooks with kestrel.md rendered in its viewer, the chat answering a question that cites that runbook, and the graph's facts for it" width="900">
+  <img src="docs/assets/ui/taxonomy.png" alt="The Notebook shows Sources, a cited chat answer, and the open Kestrel runbook in the Taxonomy tab" width="900">
 </p>
 
 **Taxonomy** (or `@taxonomy` in the chat) opens a source as folders and
@@ -137,7 +154,7 @@ question to where you are, and **Omit from answers** leaves a document out of
 them.
 
 <p align="center">
-  <img src="docs/assets/ui/taxonomy-tiles.png" alt="The same session rearranged: the sources folded to a spine at the left, the chat widened, and the taxonomy view moved into the right column above the graph" width="900">
+  <img src="docs/assets/ui/taxonomy-tiles.png" alt="The same session with Sources folded, the chat widened, and Taxonomy moved into its own tile above Artifacts" width="900">
 </p>
 
 Every section of the Notebook is a tile. Drag one by its grip (or use the
@@ -160,7 +177,7 @@ source wherever it appears. See [Keep what pheasant generates](docs/how-to/artif
 ### Draw it, then rearrange it
 
 <p align="center">
-  <img src="docs/assets/ui/mcp-app-inline.png" alt="A flow diagram drawn inline in the chat, grounded in the answer's cited passages, with an Expand button at its top right" width="900">
+  <img src="docs/assets/ui/mcp-app-inline.png" alt="A concept map of linked release documents appears in the Notebook answer with its citations and an Expand button" width="900">
 </p>
 
 Ask for a picture—"draw the release process", "a timeline of the incidents",
@@ -175,12 +192,12 @@ the node it touches, **Reset layout** puts the drawn layout back exactly, and
 **Collapse** (or Esc) returns to the chat with your layout kept.
 
 <p align="center">
-  <img src="docs/assets/ui/mcp-app-dragged.png" alt="The same diagram expanded to the whole window after four of its nodes were dragged to new places; the arrows between them follow, and Reset layout and Collapse sit at the top right" width="900">
+  <img src="docs/assets/ui/mcp-app-dragged.png" alt="The same concept map expanded after dragging a node, with the attached arrows and the Reset layout and Collapse controls visible" width="900">
 </p>
 
 <p align="center">
   <img src="docs/assets/ui/mcp-app-uml-dragged.png" alt="A UML class diagram, expanded and rearranged: three classes moved apart, with the composition, association and dependency arrows and their multiplicities following each class" width="440">
-  <img src="docs/assets/ui/mcp-app-collapsed.png" alt="Back at the normal size in the chat, the flow diagram keeps the rearranged layout" width="440">
+  <img src="docs/assets/ui/mcp-app-collapsed.png" alt="The concept map returns to the Notebook answer with the rearranged layout" width="440">
 </p>
 
 It is the same view an MCP host such as Claude renders for
@@ -212,7 +229,7 @@ shows the same snippet and the full tool list.
 ### See how it fits together
 
 <p align="center">
-  <img src="docs/assets/ui/graph.png" alt="The whole knowledge graph: 422 nodes in three connected clusters — a documentation tree, a memory cluster and a document corpus — with node-type counts and the most-connected hubs beside it" width="900">
+  <img src="docs/assets/ui/graph.png" alt="The graph canvas plots 422 nodes, with graph totals and the most-connected hubs in the sidebar" width="900">
 </p>
 
 Files, directories, symbols, headings, entities and artifact records become

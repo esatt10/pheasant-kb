@@ -102,7 +102,8 @@ def test_failed_periodic_checkpoint_waits_before_retrying(loaded_config, monkeyp
     loaded_config.storage.graph_checkpoint_seconds = 10
     engine = SyncEngine(loaded_config)
     manifest = {"artifacts": {}}
-    now = engine._last_checkpoint + 11
+    # Use an exact fake clock origin for the assertions at the retry boundary.
+    now = 11.0
     attempts = 0
     save = engine.checkpoint_graph
 
@@ -117,6 +118,7 @@ def test_failed_periodic_checkpoint_waits_before_retrying(loaded_config, monkeyp
     try:
         with monkeypatch.context() as patch:
             patch.setattr(sync_engine_module, "time", SimpleNamespace(monotonic=lambda: now))
+            patch.setattr(engine, "_last_checkpoint", 0.0)
             patch.setattr(engine, "checkpoint_graph", fail_once)
             engine._maybe_checkpoint("docs", manifest)
             assert engine._graph_dirty

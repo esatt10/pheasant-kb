@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from argparse import ArgumentParser, Namespace
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.metadata import entry_points
@@ -157,11 +157,25 @@ class Extension:
     mcp_profiles: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     #: How-to guides served as ``skill://<id>/<name>/SKILL.md`` resources.
     skills: tuple[Skill, ...] = ()
+    #: The extension's own work, for Activity (``services/activity.py``),
+    #: so a person and an agent see it beside syncs and exports in one list.
+    #: Called with the region's service context, the knowledge base (or
+    #: ``None`` for the default) and a limit; returns mappings with ``id``,
+    #: ``kind``, ``label`` and ``state`` (one of ``activity.STATES``), and
+    #: optionally ``outcome``, ``detail``, ``error``, ``started_at``,
+    #: ``finished_at`` and ``link`` (a UI route of the extension's own).
+    #: Optional; a failure leaves the extension out of that answer, named in
+    #: its ``unavailable``, and never fails the list.
+    activity: Callable[[Any, str | None, int], Iterable[Mapping[str, Any]]] | None = None
     #: Work an extension runs beside a serving process, for as long as it
     #: serves: called once with a :class:`BackgroundContext`, it returns an
     #: object with ``start()`` and ``stop()``, or ``None`` to run nothing here.
     #: GTM researches catalog companies here so the writer is not held for it.
     background: Callable[[BackgroundContext], Any] | None = None
+    #: Dismiss finished Activity entries without deleting underlying work.
+    #: Receives context, knowledge base and an unqualified entry id (or None
+    #: for all finished entries visible to the caller). Returns the count.
+    clear_activity: Callable[[Any, str | None, str | None], int] | None = None
 
 
 @cache

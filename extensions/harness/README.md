@@ -54,9 +54,12 @@ The API request uses `output: {"sandbox": "python"}` with `workload: "build_cont
   committed rows (request, pinned revisions, evidence ids, failed avenues,
   budget) and compacted with evidence ids kept. `RulePlanner` is the
   deterministic, model-free path (Pheasant rule 1); `ModelPlanner` lets a
-  configured model choose observations and write drafts and falls back to
-  rules on any unusable reply. A planner can only say a candidate is
-  *ready*; it cannot pass a check.
+  configured model choose observations and write drafts. Content builds try
+  named paths or media, discovery and grep, then a bounded sample of the pinned
+  inputs. A file-generation turn can request more evidence before writing.
+  Malformed model replies can be retried within the model budget before
+  switching to a deterministic fallback or reporting a partial run. A planner
+  can only say a candidate is *ready*; it cannot pass a check or deliver it.
 * **Broker** (`broker.py`). Typed tool arguments, the task contract's
   capabilities, inputs the actor may still read, the authorized destination,
   held-out fixtures out of the agent's reach, and the budget — checked in
@@ -93,17 +96,22 @@ The API request uses `output: {"sandbox": "python"}` with `workload: "build_cont
 
 ## The workspace: what a person does
 
-The Harness page opens on a composer (`ui/Composer.tsx`), modelled on how a
-coding agent's task composer works: say what to build, choose where it works,
-choose where the result goes.
+The Harness page opens on **Build**, with the task and output up front. Sources,
+save destination, and verification options are under the advanced controls.
+**Run history** is separate from the composer so you can open past results
+without losing sight of what you are building.
 
 * **Build content** saves standalone Pheasant text and code formats, HTML,
   Word (`.docx`), PDF, and images. Ask for a format or name it in the task,
-  such as `guide.docx` or `architecture.png`. Images can be diagrams or
-  illustrations. The run checks requested formats and lists each saved file
+  such as `guide.docx` or `architecture.png`. An explicit output format takes
+  precedence over formats inferred from the task text. Images can be diagrams
+  or illustrations. The run checks requested formats and lists each saved file
   with its description in `report.md`. **Build and test Python** also runs a
   generated `unittest` suite. Verification shows the file checks and test
-  results. **Keep as a Pheasant artifact** saves the originals and links to
+  results. Material claims in a report or generated text document need source
+  citations, an explicit assumption/inference label, or text supplied directly
+  in a source-free task. A missing source is not evidence. **Keep as a Pheasant
+  artifact** saves the originals and links to
   them from the run. **Change code** works on an existing repository. Chat
   routes to the harness through `@harness` (below).
 * **Work in a repository, branch and folder.** Pick a connection, a repository

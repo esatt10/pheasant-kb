@@ -360,7 +360,8 @@ def _catalogs(state: Any, kb_id: str, now: float) -> list[dict]:
         "THEN 1 ELSE 0 END) AS due, "
         "MAX(c.checked_at) AS last_checked "
         "FROM gtm_catalog_companies c JOIN sources s ON s.id=c.source_id "
-        "WHERE s.knowledge_base_id=? GROUP BY s.name, s.last_status, s.last_indexed_at "
+        "WHERE s.knowledge_base_id=? AND c.removed_at IS NULL "
+        "GROUP BY s.name, s.last_status, s.last_indexed_at "
         "ORDER BY s.name",
         (now, kb_id),
     )

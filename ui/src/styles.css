@@ -210,38 +210,11 @@ a {
   white-space: nowrap;
 }
 
-.topbar__nav {
-  display: flex;
-  gap: calc(2px * var(--sp));
-}
-
 .topbar__right {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: calc(8px * var(--sp));
-}
-
-.navlink {
-  padding: calc(6px * var(--sp)) calc(12px * var(--sp));
-  border-radius: var(--radius-pill);
-  color: var(--text-soft);
-  text-decoration: none;
-  font-weight: 500;
-  font-size: calc(13.5px * var(--fs));
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
-}
-
-.navlink:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.navlink.active {
-  background: var(--accent-soft);
-  color: var(--accent-text);
 }
 
 /* ----------------------------------------------------------------- atoms */
@@ -2395,20 +2368,6 @@ select.text-input {
   position: relative;
 }
 
-.topbar__menu {
-  display: contents;
-}
-
-.topbar__menu-btn {
-  display: none;
-}
-
-@media (min-width: 861px) and (max-width: 1150px) {
-  .topbar { gap: calc(8px * var(--sp)); }
-  .topbar__kb { display: none; }
-  .topbar__nav .navlink { padding-inline: calc(7px * var(--sp)); }
-}
-
 @media (max-width: 860px) {
   /* A table wider than a phone scrolls inside itself instead of widening the
      page (`.table-scroll` already does this for the tables that opt in). */
@@ -2450,61 +2409,6 @@ select.text-input {
     padding: calc(16px * var(--sp));
   }
 
-  .topbar {
-    gap: calc(12px * var(--sp));
-    padding: 0 calc(12px * var(--sp));
-  }
-
-  .topbar__kb {
-    display: none;
-  }
-
-  .topbar__menu-btn {
-    display: inline-flex;
-    margin-left: auto;
-    width: 40px;
-    height: 40px;
-    font-size: calc(18px * var(--fs));
-  }
-
-  .topbar__menu {
-    display: none;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 60;
-    flex-direction: column;
-    gap: calc(12px * var(--sp));
-    padding: calc(10px * var(--sp)) calc(12px * var(--sp)) calc(14px * var(--sp));
-    max-height: calc(100dvh - var(--topbar-h));
-    overflow-y: auto;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-    box-shadow: var(--shadow-lg);
-  }
-
-  .topbar__menu--open {
-    display: flex;
-  }
-
-  .topbar__nav {
-    flex-direction: column;
-    gap: calc(2px * var(--sp));
-  }
-
-  .topbar__nav .navlink {
-    padding: calc(11px * var(--sp)) calc(14px * var(--sp));
-    border-radius: var(--radius);
-    font-size: calc(15px * var(--fs));
-  }
-
-  .topbar__right {
-    margin-left: 0;
-    flex-wrap: wrap;
-    padding-top: calc(12px * var(--sp));
-    border-top: 1px solid var(--border);
-  }
 }
 
 /* ---------------------------------------------------------- agent trace */
@@ -2670,68 +2574,6 @@ select.text-input {
   flex-wrap: wrap;
 }
 
-/* ==========================================================================
-   Jobs tray — background work, docked at the bottom of every page.
-   ========================================================================== */
-
-.jobs-tray {
-  position: fixed;
-  right: 16px;
-  bottom: 0;
-  z-index: 40;
-  width: min(420px, calc(100vw - 32px));
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
-  box-shadow: var(--shadow-lg);
-  font-size: calc(13px * var(--fs));
-}
-
-.jobs-tray__toggle {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--sp));
-  width: 100%;
-  padding: calc(8px * var(--sp)) calc(12px * var(--sp));
-  background: none;
-  border: none;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
-}
-
-.jobs-tray__toggle:hover {
-  background: var(--bg-hover);
-  border-radius: var(--radius) var(--radius) 0 0;
-}
-
-.jobs-tray__summary {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.jobs-tray__chevron {
-  color: var(--muted);
-}
-
-.jobs-tray__body {
-  max-height: 44vh;
-  overflow-y: auto;
-  padding: calc(4px * var(--sp)) calc(12px * var(--sp)) calc(12px * var(--sp));
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: calc(12px * var(--sp));
-}
-
-.jobs-tray__actions {
-  display: flex;
-  justify-content: flex-end;
-}
 
 .job__clear {
   border: 0;
@@ -2888,7 +2730,6 @@ select.text-input {
   white-space: nowrap;
 }
 
-.jobs-tray--stalled .jobs-tray__toggle,
 .thinking--stalled {
   color: var(--warn);
 }

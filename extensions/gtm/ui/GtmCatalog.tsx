@@ -78,6 +78,13 @@ export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failur
   return detail ? `${reason}: ${detail}` : reason;
 }
 
+function researchProgress(row: GtmCatalogCompanyStatus): string | null {
+  if (row.status === "collecting") return "Collecting and verifying publisher pages…";
+  if (row.publication_pending) return "Research is ready for indexing…";
+  if (row.refresh_requested) return "Research requested. Waiting for a researcher…";
+  return null;
+}
+
 /** Companies that failed, were described from little evidence, or were published
  * without a description, and why. */
 function CatalogAttention({ source, companies, pending, retry }: {
@@ -153,9 +160,12 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
     queryFn: () => gtmApi.readGtmCollection(source),
     refetchInterval: 15000,
   });
+  const catalogStatus = standing.data?.companies ?? [];
+  const selectedStatus = catalogStatus.find((row) => row.company_id === selected);
+  const inProgress = catalogStatus.filter((row) => researchProgress(row));
   const profile = useQuery({
     queryKey: ["gtm-catalog", source, "company", selected],
-    enabled: selected !== null,
+    enabled: selected !== null && (selectedStatus?.published ?? !standing.isFetching),
     queryFn: () => gtmApi.readGtmCompany(source, selected!),
     refetchInterval: 8000,
   });
@@ -257,7 +267,13 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
           </details>
         </form>
         {filterError || companies.error ? <p className="error" role="alert">{filterError || companies.error?.message}</p> : null}
-        <CatalogAttention source={source} companies={standing.data?.companies ?? []} pending={refresh.isPending}
+        {inProgress.length ? <ul className="gtm-attention" aria-label="Research in progress">
+          {inProgress.map((row) => <li key={row.company_id}>
+            <Link to={gtmLocation(source, row.company_id)}>{row.company_id}</Link>{" "}
+            <span className="muted small">{researchProgress(row)}</span>
+          </li>)}
+        </ul> : null}
+        <CatalogAttention source={source} companies={catalogStatus} pending={refresh.isPending}
           retry={(company) => refresh.mutate({ company })} />
         <div className={`gtm-workspace${selected ? " gtm-workspace--split" : ""}`}>
           <section aria-label="Indexed companies">
@@ -279,7 +295,12 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
             </div> : null}
           </section>
           {selected ? <section className="gtm-profile" aria-label="Company profile">
-            {profile.isLoading ? <p className="muted">Loading indexed profile…</p> : null}
+            {standing.isLoading || profile.isLoading ? <p className="muted">Loading company…</p> : null}
+            {selectedStatus && !selectedStatus.published ? <>
+              <h2>{selected}</h2>
+              <p role="status">{researchProgress(selectedStatus) ?? (selectedStatus.failure
+                ? failureText(selectedStatus.failure) : "Company registered. Research has yet to be requested.")}</p>
+            </> : null}
             {profile.error || refresh.error || remove.error ? <p className="error" role="alert">{(profile.error ?? refresh.error ?? remove.error)?.message}</p> : null}
             {data ? <>
           <header className="gtm-brief-header">

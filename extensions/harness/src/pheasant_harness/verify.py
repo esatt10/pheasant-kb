@@ -31,7 +31,7 @@ from pheasant_harness.generated_files import (
 from pheasant_harness.render import render_print
 from pheasant_harness.tools import EVIDENCE_REF, ToolContext, matches_any
 
-GRADER_VERSION = "harness-verify-1"
+GRADER_VERSION = "harness-verify-2"
 STATUS_LABEL = re.compile(
     r"\((inference|proposal|unknown|assumption|generated illustration)\)", re.I
 )
@@ -40,6 +40,39 @@ ABSENCE = re.compile(
     r"\b(no (occurrences|matches|callers)|not found|does not (appear|occur)|\d+ occurrences)\b",
     re.I,
 )
+
+
+def _material_sentences(text: str):
+    section = None
+    fence = None
+    lines = text.splitlines()
+    for index, raw in enumerate(lines):
+        line = re.sub(r"\{w=\d+\}", "", raw).strip()
+        marker = re.match(r"^(`{3,}|~{3,})", line)
+        if marker:
+            symbol = marker.group()[0]
+            if fence is None:
+                fence = symbol
+            elif fence == symbol:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        if line.startswith("|") and re.match(r"^\|?\s*:?-{3,}", following):
+            continue
+        if line.startswith("#"):
+            section = line.lstrip("#").strip().lower()
+            continue
+        if (
+            not line
+            or line.startswith(("**Question", "|---", "![", ">"))
+            or section in ("coverage", "provenance", "verification", "sources", "limitations")
+        ):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+(?!\[E[0-9a-f]{8}\])", line):
+            if len(sentence) >= 12 and MATERIAL.search(sentence):
+                yield sentence
 
 
 def _result(outcome: str, observed: dict, evidence: list | None = None) -> dict:
@@ -220,38 +253,47 @@ class Verifier:
         from pheasant_harness.diagrams import split
 
         text = self._text(candidate)
+        documents = []
         if run["request"]["workload"] == "build_content":
             try:
-                text, _ = unpack(text)
+                text, files = unpack(text)
             except HarnessError as exc:
                 return _result("fail", {"reason": str(exc)})
+            documents = [
+                f["content"]
+                for f in files
+                if PurePosixPath(f["name"]).suffix.lower() in {".md", ".docx", ".pdf", ".txt"}
+            ]
         text, _ = split(text)
-        if self._source_free_build(run):
-            return _result("pass", {"basis": "The user supplied the task specification."})
-        section = None
+        source_free = self._source_free_build(run)
+        content_build = run["request"]["workload"] == "build_content"
+        source_passages = (
+            {
+                str(row["id"])
+                for row in self.harness.state.rows(
+                    "SELECT id FROM harness_evidence WHERE run_id=? AND "
+                    "(method IN ('read', 'grep', 'inspect') OR method LIKE 'follow:%') "
+                    "AND length(trim(extract))>0",
+                    (run["id"],),
+                )
+            }
+            if content_build
+            else set()
+        )
+        stated = " ".join(run["request"]["question"].casefold().split()) if source_free else ""
         unsupported, checked, supported = [], 0, 0
-        lines = text.splitlines()
-        for index, raw in enumerate(lines):
-            line = re.sub(r"\{w=\d+\}", "", raw).strip()
-            following = lines[index + 1].strip() if index + 1 < len(lines) else ""
-            if line.startswith("|") and re.match(r"^\|?\s*:?-{3,}", following):
-                continue  # a table's header row names columns; it claims nothing
-            if line.startswith("#"):
-                section = line.lstrip("#").strip().lower()
-                continue
-            if line.startswith("**Question"):
-                continue  # the caller's own words, restated
-            if (
-                not line
-                or line.startswith(("|---", "![", "```", ">"))
-                or section in ("coverage", "provenance", "verification", "sources", "limitations")
-            ):
-                continue
-            for sentence in re.split(r"(?<=[.!?])\s+(?!\[E[0-9a-f]{8}\])", line):
-                if not MATERIAL.search(sentence) or len(sentence) < 12:
-                    continue
+        for document in [text, *documents]:
+            for sentence in _material_sentences(document):
                 checked += 1
-                if EVIDENCE_REF.search(sentence) or STATUS_LABEL.search(sentence):
+                if (
+                    (
+                        bool(source_passages.intersection(EVIDENCE_REF.findall(sentence)))
+                        if content_build
+                        else bool(EVIDENCE_REF.search(sentence))
+                    )
+                    or STATUS_LABEL.search(sentence)
+                    or (stated and " ".join(sentence.casefold().split()) in stated)
+                ):
                     supported += 1
                 else:
                     unsupported.append(sentence[:160])
@@ -267,13 +309,10 @@ class Verifier:
         )
 
     def _source_free_build(self, run: dict) -> bool:
-        if not (run["request"].get("output") or {}).get("file_formats"):
-            return False
-        return not self.harness.state.rows(
-            "SELECT id FROM harness_evidence WHERE run_id=? AND method='read' "
-            "AND length(trim(extract))>0 LIMIT 1",
-            (run["id"],),
-        )
+        request = run["request"]
+        # A user-specified build can be original work. A run with declared
+        # sources must not take this exemption just because source reads failed.
+        return request["workload"] == "build_content" and not request.get("inputs")
 
     def _coverage_stated(self, run, criterion, candidate, cancelled):
         """An absence or count claim carries the coverage of a *complete* scan."""

@@ -36,6 +36,12 @@ _NAMED_FORMATS = {
 _AUTHORING = re.compile(
     r"\b(?:build|create|draw|generate|produce|render|export|save|write|make)\b", re.I
 )
+_INPUT_FORMAT_PREFIX = re.compile(
+    r"\b(?:from|using|per|based on|according to|refer to|read)\s+"
+    r"(?:(?:the|a|an)\s+)?[\x60\x27\x22]?$"
+)
+
+
 _CODE_FORMATS = {}
 for _suffix, _language in CODE_LANGUAGES.items():
     _CODE_FORMATS.setdefault(_language, _suffix)
@@ -51,18 +57,28 @@ def supports(name: str) -> bool:
     }
 
 
+def _mentions_output(question: str, match: re.Match) -> bool:
+    return not _INPUT_FORMAT_PREFIX.search(question[: match.start()])
+
+
 def requested_formats(question: str) -> set[str]:
     """Recognize explicit outputs without treating every mentioned language as a file."""
     if not _AUTHORING.search(question):
         return set()
     question = question.lower()
     formats = {
-        PurePosixPath(name).suffix
-        for name in re.findall(r"\b[\w-]+\.[a-z][\w-]*\b", question)
-        if supports(name)
+        PurePosixPath(match.group()).suffix or match.group()
+        for match in re.finditer(r"(?<![\w.-])(?:[\w./-]+)?\.[a-z][\w-]*\b", question)
+        if _mentions_output(question, match)
+        and supports(match.group() if not match.group().startswith(".") else f"file{match.group()}")
     }
     formats.update(
-        suffix for label, suffix in _NAMED_FORMATS.items() if re.search(rf"\b{label}\b", question)
+        suffix
+        for label, suffix in _NAMED_FORMATS.items()
+        if any(
+            _mentions_output(question, match)
+            for match in re.finditer(rf"(?<![\w.-]){label}\b", question)
+        )
     )
     if re.search(r"\b(?:an? |one |the )?(?:image|illustration|picture)\b", question) and not (
         formats & {".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"}

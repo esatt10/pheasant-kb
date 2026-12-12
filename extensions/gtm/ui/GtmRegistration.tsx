@@ -17,7 +17,7 @@ interface Props {
   source?: SourceRecord;
   catalogName?: string;
   catalogOnly?: boolean;
-  onGtmRegistered?: (name: string) => void;
+  onGtmRegistered?: (name: string, company: string | undefined) => void;
   onClose: () => void;
 }
 
@@ -108,12 +108,12 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
       refresh_interval_seconds: refresh ? Number(refresh) : null,
     });
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       for (const queryKey of [["sources"], ["graph"], ["index-queue"], ["taxonomy", name], ["gtm-catalog", name.trim()]]) {
         void queryClient.invalidateQueries({ queryKey });
       }
-      onGtmRegistered?.(name.trim());
-      onClose();
+      if (onGtmRegistered) onGtmRegistered(name.trim(), result.company_id);
+      else onClose();
     },
     onError: (err) => setError((err as Error).message),
   });

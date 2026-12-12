@@ -47,7 +47,7 @@ def test_the_agent_url_is_the_core_list_plus_what_extensions_nominate(monkeypatc
     mcp = build(monkeypatch)
     agent = {tool.name for tool in listed(mcp, profiles.AGENT)}
     assert agent == set(profiles.AGENT_CORE_TOOLS) | nominated()
-    assert len(profiles.AGENT_CORE_TOOLS) == 26
+    assert len(profiles.AGENT_CORE_TOOLS) == 27
     assert agent < {tool.name for tool in listed(mcp)}, "a profile only narrows /mcp"
 
 

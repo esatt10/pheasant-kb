@@ -18,9 +18,10 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'pheasant-ci-'));
 
 function run(cmd, args, opts = {}) {
@@ -71,7 +72,16 @@ const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
 
-await page.goto(`${base}/tuning`, { waitUntil: 'networkidle' });
+// The app keeps its Activity stream open for as long as a page is up, so the
+// network is never idle: wait for the page itself instead.
+const open = async (target, path, settleMs = 800) => {
+  await target.goto(`${base}${path}`, { waitUntil: 'load' });
+  await target.waitForSelector('.shell__content', { timeout: 20000 });
+  await target.waitForTimeout(settleMs);
+};
+
+await open(page, '/tuning');
+await page.getByText('Retrieval tuning').first().waitFor({ timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(3000);
 
 const body = await page.textContent('body');
@@ -95,31 +105,79 @@ const marks = await page.locator('.sweep svg circle').count();
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const phoneErrors = [];
 phone.on('pageerror', (e) => phoneErrors.push(String(e)));
-await phone.goto(`${base}/`, { waitUntil: 'networkidle' });
-await phone.waitForTimeout(3000);
+await open(phone, '/', 3000);
 const composer = await phone.locator('textarea').count();
 
 // Every page must lay out at the phone's own width. One element wider than
 // the screen (the topbar's nav and buttons, once) makes a mobile browser
 // lay the whole app out at that width and zoom out to fit it, so everything
-// is unreadably small and nothing fails or logs. The nav lives behind a menu
-// at this width, so that has to open too.
+// is unreadably small and nothing fails or logs.
 const tooWide = [];
-for (const route of ['/', '/graph', '/memory', '/evaluation', '/tuning', '/sources', '/config']) {
-  await phone.goto(`${base}${route}`, { waitUntil: 'networkidle' });
-  await phone.waitForTimeout(800);
+for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/memory', '/evaluation', '/tuning', '/config']) {
+  await open(phone, route);
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
-await phone.getByRole('button', { name: 'Open menu' }).click();
-const menuLinks = await phone.locator('.topbar__menu--open .navlink').count();
 
-// The Notebook shows one tile at a time on a phone. Each tab has to render
-// its tile into a host that is in the page -- the graph's Cytoscape, given a
-// detached one, is what blanked this page before -- and still fit the width.
-await phone.goto(`${base}/`, { waitUntil: 'networkidle' });
-const tabs = ['Chat', 'Sources', 'Taxonomy', 'Graph'];
+// The same five places, in the same order, on a phone, a tablet and a
+// desktop (UI-1). On a phone they sit in a bar along the bottom edge; the
+// rest of the app is one tap away under More.
+const PLACES = ['Ask', 'Sources', 'Graph', 'Artifacts', 'Activity'];
+const navFailures = [];
+const primaryLabels = (target) =>
+  target.locator('nav[aria-label="Main"] .appnav__primary > li:not(.appnav__more-item) .appnav__label').allTextContents();
+for (const [width, height] of [[390, 844], [820, 1180], [1440, 1000]]) {
+  const target = width === 390 ? phone : await browser.newPage({ viewport: { width, height } });
+  await open(target, '/');
+  const labels = (await primaryLabels(target)).map((label) => label.trim());
+  if (labels.join('|') !== PLACES.join('|')) navFailures.push(`${width}px: ${labels.join(', ') || 'no places'}`);
+  // Under 1240px More is a button; at desktop width its places sit inline.
+  const moreButton = target.getByRole('button', { name: /^More/ });
+  if (await moreButton.isVisible()) {
+    await moreButton.click();
+    if ((await moreButton.getAttribute('aria-expanded')) !== 'true') navFailures.push(`${width}px: More did not open`);
+  }
+  const more = await target.locator('#appnav-more a:visible').count();
+  if (more === 0) navFailures.push(`${width}px: no places under More`);
+  await target.keyboard.press('Escape');
+  if (width === 390) {
+    const box = await target.locator('nav[aria-label="Main"]').boundingBox();
+    if (!box || box.y + box.height < 844 - 2) navFailures.push('390px: the nav is not along the bottom edge');
+  }
+  if (target !== phone) await target.close();
+}
+
+// Everything a finger or pointer presses is at least 24px each way (RE-4,
+// WCAG 2.2 target size). axe-core would check this too, but it is MPL-2.0,
+// so the check is written here instead. Links (and buttons drawn as links)
+// inside running text are exempt, as WCAG exempts them.
+const smallTargets = [];
+for (const route of ['/', '/sources', '/activity']) {
+  await open(phone, route);
+  const found = await phone.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('button, a[href], [role="tab"], [role="menuitem"], input:not([type="hidden"]), select')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      // WCAG's inline exception: a link, or a button drawn as one, inside a
+      // sentence takes the sentence's line height.
+      const inline = el.tagName === 'A' || el.classList.contains('link-button');
+      if (inline && el.closest('p, li.prose, .markdown')) continue;
+      if (r.width < 24 || r.height < 24) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    return out;
+  });
+  for (const entry of found) smallTargets.push(`${route}: ${entry}`);
+}
+
+// The Notebook shows one tile at a time on a phone: Chat or Sources (UI-2).
+// Graph and Artifacts are places of their own there. Each tab has to render
+// its tile into a host that is in the page and still fit the width.
+await open(phone, '/');
+const tabs = ['Chat', 'Sources'];
 const tabFailures = [];
+const tabNames = (await phone.getByRole('tab').allTextContents()).map((name) => name.trim());
+if (tabNames.some((name) => !tabs.some((tab) => name.startsWith(tab)))) tabFailures.push(`extra tabs: ${tabNames.join(', ')}`);
 for (const name of tabs) {
   await phone.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
   await phone.waitForTimeout(1200);
@@ -130,6 +188,28 @@ for (const name of tabs) {
   const width = await phone.evaluate(() => document.documentElement.scrollWidth);
   if (shown !== 1 || filled === 0 || width > 390) tabFailures.push(`${name}: ${shown} tiles shown, ${filled} panes, ${width}px wide`);
 }
+
+// A keyboard command starts a real sync and Activity receives its outcome.
+await open(page, '/');
+const draft = page.locator('.composer textarea');
+const palette = page.getByRole('dialog', { name: 'Command bar' });
+const command = palette.getByRole('combobox');
+await draft.focus();
+await page.keyboard.press('Control+k');
+await command.waitFor();
+await command.press('Escape');
+if (!await draft.evaluate((element) => element === document.activeElement)) {
+  throw new Error('The command bar did not restore focus to the composer');
+}
+await page.keyboard.press('Control+k');
+await command.fill('Sync docs');
+await palette.getByRole('option', { name: /^Sync docs\b/ }).waitFor();
+await command.press('Enter');
+await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: 'Activity' }).click();
+const finishedSync = page.getByRole('region', { name: 'Finished' }).getByRole('listitem').filter({ hasText: 'Indexing docs' });
+await finishedSync.getByText('succeeded', { exact: true }).waitFor({ timeout: 45000 });
+await open(page, '/syncs');
+await page.waitForURL('**/activity?view=history');
 
 await browser.close();
 server.kill();
@@ -146,8 +226,12 @@ if (tabFailures.length) {
   console.error('the Notebook tabs at phone width:', tabFailures, phoneErrors);
   process.exit(1);
 }
-if (menuLinks === 0) {
-  console.error('the topbar menu did not open at phone width');
+if (navFailures.length) {
+  console.error('the main places differ between phone, tablet and desktop:', navFailures);
+  process.exit(1);
+}
+if (smallTargets.length) {
+  console.error('press targets under 24px at phone width:', smallTargets);
   process.exit(1);
 }
 
@@ -163,4 +247,4 @@ if (marks === 0) {
   console.error('no sweep marks were drawn; the charts rendered empty');
   process.exit(1);
 }
-console.log(`tuning page rendered clean: ${marks} sweep marks, no console errors; every page fits a phone`);
+console.log(`tuning page rendered clean: ${marks} sweep marks, no console errors; every page fits a phone; the five places match at 390, 820 and 1440px`);

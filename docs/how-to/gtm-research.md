@@ -16,7 +16,7 @@ docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml up -d --
 
 The overlay builds the Pheasant image with the GTM extension and runs `gtm-parser` without a network, credentials, region state, or exposed ports. The API and indexer reach it through a shared Unix socket. Each request still executes in a seccomp-confined parser. The indexer fetches public URLs and controls publication. Standalone regions use the local parser sandbox described below. Set `BRAVE_SEARCH_API_KEY` if the API or indexer should discover targets or supporting sources through Brave.
 
-Open **GTM** in Pheasant's main navigation to browse company catalogs. Use **Add company** to register a company and its seed URLs. In **Sources**, choose **Taxonomy** on a catalog row to browse its company folders in the workspace. The active jobs tray shows how many page attempts the indexer has checkpointed.
+Open **GTM** in Pheasant's main navigation to browse company catalogs. Use **Add company** to register a company and its seed URLs. In **Sources**, choose **Taxonomy** on a catalog row to browse its company folders in the workspace. The Activity page shows how many page attempts the indexer has checkpointed.
 
 Register programmatically with `POST /gtm/collections` or `register_gtm_collection` over Pheasant's existing streamable HTTP MCP endpoint at `/mcp/`. Pass the same object as the MCP tool's `request`, plus its `knowledge_base` argument.
 
@@ -32,13 +32,14 @@ Register programmatically with `POST /gtm/collections` or `register_gtm_collecti
 
 `input_source` is optional and points to an existing, enabled web collection. GTM gives inline `target.urls` first priority and supplements them with configured URLs from the web collection, up to 250 explicit URLs in total. When the web collection has crawling enabled, GTM also takes prioritized leads from its latest sync checkpoint. It verifies company identity before considering those leads, and applies its normal publisher, attribution, and research limits. Run the web collection sync before refreshing GTM to use newly discovered leads.
 
-Managed sources sync **on demand** by default. Register with `sync_now`, use `sync_gtm_collection` or `sync_gtm_company`, or run a full sync. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule, which you can change on the Syncs page.
+Managed sources sync **on demand** by default. Register with `sync_now`, use `sync_gtm_collection` or `sync_gtm_company`, or run a full sync. Set `refresh_interval_seconds` (900 to 604800, or **Refresh: Automatically** in the form) to schedule refreshes. A catalog then checks every 15 minutes for companies whose own interval has passed. Sources registered before this default keep their schedule, which you can change in Activity’s History view.
 
 To remove a company, use **Remove company** on its brief, call `remove_gtm_company`, or send `DELETE /gtm/catalogs/{source_name}/companies/{company_id}`. The company immediately leaves the catalog and its indexed documents are removed on the next sync. Repeating removal is safe. Register the same company ID to restore it with its saved manual values.
 
 | Operation | HTTP | MCP |
 | --- | --- | --- |
 | Register or update a collection | `POST /gtm/collections` | `register_gtm_collection` |
+| Remove a catalog company | `DELETE /gtm/catalogs/{source_name}/companies/{company_id}` | `remove_gtm_company` |
 | Inspect collection coverage and revisions | `GET /gtm/collections/{source_name}` | `describe_gtm_collection` |
 | Trigger an incremental refresh | `POST /gtm/collections/{source_name}/sync` | `sync_gtm_collection` |
 | Download full evidence for an analyst | `GET /gtm/collections/{source_name}/evidence` | |
@@ -220,7 +221,7 @@ Built-in long text covers the company overview, mission and activities, offering
 
 Set `target.product_page_limit` from 0 through 250 to reserve a separate budget on future company syncs. It defaults to 0. Use `target.product_urls` to seed official offering pages explicitly. For a catalog company with a saved archive, open **Research limits** and run an offering scan, use `POST /gtm/catalogs/{source_name}/companies/{company_id}/sync?product_page_limit=48`, or call `sync_gtm_company` with `product_page_limit`. The selected budget is saved for future refreshes of that company. A new company first needs the usual identity and broad collection.
 
-In **Sources → Taxonomy**, open a company directory, then `pages/`, to browse the verified publisher documents alongside the curated `company-context.md`. Pheasant indexes the crawler's screened text in its normal search, document and chunk pipeline. For a captured HTML response, the **Web page** view displays the saved HTML beside its indexed text in a sandboxed frame. Documents obtained from feeds or job-board data can have indexed text without an HTML snapshot. The **Research documents** panel and `GET /gtm/catalogs/{source_name}/companies/{company_id}/research-documents` also show titles and publisher links from the last completed private research snapshot and require `sources.manage`.
+In **Sources → Taxonomy**, open a company directory, then `pages/`, to browse the verified publisher documents alongside the curated `company-context.md`. Pheasant indexes the crawler's screened text in its normal search, document and chunk pipeline. For a captured HTML response, the **Web page** view displays the saved HTML beside its indexed text in a sandboxed frame. Documents obtained from feeds or job-board data can have indexed text without an HTML snapshot. If an attributed publisher URL has no saved text, it appears in the searchable `research-links.md` file in the same company directory. An incremental catalog sync also builds this file from older saved research. The **Research documents** panel and `GET /gtm/catalogs/{source_name}/companies/{company_id}/research-documents` also show titles and publisher links from the last completed private research snapshot and require `sources.manage`.
 
 Combine `{ "industry_code": "51", "naics_code": "513210", "technology": "K8s" }` to find companies by sector, exact sub-industry code, and normalized technology name. The account brief separates internal use, changes in progress, hiring, product and integration signals, mentions, and detections in the public site's markup. Each technology relationship shows the sources that support it. Undated first-party technical pages are labeled undated and can establish product or technology coverage. Sales hypotheses retain their separate evidence requirements.
 

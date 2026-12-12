@@ -53,7 +53,7 @@ from pheasant.job_snapshots import (
     SNAPSHOT_HEARTBEAT_SECONDS,
     STALL_AFTER_SECONDS,
 )
-from pheasant.telemetry.interactions import inject_traceparent
+from pheasant.telemetry.interactions import current_modality, inject_traceparent
 
 #: Terminal states. A job in any of these will never change again.
 TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
@@ -339,6 +339,8 @@ class Job:
     result: dict[str, Any] | None = None
     log: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_TAIL))
     sources: dict[str, SourceProgress] = field(default_factory=dict)
+    #: The surface that started it, for Activity; ``None`` for a scheduled sync.
+    origin: str | None = None
 
     def source_record(self, name: str) -> SourceProgress:
         record = self.sources.get(name)
@@ -432,6 +434,7 @@ class JobRegistry:
         targets: list[str] | None = None,
         *,
         job_id: str | None = None,
+        origin: str | None = None,
     ) -> Job:
         targets = list(targets or [])
         job = Job(
@@ -441,6 +444,7 @@ class JobRegistry:
             targets=targets,
             status="running",
             started_at=utc_now(),
+            origin=origin or current_modality(),
         )
         # Seed a record per target so a source that has not reported yet still
         # shows as queued rather than being missing from the UI entirely —

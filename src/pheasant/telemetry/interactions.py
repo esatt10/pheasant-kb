@@ -201,6 +201,20 @@ def current_event() -> Any:
     return _CURRENT_EVENT.get()
 
 
+def current_modality() -> str | None:
+    """The surface of the ambient event (``ui``, ``api``, ``mcp``...), or ``None``.
+
+    Each HTTP request and MCP tool call runs inside an observed event that
+    names its surface, so work it starts can say who asked (`jobs.py` records
+    it for Activity); work started outside one, such as a scheduled sync,
+    honestly has none.
+    """
+
+    event = _CURRENT_EVENT.get()
+    modality = getattr(event, "modality", None) if event is not None else None
+    return str(modality) if modality else None
+
+
 def annotate_current(key: str, value: Any) -> bool:
     """Add one attribute to the ambient event. ``True`` if there was one.
 
