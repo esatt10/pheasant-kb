@@ -1,0 +1,312 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pheasant-kb ask as you add</title>
+<meta name="claude:search" content="A product proposal for pheasant-kb, an open-source knowledge base and search engine: attach a file and ask about it in the same message, get an answer read from the file at once, and see it confirmed against the whole knowledge base once indexing finishes. Every source also gets a guide with an overview and starter questions, which drive suggestions and next questions. It holds the problem with measured numbers, annotated screenshots, drawn mock-ups, a lifecycle and an architecture diagram, objectives and key results, and acceptance criteria for API, MCP, UI, performance and extensions.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f5f0,#171512);--card:light-dark(#ffffff,#211e1a);--ink:light-dark(#1f1c17,#efebe3);--mut:light-dark(#615a4e,#b4ab9c);--line:light-dark(#e3ded3,#3a352d);--ol:light-dark(#5f6b45,#a9b78a);--olbg:light-dark(#e9ecdf,#2a2f20);--band:#5f6b45;--warn:light-dark(#9a5b13,#e0a55a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:72px}
+code{overflow-wrap:anywhere;font-size:.9em;background:var(--olbg);padding:1px 5px;border-radius:4px}
+.w{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+header{background:var(--band);color:#fff;padding:40px 0 36px}
+header .w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;align-items:center}
+@media(max-width:900px){header .w{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;font-weight:700}
+header p{color:#e6ead9;margin:0 0 12px;font-size:17px;max-width:62ch}
+header .meta{font-size:14px;color:#cfd6bd}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:3}
+nav .w{display:flex;gap:22px;overflow-x:auto;padding-top:12px;padding-bottom:12px}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--ol)}
+section{padding:44px 0;border-bottom:1px solid var(--line)}
+h2{font-size:clamp(26px,3.4vw,34px);line-height:1.1;margin:0 0 14px}
+h3{font-size:19px;margin:24px 0 8px}
+.txt{max-width:72ch}li{margin:6px 0}
+a{color:var(--ol)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:22px;margin-top:20px}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin:20px 0}
+.big{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.big b{display:block;font-size:40px;line-height:1.05;color:var(--ol)}
+.big span{display:block;color:var(--mut);font-size:15px;margin-top:6px}
+figure{margin:0}figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+.shot{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.shot img{display:block;width:100%;height:auto}
+.pin{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#c2410c;color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center;box-shadow:0 0 0 3px #fff}
+ol.leg{padding-left:22px;font-size:15px}
+.tbl{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td b{color:var(--ol)}
+.tag{display:inline-block;background:var(--olbg);color:var(--ol);border-radius:6px;padding:0 7px;font-size:13px;font-weight:600}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--ink)}
+.diagram svg{width:100%;height:auto;display:block}
+.ac{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
+.ac div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 18px 10px}
+.ac h3{margin-top:12px}.ac li{font-size:15px}.ac code{font-size:.85em}
+/* mock-ups */
+.mock{background:var(--card);color:var(--ink);border-radius:14px;padding:16px;border:1px solid var(--line);font-size:14px;box-shadow:0 18px 40px #0003}
+header .mock{border:0}
+.q{margin-left:auto;max-width:86%;background:var(--olbg);border-radius:14px;padding:8px 12px;width:fit-content}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px;background:var(--card);margin:3px 4px 3px 0}
+.chip.ok{border-color:var(--ol);color:var(--ol)}.chip.now{border-color:var(--warn);color:var(--warn)}
+.ans{margin:12px 0 8px}.ans p{margin:6px 0}
+.sup{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:50%;background:var(--olbg);color:var(--ol);font-size:12px;font-weight:700}
+.stages{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.st{font-size:12px;padding:2px 8px;border-radius:6px;background:var(--olbg);color:var(--ol)}.st.off{background:transparent;border:1px dashed var(--line);color:var(--mut)}
+.comp{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-top:10px}
+.plus{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.comp .in{flex:1;color:var(--mut)}
+.send{width:28px;height:28px;border-radius:50%;background:var(--band);flex:none}
+.small{font-size:12px;color:var(--mut)}
+.sugg button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:6px 10px;margin:4px 6px 4px 0;text-align:left}
+.guide h4{margin:2px 0 4px;font-size:16px}
+footer{background:var(--band);color:#e6ead9;padding:22px 0;font-size:14px}
+footer a{color:#fff}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.45}}}
+</style></head><body>
+<header><div class="w">
+<div>
+<h1>Ask as you add</h1>
+<p>Attach a file and ask about it in the same message. pheasant answers from the file right away, says so on the answer, and confirms that answer against the whole knowledge base once indexing finishes. Every source also gets a short guide that tells people and agents what to ask next.</p>
+<p class="meta">pheasant-kb proposal · Dec 12, 2026 · builds on the UI overhaul, watched questions, knowledge gaps, the harness and many knowledge bases</p>
+</div>
+<figure class="mock" aria-label="Mock-up of a chat turn that asks about a file attached in the same message">
+<div class="q"><span class="chip">📎 vendor-msa-2026.pdf · 2.1 MB</span><br>Does this contract change our data retention terms?</div>
+<div class="stages"><span class="st">received</span><span class="st">read now</span><span class="st pulse">indexing</span><span class="st off">confirmed</span></div>
+<div class="ans">
+<p>Yes. The new agreement shortens retention of customer logs from 90 to 30 days <span class="sup">1</span>, which conflicts with the 60-day minimum in your data policy <span class="sup">2</span>.</p>
+</div>
+<span class="chip now">1 · vendor-msa-2026.pdf · §7.2 · added just now, not yet indexed</span>
+<span class="chip">2 · policies/data-retention.md</span>
+<div class="sugg" style="margin-top:8px"><span class="small">Next questions</span><br><button>Which other vendors have retention terms under 60 days?</button><button>Who owns the data retention policy?</button></div>
+<div class="comp"><span class="plus">+</span><span class="in">Ask a follow-up, or drop more files</span><span class="send"></span></div>
+<p class="small" style="margin:8px 0 0">Drawn from code (ChatPanel, AttachButton, citation chips). Sample content.</p>
+</figure>
+</div></header>
+<nav><div class="w scroll"><a href="#problem">Problem</a><a href="#today">Today</a><a href="#proposal">Proposal</a><a href="#borrow">What we borrow</a><a href="#flow">How it works</a><a href="#inflight">Builds on</a><a href="#okrs">Objectives</a><a href="#acceptance">Acceptance criteria</a><a href="#sources">Research</a></div></nav>
+<main>
+
+<section id="problem"><div class="w">
+<h2>Adding and asking are two jobs today, and the wait between them is a minute or more</h2>
+<div class="g3">
+<div class="big"><b>65 s</b><span>from adding 5 pages to a warm region until a question could find them (measured on live-kb, Dec 12). CLAUDE.md records 123 to 195 s on Azure for 1 to 7 files, before any scale-to-zero wake.</span></div>
+<div class="big"><b>4+ calls</b><span>for an agent to ask about a document it just submitted: <code>submit_documents</code>, <code>describe_source</code>, <code>wait_for_sync</code> (55 s a call, repeated while timed out), then <code>ask_knowledge_base</code>.</span></div>
+<div class="big"><b>5 fixed</b><span>suggested questions in <code>ChatPanel.tsx</code>, the same in every knowledge base, shown only on an empty chat. After an answer, nothing suggests what to ask next.</span></div>
+</div>
+<div class="txt">
+<p><strong>The file you just attached cannot answer the question you are asking.</strong> The composer's <code>+</code> sends files to the uploads source as a background job and says "they are searchable once indexed (see the jobs tray)". A question sent in the same breath is searched before the file is indexed, so the answer says the knowledge base has nothing on it. People learn to wait, ask again, and check the tray.</p>
+<p><strong>Agents pay the same wait in calls and tokens.</strong> The MCP server's own instructions tell every agent to wait for a sync before relying on what it added. That is correct, and it turns "read this and tell me" into a polling loop.</p>
+<p><strong>A knowledge base does not say what it knows.</strong> <code>describe_source</code> returns counts, health and sync state. Nothing says what a source is about or which questions it answers well, so a new person, or an agent connecting for the first time, starts from a blank box.</p>
+</div>
+</div></section>
+
+<section id="today"><div class="w">
+<h2>Today, annotated</h2>
+<div class="grid">
+<figure><div class="shot"><img src="assets/notebook.jpg" alt="The Notebook view with sources, a chat answer and the composer">
+<span class="pin" style="left:39%;top:84.6%">1</span><span class="pin" style="left:50%;top:78%">2</span><span class="pin" style="left:25%;top:37.6%">3</span></div>
+<figcaption>Notebook, from <code>docs/assets/ui/notebook.png</code>.</figcaption>
+<ol class="leg"><li>The <code>+</code> adds files to uploads. The question typed beside it cannot see them until a sync finishes.</li><li>An answer ends with sources and steps. Nothing offers a next question.</li><li>A source card shows type, health and path, not what the source covers.</li></ol></figure>
+<figure><div class="shot"><img src="assets/sources.jpg" alt="The Sources page listing three sources with type, path and status">
+<span class="pin" style="left:39%;top:8.8%">4</span><span class="pin" style="left:79%;top:24.4%">5</span></div>
+<figcaption>Sources, from <code>docs/assets/ui/sources.png</code>.</figcaption>
+<ol class="leg" start="4"><li>Adding a source is its own page, away from where the question is asked.</li><li>Every row says where a source lives and that it is healthy. None says what it is good for.</li></ol></figure>
+</div>
+</div></section>
+
+<section id="proposal"><div class="w">
+<h2>Three parts, one experience</h2>
+<div class="txt">
+<h3>1. One move to add and ask</h3>
+<p>The composer's <code>+</code>, a dropped file, a pasted link or <code>@add</code> attaches to the message being written. Sending it does two things at once: the files go through the existing upload job and receipts, exactly as today, and the question carries the receipt ids as <code>attachments</code>. There is no second ingestion path.</p>
+<h3>2. Read now, confirmed when indexed</h3>
+<p>While a receipt is still <code>accepted</code>, the answer reads the attached file directly: the same extractor and chunk plan the indexer uses, then <code>question_anchors</code> picks the passages inside that file that match the question. Those passages join the normal search results under a label that says "added just now, not yet indexed". Only the person who attached the file sees them. When the receipt reaches <code>indexed</code>, a one-shot watch on the change feed (from watched questions) re-runs retrieval as the asker. If the evidence is the same, the answer gets "Confirmed against the whole knowledge base" with no model call. If it moved, pheasant re-asks once and marks the answer "Updated after indexing".</p>
+<h3>3. A guide for every source</h3>
+<p>After each sync that changes content, a change-feed consumer builds a short guide for the source. The model-free part is always there: document counts, the top taxonomy headings and the most connected graph entities. With a model connected it adds a two-sentence overview and four to six starter questions, and keeps a question only if a search scoped to that source returns passages for it. Guides are rows, never indexed, so an answer can never cite a model-written summary. They replace the five fixed suggestions, and three "next questions" under each answer come from the guides of the sources it cited, with no extra model call.</p>
+</div>
+<div class="grid">
+<figure class="mock guide" aria-label="Mock-up of a source guide card">
+<h4>handbook <span class="tag">markdown_folder</span> <span class="small">· 4 docs · healthy</span></h4>
+<p style="margin:4px 0 8px">Runbooks and on-call rules for the Kestrel services: nightly restarts, escalation and the promotion health gate.</p>
+<p class="small" style="margin:0">Covers: Runbooks · On-call · Deploy · Canary</p>
+<div class="sugg"><button>What restarts nightly, and who is paged if it fails?</button><button>How does the promotion health gate decide?</button><button>Which runbooks mention canary steps?</button></div>
+<p class="small" style="margin:6px 0 0">Guide built after sync of Dec 12 · questions checked against the index · drawn from code, sample content</p>
+</figure>
+<figure class="mock" aria-label="Mock-up of an answer after indexing finished">
+<div class="ans"><p>Yes. The new agreement shortens retention of customer logs from 90 to 30 days <span class="sup">1</span>, which conflicts with the 60-day minimum in your data policy <span class="sup">2</span>.</p></div>
+<span class="chip ok">✓ Confirmed against the whole knowledge base</span>
+<span class="chip">1 · uploads/vendor-msa-2026.pdf · §7.2</span>
+<div class="stages"><span class="st">received</span><span class="st">read now</span><span class="st">indexed</span><span class="st">confirmed</span></div>
+<p class="small" style="margin:6px 0 0">Same answer, a few seconds later: the passage chip now points at the indexed document. Drawn from code, sample content.</p>
+</figure>
+</div>
+</div></section>
+
+<section id="borrow"><div class="w">
+<h2>What we borrow, and from whom</h2>
+<div class="tbl"><table class="stack"><thead><tr><th>Platform</th><th>What it does</th><th>What pheasant takes</th></tr></thead><tbody>
+<tr><td><b>Claude Projects</b></td><td>Works from the whole project when it fits and switches to retrieval on its own as knowledge grows, with an indicator that says which.</td><td>Read the attached file directly while it is unindexed, search the index after, and label which one an answer used. No setting to choose.</td></tr>
+<tr><td><b>ChatGPT</b></td><td>The <code>+</code> in the message box attaches files to the conversation, and you ask about them right away. It handles direct attachments differently from files saved to a project.</td><td>The attachment belongs to the turn and is usable at once, while the same file still lands in the uploads source for everyone later. Limits stay the uploads source's.</td></tr>
+<tr><td><b>NotebookLM</b></td><td>After the first sources are uploaded, its Notebook Guide offers starter questions, and it suggests follow-ups based on what was asked and uploaded.</td><td>A guide per source with starter questions, and next questions under each answer drawn from the sources it cited.</td></tr>
+<tr><td><b>NN/g, prompt suggestions</b></td><td>Suggestions should be contextual and specific to the task; follow-up questions are one of the three useful kinds.</td><td>Suggestions come from this knowledge base's own guides, and each one is checked to return passages before it is shown.</td></tr>
+<tr><td><b>NN/g, response time limits</b></td><td>About 10 seconds is the limit for keeping attention on the dialogue; give feedback during variable waits.</td><td>Answer from the file within that limit, and show the stages (received, read now, indexing, confirmed) inline instead of a time estimate.</td></tr>
+</tbody></table></div>
+<p class="small">Platform behaviour is from each product's own help pages and the NN/g articles, read through live-kb on Dec 12, 2026.</p>
+</div></section>
+
+<section id="flow"><div class="w">
+<h2>How it works</h2>
+<div class="grid">
+<figure class="diagram"><svg viewBox="0 0 560 330" role="img" aria-label="Lifecycle of an attachment: received, read now, indexing, then confirmed or updated" font-family="Inter,Arial,sans-serif" font-size="13" fill="currentColor">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.4">
+<rect x="10" y="30" width="120" height="58" rx="9"/><rect x="160" y="30" width="120" height="58" rx="9"/><rect x="310" y="30" width="120" height="58" rx="9"/>
+<rect x="310" y="200" width="120" height="58" rx="9" stroke="#5f6b45" stroke-width="2"/><rect x="430" y="120" width="120" height="58" rx="9"/><rect x="160" y="200" width="120" height="58" rx="9"/>
+<path d="M130 59H158" marker-end="url(#ar)"/><path d="M280 59H308" marker-end="url(#ar)"/>
+<path d="M430 59C490 59 490 80 490 118" marker-end="url(#ar)"/>
+<path d="M490 178C490 228 460 229 432 229" marker-end="url(#ar)"/>
+<path d="M310 229H282" marker-end="url(#ar)"/>
+</g>
+<text x="22" y="55" font-weight="700">received</text><text x="22" y="74" font-size="11.5">receipt accepted</text>
+<text x="172" y="55" font-weight="700">read now</text><text x="172" y="74" font-size="11.5">answer from the file</text>
+<text x="322" y="55" font-weight="700">indexing</text><text x="322" y="74" font-size="11.5">sync claimed</text>
+<text x="442" y="145" font-weight="700">indexed</text><text x="442" y="164" font-size="11.5">receipt indexed</text>
+<text x="322" y="225" font-weight="700" fill="#5f6b45">confirmed</text><text x="322" y="244" font-size="11.5">same evidence</text>
+<text x="172" y="225" font-weight="700">updated</text><text x="172" y="244" font-size="11.5">re-asked once</text>
+<text x="380" y="300" font-size="11.5" text-anchor="middle">fingerprint unchanged: no model call</text>
+<text x="220" y="300" font-size="11.5" text-anchor="middle">fingerprint moved</text>
+<text x="436" y="100" font-size="11.5">change feed event</text>
+</svg><figcaption>An attachment's lifecycle. The answer is usable at "read now"; the last step only confirms or corrects it.</figcaption></figure>
+
+<figure class="diagram"><svg viewBox="0 0 560 330" role="img" aria-label="Architecture: the answer service reads attached files through the existing extractor and question anchors, and the change feed drives confirmation and guides" font-family="Inter,Arial,sans-serif" font-size="12.5" fill="currentColor">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.3">
+<rect x="10" y="20" width="150" height="54" rx="8"/><rect x="205" y="20" width="160" height="54" rx="8" stroke="#5f6b45" stroke-width="2"/><rect x="405" y="20" width="145" height="54" rx="8"/>
+<rect x="205" y="110" width="160" height="62" rx="8" stroke="#5f6b45" stroke-width="2" stroke-dasharray="5 4"/><rect x="10" y="110" width="150" height="62" rx="8"/>
+<rect x="10" y="230" width="150" height="62" rx="8"/><rect x="205" y="230" width="160" height="62" rx="8"/><rect x="405" y="200" width="145" height="46" rx="8" stroke-dasharray="5 4"/><rect x="405" y="262" width="145" height="46" rx="8" stroke-dasharray="5 4"/>
+<path d="M160 47H203" marker-end="url(#ar2)"/><path d="M365 47H403" marker-end="url(#ar2)"/>
+<path d="M285 74V108" marker-end="url(#ar2)"/><path d="M85 74V108" marker-end="url(#ar2)"/>
+<path d="M85 172V228" marker-end="url(#ar2)"/><path d="M160 261H203" marker-end="url(#ar2)"/>
+<path d="M365 252L403 228" marker-end="url(#ar2)"/><path d="M365 268L403 284" marker-end="url(#ar2)"/>
+<path d="M477 200V76" marker-end="url(#ar2)"/>
+</g>
+<text x="22" y="44" font-weight="700">UI · HTTP · MCP</text><text x="22" y="62" font-size="11">question + attachments</text>
+<text x="217" y="44" font-weight="700">services.assistant</text><text x="217" y="62" font-size="11">answer() as today</text>
+<text x="417" y="44" font-weight="700">answer</text><text x="417" y="62" font-size="11">labelled passages</text>
+<text x="217" y="134" font-weight="700">read-now reader</text><text x="217" y="151" font-size="11">extractor · chunk plan</text><text x="217" y="166" font-size="11">question_anchors</text>
+<text x="22" y="134" font-weight="700">upload job</text><text x="22" y="151" font-size="11">receipts, landing zone</text><text x="22" y="166" font-size="11">(unchanged)</text>
+<text x="22" y="254" font-weight="700">indexer</text><text x="22" y="271" font-size="11">sync, sync_events</text>
+<text x="217" y="254" font-weight="700">change feed</text><text x="217" y="271" font-size="11">from watched questions</text>
+<text x="417" y="222" font-weight="700">confirmation</text><text x="417" y="238" font-size="11">fingerprint compare</text>
+<text x="417" y="284" font-weight="700">guide builder</text><text x="417" y="300" font-size="11">source_guides rows</text>
+<text x="10" y="322" font-size="11">Dashed: new. Everything else exists today or in an open PR.</text>
+</svg><figcaption>What is new is small: a reader that reuses the indexer's own parts, and two consumers of the change feed.</figcaption></figure>
+</div>
+<div class="txt">
+<h3>Surfaces</h3>
+<ul>
+<li><strong>HTTP:</strong> <code>POST /assistant/chat</code> and its stream take <code>attachments</code> (receipt ids) and return <code>confirmation</code> and <code>suggestions</code>. <code>GET /sources/{name}/overview</code> gains <code>guide</code>; <code>POST /sources/{name}/guide/refresh</code> rebuilds one.</li>
+<li><strong>MCP:</strong> no new tools. <code>ask_knowledge_base</code> takes <code>attachments</code> (the receipt ids <code>submit_documents</code> returns) and returns <code>confirmation</code> and <code>suggestions</code>; <code>describe_source</code> returns <code>guide</code>; the confirmation arrives through the watch tools from watched questions. An agent's four calls become two, and the second does not wait.</li>
+<li><strong>UI:</strong> attachment chips in the composer, the inline stages row on the turn, the "added just now" and "confirmed" chips, guide cards on Sources and in the source rail, and suggestions that change with the knowledge base.</li>
+</ul>
+<h3>What stays the same</h3>
+<ul>
+<li>The corpus denylist, the size limit and the spend limit are checked before the reader opens a file, through the same functions the indexer and <code>submit</code> call.</li>
+<li>The indexer stays the only writer of committed state; read-now passages live in memory for the turn and in a cache keyed by sha256 that is dropped when the receipt reaches <code>indexed</code>.</li>
+<li>Standalone stays model-free: read now works without a model (the answer is extracted passages, as today), and the guide is the model-free part only.</li>
+</ul>
+</div>
+</div></section>
+
+<section id="inflight"><div class="w">
+<h2>Builds on the work in flight</h2>
+<div class="tbl"><table class="stack"><thead><tr><th>Work</th><th>State</th><th>How this uses it</th></tr></thead><tbody>
+<tr><td>UI overhaul</td><td>PR 181, merged</td><td>The requested, claimed and done stages become the inline row on a chat turn.</td></tr>
+<tr><td>Watched questions</td><td>PR 182 merged, build in PR 187</td><td>Confirmation is a one-shot watch on the change feed; the guide builder is one more feed consumer.</td></tr>
+<tr><td>Knowledge gaps</td><td>PR 188</td><td>An attachment that closes an open gap says so on the answer; a guide lists the source's open gaps.</td></tr>
+<tr><td>Harness overhaul</td><td>PR 185, being built</td><td>A run's attached files use the same reader, so a run can start before its files are indexed.</td></tr>
+<tr><td>Many knowledge bases</td><td>PR 186, being built</td><td>The guide's overview is the subtitle in the knowledge base switcher, and dropping files on a new knowledge base's empty state adds and asks in one move.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="okrs"><div class="w">
+<h2>Objectives and key results</h2>
+<div class="tbl"><table class="stack"><thead><tr><th>Key result</th><th>Today</th><th>Target</th></tr></thead><tbody>
+<tr><td colspan="3"><b>O1. Adding a file and asking about it is one move.</b></td></tr>
+<tr><td>KR1. Time from send to the first cited answer that uses the attached file, file up to 10 MB, p50</td><td>65 s measured; 123 to 195 s on Azure</td><td>≤ 10 s</td></tr>
+<tr><td>KR2. Agent calls from submit to a grounded answer about the submitted file</td><td>4 or more</td><td>2, no polling</td></tr>
+<tr><td>KR3. Read-now answers confirmed or updated after indexing</td><td>not applicable</td><td>100%, none left unlabelled</td></tr>
+<tr><td colspan="3"><b>O2. Every knowledge base tells you what to ask.</b></td></tr>
+<tr><td>KR4. Sources with a guide within one sync of a content change</td><td>0%</td><td>100%</td></tr>
+<tr><td>KR5. Shown suggestions that return no passages when asked</td><td>not measured</td><td>0</td></tr>
+<tr><td>KR6. First questions started from a suggestion, 30 days after release</td><td>not measured</td><td>≥ 25%</td></tr>
+<tr><td colspan="3"><b>O3. Nobody pays for it who does not use it.</b></td></tr>
+<tr><td>KR7. Time to first token for questions without attachments</td><td>baseline</td><td>within 5% of baseline</td></tr>
+<tr><td>KR8. Added sync time for the guide's model-free part</td><td>0</td><td>≤ 2%</td></tr>
+<tr><td>KR9. New MCP tools; core <code>tools/list</code> bytes</td><td>under the 128,000 ceiling</td><td>0 new tools, still under the ceiling</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="acceptance"><div class="w">
+<h2>Acceptance criteria</h2>
+<div class="ac">
+<div><h3>API</h3><ul>
+<li><b>API-1</b> <code>POST /assistant/chat</code> and the stream accept <code>attachments</code>; an unknown or another principal's receipt is refused with a typed <code>ServiceError</code> that both surfaces spell the same.</li>
+<li><b>API-2</b> A passage read from an unindexed attachment carries <code>origin: "attachment"</code> and the receipt id, and is returned only to the principal that submitted it.</li>
+<li><b>API-3</b> The response carries <code>confirmation</code> (<code>pending</code>, <code>confirmed</code>, <code>updated</code>) and it moves on the change feed, readable through <code>GET /assistant/chat/answers/{id}</code>.</li>
+<li><b>API-4</b> <code>GET /sources/{name}/overview</code> returns <code>guide</code> with its generation, build time and whether a model wrote any of it.</li>
+<li><b>API-5</b> The new <code>source_guides</code> table is in <code>_migrate_postgres</code>'s required map.</li>
+</ul></div>
+<div><h3>MCP</h3><ul>
+<li><b>MCP-1</b> <code>ask_knowledge_base</code> takes <code>attachments</code> from <code>submit_documents</code> receipts and answers without a prior <code>wait_for_sync</code>.</li>
+<li><b>MCP-2</b> <code>describe_source</code> returns <code>guide</code>; <code>ask_knowledge_base</code> returns <code>suggestions</code> and <code>confirmation</code>.</li>
+<li><b>MCP-3</b> No tool is added, renamed or removed; <code>tests/test_surface_conformance.py</code> covers the new fields on both surfaces.</li>
+<li><b>MCP-4</b> The server instructions tell agents they can ask with attachments right away and follow the confirmation.</li>
+</ul></div>
+<div><h3>UI</h3><ul>
+<li><b>UI-1</b> <code>+</code>, drop and paste attach to the message; sending uploads and asks in one action, and a failed upload leaves the question unsent with its text kept.</li>
+<li><b>UI-2</b> The turn shows the stages row; the passage chip says "added just now, not yet indexed" until indexed, then points at the indexed document.</li>
+<li><b>UI-3</b> Empty-chat suggestions come from guides of the sources in scope; the five fixed strings are the fallback only when no guide exists.</li>
+<li><b>UI-4</b> Up to three next questions appear under each answer, keyboard reachable, 44 px targets, working at 400 px wide.</li>
+<li><b>UI-5</b> Source cards and the Sources page show the guide's overview and topics.</li>
+</ul></div>
+<div><h3>Performance</h3><ul>
+<li><b>PERF-1</b> Reading a 10 MB PDF for read-now takes ≤ 2 s p95 on the api tier; larger files fall back to "indexing" with no read-now passages.</li>
+<li><b>PERF-2</b> Confirmation with unchanged evidence makes no model call and costs ≤ 150 ms.</li>
+<li><b>PERF-3</b> Next questions add no model call and no latency to the answer.</li>
+<li><b>PERF-4</b> Guide model calls are metered under their own usage channel and stop at the spend limit.</li>
+</ul></div>
+<div><h3>Extensions</h3><ul>
+<li><b>EXT-1</b> Harness runs pass attachments to the same reader.</li>
+<li><b>EXT-2</b> Extension chat keywords (such as <code>@harness</code>) receive the turn's attachments.</li>
+<li><b>EXT-3</b> GTM catalogs get guides; an extension can contribute guide topics through its <code>Extension</code> hook.</li>
+</ul></div>
+<div><h3>Reuse and quality</h3><ul>
+<li><b>REUSE-1</b> No second ingestion path: files land only through the upload job or <code>submit</code>, with receipts.</li>
+<li><b>REUSE-2</b> The reader calls <code>extractor_from_config</code>, the chunk planner and <code>question_anchors</code>; it has no parsing of its own.</li>
+<li><b>REUSE-3</b> The corpus denylist and size limit refuse an attachment before it is read, with a test per door.</li>
+<li><b>REUSE-4</b> Standalone stays model-free; a test asserts no model call on that path.</li>
+<li><b>REUSE-5</b> Guides are never indexed or cited; a test asserts no answer cites one.</li>
+</ul></div>
+</div>
+</div></section>
+
+<section id="sources"><div class="w">
+<h2>Research sources</h2>
+<div class="txt"><p>Registered in live-kb's <code>pheasant-proposal-research</code> source and read back through live-kb on Dec 12, 2026.</p>
+<ul>
+<li><a href="https://support.claude.com/en/articles/11473015-retrieval-augmented-generation-rag-for-projects">Claude Help Center: Retrieval augmented generation (RAG) for projects</a></li>
+<li><a href="https://help.openai.com/en/articles/8555545-file-uploads-faq">OpenAI Help Center: Uploading files, audio, and videos to ChatGPT</a></li>
+<li><a href="https://blog.google/technology/ai/notebooklm-beginner-tips/">Google: NotebookLM beginner tips</a></li>
+<li><a href="https://www.nngroup.com/articles/prompt-suggestions/">NN/g: Prompt suggestions</a></li>
+<li><a href="https://www.nngroup.com/articles/response-times-3-important-limits/">NN/g: Response times, the 3 important limits</a></li>
+<li><a href="https://blog.logrocket.com/ux-design/ui-patterns-for-async-workflows-background-jobs-and-data-pipelines/">LogRocket: UI patterns for async workflows</a> (registered earlier)</li>
+<li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Anthropic: Effective context engineering for AI agents</a> (registered earlier; just-in-time retrieval)</li>
+</ul>
+<p>Code read in this repository: <code>ui/src/chat/ChatPanel.tsx</code>, <code>ui/src/chat/AttachButton.tsx</code>, <code>src/pheasant/api/upload_jobs.py</code>, <code>services/ingestion.py</code>, <code>services/sync_wait.py</code>, <code>assistant/document_assembly.py</code>, <code>mcp_server/server.py</code>.</p></div>
+</div></section>
+</main>
+<footer><div class="w">pheasant-kb proposal · Ask as you add · Dec 12, 2026. A proposal only; no feature code changes.</div></footer>
+</body></html>
