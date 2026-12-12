@@ -96,6 +96,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         model: str | None = None,
         decision_model: str | None = None,
         model_routing: dict | None = None,
+        attachments: list[str] | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -146,6 +147,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 model=model,
                 decision_model=decision_model,
                 model_routing=model_routing,
+                attachments=attachments,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -303,6 +305,7 @@ def register_assistant_tools(
         model: str | None = None,
         decision_model: str | None = None,
         model_routing: dict | None = None,
+        attachments: list[str] | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -387,6 +390,9 @@ def register_assistant_tools(
         region can keep one refined memory per session; omit it and nothing
         changes. Like principal, it is asserted by you and verified by
         nobody.
+
+        attachments: your submit_documents receipt ids, read now (no
+        wait_for_sync); while "confirmation" is "pending", ask again later.
         """
 
         return tools.ask_knowledge_base(
@@ -417,6 +423,7 @@ def register_assistant_tools(
             model=model,
             decision_model=decision_model,
             model_routing=model_routing,
+            attachments=attachments,
         )
 
     @mcp.tool(meta=app_meta())

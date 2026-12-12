@@ -1774,6 +1774,25 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   (`watches.removing()` around it, `notify_removal`): archive, retention and
   lost access pause, the rest end, restore resumes, and the actor is not told.
   `@unwatch` asks no model and runs no search. `tests/test_watched_questions.py`.
+- **A file can be asked about before it is indexed** (`services/attachments.py`,
+  `services/source_guides.py`, table `source_guides`; `POST
+  /assistant/attachments`, `/assistant/attachments/confirm`, `GET
+  /assistant/suggestions`, `attachments` on `/assistant/chat` and MCP
+  `ask_knowledge_base`, the chat's +). Files land through
+  `services.ingestion.submit` (receipts, denylist, a started sync); a question
+  naming their receipt ids reads an unindexed one now with
+  `pipeline.parse_file`, ranks its chunks with `question_anchors`, and cites
+  them `origin: "attachment"`, only for the receipt's `submitted_by`. The
+  answer's `confirmation` is `pending` until indexed, then a search in the
+  attachments' sources confirms it with no model call or it is answered again.
+  No new MCP tool: `submit_documents` + `ask_knowledge_base(attachments)`. Each
+  source's **guide** (headings incl. Markdown `#` lines, `mentions` entities,
+  templated questions each checked by a scoped search; no model) rides
+  `describe_source`, opens the chat (`starters`) and gives every answer
+  `suggestions` from stored guides only. It is rebuilt when its generation
+  (doc count, last index time) moves and by a change-feed consumer after a
+  sync; under ACL enforcement it is per caller and never stored.
+  `tests/test_ask_as_you_add.py`, `tests/test_source_guides.py`.
 - **A dropped stream is not a lost answer** (`services/answer_resume.py`,
   table `answer_streams`; `GET /assistant/chat/answers/{id}`). The UI sends
   a random `answer_id` with each question and the region keeps that answer's

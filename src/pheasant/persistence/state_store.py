@@ -291,6 +291,7 @@ class StateStore:
                 "watch_changes": "trigger",
                 "watch_notices": "read_at",
                 "change_cursors": "position_id",
+                "source_guides": "guide_json",
                 # A column on a table every region has, so the marker alone
                 # would skip it (CLAUDE.md §6, the first trap).
                 "chunks": "page_end",

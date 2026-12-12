@@ -27,6 +27,14 @@ import { McpAppFrame } from "./McpAppFrame";
 import { forgetPending, newAnswerId, pendingAnswer, rememberPending } from "./pendingAnswer";
 import { MicButton, useDictation } from "./MicButton";
 import { AttachButton } from "./AttachButton";
+import {
+  AttachmentChips,
+  AttachmentStatus,
+  NextQuestions,
+  attachFiles,
+  useStarterQuestions,
+  type PendingAttachment,
+} from "./AskAsYouAdd";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, openable } from "./SourceStrip";
@@ -131,21 +139,45 @@ export function ChatPanel({
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
-  // The composer's "+": files go to the `uploads` source in the background,
-  // exactly as the Sources page's drop zone sends them (`/sources/upload`,
-  // landed, registered and synced by the server), so the chat can use them as
-  // soon as they are indexed. Progress is in the jobs tray.
+  // The composer's "+": files are read for the next question at once, before
+  // they are indexed (`POST /assistant/attachments`), and shown as chips until
+  // it is sent. A file over the read-now limit goes to `uploads` in the
+  // background, as the Sources page's drop zone sends it, and is searchable
+  // once indexed (progress in the jobs tray).
   const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const [attached, setAttached] = useState<PendingAttachment[]>([]);
+  const [attaching, setAttaching] = useState(false);
   const { transfers } = useBackground();
-  const uploading = transfers.some((t) => t.source === "uploads" && t.status === "uploading");
-  const uploadFromChat = (files: File[]) => {
-    const started = startUpload(files, "uploads");
-    setUploadNote(
-      started
-        ? `Adding ${files.length} file${files.length === 1 ? "" : "s"} to uploads — they are searchable once indexed (see the jobs tray).`
-        : "Those files are already uploading.",
-    );
+  const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.status === "uploading");
+  const note = (text: string) => {
+    setUploadNote(text);
     window.setTimeout(() => setUploadNote(null), 8000);
+  };
+  const uploadFromChat = async (files: File[]) => {
+    setAttaching(true);
+    try {
+      const { added, rejected, tooLarge } = await attachFiles(files);
+      setAttached((previous) => [
+        ...previous,
+        ...added.filter((a) => !previous.some((p) => p.receipt_id === a.receipt_id)),
+      ]);
+      const parts: string[] = [];
+      if (added.length) parts.push(`${added.length} file${added.length === 1 ? "" : "s"} ready to ask about now.`);
+      if (rejected.length) parts.push(`Not added: ${rejected.join("; ")}.`);
+      if (tooLarge.length) {
+        const started = startUpload(tooLarge, "uploads");
+        parts.push(
+          started
+            ? `${tooLarge.length} large file${tooLarge.length === 1 ? "" : "s"} added to uploads; searchable once indexed (see the jobs tray).`
+            : "Those large files are already uploading.",
+        );
+      }
+      note(parts.join(" "));
+    } catch (failure) {
+      note(`Could not add the files: ${(failure as Error).message}`);
+    } finally {
+      setAttaching(false);
+    }
   };
   // The @-keyword quick reference: a floating card beside the chat column.
   const reference = useKeywordReference();
@@ -233,12 +265,15 @@ export function ChatPanel({
       question,
       answerId,
       resume = false,
+      attachments,
     }: {
       id: string;
       question: string;
       answerId: string;
       /** Collect an answer a previous page load asked for, rather than ask. */
       resume?: boolean;
+      /** Receipt ids of files added for this question. */
+      attachments?: string[];
     }) => {
       setProgress([]);
       setAnswerPreview("");
@@ -258,6 +293,7 @@ export function ChatPanel({
           // phone that slept) collects it instead of failing.
           answer_id: answerId,
           session_id: sessionId,
+          attachments: attachments?.length ? attachments : null,
           // A folder or file scope names its own source.
           source_name: scopedSources ? null : (pathScope?.source ?? sourceFilter),
           source_names: scopedSources,
@@ -341,7 +377,9 @@ export function ChatPanel({
     rememberPending({ id, question, answerId, askedAt: Date.now() });
     dispatch({ type: "ask", id, question, answerId });
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-    ask.mutate({ id, question, answerId });
+    const attachments = attached.map((a) => a.receipt_id);
+    setAttached([]);
+    ask.mutate({ id, question, answerId, attachments });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -364,6 +402,8 @@ export function ChatPanel({
   };
 
   const extractive = status ? !status.ready : false;
+  // Opening questions each source's guide can answer, else the fixed ones.
+  const starters = useStarterQuestions(Boolean(hasContent) && turns.length === 0, SUGGESTIONS);
 
   return (
     <div className="chat" ref={chatRef}>
@@ -380,7 +420,7 @@ export function ChatPanel({
             </p>
             {hasContent ? (
               <div className="suggestions">
-                {SUGGESTIONS.map((suggestion) => (
+                {starters.map((suggestion) => (
                   <button
                     key={suggestion}
                     className="suggestion"
@@ -418,6 +458,7 @@ export function ChatPanel({
                 onDrawn={(drawn) => dispatch({ type: "visual-drawn", id: turn.id, drawn })}
                 onCitationClick={onCitationClick}
                 onAsk={submit}
+                onUpdated={(answer) => dispatch({ type: "answered", id: turn.id, answer })}
                 sessionId={sessionId}
                 sourceName={sourceFilter}
                 answerId={turn.answerId ?? null}
@@ -475,8 +516,17 @@ export function ChatPanel({
             textareaRef.current?.focus();
           }}
         />
+        <AttachmentChips
+          attachments={attached}
+          onRemove={(receiptId) => setAttached((previous) => previous.filter((a) => a.receipt_id !== receiptId))}
+        />
         <div className="composer">
-          <AttachButton onFiles={uploadFromChat} label="Add files to uploads" permission="sources.manage" busy={uploading} />
+          <AttachButton
+            onFiles={(files) => void uploadFromChat(files)}
+            label="Add files to ask about"
+            permission="sources.manage"
+            busy={uploading}
+          />
           <textarea
             ref={textareaRef}
             rows={1}
@@ -798,11 +848,14 @@ function AnswerTurn({
   onDrawn,
   onCitationClick,
   onAsk,
+  onUpdated,
   sessionId,
   sourceName,
   answerId,
 }: {
   answer: ChatAnswer;
+  /** The answer the index gave once the files it read before indexing were indexed. */
+  onUpdated: (answer: ChatAnswer) => void;
   /** The visual drawn or redrawn for this turn, held in the session. */
   drawn: VisualResponse | null;
   onDrawn: (drawn: VisualResponse) => void;
@@ -966,6 +1019,15 @@ function AnswerTurn({
           }
         />
       ) : null}
+      {answer.attachments?.length ? (
+        <AttachmentStatus
+          answer={answer}
+          sessionId={sessionId}
+          conversationId={state.conversationId}
+          onUpdated={onUpdated}
+        />
+      ) : null}
+      <NextQuestions suggestions={answer.suggestions} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">
           <button

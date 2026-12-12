@@ -239,6 +239,7 @@ def answer_question(
     source_names: list[str] | None = None,
     intent: str | None = None,
     exclude_sources: list[str] | None = None,
+    attachments: Any = None,
 ) -> dict:
     """Answer ``question`` from the knowledge base, with citations and facts.
 
@@ -348,6 +349,7 @@ def answer_question(
         principal_groups=principal_groups,
         path_prefix=path_prefix,
         exclusion=scope.exclusion if scope is not None else None,
+        attachments=attachments,  # files read now (`services.attachments`)
     )
 
     name = resolve_workflow_name(

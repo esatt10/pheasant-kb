@@ -1174,11 +1174,14 @@ def create_app(
         # lease, so N api replicas re-check once.
         watch_stop = threading.Event()
         watch_thread: threading.Thread | None = None
-        if role_policy.role in (Role.API, Role.ALL) and config.artifacts.watches_enabled:
+        # Source guides ride the same feed: a sync that changed a source
+        # rebuilds its guide, so the next questions an answer offers are fresh.
+        if role_policy.role in (Role.API, Role.ALL):
             try:
-                from pheasant.services import watch_recheck
+                from pheasant.services import source_guides, watch_recheck
 
-                feed = watch_recheck.runner(services)
+                feed = watch_recheck.runner(services, watches=config.artifacts.watches_enabled)
+                source_guides.register(feed, services)
                 watch_thread = threading.Thread(
                     target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
                 )

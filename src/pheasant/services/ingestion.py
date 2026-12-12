@@ -148,6 +148,11 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
     denylist = _denylist(context.config)
     limits = getattr(getattr(context.config, "sync", None), "limits", None)
     max_bytes = (getattr(limits, "max_file_size_mb", 0) or 0) * 1024 * 1024 or None
+    # Who submitted, so a receipt can be used only by its submitter (an
+    # attachment on a question reads the file before it is indexed, and that
+    # read must not reach anyone else). Last in the detail so metadata a
+    # caller sent cannot claim another person.
+    submitter = _submitter()
 
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
@@ -170,7 +175,12 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
                 content_sha256=item.sha256(),
                 error_code=exc.code,
                 retryable=exc.retryable,
-                detail={"reason": str(exc), "agent_id": request.agent_id, **item.metadata},
+                detail={
+                    "reason": str(exc),
+                    "agent_id": request.agent_id,
+                    **item.metadata,
+                    "submitted_by": submitter,
+                },
             )
             rejected.append(receipt)
             continue
@@ -213,6 +223,7 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
                 "path": target,
                 "agent_id": request.agent_id,
                 **item.metadata,
+                "submitted_by": submitter,
             },
         )
         accepted.append(receipt)
@@ -448,6 +459,67 @@ def check_denylist(relative: str, patterns: tuple[str, ...]) -> None:
     pattern = corpus_policy.denied_by(relative, patterns)
     if pattern:
         raise ContaminationRefused(relative, pattern)
+
+
+def register_landing_source(
+    config: Any,
+    state: Any,
+    name: str,
+    directory: Any,
+    *,
+    description: str | None = None,
+) -> Any:
+    """The ``document_folder`` source a landing-zone directory is, registered once.
+
+    The UI's drop zone and an attachment on a question land bytes the same way,
+    so they register the source the same way: through the registry, then onto
+    ``config.sources``, exactly as ``POST /sources`` does it. A source already
+    configured (and not removed) is returned as it stands.
+    """
+
+    from pheasant.config.schema import PheasantConfig
+    from pheasant.registry.source_registry import SourceRegistry
+
+    existing = (
+        None
+        if state.source_removed(name)
+        else next((s for s in config.sources if s.name == name), None)
+    )
+    if existing is not None:
+        return existing
+    source = PheasantConfig.model_validate(
+        {
+            "sources": [
+                {
+                    "name": name,
+                    "type": "document_folder",
+                    "path": str(directory),
+                    "description": description or f"Documents uploaded through the UI ({name})",
+                    # Uploads are arbitrary documents, not a code tree: the
+                    # default include list is code-shaped and would silently
+                    # drop a dropped PDF or .docx.
+                    "include": ["**/*"],
+                }
+            ]
+        }
+    ).sources[0]
+    SourceRegistry(config, state).register_source(source)
+    config.sources = [s for s in config.sources if s.name != name]
+    config.sources.append(source)
+    return source
+
+
+def _submitter() -> str | None:
+    from pheasant.security.identity import current_identity
+
+    identity = current_identity()
+    return identity.principal if identity is not None else None
+
+
+def public_receipt(receipt: dict[str, Any] | None) -> dict[str, Any]:
+    """A receipt as a caller reads it (the shape :func:`submit` returns)."""
+
+    return _public(receipt)
 
 
 def _public(receipt: dict[str, Any] | None) -> dict[str, Any]:

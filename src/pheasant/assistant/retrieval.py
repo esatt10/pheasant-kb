@@ -342,8 +342,13 @@ class PheasantRetriever:
         exclusion: Any = None,
         source_names: list[str] | None = None,
         exclude_sources: list[str] | None = None,
+        attachments: Any = None,
     ) -> None:
         self.search_engine = search
+        # Files attached to this question and not yet indexed
+        # (`services.attachments.Reader`): read now, and offered beside every
+        # search's hits so each search of the answering loop sees them.
+        self.attachments = attachments
         self.knowledge_base = knowledge_base
         self.graph = graph
         self.state = state
@@ -546,11 +551,16 @@ class PheasantRetriever:
             id(self.exclusion),
         )
         if cache_key in self._cache:
-            return [
-                passage
-                for passage in self._cache[cache_key]
-                if self._cached_passage_allowed(passage, source_name)
-            ]
+            return self._with_attachments(
+                query,
+                mode,
+                limit,
+                [
+                    passage
+                    for passage in self._cache[cache_key]
+                    if self._cached_passage_allowed(passage, source_name)
+                ],
+            )
 
         # The same over-fetch the two surfaces do, for the same reason and
         # through the same parameter. This path had none at all: it filtered
@@ -610,7 +620,25 @@ class PheasantRetriever:
             )[:limit]
         passages = [self._passage(item, mode) for item in hits]
         self._cache[cache_key] = passages
-        return passages
+        return self._with_attachments(query, mode, limit, passages)
+
+    def _with_attachments(
+        self, query: str, mode: str, limit: int, passages: list[Passage]
+    ) -> list[Passage]:
+        """The attached files' best passages for ``query``, then the search's.
+
+        Held outside the search cache: the reader keeps its own (by content
+        hash), and an attachment is the asker's own file, so it is offered
+        whatever source scope the question carries.
+        """
+        if self.attachments is None:
+            return passages
+        hits = self.attachments.hits(query, limit=max(2, limit // 2))
+        if not hits:
+            return passages
+        extra = [self._passage(item, mode) for item in hits]
+        keys = {passage.key() for passage in extra}
+        return extra + [passage for passage in passages if passage.key() not in keys]
 
     def multi_search(
         self,
@@ -821,7 +849,9 @@ class PheasantRetriever:
             source_id=item.get("source_id") or provenance.get("source_id"),
             type=item.get("type"),
             score=float(item.get("score") or 0.0),
-            snippet=snippet[:900],
+            # An attachment's chunk is the whole of what is known of it until
+            # it is indexed, so it is not cut to a search preview.
+            snippet=snippet[: 4000 if item.get("origin") == "attachment" else 900],
             mode=mode,
             heading_path=(item.get("heading_path") or provenance.get("heading_path")) or None,
             source_type=(item.get("source_type") or provenance.get("source_type")) or None,

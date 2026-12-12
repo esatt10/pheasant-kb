@@ -45,7 +45,7 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, source_guides
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 from pheasant.services.inventory import (
     ARTIFACT_SCOPE,
@@ -171,6 +171,9 @@ def source(
         "by_directory": by_directory,
         "recent": [document_row(r) for r in recent],
         "links": links,
+        # Headings, entities and questions this source can answer, rebuilt
+        # when it changes (`services/source_guides.py`); never indexed.
+        "guide": source_guides.guide(context, source_name, kb_id, principal, principal_groups),
     }
 
 

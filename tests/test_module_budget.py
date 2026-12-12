@@ -64,6 +64,11 @@ CEILINGS: dict[str, int] = {
     # client can learn, CLAUDE.md traps), so it is one unit by necessity.
     # Crossed 800 with `DEEP_RESEARCH_BUSY`; new refusals are short classes.
     "services/errors.py": 820,
+    # The one answer operation behind HTTP, the stream and MCP (rule 13), so
+    # what every answer gets lands here. Crossed 800 with ask-as-you-add's
+    # attachments and next questions; the work itself is in
+    # `services/attachments.py` and `services/source_guides.py`.
+    "services/assistant.py": 815,
     # Raised to 3206 for `backup`/`restore` refusing a Postgres region (whose
     # data is not under /state) with the refusal text `persistence/backup.py`
     # owns, instead of writing an archive that holds none of it.

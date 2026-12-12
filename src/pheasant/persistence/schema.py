@@ -170,6 +170,16 @@ CREATE TABLE IF NOT EXISTS region_settings (
   updated_by TEXT,
   PRIMARY KEY (kb_id, section)
 );
+-- A source's guide (`services/source_guides.py`): headings, entities and
+-- starter questions, rebuilt when `generation` moves. Never indexed or cited.
+CREATE TABLE IF NOT EXISTS source_guides (
+  kb_id TEXT NOT NULL,
+  source_name TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  built_at TEXT NOT NULL,
+  guide_json TEXT NOT NULL,
+  PRIMARY KEY (kb_id, source_name)
+);
 -- Accounts connected from the UI, MCP or HTTP (`connections/vault.py`): a
 -- token, a Drive sign-in, a service account. `sealed` is AES-256-GCM under a
 -- key that is never stored here; `details_json` is what a list may show.

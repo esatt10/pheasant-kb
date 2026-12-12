@@ -88,6 +88,9 @@ class ChatRequest(BaseModel):
     model: str | None = None
     decision_model: str | None = None
     model_routing: dict[str, Any] | None = None
+    # Receipt ids from `POST /assistant/attachments`: files added with this
+    # question, read now if not yet indexed (`services/attachments.py`).
+    attachments: list[str] | None = None
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -118,7 +121,29 @@ class ChatRequest(BaseModel):
             model=self.model,
             decision_model=self.decision_model,
             model_routing=self.model_routing,
+            attachments=self.attachments,
         )
+
+
+class AttachedDocument(BaseModel):
+    relative_path: str
+    text: str
+    idempotency_key: str | None = None
+    metadata: dict | None = None
+
+
+class AttachRequest(BaseModel):
+    """Files to ask about: ``text`` base64 (or utf-8) per ``content_encoding``."""
+
+    documents: list[AttachedDocument]
+    content_encoding: str = "base64"
+    knowledge_base: str | None = None
+
+
+class ConfirmRequest(ChatRequest):
+    """The question asked with attachments, and the receipt ids its answer cited."""
+
+    cited: list[str] | None = None
 
 
 class VisualRequest(BaseModel):
@@ -230,6 +255,60 @@ def register_assistant_routes(
             answer=str(answer.get("answer") or "") or None,
         )
         return answer
+
+    @app.post("/assistant/attachments")
+    def assistant_attach(req: AttachRequest) -> dict:
+        """Add files to ask about. The operation is `services.attachments.add`."""
+
+        from pheasant.services import attachments
+        from pheasant.services import ingestion as ingestion_service
+
+        items = [
+            ingestion_service.SubmissionItem(
+                relative_path=entry.relative_path,
+                content=ingestion_service.decode_submission_content(
+                    entry.text, req.content_encoding
+                ),
+                idempotency_key=entry.idempotency_key,
+                metadata=entry.metadata or {},
+            )
+            for entry in req.documents
+        ]
+        return attachments.add(services, items, req.knowledge_base)
+
+    @app.get("/assistant/suggestions")
+    def assistant_suggestions(request: Request, knowledge_base: str | None = None) -> dict:
+        """Starter questions from each source's guide (`services.source_guides.starters`).
+
+        Every one was checked against a search scoped to its source, so the chat
+        never opens on a question the region cannot answer.
+        """
+
+        from pheasant.services import source_guides
+
+        return source_guides.starters(services, knowledge_base, _principal(request))
+
+    @app.post("/assistant/attachments/confirm")
+    def assistant_confirm(req: ConfirmRequest, request: Request) -> dict:
+        """Whether an answer read before indexing stands, now that it is indexed.
+
+        `services.attachments.confirm`: ``pending`` (no search) until every
+        attachment is indexed, then ``confirmed`` or ``updated`` with a new answer.
+        """
+
+        from pheasant.services import attachments
+
+        answer_request = req.service_request(artifact_channel(request))
+        credential = session_keys().get(req.session_id)
+        environ = connection_environment()
+        return attachments.confirm(
+            services,
+            answer_request,
+            req.cited,
+            ask=lambda again: assistant_service.answer(
+                services, again, credential=credential, env=environ
+            ),
+        )
 
     @app.post("/assistant/chat/stream")
     async def assistant_chat_stream(req: ChatRequest, request: Request):

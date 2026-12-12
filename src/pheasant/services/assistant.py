@@ -29,7 +29,7 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
-from pheasant.services import ServiceContext, usage_traces, watch_chat
+from pheasant.services import ServiceContext, source_guides, usage_traces, watch_chat
 from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for the routes
     AnswerPermit,
     acquire,
@@ -130,6 +130,9 @@ class AnswerRequest:
     decision_model: str | None = None
     #: Ephemeral automatic selection policy; unset follows the saved region default.
     model_routing: dict[str, Any] | None = None
+    #: Receipt ids of files the asker just added (`services.attachments`):
+    #: read now, before they are indexed, and confirmed once they are.
+    attachments: list[str] | None = None
 
 
 def admit(context: ServiceContext, request: AnswerRequest) -> None:
@@ -173,6 +176,10 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     from pheasant.services import model_routing
 
     model_routing.admit(context, request.model_routing, request.model)
+    from pheasant.services import attachments
+
+    # A receipt the asker may not read is refused before a stream opens.
+    attachments.resolve(context, request.attachments, request.knowledge_base)
     if request.intent and str(request.intent).strip().lower() not in {"auto", *chat.INTENTS}:
         raise InvalidRequest(
             f"intent must be one of auto, {', '.join(chat.INTENTS)}; got {request.intent!r}"
@@ -270,6 +277,9 @@ def answer(
             if routed:
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
             asked, watching = watch_chat.watch_keyword(context, request)
+            from pheasant.services import attachments
+
+            attached = attachments.reader(context, request.attachments, request.knowledge_base)
             payload = answer_question(
                 asked,
                 search=context.searcher,
@@ -308,11 +318,19 @@ def answer(
                 source_names=source_names,
                 exclude_sources=exclude_sources,
                 intent=request.intent,
+                attachments=attached or None,
             )
+            attachments.outcome(attached, payload)
             from pheasant.assistant.citation_targets import locate_all
 
             # After the answer exists: names where each citation can be opened.
             locate_all(payload)
+            payload["suggestions"] = source_guides.next_questions(
+                context,
+                context.knowledge_base(request.knowledge_base),
+                asked,
+                payload.get("citations") or [],
+            )
             payload["query_embedding"] = embedding_metrics.as_dict()
             payload["models"] = models.chosen(
                 context.config, selected_model, request.decision_model

@@ -310,8 +310,12 @@ def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
     return recheck(context, sources)
 
 
-def runner(context: ServiceContext) -> Any:
-    """A change-feed runner with this module's consumer, for a serving process."""
+def runner(context: ServiceContext, *, watches: bool = True) -> Any:
+    """A change-feed runner with this module's consumer, for a serving process.
+
+    ``watches=False`` is the same runner with no consumer of its own, for the
+    other consumers of the feed (source guides) on a region with watches off.
+    """
 
     from pheasant.sync.change_feed import Runner
     from pheasant.sync.locks import SourceLease
@@ -327,5 +331,6 @@ def runner(context: ServiceContext) -> Any:
         consume(context, changes)
         prune_notices(context)
 
-    feed.register(CONSUMER, consumer)
+    if watches:
+        feed.register(CONSUMER, consumer)
     return feed

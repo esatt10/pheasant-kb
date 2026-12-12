@@ -483,10 +483,27 @@ def build_citations(results: list[dict], limit: int) -> list[dict]:
                 **({"memory": result["memory"]} if result.get("memory") else {}),
                 **({"artifact": result["artifact"]} if result.get("artifact") else {}),
                 **({"okf": result["okf"]} if result.get("okf") else {}),
+                **attachment_origin(result),
                 "used": False,
             }
         )
     return citations
+
+
+#: How a passage read from a file attached to the question (and not yet
+#: indexed) is labelled, to the model and to the reader.
+ATTACHMENT_LABEL = "added just now, not yet indexed"
+
+
+def attachment_origin(item: Any) -> dict:
+    """``origin`` and ``receipt_id`` for a passage read from an attachment.
+
+    Absent otherwise, so a question with no attachment returns the citation
+    shape it always did.
+    """
+    if not isinstance(item, dict) or item.get("origin") != "attachment":
+        return {}
+    return {"origin": "attachment", "receipt_id": item.get("receipt_id")}
 
 
 def passages_to_citations(passages: list, limit: int) -> list[dict]:
@@ -523,6 +540,7 @@ def passages_to_citations(passages: list, limit: int) -> list[dict]:
                 **({"memory": passage.memory} if passage.memory else {}),
                 **({"artifact": passage.artifact} if passage.artifact else {}),
                 **({"okf": passage.okf} if getattr(passage, "okf", None) else {}),
+                **attachment_origin(getattr(passage, "raw", None)),
                 "used": False,
             }
         )
@@ -733,6 +751,8 @@ def build_prompt(
             asserted = remembered.get("asserted_at") or "unknown time"
             scope = remembered.get("scope") or "unknown scope"
             header += f" — remembered ({scope}, asserted {asserted})"
+        if citation.get("origin") == "attachment":
+            header += f" — {ATTACHMENT_LABEL}"
         lines.append(header + prompt_note(citation.get("okf")))
         document = documents.get(citation["index"])
         if document is not None:

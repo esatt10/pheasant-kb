@@ -7211,3 +7211,9 @@ select.text-input {
 .watches__diff p { margin: 2px 0 0; white-space: pre-wrap; }
 .watches__before { color: var(--muted, inherit); text-decoration: line-through; text-decoration-color: var(--border); }
 @media (max-width: 600px) { .watches__diff { grid-template-columns: 1fr; } }
+
+/* Ask as you add: files for the next question, and questions to ask next. */
+.attachment-chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-bottom: calc(6px * var(--sp)); }
+.attachment-status { color: var(--muted); }
+.next-questions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
+.suggestion--small { font-size: 0.85em; padding: calc(4px * var(--sp)) calc(10px * var(--sp)); }

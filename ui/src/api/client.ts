@@ -16,7 +16,10 @@ import type {
   VoiceSession,
   VoiceStatus,
   AnswerDepth,
+  AttachResult,
   ChatAnswer,
+  ConfirmResult,
+  SuggestedQuestion,
   HistoryTurn,
   VisualResponse,
   WorkflowStep,
@@ -899,6 +902,27 @@ export const api = {
         limit,
       })}`,
     ),
+  /** Add files to ask about; the receipt ids go with the next question. */
+  attach: (documents: { relative_path: string; text: string }[]) =>
+    request<AttachResult>("/assistant/attachments", {
+      method: "POST",
+      body: JSON.stringify({ documents, content_encoding: "base64" }),
+    }),
+  /** Whether an answer read before indexing stands, once the files are indexed. */
+  confirmAttachments: (body: {
+    question: string;
+    attachments: string[];
+    cited: string[];
+    session_id?: string | null;
+    conversation_id?: string | null;
+  }) =>
+    request<ConfirmResult>("/assistant/attachments/confirm", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  /** Starter questions from each source's guide, each checked by a search. */
+  suggestions: () =>
+    request<{ knowledge_base: string; questions: SuggestedQuestion[] }>("/assistant/suggestions"),
   chat: (body: {
     question: string;
     session_id?: string | null;
@@ -964,6 +988,8 @@ export const api = {
       visual?: "none" | "diagram" | "image" | null;
       /** Keep the answer under this id for an hour (8-64 of `A-Za-z0-9_-`). */
       answer_id?: string | null;
+      /** Receipt ids from `attach`: files read now, before they are indexed. */
+      attachments?: string[] | null;
       /** The answering and judgement model, by `GET /models` id; unset is the default. */
       model?: string | null;
       decision_model?: string | null;
