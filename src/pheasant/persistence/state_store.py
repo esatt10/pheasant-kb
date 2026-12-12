@@ -10,6 +10,7 @@ from typing import Any
 
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
+from pheasant.persistence.gap_store import REQUIRED_COLUMNS as GAP_REQUIRED_COLUMNS
 from pheasant.persistence.lexical_index import (
     bm25_repeat_counts,
     migrate_lexical_index,
@@ -295,6 +296,9 @@ class StateStore:
                 # A column on a table every region has, so the marker alone
                 # would skip it (CLAUDE.md §6, the first trap).
                 "chunks": "page_end",
+                # The knowledge gaps queue's tables (persistence/gap_store.py).
+                **GAP_REQUIRED_COLUMNS,
+                "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
                 column in self.backend.table_columns(table) for table, column in required.items()

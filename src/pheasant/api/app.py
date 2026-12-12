@@ -26,9 +26,14 @@ from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
+from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
 from pheasant.api.inventory_routes import register_inventory_routes
 from pheasant.api.job_routes import register_job_routes
+from pheasant.api.knowledge_base_routes import (
+    install_knowledge_base_binding,
+    register_knowledge_base_routes,
+)
 from pheasant.api.model_routes import register_model_routes
 from pheasant.api.readiness_routes import register_readiness_routes
 from pheasant.api.region_routes import register_region_routes
@@ -69,7 +74,6 @@ from pheasant.ingestion.pipeline import read_text, utc_now
 from pheasant.jobs import JOBS_CLEAR_PATH, JobClearServiceClient, JobClearServiceError, JobRegistry
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
-from pheasant.registry.knowledge_base_registry import KnowledgeBaseRegistry
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.search.hybrid import HybridSearch
 from pheasant.search.ranking import resolver_for
@@ -657,6 +661,7 @@ LIVE_APPLICABLE_SECTIONS: dict[str, bool] = {
     # The directory is opened once per process and this stack's slot is
     # what its rows are keyed on: changing either is a restart.
     "fleet": False,
+    "knowledge_bases": True,  # read per call by services/knowledge_bases.py
     "storage": False,
     "server": False,
     "pheasant": False,
@@ -2101,6 +2106,7 @@ def create_app(
     register_sync_wait_routes(app, services=services)
     register_sync_pipeline_routes(app, services=services)
     register_sync_control_routes(app, services=services)
+    register_gap_routes(app, services=services)
     register_region_routes(app, services=services)
     register_access_routes(app, services=services)
     register_model_routes(app, services=services)
@@ -2112,10 +2118,6 @@ def create_app(
     from pheasant.services import fleet as fleet_service
 
     fleet_service.register(config, state)  # this stack's row in the fleet directory
-
-    @app.get("/knowledge-bases")
-    def knowledge_bases() -> dict:
-        return {"knowledge_bases": KnowledgeBaseRegistry(state).list()}
 
     def _with_sync_state(records: list[dict]) -> list[dict]:
         """Overlay live job state onto persisted source rows.
@@ -2147,7 +2149,8 @@ def create_app(
 
     @app.get("/sources")
     def sources() -> list[dict]:
-        return _with_sync_state(SourceRegistry(config, state).list_sources())
+        kb_id = services.knowledge_base(None)  # `/k/<kb>` or the header; else the configured
+        return _with_sync_state(SourceRegistry(config, state).list_sources(knowledge_base=kb_id))
 
     @app.get("/sources/types")
     def source_types() -> dict:
@@ -2200,7 +2203,12 @@ def create_app(
     @app.post("/sources")
     def register_source(req: RegisterSourceRequest) -> dict:
         from pheasant.extensions import extension_sources
+        from pheasant.registry.kb_names import qualify
+        from pheasant.services import knowledge_bases as kb_service
 
+        kb_id = services.knowledge_base(None)
+        kb_service.require_writable(services, kb_id)
+        req.name = qualify(kb_id, req.name, config.knowledge_base_id)
         if contribution := extension_sources().get(req.type):
             raise HTTPException(status_code=422, detail=contribution.registration_help)
         is_builtin = _check_source_type(req.type)
@@ -2242,7 +2250,7 @@ def create_app(
                 syncing = True
         return {
             "status": "registered",
-            "knowledge_base": config.knowledge_base_id,
+            "knowledge_base": kb_id,
             "source": source.model_dump(mode="json"),
             "sync_result": result,
             "syncing": syncing,
@@ -5147,6 +5155,7 @@ def create_app(
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
     register_watch_routes(app, services=services)
+    register_knowledge_base_routes(app, services=services, remove_source=remove_source)
 
     # Mounted *before* the UI so the SPA catch-all cannot swallow /mcp.
     if mcp_asgi_app is not None:
@@ -5170,6 +5179,7 @@ def create_app(
     register_extension_routes(app, services)
     install_authorization(app)
     _mount_ui(app, config)
+    install_knowledge_base_binding(app, services=services)
     return app
 
 
@@ -5233,6 +5243,7 @@ UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with t
         "/syncs",
         "/config",
         "/admin",
+        "/gaps",
     }
 )
 

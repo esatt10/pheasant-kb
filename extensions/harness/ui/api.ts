@@ -1,7 +1,7 @@
 import { apiBase, errorDetail, qs, request, requestHeaders, uploadPath } from "@pheasant/ui/api/client";
 import type {
   ArtifactContent, AttachResult, BrowseResult, ConnectionCall, ConnectionPolicy, ConnectionsOverview, Registration,
-  RunDetail, RunEvent, RunStatus, RunSummary, TelemetryDestination, TelemetryOverview, TraceSpan, UsableConnection,
+  RunDetail, RunEvent, RunOutputs, RunStatus, RunSummary, TelemetryDestination, TelemetryOverview, TraceSpan, UsableConnection,
 } from "./types";
 
 const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
@@ -19,6 +19,11 @@ export const harnessApi = {
   events: (runId: string, afterSeq = 0) =>
     request<{ events: RunEvent[]; next_after_seq: number; state: string }>(
       `/harness/runs/${encodeURIComponent(runId)}/events${qs({ after_seq: afterSeq, limit: 500 })}`),
+  outputs: (runId: string) => request<RunOutputs>(`/harness/runs/${encodeURIComponent(runId)}/outputs`),
+  /** Long-poll: answers as soon as the run journals past `afterSeq` or finishes, else after `timeout` s. */
+  wait: (runId: string, afterSeq = 0, timeout = 25) =>
+    request<{ events: RunEvent[]; next_after_seq: number; timed_out: boolean; status: RunStatus }>(
+      `/harness/runs/${encodeURIComponent(runId)}/wait${qs({ after_seq: afterSeq, timeout })}`),
   step: (runId: string) => request<RunStatus>(`/harness/runs/${encodeURIComponent(runId)}/step`, { method: "POST" }),
   resume: (runId: string, input: Record<string, unknown>) =>
     request<RunStatus>(`/harness/runs/${encodeURIComponent(runId)}/resume`, json({ input })),

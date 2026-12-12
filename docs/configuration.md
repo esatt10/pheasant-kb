@@ -111,6 +111,7 @@ standalone is selected:
 | `memory.steering_enabled` | `true` | `false` |
 | `memory.usage_tracking` | `true` | `false` |
 | `memory.about_max_targets` | `12` | `3` |
+| `memory.gaps.enabled` | `true` | `false` |
 | `assistant.provider` | `openai` | `auto` |
 | `assistant.model` | `gpt-6-luna` | unset |
 | `assistant.base_url` | `https://api.openai.com/v1` | unset |
@@ -195,6 +196,7 @@ standalone is selected:
 | `artifacts` | What the region keeps of what it generates (saving, scheduled indexing, retention) and the records policy (`artifacts.learning`). | Optional |
 | `models` | A catalog of chat, decision and embedding models, with prices. | Optional |
 | `fleet` | Several knowledge bases as slots in a shared directory. | Optional |
+| `knowledge_bases` | Many knowledge bases on this region's processes: creation, lifetimes, purge grace. See [Knowledge bases on one region](how-to/knowledge-bases.md). | Optional |
 | `sources` | All indexed repositories/folders/files/URLs (incl. per-source `taxonomy`). | Yes |
 
 > **Note:** this table's row order follows `PheasantConfig`'s field order in
@@ -1357,6 +1359,20 @@ See [Host a region for someone else](how-to/hosted-regions.md).
 | `url` | string | `""` | The address people reach this stack at. Defaults to `security.entra.public_url`. |
 | `dsn_env` | string | `PHEASANT_FLEET_DATABASE_URL` | The *name* of the variable holding the directory's Postgres DSN. |
 | `claimed` | bool | `false` | `true` for a stack already in use, such as a deployment's first knowledge base. `false` registers it as a free slot an Admin can claim. |
+
+## `knowledge_bases` (many knowledge bases on this region, optional)
+
+A pooled knowledge base is a row on this region, not a deployment: it shares
+the api, indexer, workers, database, queue and vectors, and sees only its own
+sources. See [Knowledge bases on one region](how-to/knowledge-bases.md).
+A running server reads these per call.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `enabled` | bool | `true` | Whether new pooled knowledge bases can be created. Off keeps existing ones readable. |
+| `default_ttl_days` | integer | `0` | Lifetime of a new knowledge base whose creator names none. `0` lives until archived. |
+| `purge_grace_hours` | integer | `48` | How long a removal waits before the knowledge base's sources are removed; `cancel_purge` restores it before then. |
+| `max_pooled` | integer | `200` | Pooled knowledge bases the region holds at once (archived ones count). |
 
 ---
 

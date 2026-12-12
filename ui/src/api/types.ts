@@ -2322,6 +2322,49 @@ export interface ConnectionsResponse {
   vault: { available: boolean; key_source: string | null; reason: string | null };
 }
 
+/** One question people keep asking that the knowledge base does not answer. */
+export type GapStatus = "open" | "assigned" | "fix_applied" | "closed" | "rejected";
+export type GapCause = "pending" | "missing" | "not_visible" | "unreadable" | "vocabulary" | "weak_answer";
+
+export interface KnowledgeGap {
+  id: string;
+  question: string;
+  status: GapStatus;
+  cause: GapCause;
+  owner: string | null;
+  demand: {
+    asks: number;
+    sessions: number;
+    surfaces: Record<string, number>;
+    signals: Record<string, number>;
+    last_asked: string | null;
+  };
+  first_seen: string;
+  last_seen: string;
+  resolution: Record<string, unknown> | null;
+  recheck_count: number;
+  last_rechecked_at: string | null;
+}
+
+export interface KnowledgeGapList {
+  knowledge_base: string;
+  enabled: boolean;
+  reason: string | null;
+  window_days: number;
+  total?: number;
+  counts?: Record<GapStatus, number>;
+  open_causes?: Record<string, number>;
+  gaps?: KnowledgeGap[];
+  next_offset?: number | null;
+}
+
+export interface KnowledgeGapDetail extends KnowledgeGap {
+  cause_detail: Record<string, unknown>;
+  asks: { question: string; signal: string; modality: string | null; asked_at: string; principal?: string }[];
+  history: { at: string; action: string; actor: string | null; detail: Record<string, unknown> }[];
+  actions: string[];
+}
+
 /** A question (or artifact) someone watches (`services/watches.py`). */
 export interface Watch {
   id: string;

@@ -24,7 +24,7 @@ export function FleetPanel() {
     return (
       <div className={off ? "banner banner--info" : "banner banner--error"}>
         {off
-          ? "This region is one knowledge base on its own. Its operator can provision several side by side (a fleet), each with its own sources and people."
+          ? "This region is not part of a fleet. Knowledge bases above share its compute; for one with compute of its own, the operator can provision regions side by side (a fleet), each with its own sources and people."
           : error.message}
       </div>
     );

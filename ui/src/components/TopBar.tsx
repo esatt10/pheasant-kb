@@ -9,6 +9,7 @@ import {
 } from "../api/client";
 import { ApiTokenDialog } from "./ApiTokenDialog";
 import { HealthBadge } from "./HealthBadge";
+import { KnowledgeBaseSwitcher } from "./KnowledgeBaseSwitcher";
 import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
 import { PheasantMark } from "./PheasantMark";
@@ -98,7 +99,7 @@ export function TopBar() {
           <PheasantMark />
         </span>
         <span className="topbar__name">pheasant</span>
-        {overview.data ? <span className="topbar__kb" title={overview.data.name}>{overview.data.name}</span> : null}
+        <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />
       </div>
 
       <button

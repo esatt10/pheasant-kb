@@ -981,13 +981,22 @@ def test_harness_browser_starts_a_run_and_reads_its_deliverable(region, monkeypa
                 assert final["state"] == "succeeded", final["result"]
                 sync_api.expect(page.get_by_text("Complete", exact=True)).to_be_visible()
                 sync_api.expect(page.get_by_role("heading", name="Rollback brief")).to_be_visible()
+                # The saved artifact is shown as an output: its folder, a way to
+                # open it, and a way to find it in the taxonomy.
+                sync_api.expect(page.get_by_role("heading", name="Outputs")).to_be_visible()
+                opened = page.get_by_role("link", name="Open in Artifacts")
+                sync_api.expect(opened).to_be_visible()
+                assert "/artifacts?artifact=" in (opened.get_attribute("href") or "")
                 sync_api.expect(
-                    page.get_by_role("link", name="Open saved artifact")
+                    page.get_by_role("button", name="Show folder in Taxonomy")
                 ).to_be_visible()
                 sync_api.expect(page.get_by_role("heading", name="Budget")).not_to_be_visible()
-                page.get_by_text("roles.csv", exact=True).click()
+                # roles.csv is also listed under Outputs, so read it from the
+                # deliverable itself.
+                deliverable = page.get_by_role("region", name="Deliverable")
+                deliverable.get_by_text("roles.csv", exact=True).click()
                 with page.expect_download() as download:
-                    page.get_by_role("button", name="Download file", exact=True).click()
+                    deliverable.get_by_role("button", name="Download file", exact=True).click()
                 assert download.value.suggested_filename == "roles.csv"
                 assert "rollback,on-call manager" in download.value.path().read_text()
                 page.get_by_text("Run details", exact=True).click()

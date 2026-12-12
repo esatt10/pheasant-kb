@@ -29,7 +29,7 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
-from pheasant.services import ServiceContext, source_guides, usage_traces, watch_chat
+from pheasant.services import ServiceContext, attachments, source_guides, usage_traces, watch_chat
 from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for the routes
     AnswerPermit,
     acquire,
@@ -176,8 +176,6 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     from pheasant.services import model_routing
 
     model_routing.admit(context, request.model_routing, request.model)
-    from pheasant.services import attachments
-
     # A receipt the asker may not read is refused before a stream opens.
     attachments.resolve(context, request.attachments, request.knowledge_base)
     if request.intent and str(request.intent).strip().lower() not in {"auto", *chat.INTENTS}:
@@ -229,10 +227,15 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import artifacts, chat_commands
+    from pheasant.services import artifacts, chat_commands, kb_scope
 
     source_name, source_names, exclude_sources = artifacts.scope(
         request.artifacts, request.source_name, request.source_names, None, state=context.state
+    )
+    # Only the sources this knowledge base owns reach the answer's retriever.
+    kb_id, named = context.knowledge_base(request.knowledge_base), (source_name, source_names)
+    source_name, source_names, exclude_sources = kb_scope.scope(
+        context.state, kb_id, context.config.knowledge_base_id, *named, exclude_sources
     )
     from pheasant.services import models
     from pheasant.telemetry import usage as metering
@@ -277,8 +280,6 @@ def answer(
             if routed:
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
             asked, watching = watch_chat.watch_keyword(context, request)
-            from pheasant.services import attachments
-
             attached = attachments.reader(context, request.attachments, request.knowledge_base)
             payload = answer_question(
                 asked,

@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync.pipeline import SCHEDULES, state_of
 
@@ -80,7 +80,9 @@ def pipelines(context: ServiceContext, knowledge_base: str | None = None) -> dic
         queue = {"tasks": [], "listing": "unavailable", "depth": {}}
     rows = [
         _row(context, source, queue)
-        for source in SourceRegistry(context.config, context.state).list_sources(limit=10_000)
+        for source in SourceRegistry(context.config, context.state).list_sources(
+            limit=10_000, knowledge_base=kb_id
+        )
         if not str(source.get("name") or "").startswith("__")
     ]
     counts = Counter(row["state"] for row in rows)
@@ -157,6 +159,7 @@ def pipeline(
     from pheasant.services.index_queue import queue_status
 
     source = _registered(context, name)
+    kb_scope.require_source(context, kb_id, str(source["name"]))
     try:
         queue = queue_status(context, kb_id, limit=500)
     except Exception:  # noqa: BLE001
@@ -200,8 +203,9 @@ def configure(context: ServiceContext, change: PipelineChange) -> dict[str, Any]
     """Apply ``change.settings`` and return the pipeline as it now is."""
     require_permission("sources.manage")
 
-    context.knowledge_base(change.knowledge_base)
+    kb_id = context.knowledge_base(change.knowledge_base)
     source = _registered(context, change.source_name)
+    kb_scope.require_source(context, kb_id, str(source["name"]))
     payload = json.loads(source.get("config_json") or "{}") or {}
     unknown = sorted(set(change.settings) - set(SYNC_FIELDS) - set(CONNECTOR_FIELDS))
     if unknown:

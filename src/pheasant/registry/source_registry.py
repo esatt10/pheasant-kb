@@ -65,11 +65,20 @@ class SourceRegistry:
 
     def register_source(self, source: SourceConfig, *, revive: bool = True) -> None:
         from pheasant.artifacts.migration import adopt_source
+        from pheasant.registry.kb_names import invalidate, owner_of
 
         adopt_source(self.config, self.state, source)
+        owner = owner_of(source.name, self.config.knowledge_base_id)
+        if owner != self.config.knowledge_base_id and not self.state.rows(
+            "SELECT 1 FROM knowledge_bases WHERE id=?", (owner,)
+        ):
+            raise ValueError(
+                f"Source names starting '{owner}~' belong to knowledge base {owner!r}, "
+                "which this region does not hold"
+            )
         self.state.upsert_source(
             source.name,
-            self.config.knowledge_base_id,
+            owner,
             source.name,
             source.type.value,
             str(source.path),
@@ -77,6 +86,7 @@ class SourceRegistry:
             source.model_dump(mode="json"),
             clear_removal=revive,
         )
+        invalidate()
 
     def install(self, source_payload: dict) -> SourceConfig:
         """Register a changed source config here and keep everything indexed.
@@ -132,7 +142,14 @@ class SourceRegistry:
         source_type: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        knowledge_base: str | None = None,
     ) -> list[dict]:
+        """Registered sources, optionally only those ``knowledge_base`` owns.
+
+        With ``knowledge_base`` the configured one lists every source no
+        pooled knowledge base owns, and a pooled one lists its own.
+        """
+
         checkpoints = {
             checkpoint["source_id"]: checkpoint
             for checkpoint in self.state.list_source_checkpoints()
@@ -151,6 +168,14 @@ class SourceRegistry:
         if source_type:
             where.append("type=?")
             params.append(source_type)
+        if knowledge_base and knowledge_base != self.config.knowledge_base_id:
+            where.append("knowledge_base_id=?")
+            params.append(knowledge_base)
+        elif knowledge_base:
+            where.append(
+                "NOT EXISTS (SELECT 1 FROM knowledge_base_lifecycle kl "
+                "WHERE kl.kb_id = sources.knowledge_base_id)"
+            )
         clause = "WHERE " + " AND ".join(where) if where else ""
         params.extend([limit, offset])
         sources = []

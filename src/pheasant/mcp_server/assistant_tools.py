@@ -362,9 +362,8 @@ def register_assistant_tools(
         variables). Unset reads it off the question; starting the question
         with @compose says the same as intent="compose".
 
-        source_names keeps every retrieval inside several sources at once
-        (["tf-foundry-core", "tf-security-network"]); one name means what
-        source_name means.
+        source_names keeps every retrieval inside several sources at once;
+        one name means what source_name means.
 
         artifacts says whether saved artifacts (composed answers and saved
         reports, the "artifacts" source) take part, like memory does for memory
@@ -385,11 +384,9 @@ def register_assistant_tools(
         Send model or model_routing, not both. Runtime overrides need no save
         permission; configure_model_routing saves defaults for Contributor/Admin.
 
-        session identifies the conversation this call belongs to. It is
-        recorded, never enforced -- pass a stable opaque string and the
-        region can keep one refined memory per session; omit it and nothing
-        changes. Like principal, it is asserted by you and verified by
-        nobody.
+        session names the conversation (a stable opaque string): recorded,
+        never enforced or verified, like principal; the region can keep one
+        refined memory per session.
 
         attachments: your submit_documents receipt ids, read now (no
         wait_for_sync); while "confirmation" is "pending", ask again later.

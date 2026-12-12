@@ -142,7 +142,11 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
     require_room(context)
     kb_id = context.knowledge_base(request.knowledge_base)
     submission_id = request.submission_id or f"sub-{uuid.uuid4().hex[:16]}"
-    source_name = _safe_source_name(request.source_name)
+    from pheasant.services import kb_scope, knowledge_bases
+
+    knowledge_bases.require_writable(context, kb_id)
+    configured = context.config.knowledge_base_id
+    source_name = kb_scope.qualify(kb_id, _safe_source_name(request.source_name), configured)
     zone = context.landing_zone()
     directory = _submission_root(zone, source_name)
     denylist = _denylist(context.config)

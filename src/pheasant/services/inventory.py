@@ -90,10 +90,15 @@ def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, A
     offset = max(0, int(request.offset))
     if request.source_name and not context.state.get_source(request.source_name):
         raise SourceNotFound(request.source_name)
+    from pheasant.services import kb_scope
+
+    if request.source_name:
+        kb_scope.require_source(context, kb_id, request.source_name)
     extensions = normalize_extensions(request.extensions)
 
-    where = [ARTIFACT_SCOPE]
-    params: list[Any] = [MEMORY_ARTIFACT_TYPE]
+    owned, owned_params = kb_scope.artifact_clause(context, kb_id)
+    where = [ARTIFACT_SCOPE + owned]
+    params: list[Any] = [MEMORY_ARTIFACT_TYPE, *owned_params]
     if request.source_name:
         where.append("a.source_id = ?")
         params.append(request.source_name)
@@ -193,17 +198,23 @@ def overview(
 
     kb_id = context.knowledge_base(knowledge_base)
     from pheasant.registry.source_registry import SourceRegistry
+    from pheasant.services import kb_scope
 
     registered = [
         row
-        for row in SourceRegistry(context.config, context.state).list_sources(limit=10_000)
+        for row in kb_scope.visible_rows(
+            context,
+            kb_id,
+            SourceRegistry(context.config, context.state).list_sources(limit=10_000),
+        )
         if not str(row.get("name") or "").startswith("__")
     ]
+    owned, owned_params = kb_scope.artifact_clause(context, kb_id)
     rows = context.state.rows(
         "SELECT a.id, a.source_id, a.relative_path, a.size_bytes, a.last_indexed_at"
         + (", a.acl" if context.config.security.acl_enforced else "")
-        + f" FROM artifacts a WHERE {ARTIFACT_SCOPE}",
-        (MEMORY_ARTIFACT_TYPE,),
+        + f" FROM artifacts a WHERE {ARTIFACT_SCOPE}{owned}",
+        (MEMORY_ARTIFACT_TYPE, *owned_params),
     )
     admit = reader(context, principal, principal_groups)
     if admit is not None:

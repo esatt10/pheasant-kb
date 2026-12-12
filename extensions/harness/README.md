@@ -94,6 +94,38 @@ The API request uses `output: {"sandbox": "python"}` with `workload: "build_cont
   reconciled before anything is sent again, and an unknowable one waits for
   an operator (`harness_resolve_effect`).
 
+## What a run made, and where it went
+
+`GET /harness/runs/{id}/outputs`, MCP `harness_run_outputs` and the
+`outputs` field of a run's detail are one answer (`outputs.py`): each
+deliverable with its destination, its full folder (`artifacts/<yyyy>/<mm>/<dd>/<person>/<session>/<title>--<id>`
+for an artifact, the absolute path for a file on the exports volume, the
+commit and pull request for a connection), its files with sizes as a list and
+as a tree, and where it opens. Before a run delivers, its verified candidate is
+listed as a `draft` with the files that will be saved. The run page's
+**Outputs** panel draws it: the path with a copy button, **Open in Artifacts**,
+**Show folder in Taxonomy**, and each file opening in the taxonomy viewer once
+indexed.
+
+An artifact's session folder is the run's title and twelve characters of its
+operation id (`doubler-kit--3fa1c2d4e5f6`), not the bare operation id. The
+artifact adapter still reconciles by the operation: it finds a row saved
+under either spelling, so a run delivered before this change is not saved
+twice.
+
+## Following a run without polling
+
+`GET /harness/runs/{id}/wait?after_seq&timeout` and MCP `harness_wait_run`
+long-poll the journal (55 s at most): they answer once the run writes past
+`after_seq` or reaches a terminal state. Every journal append notifies
+waiters (`journal_push.py`): in the process at once, and across processes over
+NATS on `pheasant.harness.journal.<kb>` when the region's queue is NATS, so an
+api replica wakes when a worker writes. The run page's event stream waits on
+the same signal. A dropped notice costs at most `BACKSTOP_SECONDS` (2 s),
+because a waiter looks again then; a region without NATS keeps that 2 s look.
+The agent MCP profile (`/mcp/agent`) carries `harness_wait_run` and
+`harness_run_outputs`.
+
 ## The workspace: what a person does
 
 The Harness page opens on **Build**, with the task and output up front. Sources,

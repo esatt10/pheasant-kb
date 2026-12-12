@@ -19,15 +19,14 @@ operations do:
   through :func:`read_document`'s extracted text, and bytes in an MCP result
   are a payload nobody can read.
 
-A fetched web page has no file; ``services.web_pages`` serves the HTML its
-text was extracted from, and :func:`read_document` says whether it is held.
+A fetched web page's HTML is served by ``services.web_pages``.
 
 The tree is the directory structure of what was *indexed*, read from the
 ``artifacts`` rows rather than from the filesystem: it is the same on a
 replica with no source mount, it never shows a file the index does not hold,
 and it is filtered by the same scope and ACL rule as every inventory listing
-(``inventory.ARTIFACT_SCOPE``, ``inventory.reader``) — a folder's count never
-includes a document the caller could not open.
+(``inventory.ARTIFACT_SCOPE``, ``inventory.reader``, ``kb_scope``) — a
+folder's count never includes a document the caller could not open.
 
 Content comes from the indexed file when this process can read it *and* it is
 still the file that was indexed (its sha256 matches the artifact row), and
@@ -51,7 +50,7 @@ from pheasant.ingestion.content_types import (
     MEMORY_ARTIFACT_TYPE,
 )
 from pheasant.ingestion.media import is_fetched_page
-from pheasant.services import ServiceContext, raw_bytes
+from pheasant.services import ServiceContext, kb_scope, raw_bytes
 from pheasant.services import quality as quality_service
 from pheasant.services.errors import DocumentNotFound, InvalidRequest
 from pheasant.services.inventory import ARTIFACT_SCOPE, extension_of, reader
@@ -208,7 +207,7 @@ def browse(context: ServiceContext, request: BrowseRequest) -> dict[str, Any]:
     from pheasant.services.inventory_detail import _registered
 
     registered = _registered(context, request.source_name)
-    source = str(registered["name"])
+    source = kb_scope.require_source(context, kb_id, str(registered["name"]))
     wanted = clean_directory(request.path)
 
     # Every file beneath this folder that the caller may read, with its
@@ -298,6 +297,7 @@ def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, An
 
     kb_id = context.knowledge_base(request.knowledge_base)
     row = _resolve(context, request.path, request.source_name, request)
+    kb_scope.require_source(context, kb_id, str(row["source_id"]))
     artifact_id = str(row["id"])
     relative = str(row["relative_path"] or "")
     fetched = is_fetched_page(row["path"], relative, row["mime_type"])
@@ -467,6 +467,7 @@ def _sources_level(context: ServiceContext, kb_id: str, request: BrowseRequest) 
     )
     if admit is not None:
         rows = admit(rows)
+    rows = kb_scope.visible_rows(context, kb_id, rows, key="source_id")
     counts = Counter(str(row["source_id"]) for row in rows)
     registered = {
         str(row["name"]): row

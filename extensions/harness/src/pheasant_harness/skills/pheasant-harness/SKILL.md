@@ -44,6 +44,11 @@ contract or the task calls for it.
 - `harness_run_events(knowledge_base, run_id, after_seq, limit)` is the
   journal, gap-free: pass the last `seq` you saw as `after_seq` and you miss
   nothing. Prefer it to polling status.
+- `harness_wait_run(knowledge_base, run_id, after_seq, timeout)` is the same
+  journal as a long poll: it answers as soon as the run writes past
+  `after_seq` or finishes (`timed_out: false`), or after `timeout` seconds
+  (at most 55) with no events. Call it in a loop with `next_after_seq`; it
+  replaces sleeping between status calls.
 - `harness_run_status(knowledge_base, run_id)` is the state, the budget spent
   and remaining, effects and, at the end, the handoff.
 
@@ -68,6 +73,15 @@ came out, and `result.handoff` lists what is verified and what is not.
 document, render, figure or code tree). The verification matrix, evidence and steps are
 in `harness_get_run_detail`, which is large: read it when a check failed and
 you need to know why, not on every run.
+
+`harness_run_outputs(knowledge_base, run_id)` says what the run made and
+where it went: for each deliverable its kind (`artifact`, `file`,
+`connection`, `record`, or `draft` before anything is saved), the full folder
+it was saved to (`location`, such as
+`artifacts/2026/12/12/<person>/<run title>--<id>`), its files with sizes as a
+list and a tree, and the links that open it (the Artifacts page, the folder in
+the taxonomy view, a pull request). Tell the user that location, rather than
+an artifact id they cannot open.
 
 Cite what the run cites. Its evidence ids (`[E…]`) point at the exact
 material it read, at a pinned revision.

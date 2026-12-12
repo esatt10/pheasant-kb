@@ -363,3 +363,23 @@
   .hx-deliverable .hx-artifacts { max-block-size: 32vh; }
   .hx-header .tab { padding-inline: calc(9px * var(--sp)); }
 }
+
+/* Outputs: what a run made and where it went. */
+.hx-outputs { display: grid; gap: calc(10px * var(--sp)); min-inline-size: 0; }
+.hx-outputs .hx-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.hx-outputs .hx-section-head h3 { margin: 0; }
+.hx-outputs__item { border-top: 1px solid var(--border); padding-top: calc(10px * var(--sp)); min-inline-size: 0; }
+.hx-outputs__item:first-of-type { border-top: 0; padding-top: 0; }
+.hx-outputs__item--draft { opacity: 0.9; }
+.hx-outputs__head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+.hx-outputs__head .hx-eyebrow { margin: 0 0 2px; }
+.hx-outputs__where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.hx-outputs__where code { overflow-wrap: anywhere; font-size: 0.85em; }
+.hx-tree { list-style: none; margin: 4px 0 0; padding-inline-start: 1.1em; }
+.hx-outputs__item > .hx-tree { padding-inline-start: 0; }
+.hx-tree li { margin: 2px 0; overflow-wrap: anywhere; }
+.hx-tree summary { cursor: pointer; list-style: none; }
+.hx-tree summary::-webkit-details-marker { display: none; }
+.hx-tree details[open] > summary > span[aria-hidden] { display: inline-block; transform: rotate(90deg); }
+.hx-linklike { background: none; border: 0; padding: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; }
+.hx-tree__desc { display: block; padding-inline-start: 0.2em; }

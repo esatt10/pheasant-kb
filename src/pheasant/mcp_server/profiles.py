@@ -73,6 +73,8 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
     "record_artifact",
     "save_artifact",
     "get_region_status",
+    # Say an answer missed, which feeds the knowledge gaps queue
+    "mark_unanswered",
 )
 
 #: The core tools every extension URL carries beside the extension's own:
