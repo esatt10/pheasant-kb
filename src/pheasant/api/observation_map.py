@@ -98,6 +98,7 @@ _SETTINGS = (
     "/sync/pipelines/defaults",
     "/sync/pipelines/*",
     "/tuning/pinned",
+    "/live-sources/settings",
 )
 
 RULES: tuple[Rule, ...] = (
@@ -158,6 +159,7 @@ RULES: tuple[Rule, ...] = (
             "/jobs",
             "/knowledge-base",
             "/knowledge-bases",
+            "/live-sources",
             "/media",
             "/models",
             "/nodes",

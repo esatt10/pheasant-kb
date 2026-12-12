@@ -51,7 +51,9 @@ TOOL_CEILING = 7_500
 #: tools join the agent URL (attach files, wait, resume, approve, cancel,
 #: outputs; 3,136 bytes) so an agent can follow and answer a run without the
 #: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
-AGENT_CEILING = 58_500
+#: Raised to 58,700 on 2026-12-12 for live sources' live option on the agent
+#: URL's search and answer tools. Measured then: 58,588.
+AGENT_CEILING = 58_700
 #: Raised to 46,500 on 2026-12-12 for live sources' live option on the agent
 #: URL's search and answer tools.
 AGENT_CORE_CEILING = 46_500
