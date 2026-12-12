@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>pheasant-kb many knowledge bases</title>
-<meta name="claude:search" content="A product proposal for pheasant-kb, an open-source knowledge base and search engine: let one instance host many knowledge bases, pooled in one region with kb_id on every row and row-level security, created in seconds with a lifetime, switched from the UI, MCP, HTTP and the CLI, watched from one admin view, and graduated to a dedicated stack when needed. It holds a problem statement with numbers from the code, annotated screenshots, a switcher mock-up, architecture and lifecycle diagrams, objectives and key results, and acceptance criteria.">
+<meta name="claude:search" content="A product proposal for pheasant-kb, an open-source knowledge base and search engine: let one instance host many knowledge bases, pooled in one region with kb_id on every row and row-level security, created in seconds with a lifetime, switched from the UI, MCP, HTTP and the CLI, watched from one admin view, all inside the existing live-kb Azure production pool with no compute added per knowledge base. It holds a problem statement with numbers from the code, annotated screenshots, a switcher mock-up, architecture and lifecycle diagrams, objectives and key results, and acceptance criteria.">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f7f5f0,#15130f);--card:light-dark(#ffffff,#1f1c17);--ink:light-dark(#1f1c17,#efeae0);--mut:light-dark(#5c564b,#b5ad9e);--line:light-dark(#e3ded3,#38332a);--ol:#5f6b45;--olt:light-dark(#5f6b45,#a9b98a);--olbg:light-dark(#e9ecdf,#2a2f20);--acc:#c2410c;--acct:light-dark(#b13c0b,#f59a6b)}
@@ -89,7 +89,7 @@ td.o{font-weight:700;color:var(--olt)}
 
 <header><div class="w">
 <h1>Many knowledge bases, one pheasant-kb</h1>
-<p>Today every new knowledge base is a new stack of ten containers. Let one instance host many of them instead: create one in seconds, give it a lifetime, switch to it from the UI, MCP, the API or the CLI with one keystroke or one argument, and watch every one of them from a single admin view. The heavy or sensitive ones can still graduate to a stack of their own.</p>
+<p>Today every new knowledge base is a new stack of ten containers. Let the live-kb instance on Azure hold many of them in the pool it already runs: create one in seconds, give it a lifetime, switch to it from the UI, MCP, the API or the CLI with one keystroke or one argument, and watch every one of them from a single admin view. A new knowledge base adds rows and a folder, never a container, a replica or a database; the pool grows only through the scale rules it already has.</p>
 <p class="meta">Daily proposal · 12 December 2026 · pheasant-kb 2.4.0 · for review</p>
 <div class="hero">
 <svg viewBox="0 0 1200 560" role="img" aria-label="Mock-up: the knowledge base name in the header opens a switcher listing recent and all knowledge bases with their lifetimes, and a phone shows the same list as a bottom sheet.">
@@ -111,7 +111,7 @@ td.o{font-weight:700;color:var(--olt)}
 <text x="82" y="292" font-size="12" font-weight="700" fill="#5c564b">ALL (6)</text>
 <text x="88" y="322">gtm-accounts</text><text x="236" y="322" fill="#5f6b45" font-size="13">kept for good</text>
 <text x="88" y="356">scifact</text><text x="236" y="356" fill="#5f6b45" font-size="13">kept for good</text>
-<text x="88" y="390">legal-dd</text><text x="236" y="390" fill="#5c564b" font-size="13">own stack · dedicated</text>
+<text x="88" y="390">legal-dd</text><text x="236" y="390" fill="#5c564b" font-size="13">kept · vectors pinned</text>
 <line x1="72" y1="414" x2="452" y2="414" stroke="#e3ded3"/>
 <text x="88" y="446" font-weight="700" fill="#5f6b45">+ New knowledge base</text><text x="330" y="446" fill="#5c564b" font-size="12">Ctrl K, then N</text>
 <text x="88" y="474" fill="#5c564b" font-size="12">Same page in the next one: /k/handbook/sources</text>
@@ -151,14 +151,14 @@ td.o{font-weight:700;color:var(--olt)}
 <h2>Problem</h2>
 <p class="txt">pheasant-kb already has the parts of a multi-tenant system: a <code>knowledge_bases</code> table and registry, a <code>knowledge_base</code> argument on the MCP tools, per-knowledge-base vector folders, usage counted per <code>kb_id</code>, and a fleet directory. What it lacks is the step that ties them together, so the only way to get a second knowledge base is a second copy of everything. That makes a short-lived knowledge base, for an incident, a pull request preview or a week of research, too expensive to bother with.</p>
 <div class="kpis">
-<div class="kpi"><b>~17 GB</b><span>memory reserved per extra knowledge base by default (13 CPUs, 10 containers)</span></div>
+<div class="kpi"><b>~17 GB</b><span>memory a new knowledge base reserves today by default (13 CPUs, 10 containers); this proposal adds none</span></div>
 <div class="kpi"><b>128</b><span>mentions of <code>knowledge_base</code> in the MCP tools, all refused unless it names the one configured</span></div>
 <div class="kpi"><b>23 of 52</b><span>state tables carry a <code>kb_id</code> today</span></div>
 <div class="kpi"><b>3</b><span>places the docs say one region is one knowledge base</span></div>
 </div>
 <div class="finds">
 <div class="find"><h3>1. Every knowledge base is a new stack</h3>
-<p>In <code>compose.yaml</code> the defaults add up to 17,408 MB of memory limits and 13 CPUs: Postgres, NATS, api, graph, indexer, logger and four workers. A hosted fleet only works if the operator has already provisioned a free slot. With none, <code>POST /fleet/knowledge-bases</code> answers <code>FLEET_NO_CAPACITY</code> and files a capacity request for a person to answer. Releasing a slot is not automated, so a knowledge base made for a week holds its stack until someone remembers it.</p></div>
+<p>In <code>compose.yaml</code> the defaults add up to 17,408 MB of memory limits and 13 CPUs: Postgres, NATS, api, graph, indexer, logger and four workers. A hosted fleet only works if the operator has already provisioned a free slot. With none, <code>POST /fleet/knowledge-bases</code> answers <code>FLEET_NO_CAPACITY</code> and files a capacity request for a person to answer. Releasing a slot is not automated, so a knowledge base made for a week holds its stack until someone remembers it. On Azure each slot is another set of Container Apps, another internal Postgres and NATS, and another Azure Files share, beside the pool live-kb already pays for.</p></div>
 <div class="find"><h3>2. The argument exists and is refused</h3>
 <p>Every MCP tool takes <code>knowledge_base</code>, and <code>ServiceContext.knowledge_base</code> (<code>services/__init__.py:119</code>) raises <code>UnknownKnowledgeBase</code> for any value but the configured one. The docs say it three ways: "One region is one knowledge base" (configuration), "An agent that needs several attaches each" (attaching agents), and hosted regions are one knowledge base "and stays so". An agent working across three knowledge bases holds three MCP servers and three tokens.</p></div>
 <div class="find"><h3>3. Half the state does not know its knowledge base</h3>
@@ -192,19 +192,20 @@ td.o{font-weight:700;color:var(--olt)}
 </div></section>
 
 <section id="design"><div class="w">
-<h2>Design: pooled knowledge bases, with a way out</h2>
-<p class="txt">The AWS SaaS Lens names three ways to isolate tenants: a silo (everything per tenant), a pool (shared infrastructure, rows tagged by tenant) and a bridge, which mixes the two because real systems rarely fit one. pheasant-kb is a silo today. The proposal is a bridge: knowledge bases share one region by default, and a knowledge base that needs its own capacity or a hard boundary graduates to a dedicated fleet slot, using the fleet and backup tools that already exist.</p>
+<h2>Design: every knowledge base in live-kb's existing pool</h2>
+<p class="txt">The AWS SaaS Lens names three ways to isolate tenants: a silo (everything per tenant), a pool (shared infrastructure, rows tagged by tenant) and a bridge between them. pheasant-kb is a silo today. The proposal is a pool, and the pool is the one live-kb already runs in Azure Container Apps: the api app scaled on requests, the graph app, one indexer, the worker app scaled on queue depth, the logger, and Postgres and NATS as internal apps with <code>/state</code> on Azure Files, everything able to scale to zero. New knowledge bases are rows inside it. Nothing is provisioned per knowledge base, so there is no slot to find and no capacity request to answer.</p>
 <div class="moves">
 <div class="move"><h3>Scope every row</h3><p><code>kb_id</code> on the 29 tables that lack it, composite indexes that lead with it, and Postgres row-level security keyed on a per-transaction setting, so one forgotten <code>WHERE</code> returns nothing rather than another knowledge base's rows.</p></div>
 <div class="move"><h3>Honor the argument</h3><p><code>ServiceContext.knowledge_base</code> resolves the requested knowledge base against the caller's grants instead of refusing it. Every service already passes through it, so the API and MCP change in one place.</p></div>
-<div class="move"><h3>Share the tiers, fairly</h3><p>One api, graph, indexer and worker pool serve every knowledge base. The indexer takes work round-robin per knowledge base with a commit lock per knowledge base, so a 25,000-page crawl in one never holds another's sync.</p></div>
-<div class="move"><h3>Load what is used</h3><p>Resident vector matrices load on first query and leave under <code>resident_max_mb</code> by least recent use; an Admin can pin a busy knowledge base. turbopuffer runs its namespaces this way: shared compute and cache, cold data warming from object storage to NVMe to memory, and pinning for the hot ones.</p></div>
+<div class="move"><h3>Share the tiers, fairly</h3><p>live-kb's api, graph, indexer and worker apps serve every knowledge base. The indexer takes work round-robin per knowledge base with a commit lock per knowledge base, so a 25,000-page crawl in one never holds another's sync. Because the lock is per knowledge base, an indexer standby can take another knowledge base's lane instead of waiting idle.</p></div>
+<div class="move"><h3>Load what is used</h3><p>Resident vector matrices load on first query and leave under <code>resident_max_mb</code> by least recent use; an Admin can pin a busy knowledge base. turbopuffer runs its namespaces this way: shared compute and cache, cold data warming from object storage to NVMe to memory, and pinning for the hot ones. The api container's memory then follows <code>resident_max_mb</code>, not the number of knowledge bases.</p></div>
+<div class="move"><h3>Grow by the rules already there</h3><p>More knowledge bases mean more requests and more queued syncs, which the existing Container Apps rules already answer: api replicas on requests, workers on queue depth, idle apps to zero. Per knowledge base limits reuse the spend guard, the size limit and region controls, so one busy knowledge base cannot spend the pool.</p></div>
 </div>
 <div class="grid">
 <figure><span class="drawn">drawn from code</span>
 <svg viewBox="0 0 560 380" role="img" aria-label="Today: each knowledge base is its own stack of ten containers with its own Postgres and NATS, listed in a fleet directory.">
 <g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
-<text x="20" y="28" font-weight="700" font-size="16">Today: a stack per knowledge base</text>
+<text x="20" y="28" font-weight="700" font-size="16">Today: a new stack per knowledge base</text>
 <g fill="none" stroke="#5f6b45" stroke-width="2"><rect x="20" y="50" width="160" height="240" rx="12"/><rect x="200" y="50" width="160" height="240" rx="12"/><rect x="380" y="50" width="160" height="240" rx="12" stroke-dasharray="6 5"/></g>
 <text x="100" y="76" text-anchor="middle" font-weight="700">handbook</text><text x="280" y="76" text-anchor="middle" font-weight="700">gtm-accounts</text><text x="460" y="76" text-anchor="middle" font-weight="700">next one?</text>
 <g fill="#e9ecdf" stroke="none"><rect x="34" y="90" width="132" height="26" rx="6"/><rect x="34" y="122" width="132" height="26" rx="6"/><rect x="34" y="154" width="132" height="26" rx="6"/><rect x="34" y="186" width="132" height="26" rx="6"/><rect x="34" y="218" width="132" height="26" rx="6"/>
@@ -218,26 +219,23 @@ td.o{font-weight:700;color:var(--olt)}
 </g></svg>
 <figcaption>Each stack serves one knowledge base; the directory is the only thing that sees them all.</figcaption></figure>
 <figure><span class="drawn">drawn from code</span>
-<svg viewBox="0 0 560 380" role="img" aria-label="Proposed: UI, MCP, API and CLI reach one region whose service layer resolves the knowledge base; shared tiers serve every knowledge base; one Postgres holds rows scoped by kb_id with row-level security; a heavy knowledge base can graduate to a dedicated stack.">
-<defs><marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5f6b45"/></marker></defs>
+<svg viewBox="0 0 560 380" role="img" aria-label="Proposed: UI, MCP, API and CLI reach live-kb, whose service layer resolves the knowledge base; live-kb's existing Container Apps serve every knowledge base; its one Postgres and NATS hold rows scoped by kb_id; a new knowledge base adds no app, and the pool scales by its existing rules.">
 <g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
-<text x="20" y="28" font-weight="700" font-size="16">Proposed: one region, many knowledge bases</text>
+<text x="20" y="28" font-weight="700" font-size="16">Proposed: every knowledge base in live-kb's pool</text>
 <g fill="none" stroke="currentColor" stroke-opacity=".5"><rect x="20" y="46" width="90" height="30" rx="15"/><rect x="120" y="46" width="90" height="30" rx="15"/><rect x="220" y="46" width="90" height="30" rx="15"/><rect x="320" y="46" width="90" height="30" rx="15"/></g>
 <text x="65" y="66" text-anchor="middle">UI /k/…</text><text x="165" y="66" text-anchor="middle">MCP</text><text x="265" y="66" text-anchor="middle">HTTP</text><text x="365" y="66" text-anchor="middle">CLI</text>
 <rect x="20" y="94" width="390" height="40" rx="10" fill="#5f6b45"/><text x="215" y="119" text-anchor="middle" fill="#fff" font-weight="600">ServiceContext: which knowledge base, which grant</text>
 <rect x="20" y="148" width="390" height="70" rx="10" fill="none" stroke="#5f6b45" stroke-width="2"/>
-<text x="34" y="170" font-weight="700">Shared tiers</text><text x="34" y="190">api · graph · indexer lanes per kb</text><text x="34" y="208">workers · logger · one NATS</text>
+<text x="34" y="170" font-weight="700">live-kb Container Apps, as they run today</text><text x="34" y="190">api · graph · indexer (a lane per kb)</text><text x="34" y="208">workers · logger</text>
 <rect x="20" y="232" width="390" height="70" rx="10" fill="none" stroke="#5f6b45" stroke-width="2"/>
-<text x="34" y="254" font-weight="700">One Postgres</text><text x="34" y="274">every row has kb_id, row-level security</text><text x="34" y="292">vectors/&lt;kb&gt;/, loaded on use, LRU</text>
+<text x="34" y="254" font-weight="700">live-kb's one Postgres, one NATS, one /state</text><text x="34" y="274">every row has kb_id, row-level security</text><text x="34" y="292">vectors/&lt;kb&gt;/, loaded on use, LRU</text>
 <g fill="#e9ecdf"><rect x="34" y="318" width="80" height="26" rx="13"/><rect x="122" y="318" width="80" height="26" rx="13"/><rect x="210" y="318" width="80" height="26" rx="13"/><rect x="298" y="318" width="100" height="26" rx="13"/></g>
 <g fill="#1f1c17" font-size="12"><text x="74" y="335" text-anchor="middle">handbook</text><text x="162" y="335" text-anchor="middle">incident</text><text x="250" y="335" text-anchor="middle">pr-1842</text><text x="348" y="335" text-anchor="middle">+ 200 more</text></g>
-<line x1="412" y1="260" x2="452" y2="260" stroke="#5f6b45" stroke-width="2" marker-end="url(#m2)"/>
-<text x="420" y="248" fill="#c2410c" font-weight="600" font-size="12">graduate</text>
-<rect x="456" y="190" width="94" height="140" rx="10" fill="none" stroke="#5f6b45" stroke-width="2" stroke-dasharray="6 5"/>
-<text x="503" y="230" text-anchor="middle" font-weight="700">legal-dd</text><text x="503" y="252" text-anchor="middle" font-size="12">own stack</text><text x="503" y="270" text-anchor="middle" font-size="12">fleet slot,</text><text x="503" y="288" text-anchor="middle" font-size="12">same switcher</text>
-<text x="20" y="372" font-size="12" fill="currentColor" fill-opacity=".75">The fleet directory becomes the catalog of every knowledge base, pooled or dedicated.</text>
+<rect x="428" y="148" width="122" height="154" rx="10" fill="#e9ecdf" stroke="#5f6b45"/>
+<g fill="#1f1c17" font-size="12"><text x="440" y="170" font-weight="700" font-size="13">Scale rules</text><text x="440" y="192">api: requests</text><text x="440" y="212">workers: queue</text><text x="440" y="232">idle: to zero</text><text x="440" y="262" font-weight="700" fill="#c2410c">new kb:</text><text x="440" y="282" font-weight="700" fill="#c2410c">+0 apps</text></g>
+<text x="20" y="372" font-size="12" fill="currentColor" fill-opacity=".75">A new knowledge base is rows and a folder. The pool grows only as traffic and queues do.</text>
 </g></svg>
-<figcaption>Pooled by default, dedicated when needed (the bridge model). Surfaces never see the difference.</figcaption></figure>
+<figcaption>One pool for every knowledge base: the Azure footprint is live-kb's, whether it holds one knowledge base or two hundred.</figcaption></figure>
 </div>
 </div></section>
 
@@ -245,7 +243,7 @@ td.o{font-weight:700;color:var(--olt)}
 <h2>Lifecycle: short-lived and long-lived alike</h2>
 <p class="txt">Some knowledge bases live for a pull request, others for years. Each gets a lifetime when it is made, borrowed from Neon's branch expiration (set when the branch is made, cleaned up by a job, changeable later), and deletion works the way Linear deletes a workspace: scheduled, cancellable by any admin for 48 hours, then permanent.</p>
 <figure><span class="drawn">drawn from code</span>
-<svg viewBox="0 0 1200 300" role="img" aria-label="Lifecycle: create, active, expiring, archived, purge scheduled for 48 hours, purged. Extend or keep for good returns to active, restore returns an archived knowledge base, cancel stops a purge, graduate moves an active knowledge base to its own stack.">
+<svg viewBox="0 0 1200 300" role="img" aria-label="Lifecycle: create, active, expiring, archived, purge scheduled for 48 hours, purged. Extend or keep for good returns to active, restore returns an archived knowledge base, and cancel stops a purge.">
 <defs><marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
 <g font-family="Inter,sans-serif" font-size="14" fill="currentColor">
 <g fill="none" stroke="#5f6b45" stroke-width="2"><rect x="20" y="110" width="140" height="64" rx="32"/><rect x="210" y="110" width="150" height="64" rx="12"/><rect x="410" y="110" width="150" height="64" rx="12"/><rect x="610" y="110" width="150" height="64" rx="12"/><rect x="810" y="110" width="170" height="64" rx="12"/></g>
@@ -257,8 +255,8 @@ td.o{font-weight:700;color:var(--olt)}
 <text x="895" y="138" text-anchor="middle" font-weight="700">Purge scheduled</text><text x="895" y="158" text-anchor="middle" font-size="12">48 h, cancellable</text>
 <text x="1105" y="138" text-anchor="middle" font-weight="700" fill="#fff">Purged</text><text x="1105" y="158" text-anchor="middle" font-size="12" fill="#eef1e6">rows, vectors, files</text>
 <g stroke="currentColor" stroke-width="2"><line x1="162" y1="142" x2="206" y2="142" marker-end="url(#m3)"/><line x1="362" y1="142" x2="406" y2="142" marker-end="url(#m3)"/><line x1="562" y1="142" x2="606" y2="142" marker-end="url(#m3)"/><line x1="762" y1="142" x2="806" y2="142" marker-end="url(#m3)"/><line x1="982" y1="142" x2="1026" y2="142" marker-end="url(#m3)"/></g>
-<g fill="none" stroke="#c2410c" stroke-width="2"><path d="M485 108 C485 50 285 50 285 104" marker-end="url(#m3)"/><path d="M685 108 C685 30 285 30 285 104" marker-end="url(#m3)"/><path d="M895 176 C895 240 685 240 685 180" marker-end="url(#m3)"/><path d="M285 176 C285 250 200 270 120 270"/></g>
-<g fill="#c2410c" font-weight="600" font-size="13"><text x="330" y="66">Extend · Keep for good</text><text x="500" y="26">Restore</text><text x="740" y="234">Cancel purge</text><text x="20" y="276">Graduate to own stack</text></g>
+<g fill="none" stroke="#c2410c" stroke-width="2"><path d="M485 108 C485 50 285 50 285 104" marker-end="url(#m3)"/><path d="M685 108 C685 30 285 30 285 104" marker-end="url(#m3)"/><path d="M895 176 C895 240 685 240 685 180" marker-end="url(#m3)"/></g>
+<g fill="#c2410c" font-weight="600" font-size="13"><text x="330" y="66">Extend · Keep for good</text><text x="500" y="26">Restore</text><text x="740" y="234">Cancel purge</text></g>
 <text x="20" y="40" font-size="12" fill-opacity=".75">Watchers and admins hear 7 days and 1 day before archive,</text><text x="20" y="56" font-size="12" fill-opacity=".75">and again when a purge is scheduled.</text>
 </g></svg>
 <figcaption>A knowledge base made "for 7 days" archives itself on day 7 unless someone extends it; a kept one never expires.</figcaption></figure>
@@ -299,8 +297,8 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 
 <section id="observe"><div class="w">
 <h2>Globally observable</h2>
-<p class="txt">Admin gains a Knowledge bases tab, built by extending today's fleet panel and reading the usage ledger that is already keyed by <code>kb_id</code>. Telemetry carries the knowledge base as a span attribute and a bounded metric label, never as a resource attribute, because one process now serves many knowledge bases (the OneUptime write-up explains why the resource is the wrong place). Searching across knowledge bases is off by default and, when an Admin turns it on, checks each knowledge base's grants, the way Slack's enterprise search is an admin choice.</p>
-<div class="mock" style="margin-top:18px"><div class="mbar"><strong>Admin · Knowledge bases</strong><span class="chip on">All 7</span><span class="chip">Expiring 2</span><span class="chip">Archived 1</span><span class="chip">Dedicated 1</span><span class="src">refreshed 12 s ago</span></div>
+<p class="txt">Admin gains a Knowledge bases tab, built by extending today's fleet panel and reading the usage ledger that is already keyed by <code>kb_id</code>. Telemetry carries the knowledge base as a span attribute and a bounded metric label, never as a resource attribute, because one process now serves many knowledge bases (the OneUptime write-up explains why the resource is the wrong place). Searching across knowledge bases is off by default and, when an Admin turns it on, checks each knowledge base's grants, the way Slack's enterprise search is an admin choice. Because every knowledge base shares live-kb's pool, the tab also shows the pool itself: replicas per app, queue depth, commit saturation and api memory against its limit, so an operator sees which knowledge base is driving the load.</p>
+<div class="mock" style="margin-top:18px"><div class="mbar"><strong>Admin · Knowledge bases</strong><span class="chip on">All 7</span><span class="chip">Expiring 2</span><span class="chip">Archived 1</span><span class="chip">Pinned 1</span><span class="src">refreshed 12 s ago</span></div>
 <div class="tbl" style="margin:0"><table class="stack" style="border:0;border-radius:0">
 <thead><tr><th>Knowledge base</th><th>Lifetime</th><th>Docs</th><th>Size / limit</th><th>Answers today</th><th>Spend, Dec</th><th>Search p95</th><th>Queue</th><th>Health</th></tr></thead>
 <tbody>
@@ -308,7 +306,7 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 <tr><td data-l="Knowledge base" class="o">gtm-accounts</td><td data-l="Lifetime">kept</td><td data-l="Docs">18,204</td><td data-l="Size">3.1 / 10 GB</td><td data-l="Answers">212</td><td data-l="Spend">$188</td><td data-l="Search p95">240 ms</td><td data-l="Queue">3</td><td data-l="Health"><span class="dot"></span>97%</td></tr>
 <tr><td data-l="Knowledge base" class="o">incident-1207</td><td data-l="Lifetime" style="color:var(--acct)">6 days left</td><td data-l="Docs">38</td><td data-l="Size">0.02 / 1 GB</td><td data-l="Answers">27</td><td data-l="Spend">$6</td><td data-l="Search p95">150 ms</td><td data-l="Queue">0</td><td data-l="Health"><span class="dot"></span>100%</td></tr>
 <tr><td data-l="Knowledge base" class="o">pr-1842-preview</td><td data-l="Lifetime" style="color:var(--acct)">21 h left</td><td data-l="Docs">1,204</td><td data-l="Size">0.1 / 1 GB</td><td data-l="Answers">4</td><td data-l="Spend">$2</td><td data-l="Search p95">cold</td><td data-l="Queue">1</td><td data-l="Health"><span class="dot"></span>100%</td></tr>
-<tr><td data-l="Knowledge base" class="o">legal-dd</td><td data-l="Lifetime">dedicated stack</td><td data-l="Docs">2,950</td><td data-l="Size">1.8 / 20 GB</td><td data-l="Answers">35</td><td data-l="Spend">$70</td><td data-l="Search p95">210 ms</td><td data-l="Queue">0</td><td data-l="Health"><span class="dot"></span>100%</td></tr>
+<tr><td data-l="Knowledge base" class="o">legal-dd</td><td data-l="Lifetime">kept · pinned</td><td data-l="Docs">2,950</td><td data-l="Size">1.8 / 20 GB</td><td data-l="Answers">35</td><td data-l="Spend">$70</td><td data-l="Search p95">210 ms</td><td data-l="Queue">0</td><td data-l="Health"><span class="dot"></span>100%</td></tr>
 </tbody></table></div></div>
 <p class="src" style="margin-top:8px">Mock-up drawn from code, with sample data. Each row opens that knowledge base's own Usage, Controls and Telemetry tabs.</p>
 <h3>Fair indexing in a shared region</h3>
@@ -336,10 +334,10 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 </div>
 <h3>Rollout</h3>
 <ol class="txt">
-<li><b>Honor the argument.</b> <code>kb_id</code> on every table, row-level security, <code>ServiceContext</code> resolving grants. The existing knowledge base becomes the default one, unchanged.</li>
+<li><b>Honor the argument.</b> <code>kb_id</code> on every table, row-level security, <code>ServiceContext</code> resolving grants. live-kb's existing knowledge base becomes the default one, unchanged.</li>
 <li><b>Create, switch, expire.</b> The switcher, <code>/k/&lt;kb&gt;/</code> addresses, lifetimes and the purge job.</li>
 <li><b>See everything.</b> Admin Knowledge bases tab, span attributes, per-knowledge-base lanes and lazy vectors.</li>
-<li><b>Graduate.</b> Move one knowledge base to a dedicated fleet slot through the existing backup and restore.</li>
+<li><b>Scale the pool, not the knowledge bases.</b> Indexer standbys take other knowledge bases' lanes, and the existing Container Apps rules carry the rest. <code>pheasant shard plan</code> stays the answer for a corpus the pool cannot hold, not a step any new knowledge base needs.</li>
 </ol>
 </div></section>
 
@@ -349,8 +347,9 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 <thead><tr><th>Objective</th><th>Key result</th><th>Today</th><th>Target</th></tr></thead>
 <tbody>
 <tr><td data-l="Objective" class="o">O1 Stand one up in seconds</td><td data-l="Key result">Time from create to the first indexed answer on a small source</td><td data-l="Today">a provisioned slot, or a capacity request</td><td data-l="Target">create ≤ 10 s, first answer ≤ 60 s</td></tr>
-<tr><td data-l="Objective"></td><td data-l="Key result">Memory an idle knowledge base costs</td><td data-l="Today">~17 GB reserved</td><td data-l="Target">≤ 50 MB, no process of its own</td></tr>
-<tr><td data-l="Objective"></td><td data-l="Key result">Knowledge bases one default instance holds</td><td data-l="Today">1</td><td data-l="Target">≥ 200 idle, ≥ 20 active</td></tr>
+<tr><td data-l="Objective"></td><td data-l="Key result">Memory an idle knowledge base costs</td><td data-l="Today">~17 GB reserved for a new stack</td><td data-l="Target">≤ 50 MB of rows and files, no process of its own</td></tr>
+<tr><td data-l="Objective"></td><td data-l="Key result">Container Apps, databases, NATS streams and file shares added per knowledge base</td><td data-l="Today">a full set per slot</td><td data-l="Target">0</td></tr>
+<tr><td data-l="Objective"></td><td data-l="Key result">Knowledge bases live-kb holds</td><td data-l="Today">1</td><td data-l="Target">≥ 200 idle, ≥ 20 active</td></tr>
 <tr><td data-l="Objective" class="o">O2 Switching feels seamless</td><td data-l="Key result">Steps to switch in the UI, and first paint after</td><td data-l="Today">another address and sign-in</td><td data-l="Target">one chord, ≤ 300 ms, same page</td></tr>
 <tr><td data-l="Objective"></td><td data-l="Key result">MCP servers an agent needs for N knowledge bases</td><td data-l="Today">N</td><td data-l="Target">1</td></tr>
 <tr><td data-l="Objective"></td><td data-l="Key result">Surfaces that honor <code>knowledge_base</code></td><td data-l="Today">0 of 3</td><td data-l="Target">3 of 3, plus the CLI</td></tr>
@@ -358,7 +357,8 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 <tr><td data-l="Objective"></td><td data-l="Key result">Window in which any admin can cancel a purge</td><td data-l="Today">none</td><td data-l="Target">48 h</td></tr>
 <tr><td data-l="Objective" class="o">O4 Globally observable</td><td data-l="Key result">Places an operator looks to see every knowledge base</td><td data-l="Today">one Admin page per stack</td><td data-l="Target">one tab, refreshed ≤ 30 s</td></tr>
 <tr><td data-l="Objective"></td><td data-l="Key result">Rows of another knowledge base returned in the leakage test</td><td data-l="Today">not tested</td><td data-l="Target">0, across search, graph, artifacts and exports</td></tr>
-<tr><td data-l="Objective" class="o">O5 No regression</td><td data-l="Key result">Search p95 in a pooled knowledge base against a dedicated one</td><td data-l="Today">dedicated only</td><td data-l="Target">within 10% with 20 knowledge bases indexing</td></tr>
+<tr><td data-l="Objective" class="o">O5 No regression</td><td data-l="Key result">Search p95 in a pooled knowledge base against live-kb today</td><td data-l="Today">one knowledge base</td><td data-l="Target">within 10% with 20 in the pool, 4 indexing</td></tr>
+<tr><td data-l="Objective"></td><td data-l="Key result">api container memory with 200 knowledge bases</td><td data-l="Today">one knowledge base</td><td data-l="Target">inside the current limit, set by <code>resident_max_mb</code></td></tr>
 </tbody></table></div>
 </div></section>
 
@@ -370,7 +370,7 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 <li><b>API-2</b>Every route accepts a <code>/k/{kb}/</code> prefix or the <code>X-Pheasant-Knowledge-Base</code> header; an unknown or ungranted one is 404 <code>UNKNOWN_KNOWLEDGE_BASE</code>, the same text on both surfaces.</li>
 <li><b>API-3</b><code>PATCH</code> sets <code>expires_at</code>, archives and restores; <code>DELETE</code> schedules a purge 48 h out that any admin can cancel.</li>
 <li><b>API-4</b><code>GET /knowledge-bases</code> lists only what the caller is granted, with lifetime, size and health.</li>
-<li><b>API-5</b>Graduating moves a knowledge base to a free fleet slot with backup and restore, and its address keeps working.</li></ul></div>
+<li><b>API-5</b>Creating a knowledge base provisions nothing: no Azure resource, slot or capacity request, and <code>FLEET_NO_CAPACITY</code> never applies to it.</li></ul></div>
 <div><h3>MCP</h3><ul>
 <li><b>MCP-1</b><code>knowledge_base</code> is honored on every tool through <code>ServiceContext</code>; the conformance test runs both surfaces over two knowledge bases.</li>
 <li><b>MCP-2</b>New tools and arguments are additive (rule 8): <code>create_knowledge_base</code> gains <code>template</code> and <code>ttl_days</code>, and <code>archive_</code>, <code>restore_</code>, <code>extend_knowledge_base</code> are new.</li>
@@ -388,24 +388,26 @@ list_knowledge_bases()   # what this caller may use</code></pre></div>
 <li><b>ADM-3</b>Per-knowledge-base limits reuse the spend guard, the size limit, <code>max_concurrent_answers</code> and region controls.</li>
 <li><b>ADM-4</b>Searching across knowledge bases is off by default and applies each one's grants when on.</li></ul></div>
 <div><h3>Performance</h3><ul>
-<li><b>PERF-1</b>An idle knowledge base costs ≤ 50 MB and runs no process.</li>
-<li><b>PERF-2</b>With 20 knowledge bases indexing, search p95 stays within 10% of a dedicated stack.</li>
+<li><b>PERF-1</b>An idle knowledge base costs ≤ 50 MB and runs no process; creating one adds no Container App, replica, database, NATS stream or Azure Files share to live-kb.</li>
+<li><b>PERF-2</b>With 20 knowledge bases in live-kb's pool, 4 of them indexing, search p95 stays within 10% of live-kb today.</li>
 <li><b>PERF-3</b>A queued sync starts within 60 s while another knowledge base runs a 25,000-page crawl.</li>
 <li><b>PERF-4</b>Vectors load on first query and leave by least recent use under <code>resident_max_mb</code>; the first cold query at 60k chunks answers in ≤ 2 s; pinning keeps one loaded.</li>
-<li><b>PERF-5</b>Purges run in batches off the request path.</li></ul></div>
+<li><b>PERF-5</b>Purges run in batches off the request path.</li>
+<li><b>PERF-6</b>The api container stays inside its current memory limit at 200 knowledge bases.</li>
+<li><b>PERF-7</b>Capacity grows only through live-kb's existing scale rules (api on requests, workers on queue depth, scale to zero), and indexer replicas take other knowledge bases' lanes under the per knowledge base commit lock.</li></ul></div>
 <div><h3>Extensions</h3><ul>
 <li><b>EXT-1</b>GTM catalogs, research and their usage channel are per knowledge base.</li>
 <li><b>EXT-2</b><code>harness_start_run</code> takes <code>knowledge_base</code> and seals its snapshot there.</li>
 <li><b>EXT-3</b><code>UiExtension</code> contributions get the current knowledge base and a switch hook.</li>
 <li><b>EXT-4</b>Watched questions and knowledge gaps are scoped per knowledge base, with an Admin roll-up.</li></ul></div>
 <div><h3>Reuse and quality</h3><ul>
-<li><b>REUSE-1</b>One Postgres and one NATS (rule 6); no second backend.</li>
+<li><b>REUSE-1</b>live-kb's one Postgres and one NATS (rule 6); no second backend and no second database.</li>
 <li><b>REUSE-2</b><code>kb_id</code> columns, composite indexes and row-level security arrive by an idempotent migration listed in <code>_migrate_postgres</code>'s <code>required</code> map (rule 2).</li>
 <li><b>REUSE-3</b>The existing knowledge base upgrades in place with its stable ids unchanged; new knowledge bases prefix their source ids, recorded as a decision in <code>docs/graph_model.md</code> (rule 3).</li>
 <li><b>REUSE-4</b>The standalone default stays a single default knowledge base and model-free (rule 7); the three doc passages are rewritten.</li>
 <li><b>REUSE-5</b>A leakage test proves zero rows cross knowledge bases through search, graph, artifacts and exports.</li></ul></div>
 </div>
-<p class="note" style="margin-top:22px">Not measured yet: every performance target above is a goal, not a benchmark. The memory figure today comes from <code>compose.yaml</code>'s limits, not from a running stack, and the screenshots are the repository's own.</p>
+<p class="note" style="margin-top:22px">Not measured yet: every performance target above is a goal, not a benchmark. The memory figure today comes from <code>compose.yaml</code>'s limits, not from a running stack. live-kb's own replica counts and memory limits on Azure were not read for this page, so the PERF targets are stated against its current limits rather than figures. The screenshots are the repository's own.</p>
 </div></section>
 
 <section id="sources"><div class="w">
