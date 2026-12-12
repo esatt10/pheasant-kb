@@ -223,6 +223,8 @@ a {
   color: var(--muted);
   cursor: pointer;
   padding-right: calc(14px * var(--sp));
+  /* A press target is at least 24px each way (WCAG 2.2 target size). */
+  min-height: 24px;
 }
 
 .topbar__kb-switch:hover,
