@@ -96,10 +96,12 @@ def create_mcp_server(
 
     @mcp.tool()
     @anticipated
-    def list_knowledge_bases() -> dict:
-        """Return registered knowledge bases and their status."""
+    def list_knowledge_bases(overview: bool = False) -> dict:
+        """This region's knowledge bases: size, freshness, kind, expiry.
 
-        return tools.list_knowledge_bases()
+        ``overview`` (Admin) adds totals and recent activity."""
+
+        return tools.list_knowledge_bases(overview)
 
     @mcp.tool()
     @anticipated

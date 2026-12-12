@@ -222,10 +222,15 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import artifacts, chat_commands
+    from pheasant.services import artifacts, chat_commands, kb_scope
 
     source_name, source_names, exclude_sources = artifacts.scope(
         request.artifacts, request.source_name, request.source_names, None, state=context.state
+    )
+    # Only the sources this knowledge base owns reach the answer's retriever.
+    kb_id, named = context.knowledge_base(request.knowledge_base), (source_name, source_names)
+    source_name, source_names, exclude_sources = kb_scope.scope(
+        context.state, kb_id, context.config.knowledge_base_id, *named, exclude_sources
     )
     from pheasant.services import models
     from pheasant.telemetry import usage as metering

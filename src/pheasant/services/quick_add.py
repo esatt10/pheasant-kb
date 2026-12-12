@@ -36,6 +36,9 @@ class AddTargetRequest:
     connection: str | None = None
     actor: str = "ui"
     transport: str = "http"
+    #: The knowledge base the sources join; ``None`` is the request's (or the
+    #: configured one). A pooled one's sources are named ``<kb>~<name>``.
+    knowledge_base: str | None = None
 
 
 def _live_source(context: ServiceContext, name: str) -> Any:
@@ -91,6 +94,11 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
     if not target_text:
         raise InvalidRequest("name something to add: a path, a URL, or gdrive:")
     require_room(context)
+    from pheasant.services import knowledge_bases
+    from pheasant.services.kb_scope import qualify
+
+    kb_id = context.knowledge_base(request.knowledge_base)
+    knowledge_bases.require_writable(context, kb_id)
     connection = (request.connection or "").strip() or None
     if connection:
         from pheasant.connections import vault
@@ -117,6 +125,8 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
             split=request.split,
             name=request.name,
         )
+        for target in targets:
+            target.name = qualify(kb_id, target.name, config.knowledge_base_id)
         if connection:
             for target in targets:
                 target.connector = {**(target.connector or {}), "connection": connection}
@@ -166,4 +176,9 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
         config.sources.append(source)
         _audit(context, request, source.name, target.type)
         created.append(payload)
-    return {"status": "registered", "sources": created, "extended": sorted(extended)}
+    return {
+        "status": "registered",
+        "knowledge_base": kb_id,
+        "sources": created,
+        "extended": sorted(extended),
+    }

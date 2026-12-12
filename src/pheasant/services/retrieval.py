@@ -280,7 +280,7 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
 
     models.follow(context)  # the embedding model an admin switched to, if it moved
     # A malformed expansion is refused before anything is retrieved.
-    request = replace(_scoped(request, context.state), expand=parse_expansion(request.expand))
+    request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
     # Before the arms run, not after. A pinned search whose corpus has moved
     # must not spend the retrieval and then discard it: the caller is going to
     # attribute whatever comes back to the snapshot it named, so the only safe
@@ -292,18 +292,17 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
         return _search(context, request, kb_id, snapshot)
 
 
-def _scoped(request: SearchRequest, state: Any = None) -> SearchRequest:
-    """The request with its source scope in one spelling, artifacts toggle applied."""
+def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:
+    """The request with its source scope in one spelling, artifacts toggle and
+    knowledge base (`services.kb_scope`) applied."""
 
-    from pheasant.services import artifacts
+    from pheasant.services import artifacts, kb_scope
 
-    source_name, source_names, exclude_sources = artifacts.scope(
-        request.artifacts,
-        request.source_name,
-        request.source_names,
-        request.exclude_sources,
-        state=state,
-    )
+    state = context.state
+    scope = (request.source_name, request.source_names, request.exclude_sources)
+    scope = artifacts.scope(request.artifacts, *scope, state=state)
+    configured = context.config.knowledge_base_id
+    source_name, source_names, exclude_sources = kb_scope.scope(state, kb_id, configured, *scope)
     source_name, source_names = scoped_sources(source_name, source_names)
     return replace(
         request,
@@ -491,6 +490,10 @@ def relevant_files(context: ServiceContext, request: FilesRequest) -> dict[str, 
     """
 
     kb_id = context.knowledge_base(request.knowledge_base)
+    from pheasant.services import kb_scope
+
+    if request.source_name:
+        kb_scope.require_source(context, kb_id, request.source_name)
     payload = context.searcher.search_context(
         kb_id,
         request.task,
@@ -505,7 +508,7 @@ def relevant_files(context: ServiceContext, request: FilesRequest) -> dict[str, 
     )
     seen: set[str] = set()
     files: list[dict[str, Any]] = []
-    for result in payload.get("results") or []:
+    for result in kb_scope.visible_hits(context, kb_id, payload.get("results") or []):
         relative_path = result.get("relative_path")
         if relative_path and relative_path not in seen:
             seen.add(relative_path)
@@ -570,7 +573,7 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     # of a batch overlap, and a walk per query would repeat the same
     # neighbourhoods up to 25 times over.
     expansion = parse_expansion(request.criteria.expand)
-    criteria = replace(_scoped(request.criteria, context.state), expand=None)
+    criteria = replace(_scoped(request.criteria, context, kb_id), expand=None)
     snapshot = _require_snapshot(context, request.criteria.snapshot_id)
 
     started = time.perf_counter()

@@ -35,13 +35,20 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised core to 132,000 on 2026-12-12 when knowledge gaps (#188) met watched
 #: questions on main: the five gap tools (2,869 bytes) on top of 128,554.
 #: Measured then: core 131,423.
-OWNER_CEILINGS = {"core": 132_000, "harness": 22_000, "gtm": 20_000}
+#: Raised core to 133,000 on 2026-12-12 for many knowledge bases per region
+#: (#190), on Evan's word in review: create/manage/list_knowledge_bases add
+#: 1,293 bytes after trimming, on top of #188. Measured then: core 132,716.
+OWNER_CEILINGS = {"core": 133_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
 TOOL_CEILING = 7_500
 #: `/mcp/agent` with both extensions (53,275) and with none.
-AGENT_CEILING = 56_000
+#: Raised to 58,500 on 2026-12-12 for the harness overhaul (#185): six harness
+#: tools join the agent URL (attach files, wait, resume, approve, cancel,
+#: outputs; 3,136 bytes) so an agent can follow and answer a run without the
+#: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
+AGENT_CEILING = 58_500
 AGENT_CORE_CEILING = 46_000
 
 

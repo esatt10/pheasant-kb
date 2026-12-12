@@ -816,3 +816,6 @@ def database_exception_types() -> tuple[type[BaseException], ...]:
     except ModuleNotFoundError:
         return (pg_driver.OperationalError,)
     return (pg_driver.OperationalError, pg8000.exceptions.InterfaceError)
+
+
+from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)

@@ -31,6 +31,7 @@ from pheasant.config.exclusions import (
 from pheasant.config.flagship import with_table_defaults
 from pheasant.config.fleet import FleetSettings
 from pheasant.config.identity import ApiAuthSettings, EntraSettings, ServiceIdentitySettings
+from pheasant.config.knowledge_bases import KnowledgeBaseSettings
 from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
 from pheasant.config.retired import resolve_source_type
@@ -1994,6 +1995,7 @@ class PheasantConfig(ModelMixin):
     artifacts: ArtifactsSettings = field(default_factory=ArtifactsSettings)
     models: ModelsSettings = field(default_factory=ModelsSettings)
     fleet: FleetSettings = field(default_factory=FleetSettings)
+    knowledge_bases: KnowledgeBaseSettings = field(default_factory=KnowledgeBaseSettings)
     sources: list[SourceConfig] = field(default_factory=list)
 
     def __post_init__(self) -> None:

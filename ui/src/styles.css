@@ -210,6 +210,28 @@ a {
   white-space: nowrap;
 }
 
+/* The knowledge base switcher keeps the name's look; it is a native select so
+   it works with a keyboard, a screen reader and a phone's picker. */
+.topbar__kb-switch {
+  appearance: none;
+  background: transparent;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  font: inherit;
+  font-size: calc(13px * var(--fs));
+  color: var(--muted);
+  cursor: pointer;
+  padding-right: calc(14px * var(--sp));
+  /* A press target is at least 24px each way (WCAG 2.2 target size). */
+  min-height: 24px;
+}
+
+.topbar__kb-switch:hover,
+.topbar__kb-switch:focus-visible {
+  color: var(--text);
+}
+
 .topbar__right {
   margin-left: auto;
   display: flex;

@@ -1,0 +1,427 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pheasant-kb harness overhaul</title>
+<meta name="claude:search" content="A product proposal for pheasant-kb, an open-source knowledge base and search engine: an overhaul of its agentic harness so every run reads a pinned snapshot of the running region, uses the index's graph and answering services instead of its own copies, and reports progress to agents and people by push instead of polling. It holds a problem statement with numbers from the code, an annotated screenshot, a run view mock-up, architecture, lifecycle and MCP task diagrams, objectives and key results, and acceptance criteria.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f5f0,#15130f);--card:light-dark(#ffffff,#1f1c17);--ink:light-dark(#1f1c17,#efeae0);--mut:light-dark(#5c564b,#b5ad9e);--line:light-dark(#e3ded3,#38332a);--ol:#5f6b45;--olt:light-dark(#5f6b45,#a9b98a);--olbg:light-dark(#e9ecdf,#2a2f20);--acc:#c2410c;--acct:light-dark(#b13c0b,#f59a6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:64px}
+code{overflow-wrap:anywhere;font-size:.9em;background:var(--olbg);padding:1px 5px;border-radius:4px}
+a{color:var(--olt)}
+.w{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+header{background:var(--ol);color:#fff;padding:40px 0 32px}
+header h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 14px}
+header p{max-width:68ch;margin:0 0 8px;font-size:17px;color:#eef1e6}
+header .meta{font-size:14px;color:#d6dcc6}
+.hero{margin-top:24px;background:#fbfaf6;border-radius:14px;padding:12px}
+.hero svg{width:100%;height:auto;display:block;color:#1f1c17}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:3}
+nav .w{display:flex;gap:22px;overflow-x:auto;padding-block:12px}nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+nav a:hover{color:var(--acct)}
+section{padding:44px 0;border-bottom:1px solid var(--line)}
+h2{font-size:clamp(26px,3.4vw,34px);line-height:1.1;margin:0 0 14px}
+h3{font-size:19px;margin:26px 0 8px}
+.txt{max-width:72ch}
+li{margin:6px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin:22px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi b{display:block;font-size:34px;font-weight:300;line-height:1.1;color:var(--acct)}
+.kpi span{font-size:14px;color:var(--mut)}
+.finds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px;margin-top:18px}
+.find{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.find h3{margin-top:0}
+.find p,.find li{font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px;margin-top:22px}
+figure{margin:0}
+figure>img,figure>svg,.shot{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+figure svg{color:var(--ink)}
+figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+.shot{position:relative;padding:0;overflow:hidden}
+.shot img{width:100%;display:block}
+.pin{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:var(--acc);color:#fff;font:700 14px/28px Inter,sans-serif;text-align:center;box-shadow:0 0 0 3px #fff}
+.pins{list-style:none;padding:0;margin:14px 0 0}
+.pins li{display:flex;gap:10px;font-size:15px}
+.pins b{flex:none;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;font-size:13px;text-align:center;line-height:24px}
+.drawn{display:inline-block;font-size:12px;font-weight:600;color:var(--acct);border:1px solid currentColor;border-radius:99px;padding:0 8px;margin-bottom:8px}
+.moves{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;margin-top:18px}
+.move{border-top:3px solid var(--ol);background:var(--card);border-radius:0 0 12px 12px;padding:16px}
+.move h3{margin:0 0 6px;font-size:17px}
+.move p{margin:0;font-size:15px;color:var(--mut)}
+/* mock-up */
+.mock{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;font-size:14px}
+.mbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.mbar strong{font-size:16px;margin-right:auto}
+.chip{border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:13px;background:var(--bg)}
+.chip.on{background:var(--olbg);border-color:var(--ol);color:var(--olt)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3f9a4a;margin-right:6px}
+.mbody{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:700px){.mbody{grid-template-columns:minmax(0,1fr)}}
+.jr{padding:12px 14px}
+.jr div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.jr time{color:var(--mut);font-variant-numeric:tabular-nums}
+.side{padding:12px 14px;border-left:1px solid var(--line);background:var(--bg)}
+@media(max-width:700px){.side{border-left:0;border-top:1px solid var(--line)}}
+.ask{background:var(--card);border:1px solid var(--acc);border-radius:10px;padding:12px;margin-top:8px}
+.ask p{margin:0 0 10px}
+.btn{display:inline-block;border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin:0 6px 6px 0}
+.btn.p{background:var(--ol);border-color:var(--ol);color:#fff}
+.src{color:var(--mut);font-size:13px}
+.tbl{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line);font-size:15px}
+th{font-size:14px;color:var(--mut);font-weight:600}
+td.o{font-weight:700;color:var(--olt)}
+.ac{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
+.ac div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.ac h3{margin:0 0 6px}
+.ac ul{padding-left:0;list-style:none;margin:0}
+.ac li{font-size:15px;padding-left:64px;text-indent:-64px}
+.ac li b{display:inline-block;width:60px;text-indent:0;color:var(--olt)}
+.note{background:var(--olbg);border-left:4px solid var(--ol);padding:14px 16px;border-radius:0 10px 10px 0;max-width:80ch}
+.srcs li{font-size:15px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.dot{animation:p 1.6s infinite}}@keyframes p{50%{opacity:.35}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<header><div class="w">
+<h1>Make the harness a client of the running region</h1>
+<p>Today the harness keeps its own reader, its own answer planner and its own polling loops beside a region that already has all three. Pin every run to a sealed snapshot, read through the index's graph and answering services, and let agents and people follow runs by push. Nothing new to learn: the same runs, workloads and tools, on the region's own machinery.</p>
+<p class="meta">Daily proposal · 12 December 2026 · harness extension (protocol v1, workflow 2) on pheasant-kb 2.4.0 · for review</p>
+<div class="hero">
+<svg viewBox="0 0 1200 430" role="img" aria-label="Proposed architecture: agents and the web UI talk to the harness through MCP tasks and a push stream; every run is pinned to a sealed snapshot and reads, answers and waits through the region's existing services.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter,sans-serif" font-size="14">
+<rect x="20" y="40" width="200" height="90" rx="12" fill="#fff" stroke="#5f6b45" stroke-width="2"/>
+<text x="120" y="78" text-anchor="middle" font-weight="700">Agent</text><text x="120" y="100" text-anchor="middle" fill="#5c564b">MCP client</text>
+<rect x="20" y="290" width="200" height="90" rx="12" fill="#fff" stroke="#5f6b45" stroke-width="2"/>
+<text x="120" y="328" text-anchor="middle" font-weight="700">Person</text><text x="120" y="350" text-anchor="middle" fill="#5c564b">Harness page, Activity</text>
+<rect x="390" y="120" width="300" height="190" rx="14" fill="#5f6b45"/>
+<text x="540" y="160" text-anchor="middle" fill="#fff" font-weight="700" font-size="18">Harness run</text>
+<text x="540" y="188" text-anchor="middle" fill="#eef1e6">coordinator, journal, sandbox</text>
+<rect x="420" y="212" width="240" height="34" rx="17" fill="#fbfaf6"/><text x="540" y="234" text-anchor="middle" fill="#1f1c17">pinned: snapshot 8c1f…</text>
+<rect x="420" y="256" width="240" height="34" rx="17" fill="#fbfaf6"/><text x="540" y="278" text-anchor="middle" fill="#1f1c17">model: chosen per run</text>
+<line x1="222" y1="85" x2="386" y2="170" stroke="currentColor" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="230" y="140" fill="#c2410c" font-weight="600">MCP task, elicitation</text>
+<line x1="222" y1="335" x2="386" y2="270" stroke="currentColor" stroke-width="2" marker-start="url(#a)"/>
+<text x="236" y="324" fill="#c2410c" font-weight="600">push stream</text>
+<g fill="#fff" stroke="#c9c2b3">
+<rect x="830" y="14" width="350" height="56" rx="10"/><rect x="830" y="82" width="350" height="56" rx="10"/><rect x="830" y="150" width="350" height="56" rx="10"/><rect x="830" y="218" width="350" height="56" rx="10"/><rect x="830" y="286" width="350" height="56" rx="10"/><rect x="830" y="354" width="350" height="56" rx="10"/></g>
+<g font-weight="700"><text x="848" y="40">Snapshots + sync wait</text><text x="848" y="108">Retrieval + graph</text><text x="848" y="176">Assistant: ask, research, compose</text><text x="848" y="244">Models catalog</text><text x="848" y="312">Durable jobs</text><text x="848" y="380">Region events</text></g>
+<g fill="#5c564b" font-size="13"><text x="848" y="60">seal, require_current, wait_for_sync</text><text x="848" y="128">expand, OKF verdicts, code symbols and calls</text><text x="848" y="196">compose_review, deep research</text><text x="848" y="264">model, decision_model, defaults</text><text x="848" y="332">wait_for_job, Activity rows</text><text x="848" y="400">sync.finished, watch.changed, gap.opened</text></g>
+<g stroke="currentColor" stroke-width="2"><line x1="692" y1="150" x2="826" y2="42" marker-end="url(#a)"/><line x1="692" y1="170" x2="826" y2="110" marker-end="url(#a)"/><line x1="692" y1="200" x2="826" y2="178" marker-end="url(#a)"/><line x1="692" y1="235" x2="826" y2="246" marker-end="url(#a)"/><line x1="692" y1="265" x2="826" y2="314" marker-end="url(#a)"/><line x1="826" y1="382" x2="692" y2="295" marker-end="url(#a)"/></g>
+<text x="735" y="410" fill="#c2410c" font-weight="600">starts runs</text>
+<text x="540" y="40" text-anchor="middle" fill="#5c564b">reuses, never copies</text>
+</g></svg>
+</div>
+</div></header>
+
+<nav><div class="w"><a href="#problem">Problem</a><a href="#today">Today</a><a href="#proposal">Proposal</a><a href="#visuals">Run view and flows</a><a href="#okrs">OKRs</a><a href="#criteria">Acceptance criteria</a><a href="#overlap">Overlap</a><a href="#open">Open questions</a><a href="#sources">Research</a></div></nav>
+
+<main class="w">
+<section id="problem">
+<h2>The harness works beside the region, not with it</h2>
+<p class="txt">The harness extension (about 15,500 lines of Python and 1,700 of UI) runs real work: answers, summaries, built content and code changes, with a coordinator, a journal, a sandbox, approvals and delivery. But it reaches the running pheasant-kb instance through a narrow slice of core, so it rebuilds things the region already does well, and does them worse. Every number below comes from the code on <code>main</code> at 2.4.0.</p>
+<div class="kpis">
+<div class="kpi"><b>400</b><span>characters of the first chunk is all discovery keeps from a hit</span></div>
+<div class="kpi"><b>2 regexes</b><span>are how <code>follow</code> finds a symbol, beside a 23-language code graph</span></div>
+<div class="kpi"><b>17</b><span>places raise <code>RevisionMoved</code> when a sync lands mid-run</span></div>
+<div class="kpi"><b>5 of 33</b><span>harness tools are on the agent profile; none approves, resumes or cancels</span></div>
+<div class="kpi"><b>1,654</b><span>lines of planner that answer questions beside the region's own answerer</span></div>
+</div>
+<div class="finds">
+<div class="find"><h3>1. Thin reads that drift</h3>
+<ul>
+<li><code>discovery.py</code> calls <code>services.retrieval.search</code> with no <code>expand</code>, OKF verdict, <code>explain</code> or <code>exclude_documents</code>, keeps a 400-character snippet, and pages by searching again for <code>offset + limit</code>.</li>
+<li><code>follow_symbol</code> greps for <code>def|class|function…</code> and <code>symbol(</code>. Its own docstring says it misses aliases and dynamic dispatch. The index already holds symbols, imports and calls.</li>
+<li>The <code>pheasant://</code> resolver re-reads every artifact row of the source on each <code>read_bytes</code>, so a grep over N indexed documents costs N full-source queries and N single reads.</li>
+<li>A resolved revision is a time-bound manifest, not a sealed snapshot. If a sync lands mid-run, the next read raises <code>RevisionMoved</code>.</li>
+</ul></div>
+<div class="find"><h3>2. A second answering engine</h3>
+<ul>
+<li>The <code>answer</code>, <code>summarize</code> and <code>build_content</code> workloads run the harness's own RulePlanner and ModelPlanner. They don't use <code>services.assistant.answer</code>, deep research, or compose with <code>compose_review</code>, which grew acceptance judgements, page-by-page evidence and the identifier check.</li>
+<li><code>service._llm()</code> is <code>resolve_llm(config)</code>, with no per-run model. The catalog lets every question pick <code>model</code> and <code>decision_model</code>; a run cannot.</li>
+<li>Any improvement to answering lands twice or only once, which is the drift that CLAUDE.md rule 13 exists to stop.</li>
+</ul></div>
+<div class="find"><h3>3. Everyone polls</h3>
+<ul>
+<li>The <code>/mcp/agent</code> profile serves 5 of 33 harness tools: contract, start, status, events and get artifact. An agent can start a run that waits for an approval and has no tool to approve, resume or cancel it.</li>
+<li>The event stream <code>/harness/runs/{id}/events/stream</code> is a server loop that re-reads the journal every 0.5 s. The run view doesn't use it: it polls the journal and the detail every second, about 240 requests for a two-minute run.</li>
+<li>Runs aren't durable jobs, so <code>wait_for_job</code> and <code>get_job</code> can't follow one. Nothing in the region can start a run: not a finished sync, a changed watched question or a new knowledge gap.</li>
+</ul></div>
+<div class="find"><h3>4. What a run made is hard to find</h3>
+<ul>
+<li>A draft's generated files show as a flat list of collapsed boxes under the text, with no folders. A PDF, Word file or picture only says "Rendering source" and points elsewhere.</li>
+<li>After delivery the run view offers one link, "Open saved artifact". It never shows the folder the files were saved to, or the files in it, and nothing opens that folder in Taxonomy.</li>
+<li>The status and detail answers, on HTTP and MCP alike, carry an opaque <code>downstream_id</code> and no folder, file list or path. The file adapter writes under the exports volume, which no screen shows, and the saved folder is named after the run's operation id.</li>
+</ul></div>
+</div>
+</section>
+
+<section id="today">
+<h2>Today, annotated</h2>
+<p class="txt">Activity already lists harness runs as <code>harness:run</code> rows next to syncs and exports. The screenshot is the real page. No harness run screenshot exists in <code>docs/assets/ui</code> yet, so the second view is drawn from <code>RunView.tsx</code> and the MCP plugin, and labelled as drawn.</p>
+<div class="grid">
+<figure>
+<div class="shot"><img src="../../assets/ui/activity.png" alt="The current Activity page with one finished indexing row, the Live label and the navigation sidebar including Harness under Build">
+<span class="pin" style="left:4.2%;top:42%">1</span><span class="pin" style="left:31%;top:25%">2</span><span class="pin" style="left:90.4%;top:17.6%">3</span><span class="pin" style="left:96%;top:2.4%">4</span></div>
+<figcaption>Activity today (from docs/assets/ui/activity.png).</figcaption>
+<ul class="pins">
+<li><b>1</b><span>The Harness page polls its run list every 1.5 s, and a run every 1 s, whether or not anything changed.</span></li>
+<li><b>2</b><span>A finished run's row says succeeded, but not which index state it read or which model wrote it.</span></li>
+<li><b>3</b><span>"Live" here is a refetch interval. Harness events never reach this page as they happen.</span></li>
+<li><b>4</b><span>Connect API hands an agent <code>/mcp/agent</code>, where a run that waits for approval is a dead end.</span></li>
+</ul>
+</figure>
+<figure>
+<span class="drawn">Drawn from code</span>
+<svg viewBox="0 0 560 420" role="img" aria-label="Today an agent starts a run, then polls status in a loop; when the run waits for an approval the agent has no tool to answer it and must hand off to a person.">
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+<text x="80" y="28" text-anchor="middle" font-weight="700">Agent (/mcp/agent)</text>
+<text x="420" y="28" text-anchor="middle" font-weight="700">Harness</text>
+<line x1="80" y1="40" x2="80" y2="400" stroke="currentColor" stroke-dasharray="4 4" opacity=".5"/>
+<line x1="420" y1="40" x2="420" y2="400" stroke="currentColor" stroke-dasharray="4 4" opacity=".5"/>
+<g stroke="currentColor" stroke-width="1.6"><line x1="84" y1="70" x2="414" y2="70" marker-end="url(#b)"/><line x1="416" y1="100" x2="86" y2="100" marker-end="url(#b)"/>
+<line x1="84" y1="140" x2="414" y2="140" marker-end="url(#b)"/><line x1="416" y1="160" x2="86" y2="160" marker-end="url(#b)"/>
+<line x1="84" y1="190" x2="414" y2="190" marker-end="url(#b)"/><line x1="416" y1="210" x2="86" y2="210" marker-end="url(#b)"/>
+<line x1="84" y1="250" x2="414" y2="250" marker-end="url(#b)"/><line x1="416" y1="270" x2="86" y2="270" marker-end="url(#b)"/></g>
+<text x="250" y="64" text-anchor="middle">harness_start_run</text><text x="250" y="94" text-anchor="middle">run_id, state accepted</text>
+<text x="250" y="134" text-anchor="middle">harness_run_status</text><text x="250" y="178" text-anchor="middle" opacity=".7">running</text>
+<text x="250" y="184" text-anchor="middle">harness_run_status</text><text x="250" y="228" text-anchor="middle" opacity=".7">running</text>
+<text x="250" y="244" text-anchor="middle">harness_run_status</text>
+<text x="250" y="290" text-anchor="middle" fill="#c2410c" font-weight="700">waiting: approval needed</text>
+<rect x="20" y="310" width="520" height="80" rx="10" fill="none" stroke="#c2410c" stroke-width="2"/>
+<text x="280" y="340" text-anchor="middle" fill="#c2410c" font-weight="700">No decide_approval, resume or cancel on this profile.</text>
+<text x="280" y="364" text-anchor="middle">The agent stops and a person opens the Harness page.</text>
+</g></svg>
+<figcaption>An agent's run today: a polling loop, then a wait it cannot answer.</figcaption>
+</figure>
+</div>
+</section>
+
+<section id="proposal">
+<h2>Seven moves, all on existing machinery</h2>
+<p class="txt">Each move swaps a harness-only piece for the region's own service, keeps the harness's protocol v1 shapes, and lands as its own pull request. The harness keeps what only it has: the coordinator, the journal, the sandbox, connections, delivery and the code-change planner.</p>
+<div class="moves">
+<div class="move"><h3>1. Pin every run to a sealed snapshot</h3><p>At accept, seal the region's snapshot (the readiness plane's <code>seal</code>) and record its id on the run. If a source in scope is syncing, the run waits on <code>wait_for_sync</code> first, shown as the existing <code>waiting</code> state. Reads call <code>require_current</code>; on drift the run re-plans from the new snapshot once, then waits, instead of failing with <code>RevisionMoved</code>.</p></div>
+<div class="move"><h3>2. One read plane</h3><p>The <code>pheasant://</code> resolver loads its manifest once per revision and reads documents in batches through <code>source_browser</code>. Discovery asks <code>retrieval.search</code> with <code>expand</code>, OKF verdicts and <code>exclude_documents</code>, and keeps a cursor instead of searching again. <code>follow</code> reads symbols, imports and calls from the code graph, and falls back to grep only for folder or git revisions the index hasn't seen.</p></div>
+<div class="move"><h3>3. Delegate answering, keep doing</h3><p><code>answer</code> and <code>summarize</code> call <code>services.assistant.answer</code> with the run's depth; <code>build_content</code> calls compose, review included. The harness planner stays for <code>code_change</code> and for steps that act. A run takes <code>model</code> and <code>decision_model</code> from the catalog, and Admin defaults apply when it names none.</p></div>
+<div class="move"><h3>4. Agents as first-class callers</h3><p><code>harness_start_run</code> accepts an MCP task, so the agent gets a task id and the status <code>working</code>, <code>input_required</code> or <code>completed</code>. An approval becomes an elicitation the agent can show its user. For clients without tasks, <code>harness_wait_run</code> long-polls for 55 s like <code>wait_for_sync</code>. The agent profile grows from 5 to 10 tools: wait, cancel, resume, decide approval and attach files.</p></div>
+<div class="move"><h3>5. Push, not poll</h3><p>A journal append publishes on the region's NATS fan-out, the way <code>graph_events</code> announces commits. The stream forwards it as it happens, with the 0.5 s read kept as the backstop. The run view and Activity use <code>EventSource</code>. Each run is mirrored as a durable job, so <code>get_job</code>, <code>wait_for_job</code> and the jobs tray follow it with no new code.</p></div>
+<div class="move"><h3>6. Region events start runs</h3><p>A registration can subscribe a run template to <code>sync.finished</code>, <code>watch.changed</code> or <code>gap.opened</code>, for example "when the handbook syncs, rebuild the onboarding summary." Off by default, capped per hour, and counted under the <code>harness</code> usage channel and spend limit. Runs emit <code>invoke_agent</code> spans with <code>gen_ai.agent.*</code> attributes, so traces read like any other agent's.</p></div>
+<div class="move"><h3>7. Show what a run made</h3><p>Every run gets an <b>Outputs</b> answer: each deliverable with its title, where it went, its full folder path and its files as a tree, with sizes and types. HTTP <code>GET /harness/runs/{id}/outputs</code>, MCP <code>harness_run_outputs</code> and the run view's Outputs panel all read it. The panel opens the folder in Taxonomy, opens a file in the viewer and downloads it. A draft's files show as the same tree before delivery, marked not yet saved, and the saved folder is named after the run's title, not its id.</p></div>
+</div>
+</section>
+
+<section id="visuals">
+<h2>What a run looks like after</h2>
+<div class="grid">
+<figure>
+<span class="drawn">Mock-up</span>
+<div class="mock">
+<div class="mbar"><strong>Outputs</strong><span class="chip on"><span class="dot"></span>Saved</span><span class="chip">3 files · 41 KB</span></div>
+<div class="mbody" style="display:block">
+<p style="margin:0 0 8px"><b>Onboarding summary</b> saved to <code>artifacts / 2026 / 12 / 12 / evan / rebuild-onboarding-summary / onboarding-summary--a1f3</code></p>
+<div class="jr">
+<div><time>folder</time><span>onboarding-summary--a1f3/</span></div>
+<div><time>14 KB</time><span>&nbsp;&nbsp;report.md</span></div>
+<div><time>folder</time><span>&nbsp;&nbsp;diagrams/</span></div>
+<div><time>9 KB</time><span>&nbsp;&nbsp;&nbsp;&nbsp;flow.svg</span></div>
+<div><time>18 KB</time><span>&nbsp;&nbsp;onboarding.docx</span></div>
+</div>
+<p style="margin:10px 0 0"><span class="btn p">Show folder in Taxonomy</span> <span class="btn">Open in Artifacts</span> <span class="btn">Download</span></p>
+</div></div>
+<figcaption>The Outputs panel at the top of the run's deliverable: the full folder path, the files as a tree, and one press to open the folder where it was indexed. An agent gets the same list from <code>harness_run_outputs</code>. Sample content.</figcaption>
+</figure>
+<figure>
+<span class="drawn">Mock-up</span>
+<div class="mock">
+<div class="mbar"><strong>Rebuild onboarding summary</strong><span class="chip on"><span class="dot"></span>Live</span><span class="chip">Snapshot 8c1f… · 12 Dec, 14:02</span><span class="chip">gpt-6.1-terra</span><span class="chip">build_content</span></div>
+<div class="mbody">
+<div class="jr">
+<div><time>14:02:01</time><span>Accepted from a sync of <b>handbook</b>.</span></div>
+<div><time>14:02:01</time><span>Pinned to snapshot 8c1f…; no source in scope is syncing.</span></div>
+<div><time>14:02:03</time><span>Found 18 documents; 4 marked superseded by their OKF index were left out.</span></div>
+<div><time>14:02:09</time><span>Followed <code>OnboardingFlow</code> to 6 callers through the code graph.</span></div>
+<div><time>14:02:41</time><span>Composed and reviewed: 2 identifiers corrected.</span></div>
+<div><time>14:02:42</time><span>Waiting for approval to open a pull request.</span></div>
+</div>
+<div class="side">
+<b>Needs you</b>
+<div class="ask"><p>Open a pull request on <b>docs/onboarding.md</b> with this summary?</p><span class="btn p">Approve</span><span class="btn">Decline</span></div>
+<p class="src">The same question reaches an agent as an MCP elicitation, and a person here or in Activity.</p>
+</div>
+</div></div>
+<figcaption>The run view, after: the snapshot and model are on the run, the journal arrives as it is written, and the approval is a question with buttons. Sample content.</figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 560 440" role="img" aria-label="Proposed agent flow: the agent starts a run as an MCP task, receives status notifications, answers an approval through elicitation, and fetches the result when the task completes.">
+<defs><marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+<text x="80" y="28" text-anchor="middle" font-weight="700">Agent</text><text x="420" y="28" text-anchor="middle" font-weight="700">Harness (MCP task)</text>
+<line x1="80" y1="40" x2="80" y2="420" stroke="currentColor" stroke-dasharray="4 4" opacity=".5"/><line x1="420" y1="40" x2="420" y2="420" stroke="currentColor" stroke-dasharray="4 4" opacity=".5"/>
+<g stroke="currentColor" stroke-width="1.6"><line x1="84" y1="70" x2="414" y2="70" marker-end="url(#c)"/><line x1="416" y1="104" x2="86" y2="104" marker-end="url(#c)"/><line x1="416" y1="150" x2="86" y2="150" marker-end="url(#c)"/></g>
+<g stroke="#5f6b45" stroke-width="2.4"><line x1="416" y1="210" x2="86" y2="210" marker-end="url(#c)"/><line x1="84" y1="256" x2="414" y2="256" marker-end="url(#c)"/></g>
+<g stroke="currentColor" stroke-width="1.6"><line x1="416" y1="310" x2="86" y2="310" marker-end="url(#c)"/><line x1="84" y1="356" x2="414" y2="356" marker-end="url(#c)"/><line x1="416" y1="392" x2="86" y2="392" marker-end="url(#c)"/></g>
+<text x="250" y="64" text-anchor="middle">harness_start_run, task requested</text>
+<text x="250" y="98" text-anchor="middle">task id, status working</text>
+<text x="250" y="144" text-anchor="middle">status: working, step 3 of 6</text>
+<text x="250" y="198" text-anchor="middle" font-weight="700">input_required: elicitation (form)</text>
+<text x="250" y="250" text-anchor="middle" font-weight="700">accept: approve</text>
+<text x="250" y="304" text-anchor="middle">status: completed</text>
+<text x="250" y="350" text-anchor="middle">tasks/result</text>
+<text x="250" y="386" text-anchor="middle">artifact, delivery receipt</text>
+</g></svg>
+<figcaption>The same run from an agent: one start, notifications instead of a loop, and the approval answered where the agent's user is. Clients without task support call <code>harness_wait_run</code> instead.</figcaption>
+</figure>
+</div>
+
+<h3>One lifecycle, three vocabularies</h3>
+<figure>
+<svg viewBox="0 0 1180 300" role="img" aria-label="The harness run states mapped to MCP task statuses and A2A task states; waiting maps to input_required in both, and a new sync wait is shown as waiting.">
+<defs><marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+<text x="10" y="60" font-weight="700">Harness</text><text x="10" y="170" font-weight="700">MCP task</text><text x="10" y="250" font-weight="700">A2A</text>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="110" y="36" width="110" height="40" rx="20"/><rect x="250" y="36" width="110" height="40" rx="20"/><rect x="390" y="36" width="120" height="40" rx="20" stroke="#c2410c" stroke-width="2.4"/><rect x="540" y="36" width="110" height="40" rx="20"/><rect x="680" y="36" width="110" height="40" rx="20"/><rect x="820" y="36" width="110" height="40" rx="20"/><rect x="960" y="12" width="110" height="32" rx="16"/><rect x="960" y="50" width="110" height="32" rx="16"/><rect x="960" y="88" width="110" height="32" rx="16"/></g>
+<text x="165" y="61" text-anchor="middle">accepted</text><text x="305" y="61" text-anchor="middle">running</text><text x="450" y="61" text-anchor="middle" fill="#c2410c" font-weight="700">waiting</text><text x="595" y="61" text-anchor="middle">verifying</text><text x="735" y="61" text-anchor="middle">delivering</text><text x="875" y="61" text-anchor="middle">reconciling</text>
+<text x="1015" y="33" text-anchor="middle">succeeded</text><text x="1015" y="71" text-anchor="middle">partial, failed</text><text x="1015" y="109" text-anchor="middle">cancelled</text>
+<g stroke="currentColor" stroke-width="1.4"><line x1="221" y1="56" x2="247" y2="56" marker-end="url(#d)"/><line x1="361" y1="56" x2="387" y2="56" marker-end="url(#d)"/><line x1="511" y1="56" x2="537" y2="56" marker-end="url(#d)"/><line x1="651" y1="56" x2="677" y2="56" marker-end="url(#d)"/><line x1="791" y1="56" x2="817" y2="56" marker-end="url(#d)"/><line x1="931" y1="56" x2="957" y2="30" marker-end="url(#d)"/><line x1="931" y1="56" x2="957" y2="66" marker-end="url(#d)"/></g>
+<text x="450" y="98" text-anchor="middle" font-size="12">approval, sign-in, sync in progress,</text><text x="450" y="114" text-anchor="middle" font-size="12">snapshot drifted</text>
+<g fill="#5f6b45" opacity=".14"><rect x="110" y="146" width="820" height="36" rx="8"/><rect x="960" y="146" width="110" height="36" rx="8"/><rect x="110" y="226" width="250" height="36" rx="8"/><rect x="390" y="226" width="120" height="36" rx="8"/><rect x="540" y="226" width="390" height="36" rx="8"/><rect x="960" y="226" width="110" height="36" rx="8"/></g>
+<text x="520" y="169" text-anchor="middle">working (input_required while waiting)</text><text x="1015" y="169" text-anchor="middle">completed, failed, cancelled</text>
+<text x="235" y="249" text-anchor="middle">submitted, working</text><text x="450" y="249" text-anchor="middle" fill="#c2410c" font-weight="700">input-required</text><text x="735" y="249" text-anchor="middle">working</text><text x="1015" y="249" text-anchor="middle">completed, failed</text>
+</g></svg>
+<figcaption>Nothing new in the state machine: <code>waiting</code> already exists and maps to <code>input_required</code> in MCP tasks and <code>input-required</code> in A2A. The proposal adds two reasons to wait: a sync in progress and a drifted snapshot.</figcaption>
+</figure>
+
+<h3>The read plane, before and after</h3>
+<figure>
+<svg viewBox="0 0 1180 250" role="img" aria-label="Before: a grep over N indexed documents makes one full-source query and one read per document. After: one manifest query per revision, then batched reads, all against the run's sealed snapshot.">
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+<text x="20" y="28" font-weight="700" font-size="15">Before: grep over N documents</text>
+<rect x="20" y="44" width="130" height="44" rx="8" fill="none" stroke="currentColor"/><text x="85" y="71" text-anchor="middle">grep</text>
+<g fill="none" stroke="#c2410c"><rect x="220" y="40" width="200" height="22" rx="4"/><rect x="220" y="66" width="200" height="22" rx="4"/><rect x="220" y="92" width="200" height="22" rx="4"/><rect x="220" y="140" width="200" height="22" rx="4"/></g>
+<text x="320" y="56" text-anchor="middle" font-size="12">all rows of the source, doc 1</text><text x="320" y="82" text-anchor="middle" font-size="12">all rows of the source, doc 2</text><text x="320" y="108" text-anchor="middle" font-size="12">all rows of the source, doc 3</text><text x="320" y="132" text-anchor="middle">…</text><text x="320" y="156" text-anchor="middle" font-size="12">all rows of the source, doc N</text>
+<line x1="152" y1="66" x2="216" y2="66" stroke="currentColor" marker-end="url(#e)"/>
+<rect x="460" y="44" width="110" height="118" rx="8" fill="none" stroke="currentColor"/><text x="515" y="98" text-anchor="middle">N single</text><text x="515" y="116" text-anchor="middle">reads</text>
+<line x1="422" y1="100" x2="456" y2="100" stroke="currentColor" marker-end="url(#e)"/>
+<text x="20" y="200" fill="#c2410c" font-weight="700">N full-source queries; a sync in between raises RevisionMoved</text>
+<line x1="600" y1="20" x2="600" y2="230" stroke="currentColor" opacity=".25"/>
+<text x="630" y="28" font-weight="700" font-size="15">After: the same grep</text>
+<rect x="630" y="44" width="130" height="44" rx="8" fill="none" stroke="currentColor"/><text x="695" y="71" text-anchor="middle">grep</text>
+<rect x="800" y="44" width="160" height="44" rx="8" fill="#5f6b45" opacity=".18"/><rect x="800" y="44" width="160" height="44" rx="8" fill="none" stroke="#5f6b45" stroke-width="2"/><text x="880" y="64" text-anchor="middle">manifest, once</text><text x="880" y="80" text-anchor="middle" font-size="12">per revision</text>
+<rect x="1000" y="44" width="160" height="118" rx="8" fill="none" stroke="#5f6b45" stroke-width="2"/><text x="1080" y="98" text-anchor="middle">reads in</text><text x="1080" y="116" text-anchor="middle">batches of 50</text>
+<line x1="762" y1="66" x2="796" y2="66" stroke="currentColor" marker-end="url(#e)"/><line x1="962" y1="66" x2="996" y2="66" stroke="currentColor" marker-end="url(#e)"/>
+<rect x="800" y="120" width="160" height="42" rx="21" fill="none" stroke="currentColor" stroke-dasharray="4 3"/><text x="880" y="146" text-anchor="middle">snapshot 8c1f…</text>
+<text x="630" y="200" fill="#5f6b45" font-weight="700">1 query plus N/50 batches, all from one sealed state</text>
+</g></svg>
+<figcaption>The same change serves <code>read</code>, <code>enumerate</code>, <code>compare</code> and discovery paging, because they all go through the resolver.</figcaption>
+</figure>
+</section>
+
+<section id="okrs">
+<h2>Objectives and key results</h2>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Objective</th><th>Key result</th><th>Today</th><th>Target</th></tr></thead>
+<tbody>
+<tr><td class="o">Runs read the region they started on</td><td>Runs that fail because a sync landed mid-run</td><td>Any read can raise <code>RevisionMoved</code> (17 sites)</td><td>0 in a test that syncs during every workload</td></tr>
+<tr><td></td><td>State-store queries for a grep over 1,000 indexed documents</td><td>About 1,000 full-source queries</td><td>At most 21 (1 manifest + 20 batches)</td></tr>
+<tr><td></td><td>Callers <code>follow</code> finds through an import alias or a method call</td><td>None (regex only)</td><td>All that the code graph holds, in all 23 languages</td></tr>
+<tr><td class="o">One answering engine</td><td>Knowledge workloads served by <code>services.assistant</code></td><td>0 of 3</td><td>3 of 3 (answer, summarize, build_content)</td></tr>
+<tr><td></td><td>Runs that can choose their model</td><td>None</td><td>Every run, on HTTP, MCP and UI, defaulting to Admin defaults</td></tr>
+<tr><td class="o">Agents and people see runs as they happen</td><td>Harness tools on <code>/mcp/agent</code></td><td>5, with no way past a wait</td><td>10, plus MCP tasks and elicitation</td></tr>
+<tr><td></td><td>Journal entry to screen</td><td>Up to 1 s, plus 0.5 s ticks</td><td>Under 250 ms p95 on the fleet</td></tr>
+<tr><td></td><td>Requests to watch a two-minute run</td><td>About 240</td><td>1 stream</td></tr>
+<tr><td class="o">People and agents can find what a run made</td><td>Deliverables whose folder and files are shown on HTTP, MCP and UI</td><td>0 (an id and one link)</td><td>Every delivered artifact, file and pull request, and every draft before delivery</td></tr>
+<tr><td></td><td>Presses from a finished run to its folder in Taxonomy</td><td>No path exists</td><td>1</td></tr>
+<tr><td></td><td>Runs a region event can start</td><td>0 kinds</td><td>3 kinds: sync finished, watched question changed, gap opened</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="criteria">
+<h2>Acceptance criteria</h2>
+<div class="ac">
+<div><h3>API</h3><ul>
+<li><b>API-1</b>A run's status carries <code>snapshot_id</code>, <code>model</code> and <code>decision_model</code>; <code>POST /harness/runs</code> accepts the last two.</li>
+<li><b>API-2</b><code>GET /harness/runs/{id}/wait?since=</code> returns within 55 s with the run's state, like <code>/sources/{name}/wait</code>.</li>
+<li><b>API-3</b>The event stream sends a journal entry within 250 ms of its append when a broker is present, and within 0.5 s when it is not.</li>
+<li><b>API-4</b>Every run appears as a durable job; <code>GET /jobs/{id}/wait</code> follows it to the end.</li>
+<li><b>API-5</b><code>GET /harness/runs/{id}/outputs</code> lists each deliverable with its destination, full folder path and file tree (path, size, type), and a draft's files before delivery marked not yet saved.</li>
+</ul></div>
+<div><h3>MCP</h3><ul>
+<li><b>MCP-1</b><code>/mcp/agent</code> serves contract, start, status, events, get artifact, wait, cancel, resume, decide approval and attach files.</li>
+<li><b>MCP-2</b>With the client's <code>tasks</code> capability, <code>harness_start_run</code> returns a task whose status follows the mapping above.</li>
+<li><b>MCP-3</b>A waiting approval is sent as a form elicitation; a sign-in a connection needs is a URL elicitation. Declining equals Decline in the UI.</li>
+<li><b>MCP-4</b>No tool is renamed or removed (rule 8); existing callers get the same answers.</li>
+<li><b>MCP-5</b><code>harness_run_outputs</code> returns the same answer as API-5 and is on <code>/mcp/agent</code>.</li>
+</ul></div>
+<div><h3>UI</h3><ul>
+<li><b>UI-1</b>The run view subscribes with <code>EventSource</code> and stops polling while the stream is open; it falls back to polling after two failed reconnects.</li>
+<li><b>UI-2</b>The run header shows the snapshot (with its time), the model and the live state. The Composer offers a model picker fed by <code>GET /models</code>.</li>
+<li><b>UI-3</b>An approval is a card with Approve and Decline in the run view and in Activity's "Needs attention".</li>
+<li><b>UI-4</b>Settings lists region-event triggers per registration, with an on/off switch and the hourly cap.</li>
+<li><b>UI-5</b>The run view's Outputs panel shows the folder path and file tree, opens the folder in Taxonomy and a file in the viewer, and downloads a file. A draft's files show as the same tree.</li>
+</ul></div>
+<div><h3>Performance</h3><ul>
+<li><b>PERF-1</b>The <code>pheasant://</code> resolver issues at most one manifest query per revision; a bound test counts statements, not time.</li>
+<li><b>PERF-2</b>Discovery's second page costs one search, not a search for <code>offset + limit</code>.</li>
+<li><b>PERF-3</b>A graph-backed <code>follow</code> on a hub uses the bounded frontier and stays within the graph service's deadline.</li>
+<li><b>PERF-4</b>The runner tick and stream backstop stay 0.5 s; no new per-request database write.</li>
+</ul></div>
+<div><h3>Extensions</h3><ul>
+<li><b>EXT-1</b>The harness imports only <code>services/</code>; <code>test_service_layering.py</code> stays green.</li>
+<li><b>EXT-2</b>Region events are a core hook any extension can subscribe to, so GTM, watched questions and knowledge gaps can use it too.</li>
+<li><b>EXT-3</b>The harness Telemetry tab and the <code>harness</code> usage channel count delegated answering, priced by the region's catalog.</li>
+<li><b>EXT-4</b>Runs emit <code>invoke_agent</code> spans with <code>gen_ai.agent.name</code>, <code>gen_ai.agent.id</code> and <code>gen_ai.conversation.id</code>.</li>
+</ul></div>
+<div><h3>Reuse and quality</h3><ul>
+<li><b>REUSE-1</b>Answering workloads call <code>services.assistant.answer</code> and compose; no harness module writes a knowledge answer itself.</li>
+<li><b>REUSE-2</b>Snapshot pinning uses the readiness plane's seal and <code>require_current</code>; no second snapshot mechanism.</li>
+<li><b>REUSE-3</b>A conformance test drives the new operations through HTTP and MCP and asserts the same results and refusal text.</li>
+<li><b>REUSE-4</b>Standalone stays model-free (rule 7): with no key, delegated answering uses the region's extractive path and every test runs offline.</li>
+</ul></div>
+</div>
+</section>
+
+<section id="overlap">
+<h2>Overlap with work in flight</h2>
+<div class="note">
+<p><b>Watched questions and the knowledge gaps queue</b> are being built in separate threads, and both re-ask questions after a sync. Move 6 would be a third subscriber to the same moment. The proposal is one core event, <code>sync.finished</code> (plus <code>watch.changed</code> and <code>gap.opened</code> once those land), published by the sync engine and read by all three, so nobody owns a private hook. Whichever pull request lands first should add the event; the others subscribe. This proposal changes none of their code.</p>
+<p><b>The UI overhaul (PR 181)</b> made Activity the single lifecycle view. Harness runs stay there; the proposal only adds the snapshot and model to the row and the push stream underneath.</p>
+</div>
+</section>
+
+<section id="open">
+<h2>Open questions and what I couldn't check</h2>
+<ul class="txt">
+<li>No harness run was started on the live region for this proposal, to avoid spending model budget; the behaviour comes from reading the code and the live <code>harness_contract</code>.</li>
+<li>MCP tasks are marked experimental in the 2025-11-25 specification, and I didn't confirm that the MCP SDK version pheasant ships supports them. <code>harness_wait_run</code> is the fallback either way.</li>
+<li>Should a drifted snapshot re-plan once and then wait, or always wait for the person? The proposal picks re-plan once, because most drift is an unrelated file.</li>
+<li>Delegating <code>build_content</code> to compose changes its output shape (a reviewed artifact instead of the planner's draft). Existing runs keep their artifacts; new runs get the compose shape.</li>
+</ul>
+</section>
+
+<section id="sources">
+<h2>Research</h2>
+<p class="txt">All twelve were registered in the live-kb source <code>pheasant-proposal-research</code> on 12 December 2026 and read back through search and <code>ask_knowledge_base</code>.</p>
+<ul class="srcs">
+<li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Effective harnesses for long-running agents</a>: progress files and a feature list carried across sessions; agents declare victory too early unless a test says done.</li>
+<li><a href="https://www.anthropic.com/engineering/harness-design-long-running-apps">Harness design for long-running apps</a>: separate planner, generator and evaluator; a model is a weak judge of its own work, which is the case for compose review.</li>
+<li><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Demystifying evals for AI agents</a>: graders over transcripts and outcomes, code-based and model-based.</li>
+<li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Effective context engineering for AI agents</a>: just-in-time retrieval instead of loading everything, which the read plane serves.</li>
+<li><a href="https://www.anthropic.com/engineering/building-effective-agents">Building effective agents</a>: workflows versus agents, and the augmented model's retrieval and tools.</li>
+<li><a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks">MCP specification: tasks</a>: durable, pollable tool calls with receiver-generated ids and an <code>input_required</code> status.</li>
+<li><a href="https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation">MCP specification: elicitation</a>: form and URL requests a server sends to the client's user.</li>
+<li><a href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph interrupts</a>: pause with a payload, resume with an answer, with state kept by a checkpointer.</li>
+<li><a href="https://docs.langchain.com/oss/python/langgraph/durable-execution">LangGraph durable execution</a>: resume after a failure or a long wait from the last saved step.</li>
+<li><a href="https://docs.temporal.io/ai">Temporal for AI</a>: durable execution through crashes and human approvals that take days.</li>
+<li><a href="https://www.ibm.com/think/topics/agent2agent-protocol">Agent2Agent protocol (IBM)</a>: task ids and states, including input-required, and agent cards.</li>
+<li><a href="https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-agent-spans.md">OpenTelemetry GenAI agent spans</a>: the <code>invoke_agent</code> span and its <code>gen_ai.agent.*</code> attributes.</li>
+</ul>
+</section>
+</main>
+</body></html>

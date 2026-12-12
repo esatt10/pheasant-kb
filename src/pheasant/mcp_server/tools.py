@@ -37,7 +37,6 @@ from pheasant.mcp_server.sync_control_tools import SyncControlTools
 from pheasant.mcp_server.watch_tools import WatchTools
 from pheasant.persistence.paths import StatePaths
 from pheasant.persistence.state_store import StateStore
-from pheasant.registry.knowledge_base_registry import KnowledgeBaseRegistry
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.search.criteria import (
     apply_retrieval_criteria,
@@ -188,8 +187,12 @@ class PheasantTools(
         task = self._publish_sync(source_name, "incremental", operation="prune_documents")
         return {"status": "queued", "queued_tasks": [task["task_id"]]}
 
-    def list_knowledge_bases(self) -> dict:
-        return {"knowledge_bases": KnowledgeBaseRegistry(self.state).list()}
+    def list_knowledge_bases(self, overview: bool = False) -> dict:
+        from pheasant.services import knowledge_bases
+
+        if overview:
+            return knowledge_bases.overview(self.services)
+        return {"knowledge_bases": knowledge_bases.list_all(self.services)}
 
     def register_source(
         self,
@@ -213,11 +216,15 @@ class PheasantTools(
         crawl: bool = False,
     ) -> dict:
         require_permission("sources.manage")
-        self._require_knowledge_base(knowledge_base)
+        kb_id = self.services.knowledge_base(knowledge_base)
         from pheasant.extensions import extension_sources
+        from pheasant.registry.kb_names import qualify
+        from pheasant.services import knowledge_bases
 
+        knowledge_bases.require_writable(self.services, kb_id)
         if contribution := extension_sources().get(source_type):
             raise ValueError(contribution.registration_help)
+        name = qualify(kb_id, name, self.config.knowledge_base_id)
         source = self._new_source(name, SourceType(source_type), path, list(urls or []))
         source.description, source.enabled = description, enabled
         source.connector.connection = self._connected(connection)
@@ -256,7 +263,7 @@ class PheasantTools(
         )
         response = {
             "status": "registered",
-            "knowledge_base": self.config.knowledge_base_id,
+            "knowledge_base": kb_id,
             "source": source.model_dump(mode="json"),
             "provenance": {
                 "registered_by": actor,
@@ -397,7 +404,7 @@ class PheasantTools(
         limit: int = 100,
         offset: int = 0,
     ) -> dict:
-        self._require_knowledge_base(knowledge_base)
+        kb_id = self.services.knowledge_base(knowledge_base)
         return {
             "sources": SourceRegistry(self.config, self.state).list_sources(
                 enabled=enabled,
@@ -405,6 +412,7 @@ class PheasantTools(
                 source_type=source_type,
                 limit=limit,
                 offset=offset,
+                knowledge_base=kb_id,
             ),
             "pagination": {"limit": limit, "offset": offset},
         }
@@ -1959,6 +1967,13 @@ class PheasantTools(
 
     def _require_source(self, source_name: str) -> None:
         if not self.state.get_source(source_name):
+            raise SourceNotFound(source_name)
+        from pheasant.services import kb_scope
+
+        # A source another knowledge base owns is answered as absent, as
+        # every listing in the knowledge base the call named already shows it.
+        kb_id = kb_scope.current(self.config.knowledge_base_id)
+        if not kb_scope.owns(self.state, kb_id, source_name, self.config.knowledge_base_id):
             raise SourceNotFound(source_name)
 
     def _source_config(self, source_name: str) -> SourceConfig:
