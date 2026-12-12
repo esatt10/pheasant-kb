@@ -23,12 +23,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.ingestion.taxonomy import PATH_SEPARATOR
-from pheasant.services import ServiceContext
+from pheasant.registry.kb_names import local_name, owner_of
+from pheasant.services import ServiceContext, kb_scope
+
+logger = logging.getLogger(__name__)
 
 MAX_HEADINGS = 8
 MAX_ENTITIES = 8
@@ -121,7 +125,9 @@ def _entities(
         "SELECT e.source AS document, n.label FROM graph_edges e "
         "JOIN graph_nodes n ON n.kb_id = e.kb_id AND n.node_id = e.target "
         "WHERE e.kb_id = ? AND e.source_id = ? AND e.type = 'mentions' AND n.type = 'entity'",
-        (kb_id, source_name),
+        # The graph is the region's, under its configured id, whichever
+        # knowledge base owns the source (`docs/how-to/knowledge-bases.md`).
+        (context.config.knowledge_base_id, source_name),
     )
     documents: dict[str, set[str]] = {}
     for row in rows:
@@ -136,6 +142,7 @@ def _entities(
 
 def _questions(
     context: ServiceContext,
+    kb_id: str,
     source_name: str,
     candidates: list[str],
     principal: str | None,
@@ -147,13 +154,15 @@ def _questions(
 
     kept: list[str] = []
     for subject in candidates[:MAX_CANDIDATES]:
-        question = f"What does {source_name} say about {subject}?"
+        # A pooled source is `<kb>~<name>`; its knowledge base reads `<name>`.
+        question = f"What does {local_name(source_name)} say about {subject}?"
         try:
             found = retrieval.search(
                 context,
                 retrieval.SearchRequest(
                     query=subject,
                     source_name=source_name,
+                    knowledge_base=kb_id,
                     max_results=3,
                     principal=principal,
                     principal_groups=groups,
@@ -199,7 +208,7 @@ def _build(
         "model_written": False,
         "headings": headings[:MAX_HEADINGS],
         "entities": entities[:MAX_ENTITIES],
-        "questions": _questions(context, source_name, subjects, principal, groups),
+        "questions": _questions(context, kb_id, source_name, subjects, principal, groups),
     }
 
 
@@ -281,6 +290,7 @@ def starters(
     per_source = [
         (name, guide(context, name, kb_id, principal, principal_groups).get("questions") or [])
         for name in _sources(context)
+        if kb_scope.owns(context.state, kb_id, name, context.config.knowledge_base_id)
     ]
     questions: list[dict[str, str]] = []
     depth = 0
@@ -348,8 +358,14 @@ def consume(context: ServiceContext, changes: list[Any]) -> int:
         and c.source_id != ARTIFACTS_SOURCE
         and not str(c.source_id).startswith("__")
     }
+    configured = context.config.knowledge_base_id
     for name in sorted(sources):
-        guide(context, name)
+        # Stored under the knowledge base that owns the source, where its
+        # answers read it (`next_questions`).
+        try:
+            guide(context, name, owner_of(name, configured))
+        except Exception:  # noqa: BLE001 - one source (an archived kb's) never stalls the feed
+            logger.warning("could not rebuild the guide of %s", name, exc_info=True)
     return len(sources)
 
 

@@ -364,3 +364,39 @@ def test_every_refusal_is_a_service_error_in_the_contract_table() -> None:
     ):
         assert code in codes
     assert issubclass(KnowledgeBaseArchived, ServiceError)
+
+
+def test_starter_questions_come_only_from_the_knowledge_base_asked_about(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    """Ask as you add's start screen met pooled knowledge bases: each lists its own."""
+
+    client = region["client"]
+    pooled = client.get("/assistant/suggestions", headers={HEADER: KB})
+    assert pooled.status_code == 200, pooled.text
+    questions = pooled.json()["questions"]
+    assert questions, "the pooled source offers no starter; the test proves nothing"
+    assert {q["source"] for q in questions} == {POOLED_SOURCE}
+    # The knowledge base reads its source as `notes`, never `q3-launch~notes`.
+    assert not any("~" in q["question"] for q in questions)
+
+    configured = client.get("/assistant/suggestions").json()["questions"]
+    assert POOLED_SOURCE not in {q["source"] for q in configured}
+
+
+def test_a_finished_sync_stores_a_pooled_guide_where_its_answers_read_it(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    from pheasant.services import source_guides
+    from pheasant.sync.change_feed import Change
+
+    services = region["tools"].services
+    services.state.execute("DELETE FROM source_guides WHERE source_name = ?", (POOLED_SOURCE,))
+    change = Change(id="e1", source_id=POOLED_SOURCE, status="healthy", finished_at="", details={})
+    assert source_guides.consume(services, [change]) == 1
+
+    citation = [{"source_id": POOLED_SOURCE}]
+    offered = source_guides.next_questions(services, KB, "anything else", citation)
+    assert offered and {q["source"] for q in offered} == {POOLED_SOURCE}
+    # Not under the configured knowledge base, where no pooled answer looks.
+    assert not source_guides._stored(services, region["configured"], POOLED_SOURCE)
