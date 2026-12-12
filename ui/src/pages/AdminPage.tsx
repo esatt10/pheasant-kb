@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { AccessPanel } from "../admin/AccessPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
@@ -74,7 +74,10 @@ export function AdminPage() {
       {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
       {current.id === "controls" ? <ControlsPanel /> : null}
       {current.id === "fleet" ? <FleetPanel /> : null}
-      {extensionTabs.map(({ id, Panel }) => (current.id === id ? <Panel key={id} /> : null))}
+      {/* An extension's panel may load on first use; only it waits, not the tabs. */}
+      <Suspense fallback={<span className="spinner" />}>
+        {extensionTabs.map(({ id, Panel }) => (current.id === id ? <Panel key={id} /> : null))}
+      </Suspense>
     </div>
   );
 }

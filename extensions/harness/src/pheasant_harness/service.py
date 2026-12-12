@@ -306,6 +306,48 @@ def list_runs(services: Any, limit: int = 50, knowledge_base: str | None = None)
     }
 
 
+#: A run's ledger state as an Activity state (``pheasant.services.activity``).
+#: ``accepted`` is queued for the runner; ``waiting`` waits on something outside
+#: the run (an approval, an uncertain effect someone must check).
+_ACTIVITY_STATE = {
+    "accepted": "waiting",
+    "waiting": "waiting",
+    "running": "running",
+    "verifying": "running",
+    "delivering": "running",
+    "reconciling": "running",
+}
+
+
+_WAITING_DETAIL = "Waiting on a person or an outside system"
+
+
+def activity_items(services: Any, limit: int = 50, knowledge_base: str | None = None) -> list[dict]:
+    """The caller's runs as Activity items: the same rows ``list_runs`` answers."""
+
+    items = []
+    for run in list_runs(services, limit=limit, knowledge_base=knowledge_base)["runs"]:
+        state = run["state"]
+        done = state not in _ACTIVITY_STATE
+        question = (run.get("question") or "").strip()
+        items.append(
+            {
+                "id": run["run_id"],
+                "kind": "run",
+                "label": f"Harness: {question[:80]}" if question else f"Harness {run['workload']}",
+                "state": "done" if done else _ACTIVITY_STATE[state],
+                "outcome": state if done else None,
+                "phase": state,
+                "detail": _WAITING_DETAIL if state == "waiting" else None,
+                "origin": "harness",
+                "started_at": run["created_at"],
+                "finished_at": run["updated_at"] if done else None,
+                "link": f"/harness?run={run['run_id']}",
+            }
+        )
+    return items
+
+
 def run_status(services: Any, run_id: str, knowledge_base: str | None = None) -> dict:
     _kb(services, knowledge_base)
     return _owned(services, run_id).status(run_id)

@@ -150,7 +150,8 @@ same thing.
 | Submit documents with a receipt | — | `POST /ingest/submit` | — | `submit_documents` |
 | Receipt status | — | `GET /ingest/status` | — | `get_ingest_status` |
 | Cross the index barrier | — | `POST /ingest/acknowledge` | — | `acknowledge_ingest` |
-| Index queue (pre-claim) | `pheasant queue status` | `GET /queue` | Jobs tray, Sources | `get_index_queue` |
+| Index queue (pre-claim) | `pheasant queue status` | `GET /queue` | Activity, Sources | `get_index_queue` |
+| Activity (every action, waiting to done) | — | `GET /activity`, `GET /activity/stream` | Activity | `list_activity` |
 | Reconcile submissions | — | `GET /ingest/reconcile` | — | `reconcile_ingest` |
 | Seal a snapshot | — | `POST /snapshots/seal` | — | `seal_snapshot` |
 | Resolve a snapshot | — | `GET /snapshots/{id}` | — | `get_snapshot` |

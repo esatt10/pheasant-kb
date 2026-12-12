@@ -99,7 +99,7 @@ Contributors and Admins.
 - **Add a source:** the **Add** box on the Sources page takes one line: a
   repository URL, a web page, a folder the operator mounted, or `gdrive:`.
 - **Upload files:** drop them on the Sources page.
-- **Watch it index:** the Syncs page shows each source's runs, its health as a
+- **Watch it index:** Activity's History view shows each source's runs, its health as a
   percentage, and any file that could not be read, with the reason.
 - **Remove a document on purpose:** open it in the document browser and choose
   Remove. It stays out of every later sync until you reinstate it.
@@ -236,12 +236,12 @@ MCP: `list_fleet`, `create_knowledge_base`, `request_capacity`.
 | Sign-in is refused for your colleagues | Your directory has not approved the app | Send the consent link to your Entra administrator |
 | A colleague signs in and is refused | They have no grant | Grant them a role (step 3) |
 | No **Admin** in the top bar | You are a Reader | Ask an Admin or Contributor |
-| A new source shows nothing | Its sync has not finished, or its files could not be read | Syncs page: the run, its health and the unreadable files |
-| An answer says it found nothing | The content is not indexed, or the question is scoped to a folder | Check the scope chip above the question box, then the Syncs page |
+| A new source shows nothing | Its sync has not finished, or its files could not be read | Activity, History: the run, its health and the unreadable files |
+| An answer says it found nothing | The content is not indexed, or the question is scoped to a folder | Check the scope chip above the question box, then Activity's History view |
 | `KNOWLEDGE_BASE_FULL` | The size limit | Section 9 |
 | `FLEET_NO_CAPACITY` | No free slot | Section 10 |
 | `UNKNOWN_MODEL` | That model is not offered here | Pick one from the menu, or `list_models` |
-| Answers are slower or vaguer than usual | The embedding model is being switched, or a large sync is running | Admin, Models says when re-embedding is in progress; the Syncs page shows the run |
+| Answers are slower or vaguer than usual | The embedding model is being switched, or a large sync is running | Admin, Models says when re-embedding is in progress; Activity's History view shows the run |
 | A refusal that says to retry | Temporary | Retry |
 
 For anything about speed, models, or room that this page does not cover, the

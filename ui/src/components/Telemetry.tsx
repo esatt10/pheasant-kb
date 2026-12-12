@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { api } from "../api/client";
-import { actions, configureBrowserTelemetry, drainUIEvents, recordUI, setExtensionTelemetryRoutes } from "../telemetry";
+import { actions, configureBrowserTelemetry, drainUIEvents, onUIQueued, recordUI, setExtensionTelemetryRoutes } from "../telemetry";
 import { useUiExtensions } from "../extensions";
 
 export function Telemetry() {
@@ -14,17 +14,24 @@ export function Telemetry() {
       configureBrowserTelemetry(config.telemetry?.ui_enabled ?? false, config.telemetry?.sample_ratio);
       recordUI("navigate", window.location.pathname);
     }).catch(() => undefined);
-    const timer = window.setInterval(() => {
+    // Events go in batches five seconds after the first one queued, and a
+    // tab doing nothing keeps no timer at all.
+    let timer: number | undefined;
+    const flush = () => {
+      timer = undefined;
       const batch = drainUIEvents();
       if (batch.length) void api.uiTelemetry(batch).catch(() => undefined);
-    }, 5000);
+    };
+    onUIQueued(() => {
+      if (timer === undefined) timer = window.setTimeout(flush, 5000);
+    });
     const click = (event: MouseEvent) => {
       const element = event.target instanceof Element ? event.target.closest("[data-telemetry-action]") : null;
       const action = element?.getAttribute("data-telemetry-action");
       if (action && actions.has(action)) recordUI(action, window.location.pathname);
     };
     document.addEventListener("click", click, true);
-    return () => { active = false; window.clearInterval(timer); document.removeEventListener("click", click, true); configureBrowserTelemetry(false); };
+    return () => { active = false; onUIQueued(null); window.clearTimeout(timer); document.removeEventListener("click", click, true); configureBrowserTelemetry(false); };
   }, []);
   const route = extensions.some((extension) => extension.routes.some((entry) => entry.path === pathname));
   useEffect(() => {

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
-import { GraphCanvas } from "../graph/GraphCanvas";
+import { GraphCanvas } from "../graph/LazyGraphCanvas";
 import { GraphLegend } from "../graph/GraphLegend";
 import { HorizonControls } from "../graph/HorizonControls";
 import { NodeInspector } from "../graph/NodeInspector";

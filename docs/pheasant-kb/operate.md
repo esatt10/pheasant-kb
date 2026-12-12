@@ -11,7 +11,7 @@ docker compose logs -f api           # requests and answers
 curl -s http://127.0.0.1:8765/ready  # readiness, and the graph generation served
 ```
 
-Per-source progress (phase, rate, ETA, stalled) is in the UI's jobs tray and at
+Per-source progress (phase, rate, ETA, stalled) is on the UI's Activity page and at
 `GET /jobs`. Syncs that are queued but not yet claimed by the indexer are at
 `GET /queue`. Metrics are at <http://127.0.0.1:8765/metrics>;
 [Monitor indexing](../how-to/monitor-indexing.md) explains what to watch, and

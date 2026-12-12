@@ -232,6 +232,8 @@ export function setActiveConversation(id: string | null): void {
  * samples them rather than recording each one, and never given the
  * conversation: a poll is not something the person asked. */
 const POLLED_PATHS = new Set([
+  "/activity",
+  "/activity/stream",
   "/jobs",
   "/queue",
   "/overview",

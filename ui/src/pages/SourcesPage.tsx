@@ -1,10 +1,12 @@
-import { Fragment, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Fragment, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { QueueTask, SourceRecord } from "../api/types";
+import type { SourceRecord } from "../api/types";
 import { SourceSyncProgress, formatDuration } from "../components/SyncProgress";
-import { QUEUE_STATE_LABEL, outstanding, useIndexQueue } from "../hooks/useRegion";
+import { OverflowMenu, type OverflowItem } from "../components/OverflowMenu";
+import { useActivity } from "../activity/ActivityProvider";
+import { caption, type ActivityItem } from "../activity/model";
 import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
 import { TaxonomyOutline } from "../sources/TaxonomyOutline";
@@ -14,7 +16,12 @@ import { SourceStatus } from "../components/SourceStatus";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 
-const SYNC_MODES = ["incremental", "full", "validate_only", "repair"];
+/** The other ways to sync, offered in a row's ⋯ menu; Sync itself is incremental. */
+const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
+  { mode: "full", label: "Full re-sync" },
+  { mode: "validate_only", label: "Validate only" },
+  { mode: "repair", label: "Repair" },
+];
 
 /**
  * Whether this source extracts a section taxonomy, read from the stored
@@ -39,11 +46,11 @@ export function SourcesPage() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    // Sync now runs in the background (wait: false) rather than blocking
-    // the request that started it, so this is how its progress actually
-    // reaches the page. A role-split indexer starts in another process, so a
-    // slow idle poll is required to discover it; active work updates each second.
-    refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : 5000),
+    // A running sync's progress shows in its row, so it ticks each second
+    // while one runs. Work started elsewhere (another tab, an agent, an
+    // indexer in another process) arrives through Activity, which refreshes
+    // this list when an item starts or ends, so an idle page keeps no timer.
+    refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : false),
   });
   const [quickAdd, setQuickAdd] = useState(false);
   const [showWizard, setShowWizard] = useState(false);
@@ -59,10 +66,15 @@ export function SourcesPage() {
     queryClient.invalidateQueries({ queryKey: ["overview"] });
   };
 
-  const queue = useIndexQueue();
-  const queuedBySource = new Map<string, QueueTask>();
-  for (const task of outstanding(queue.data)) {
-    if (!queuedBySource.has(task.source)) queuedBySource.set(task.source, task);
+  // What each source is waiting for, from the one activity stream: a press
+  // shows here at once as "requested", then "waiting for an indexer", then
+  // its progress, wherever the sync was started.
+  const { items: activity, noteRequested } = useActivity();
+  const pendingBySource = new Map<string, ActivityItem>();
+  for (const item of activity) {
+    if (item.active && item.source && item.state !== "running" && item.state !== "stalled" && !pendingBySource.has(item.source)) {
+      pendingBySource.set(item.source, item);
+    }
   }
   const [notice, setNotice] = useState<SyncNotice | null>(null);
 
@@ -72,6 +84,7 @@ export function SourcesPage() {
   // like a button that did nothing.
   const sync = useMutation({
     mutationFn: ({ name, mode }: { name: string; mode: string }) => api.syncSource(name, mode),
+    onMutate: ({ name, mode }) => noteRequested(name, mode === "incremental" ? `Sync ${name}` : `Sync ${name} (${mode})`),
     onSuccess: (data, { name }) => {
       const status = (data as { status?: string }).status;
       const tasks = (data as { queued_tasks?: string[] }).queued_tasks ?? [];
@@ -79,7 +92,7 @@ export function SourcesPage() {
         setNotice({
           kind: "warn",
           text: `${name}: queued for an indexer${tasks[0] ? ` (task ${tasks[0]})` : ""}. This replica publishes syncs rather than running them; the source shows as indexing once an indexer claims it.`,
-          awaiting: tasks,
+          awaiting: name,
         });
       } else if (status === "already_syncing") {
         setNotice({
@@ -90,7 +103,6 @@ export function SourcesPage() {
         setNotice(null);
       }
       invalidate();
-      queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
     onError: (error, variables) => {
       if (error instanceof ApiError && error.code === "REGION_BUSY") {
@@ -118,13 +130,11 @@ export function SourcesPage() {
         data.status === "removal_queued"
           ? {
               kind: "info",
-              text: `${name}: removal queued for the indexer. The source is disabled now and leaves the list once the indexer has removed it.`,
-              awaiting: tasks,
+              text: `${name}: removal queued for the indexer${tasks[0] ? ` (task ${tasks[0]})` : ""}. The source is disabled now and leaves the list once the indexer has removed it.`,
             }
           : null,
       );
       invalidate();
-      queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
     onError: (error, name) =>
       setNotice({ kind: "error", text: `${name}: ${(error as Error).message}` }),
@@ -158,7 +168,7 @@ export function SourcesPage() {
           <span className="spinner" /> Loading sources…
         </p>
       )}
-      {notice && !superseded(notice, queue.data?.tasks) ? (
+      {notice && !superseded(notice, pendingBySource) ? (
         <div className={`banner banner--${notice.kind} sync-notice`} role="status">
           <span>{notice.text}</span>
           {notice.retry ? (
@@ -215,8 +225,8 @@ export function SourcesPage() {
                     <span className="spinner" />{" "}
                     {source.progress?.stalled ? "no progress" : (source.progress?.phase ?? "syncing…")}
                   </span>
-                ) : queuedBySource.has(source.name) ? (
-                  <QueueState task={queuedBySource.get(source.name)!} />
+                ) : pendingBySource.has(source.name) ? (
+                  <PendingState item={pendingBySource.get(source.name)!} />
                 ) : source.sync_error ? (
                   <span className="error" title={source.sync_error}>
                     sync failed
@@ -246,51 +256,37 @@ export function SourcesPage() {
                 ) : null}
               </td>
               <td className="actions-cell">
-                <SyncControl
-                  disabled={Boolean(source.syncing)}
-                  onSync={(mode) => sync.mutate({ name: source.name, mode })}
-                />
-                <button data-permission="sources.manage" className="btn btn--small" onClick={() => extension ? setExtensionEditor({ Editor: extension.Editor, source }) : setEditingSource(source)}>
-                  {appearance?.editLabel ?? "edit"}
-                </button>
-                {appearance?.link ? <Link className="btn btn--small" to={appearance.link.to}>{appearance.link.label}</Link> : null}
                 <button
-                  className="btn btn--small"
-                  onClick={() => {
-                    dispatch({ type: "open-browser", source: source.name, path: "" });
-                    navigate("/");
-                  }}
-                  title="Browse its folders and files in Taxonomy"
+                  data-permission="sources.manage"
+                  type="button"
+                  className="btn btn--small btn--primary"
+                  disabled={Boolean(source.syncing) || pendingBySource.has(source.name)}
+                  onClick={() => sync.mutate({ name: source.name, mode: "incremental" })}
                 >
-                  {appearance?.browseLabel ?? "browse"}
+                  {source.syncing ? "Syncing…" : pendingBySource.has(source.name) ? "Queued" : "Sync"}
                 </button>
-                <button
-                  className="btn btn--small"
-                  aria-expanded={exportFor === source.name}
-                  onClick={() => setExportFor(exportFor === source.name ? null : source.name)}
-                  title="Download every document of this source as one file"
-                >
-                  {exportFor === source.name ? "hide export" : "export"}
-                </button>
-                {hasTaxonomy(source) && appearance?.outline !== false ? (
-                  <button
-                    className="btn btn--small"
-                    onClick={() => setOutlineFor(outlineFor === source.name ? null : source.name)}
-                  >
-                    {outlineFor === source.name ? "hide outline" : "outline"}
-                  </button>
-                ) : null}
-                <button data-permission="security.manage" className="btn btn--small" onClick={() => promote.mutate(source.name)}>
-                  promote
-                </button>
-                <button data-permission="sources.manage" className="btn btn--small" onClick={() => disable.mutate(source.name)}>
-                  disable
-                </button>
-                <RemoveSourceButton
-                  name={source.name}
-                  pending={remove.isPending && remove.variables === source.name}
-                  onRemove={() => remove.mutate(source.name)}
+                <OverflowMenu
+                  label={`More for ${source.name}`}
+                  items={sourceActions({
+                    source,
+                    appearance,
+                    exporting: exportFor === source.name,
+                    outlining: outlineFor === source.name,
+                    busy: Boolean(source.syncing),
+                    onSync: (mode) => sync.mutate({ name: source.name, mode }),
+                    onEdit: () => (extension ? setExtensionEditor({ Editor: extension.Editor, source }) : setEditingSource(source)),
+                    onBrowse: () => {
+                      dispatch({ type: "open-browser", source: source.name, path: "" });
+                      navigate("/");
+                    },
+                    onExport: () => setExportFor(exportFor === source.name ? null : source.name),
+                    onOutline: () => setOutlineFor(outlineFor === source.name ? null : source.name),
+                    onPromote: () => promote.mutate(source.name),
+                    onDisable: () => disable.mutate(source.name),
+                    onRemove: () => remove.mutate(source.name),
+                  })}
                 />
+                {remove.isPending && remove.variables === source.name ? <span className="muted small">removing…</span> : null}
               </td>
             </tr>
             {/* The whole point of Phase 35.1: a first index of a large source
@@ -399,115 +395,106 @@ function repositoryVerificationPending(source: SourceRecord): boolean {
   );
 }
 
-function SyncControl({
-  onSync,
-  disabled,
-}: {
-  onSync: (mode: string) => void;
-  disabled?: boolean;
-}) {
-  const [mode, setMode] = useState("incremental");
-  return (
-    <span className="sync-control">
-      <select
-        className="text-input text-input--small"
-        value={mode}
-        onChange={(e) => setMode(e.target.value)}
-        style={{ width: "auto" }}
-        disabled={disabled}
-      >
-        {SYNC_MODES.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
-        ))}
-      </select>
-      <button data-permission="sources.manage"
-        className="btn btn--small btn--primary"
-        onClick={() => onSync(mode)}
-        disabled={disabled}
-      >
-        {disabled ? "syncing…" : "sync"}
-      </button>
-    </span>
-  );
-}
-
 /**
- * Removing a source deletes its index, so it takes two taps: the first arms
- * the button, the second removes, and an armed button disarms itself after
- * four seconds (the document Remove button's rule, `browser/RemoveButton.tsx`).
- * On a phone a stray tap is the likely way to press it.
+ * A source row's secondary actions, in the order a person reaches for them:
+ * look at it, change it, then the ones that remove things. Each one is what
+ * the row's own button used to do.
  */
-function RemoveSourceButton({
-  name,
-  pending,
+function sourceActions({
+  source,
+  appearance,
+  exporting,
+  outlining,
+  busy,
+  onSync,
+  onEdit,
+  onBrowse,
+  onExport,
+  onOutline,
+  onPromote,
+  onDisable,
   onRemove,
 }: {
-  name: string;
-  pending: boolean;
+  source: SourceRecord;
+  appearance: ReturnType<SourceUi["appearance"]> | undefined;
+  exporting: boolean;
+  outlining: boolean;
+  busy: boolean;
+  onSync: (mode: string) => void;
+  onEdit: () => void;
+  onBrowse: () => void;
+  onExport: () => void;
+  onOutline: () => void;
+  onPromote: () => void;
+  onDisable: () => void;
   onRemove: () => void;
-}) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const timer = window.setTimeout(() => setArmed(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [armed]);
-  return (
-    <button data-permission="sources.manage"
-      className={`btn btn--small btn--danger${armed ? " btn--armed" : ""}`}
-      disabled={pending}
-      onClick={() => {
-        if (!armed) return setArmed(true);
-        setArmed(false);
-        onRemove();
-      }}
-      title={
-        armed
-          ? `Tap again to remove ${name} and everything indexed from it`
-          : `Remove ${name}: its documents, vectors and graph leave the index`
-      }
-    >
-      {pending ? "removing…" : armed ? "confirm remove" : "remove"}
-    </button>
+}): OverflowItem[] {
+  const items: OverflowItem[] = [
+    { id: "browse", label: titleCase(appearance?.browseLabel ?? "Browse files"), onSelect: onBrowse },
+    { id: "export", label: exporting ? "Hide export" : "Export documents", onSelect: onExport },
+  ];
+  if (hasTaxonomy(source) && appearance?.outline !== false) {
+    items.push({ id: "outline", label: outlining ? "Hide outline" : "Show outline", onSelect: onOutline });
+  }
+  if (appearance?.link) items.push({ id: "link", label: appearance.link.label, to: appearance.link.to });
+  items.push({ id: "edit", label: titleCase(appearance?.editLabel ?? "Edit"), permission: "sources.manage", onSelect: onEdit, separated: true });
+  for (const { mode, label } of OTHER_SYNC_MODES) {
+    items.push({ id: `sync-${mode}`, label, permission: "sources.manage", disabled: busy, onSelect: () => onSync(mode) });
+  }
+  items.push(
+    { id: "promote", label: "Promote to YAML", permission: "security.manage", onSelect: onPromote, separated: true },
+    { id: "disable", label: "Disable", permission: "sources.manage", onSelect: onDisable },
+    {
+      id: "remove",
+      label: "Remove…",
+      confirm: `Confirm: remove ${source.name}`,
+      danger: true,
+      permission: "sources.manage",
+      onSelect: onRemove,
+    },
   );
+  return items;
+}
+
+function titleCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 interface SyncNotice {
   kind: "info" | "warn" | "error";
   text: string;
   retry?: { name: string; mode: string };
-  /** Task ids this notice is about; it stands down once none still awaits a claim. */
-  awaiting?: string[];
+  /** The source this notice waits on; it stands down once its sync is claimed. */
+  awaiting?: string;
 }
 
 /**
  * A "queued for an indexer" notice is true until an indexer claims the task,
- * and then it is the stale half of the story: the row's badge already says
- * "indexer claimed". Hiding it then, rather than leaving it for a dismiss, is
- * what keeps the page from contradicting itself.
+ * and then it is the stale half of the story: the row already says what is
+ * happening. Hiding it then, rather than leaving it for a dismiss, is what
+ * keeps the page from contradicting itself.
  */
-function superseded(notice: SyncNotice, tasks: QueueTask[] | undefined): boolean {
-  if (!notice.awaiting?.length || !tasks) return false;
-  return !tasks.some(
-    (task) => notice.awaiting!.includes(task.task_id) && task.state === "awaiting_claim",
-  );
+function superseded(notice: SyncNotice, pending: Map<string, ActivityItem>): boolean {
+  if (!notice.awaiting) return false;
+  const item = pending.get(notice.awaiting);
+  return !item || item.state !== "waiting";
 }
 
-/** A source whose sync was published and is not (yet) a job in this process. */
-function QueueState({ task }: { task: QueueTask }) {
-  const tone = task.state === "claimed" ? "pill--accent" : task.state === "dead" ? "pill--danger" : "pill--warn";
+/** A source whose sync is requested or waiting and not yet running anywhere. */
+function PendingState({ item }: { item: ActivityItem }) {
+  const tone = item.state === "claimed" ? "pill--accent" : item.lapsed ? "pill--danger" : "pill--warn";
+  const word =
+    item.state === "requested"
+      ? "requested"
+      : item.state === "claimed"
+        ? `claimed${item.claimed_by ? ` · ${item.claimed_by}` : ""}`
+        : item.retry
+          ? "retry scheduled"
+          : "waiting for an indexer";
   return (
-    <span className="source-queue-state" title={`${task.task_id}${task.last_error ? ` · ${task.last_error}` : ""}`}>
-      <span className={`pill ${tone}`}>
-        {task.state === "awaiting_claim" ? "⧗ queued · " : ""}
-        {QUEUE_STATE_LABEL[task.state]}
-        {task.state === "claimed" && task.claimed_by ? ` · ${task.claimed_by}` : ""}
-      </span>
-      {task.waiting_seconds != null && task.state !== "dead" ? (
-        <span className="mono">{formatDuration(task.waiting_seconds)}</span>
-      ) : null}
+    <span className="source-queue-state" title={caption(item)}>
+      <span className={`pill ${tone}`}>{word}</span>
+      {item.waiting_seconds != null ? <span className="mono">{formatDuration(item.waiting_seconds)}</span> : null}
     </span>
   );
 }

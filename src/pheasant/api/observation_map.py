@@ -118,6 +118,8 @@ RULES: tuple[Rule, ...] = (
     _r(READS, "/jobs", "poll"),
     _r(READS, "/jobs/*", "poll"),
     _r(READS, "/queue", "poll"),
+    _r(READS, "/activity", "poll"),
+    _r(READS, "/activity/*", "poll"),
     _r(READS, "/overview", "poll"),
     _r(READS, "/knowledge-base/overview", "poll"),
     _r(READS, "/region/status", "poll"),
@@ -137,6 +139,7 @@ RULES: tuple[Rule, ...] = (
         rule
         for family in (
             "/access",
+            "/activity",
             "/artifacts",
             "/assistant",
             "/auth",

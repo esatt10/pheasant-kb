@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { load } from "./load.mjs";
+
+const { navigation, isCurrent, sections, BREAKPOINTS, PRIMARY_LIMIT } = await load("shell/places.ts");
+const everyone = () => true;
+const nobody = () => false;
+const harness = { id: "harness", routes: [{ path: "/harness", label: "Harness" }], nav: { section: "Build", icon: "agent" } };
+const gtm = { id: "gtm", routes: [{ path: "/gtm", label: "GTM" }] };
+
+test("the five primary places, in one order, whatever is installed (UI-1)", () => {
+  const bare = navigation([], everyone).primary.map((place) => place.label);
+  const loaded = navigation([harness, gtm], everyone).primary.map((place) => place.label);
+  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Artifacts", "Activity"]);
+  assert.deepEqual(loaded, bare);
+  assert.equal(bare.length, PRIMARY_LIMIT);
+});
+
+test("extension pages join More under the section they name, or Extensions", () => {
+  const { more } = navigation([harness, gtm], everyone);
+  const byLabel = Object.fromEntries(more.map((place) => [place.label, place]));
+  assert.equal(byLabel.Harness.section, "Build");
+  assert.equal(byLabel.Harness.icon, "agent");
+  assert.equal(byLabel.GTM.section, "Extensions");
+  // Workspace (Quality, Settings, Admin) closes the list.
+  assert.equal(more[more.length - 1].section, "Workspace");
+});
+
+test("places a person cannot open are not offered", () => {
+  const ids = navigation([], nobody).all.map((place) => place.id);
+  assert.ok(!ids.includes("admin"));
+  assert.ok(!ids.includes("tuning"));
+  assert.ok(ids.includes("settings"));
+  const managers = navigation([], everyone);
+  assert.ok(managers.all.some((place) => place.id === "tuning"), "Tuning stays reachable from the command bar");
+  assert.ok(!managers.more.some((place) => place.id === "tuning"), "but More shows Quality for it");
+});
+
+test("Activity is current on its old address, Ask only on its own", () => {
+  const { primary, more } = navigation([], everyone);
+  const activity = primary.find((place) => place.id === "activity");
+  const ask = primary.find((place) => place.id === "ask");
+  const quality = more.find((place) => place.id === "quality");
+  assert.ok(isCurrent(activity, "/activity"));
+  assert.ok(isCurrent(activity, "/syncs"));
+  assert.ok(!isCurrent(ask, "/sources"));
+  assert.ok(isCurrent(ask, "/"));
+  assert.ok(isCurrent(quality, "/tuning"));
+});
+
+test("sections keep their order and group consecutive places", () => {
+  const grouped = sections(navigation([harness, gtm], everyone).more);
+  assert.deepEqual(grouped.map((group) => group.section), ["Build", "Extensions", "Workspace"]);
+});
+
+test("the breakpoints shell.css repeats", () => {
+  assert.deepEqual({ ...BREAKPOINTS }, { compact: 600, expanded: 1240 });
+});

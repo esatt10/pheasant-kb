@@ -49,6 +49,7 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
     "compose_artifact",
     "get_job",
     "wait_for_job",
+    "list_activity",
     # Browse
     "list_knowledge_bases",
     "describe_knowledge_base",
@@ -75,12 +76,13 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
 )
 
 #: The core tools every extension URL carries beside the extension's own:
-#: which knowledge bases exist, how to follow a job, and whether the region
-#: is awake.
+#: which knowledge bases exist, how to follow a job (and everything waiting
+#: or running, ``list_activity``), and whether the region is awake.
 EXTENSION_CORE_TOOLS: tuple[str, ...] = (
     "list_knowledge_bases",
     "get_job",
     "wait_for_job",
+    "list_activity",
     "get_region_status",
 )
 

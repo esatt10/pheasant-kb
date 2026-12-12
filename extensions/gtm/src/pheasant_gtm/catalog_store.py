@@ -108,7 +108,7 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
     """
 
     rows = state.rows(
-        "SELECT c.company_id,c.revision,c.checked_at,c.requested_at,"
+        "SELECT c.company_id,c.revision,c.checked_at,c.requested_at,a.sha256 AS indexed_revision,"
         "jsonb_exists(c.state_json::jsonb,'failed') AS failed,"
         "jsonb_exists(c.state_json::jsonb,'pending') AS collecting,"
         "c.state_json::jsonb->'failure' AS failure,"
@@ -126,6 +126,8 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         "WHERE f.value->'manual'->>'outcome'='superseded') AS superseded "
         "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
         "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
+        "LEFT JOIN artifacts a ON a.source_id=c.source_id "
+        "AND a.relative_path=c.company_id||'/company-context.md' "
         'WHERE c.source_id=? ORDER BY c.company_id COLLATE "C" LIMIT ?',
         (source, STATUS_LIMIT + 1),
     )
@@ -140,9 +142,12 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
             else "collecting"
             if row["collecting"]
             else "published"
-            if row["revision"]
+            if row["indexed_revision"]
             else "waiting",
-            "published": bool(row["revision"]),
+            "published": bool(row["indexed_revision"]),
+            "publication_pending": bool(
+                row["revision"] and row["revision"] != row["indexed_revision"]
+            ),
             "checked_at": row["checked_at"],
             "refresh_requested": row["requested_at"] is not None,
         }
@@ -493,14 +498,15 @@ def publication(state: Any, source: str, company: str, revision: str) -> dict:
     return dict(rows[0]) if rows else {}
 
 
-def page_inventory(state: Any, source: str) -> dict[str, dict]:
+def archive_inventory(state: Any, source: str) -> dict[str, tuple[dict, list[dict]]]:
     rows = state.rows(
         "SELECT company_id, (SELECT jsonb_object_agg(key, value - 'text') FROM "
         "jsonb_each(state_json::jsonb#>'{snapshot,web_pages}')) AS pages "
+        ", state_json::jsonb#>'{snapshot,profile,source_outcomes}' AS outcomes "
         "FROM gtm_catalog_companies WHERE source_id=? AND revision IS NOT NULL",
         (source,),
     )
-    return {row["company_id"]: row["pages"] or {} for row in rows}
+    return {row["company_id"]: (row["pages"] or {}, row["outcomes"] or []) for row in rows}
 
 
 def page(state: Any, source: str, company: str, reference: str) -> dict:

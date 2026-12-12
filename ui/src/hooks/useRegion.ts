@@ -3,40 +3,40 @@ import { api } from "../api/client";
 import type { IndexQueueStatus, QueueTask, RegionStatus } from "../api/types";
 
 /**
- * The region's own view of whether work is waiting: `/ready` for this
- * replica, `/queue` for syncs it published and nobody has claimed yet.
+ * The region's own view of itself: `/ready` for this replica, `/queue` for
+ * syncs it published and nobody has claimed yet.
  *
- * Shared by the banner, the jobs tray and the Sources page through one query
- * key each, so three components ask the server once. A server that predates
- * `/queue` answers 404; that reads as "no queue" (`retry: false`), which is
- * what such a server has.
+ * Waiting work is in Activity now (`activity/ActivityProvider.tsx` streams it),
+ * so neither of these keeps a discovery poll while all is well. `/ready` is
+ * asked once, and again every 3 s only while the answer is not "ready" or the
+ * caller says the activity stream is down (`watch`): a replica that stops
+ * answering drops the stream first, and that is when readiness is worth asking.
+ * A server that predates `/queue` answers 404; that reads as "no queue".
  */
 export function useIndexQueue() {
   return useQuery({
     queryKey: ["index-queue"],
     queryFn: api.indexQueue,
     retry: false,
-    // A pre-claim task's clock is the thing being shown, so it ticks every
-    // second while anything waits and drops to a slow discovery poll after.
-    refetchInterval: (query) => (outstanding(query.state.data).length > 0 ? 1000 : 5000),
+    refetchInterval: (query) => (outstanding(query.state.data).length > 0 ? 1000 : false),
     refetchIntervalInBackground: false,
   });
 }
 
-export function useReady() {
+export function useReady(watch = false) {
   return useQuery({
     queryKey: ["ready"],
     queryFn: api.ready,
     retry: false,
-    refetchInterval: (query) => (query.state.data?.status === "ready" ? 15000 : 3000),
+    refetchInterval: (query) => (!watch && query.state.data?.status === "ready" ? false : 3000),
     refetchIntervalInBackground: false,
   });
 }
 
 /**
  * What is still waking after the region scaled up from idle. Polled every
- * 3 s while anything is, and every 30 s once everything is ready, so the
- * banner leaves as soon as the last part answers and costs nothing after.
+ * 3 s while anything is, and not at all once everything is ready, so the
+ * notice leaves as soon as the last part answers and costs nothing after.
  *
  * ``urgent`` (the replica's `/ready` says it is not ready) holds it at 3 s
  * too: a fetch that fails mid-restart keeps the last status, "ready", and
@@ -48,7 +48,7 @@ export function useRegionStatus(urgent = false) {
     queryKey: ["region-status"],
     queryFn: api.regionStatus,
     retry: false,
-    refetchInterval: (query) => (!urgent && regionSettled(query.state.data) ? 30000 : 3000),
+    refetchInterval: (query) => (!urgent && regionSettled(query.state.data) ? false : 3000),
     refetchIntervalInBackground: false,
   });
 }
@@ -80,6 +80,3 @@ export const QUEUE_STATE_LABEL: Record<QueueTask["state"], string> = {
   claim_lapsed: "claim lapsed",
   dead: "dead-lettered",
 };
-
-/** Opens the jobs tray from anywhere (the banner's "Show queue"). */
-export const OPEN_JOBS_EVENT = "pheasant:open-jobs";

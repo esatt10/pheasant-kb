@@ -141,7 +141,7 @@ A job is work **this process** is doing. A sync requested from a replica that
 does not index (`role: api`, or MCP on a fleet) is *published* instead — the
 response says `status: "queued"` with `queued_tasks` — and is not a job until an
 indexer claims it. `/queue` is where that interval is visible; the web UI's
-jobs tray and Sources page read it, and say "awaiting an indexer" rather than
+Activity page and Sources page read it, and say "awaiting an indexer" rather than
 showing nothing.
 
 Every source row (`/sources`, `/overview`) also carries `syncing`, `sync_error`,

@@ -14,7 +14,8 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
     void client.invalidateQueries({ queryKey: ["capabilities"] });
   }), [client]);
   const identity = useQuery({ queryKey: ["capabilities", generation], queryFn: api.me,
-    retry: false, refetchInterval: 30_000, staleTime: 10_000 });
+    // Asked again when the tab regains focus or the credential changes; no idle timer.
+    retry: false, staleTime: 10_000, refetchOnWindowFocus: true });
   const permissions = identity.data?.permissions ?? [];
   const hidden = MANAGED.filter(permission => !permissions.includes(permission))
     .map(permission => `[data-permission="${permission}"] { display: none !important; }`).join("\n");

@@ -29,11 +29,11 @@ def _yaml(state: Path, exports: Path, workspace: Path, sources: str) -> str:
         "pheasant:\n"
         "  name: harness-test\n"
         "  defaults: standalone\n"
-        f'  state_path: "{state}"\n'
-        f'  exports_path: "{exports}"\n'
-        f'  workspace_root: "{workspace}"\n'
+        f'  state_path: "{state.as_posix()}"\n'
+        f'  exports_path: "{exports.as_posix()}"\n'
+        f'  workspace_root: "{workspace.as_posix()}"\n'
         "security:\n"
-        f'  allow_workspace_roots: ["{workspace}"]\n'
+        f'  allow_workspace_roots: ["{workspace.as_posix()}"]\n'
         "sync:\n"
         "  scheduler:\n"
         "    enabled: false\n"
@@ -91,7 +91,7 @@ def build_region(tmp_path: Path, monkeypatch, sources: str = "") -> Region:
     monkeypatch.setenv("PHEASANT_HARNESS_NO_BROWSER", "1")
     path = tmp_path / "pheasant.yaml"
     path.write_text(
-        _yaml(state, exports, workspace, sources.replace("{workspace}", str(workspace)))
+        _yaml(state, exports, workspace, sources.replace("{workspace}", workspace.as_posix()))
     )
     config = load_config(path)
     tools = PheasantTools(config)

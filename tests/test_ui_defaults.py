@@ -36,8 +36,10 @@ def test_the_evaluation_page_is_routed_and_reachable() -> None:
     assert 'path="/evaluation"' in app
     assert "EvaluationPage" in app
 
-    topbar = (REPO_ROOT / "ui" / "src" / "components" / "TopBar.tsx").read_text(encoding="utf-8")
-    assert 'to="/evaluation"' in topbar
+    # The navigation and the command bar both read the place registry, so a
+    # place listed there is reachable at every width.
+    places = (REPO_ROOT / "ui" / "src" / "shell" / "places.ts").read_text(encoding="utf-8")
+    assert 'to: "/evaluation"' in places
 
 
 def test_every_evaluation_client_method_points_at_a_real_endpoint() -> None:
@@ -163,7 +165,7 @@ def test_the_screenshot_script_drives_the_evaluation_page() -> None:
     an empty state and the picture proves nothing."""
 
     script = SCREENSHOT_SCRIPT.read_text(encoding="utf-8")
-    assert '"evaluation": "Effectiveness"' in script
+    assert '"evaluation": "Quality"' in script
     assert "/evaluation/evidence" in script, "no proof is recorded, so every tile would be empty"
     assert "evaluation.run(" in script, "no batch is run, so there would be no report to show"
     # And it asserts the drill-down works rather than photographing whatever
