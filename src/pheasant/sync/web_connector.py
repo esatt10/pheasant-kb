@@ -137,6 +137,9 @@ class WebCollectionConnector(SourceConnector):
         return adapter_for(url) if self.source.connector.site_adapters and not self._crawl else None
 
     def list_items(self) -> list[ConnectorItem]:
+        # Validation lists and samples items without entering the engine's sync pass.
+        if self.source.connector.crawl and self._crawl is None:
+            self.begin_sync("validate_only")
         github_tree_urls = [
             url
             for url in self.source.urls

@@ -823,6 +823,9 @@ def test_web_crawl_resumes_discovery_without_reindexing_old_pages(tmp_path, monk
         }
     )
     engine = SyncEngine(config)
+    assert engine.sync_source("web", "validate_only").status == "validated"
+    assert requested == [root + "/robots.txt", root + "/"]
+    requested.clear()
     assert engine.sync_source("web", "incremental").indexed_artifacts == 2
     assert engine.sync_source("web", "incremental").indexed_artifacts == 1
     assert engine.sync_source("web", "incremental").indexed_artifacts == 0
