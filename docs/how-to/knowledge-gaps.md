@@ -75,7 +75,9 @@ history: `assign`, `add_source` (through the same operation as the Add box),
 finds a document that the original asks did not reach: a document the weak
 answers already cited does not count. After every sync that changed
 something, the open gaps are asked again (up to `recheck_cap`)
-(`sync/post_sync.py`, a general after-sync hook that other features can join),
-and **Ask again** (`recheck_gap`) does it on demand. A closed gap reopens when
+(`sync/post_sync.py`, a general after-sync hook that other features can join;
+`artifacts.gap_recheck.after_changes` takes the same decision from a list of
+finished syncs read from `sync_events`, for a cursor that runs where answers
+are made), and **Ask again** (`recheck_gap`) does it on demand. A closed gap reopens when
 the question is asked and fails again; a gap marked won't fix reopens when
 twice as many people ask it as when it was rejected.

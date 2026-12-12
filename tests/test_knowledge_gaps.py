@@ -24,6 +24,7 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.persistence import gap_store
 from pheasant.services.errors import ServiceError
+from pheasant.sync import post_sync
 from pheasant.telemetry.interactions import COLUMNS, INSERT_SQL
 
 pytestmark = pytest.mark.module_database
@@ -218,6 +219,61 @@ def test_a_gap_closes_only_when_a_sync_brings_a_document_that_answers_it(region)
     assert closed["resolution"]["by"] == "re-ask"
     assert any(event["action"] == "closed" for event in closed["history"])
     assert tools.list_gaps("gaps")["total"] == 0
+
+
+def _event_ids(state: Any) -> set[str]:
+    return {str(row["id"]) for row in state.rows("SELECT id FROM sync_events")}
+
+
+def _changes_since(state: Any, seen: set[str]) -> list[Any]:
+    """Finished syncs read the way a cursor over `sync_events` reads them."""
+
+    class Change:
+        def __init__(self, row: dict[str, Any]):
+            self.source_id = row["source_id"]
+            self.status = str(row["status"])
+            self.details = json.loads(row["details_json"] or "{}")
+
+        @property
+        def changed_content(self) -> bool:
+            details = self.details
+            return bool(details.get("indexed_artifacts") or details.get("removed_artifacts"))
+
+    rows = state.rows(
+        "SELECT id, source_id, status, details_json FROM sync_events "
+        "WHERE event_type='sync.completed' ORDER BY finished_at, id"
+    )
+    return [Change(row) for row in rows if str(row["id"]) not in seen]
+
+
+def test_finished_syncs_read_from_the_event_log_close_a_gap_the_same_way(region, monkeypatch):
+    # The engine hook off: only the event-driven entry point can close it.
+    monkeypatch.setattr(post_sync, "BUILTIN", ())
+    tools = region["tools"]
+    _ask_three_ways(tools)
+    _scan(region)
+    gap_id = tools.list_gaps("gaps")["gaps"][0]["id"]
+    seen = _event_ids(tools.state)
+    searcher = tools.engine.region_searcher()
+
+    tools.engine.sync_source("docs", "incremental")
+    unchanged = gap_recheck.after_changes(
+        region["config"], tools.state, "gaps", searcher, _changes_since(tools.state, seen)
+    )
+    assert unchanged["checked"] == 0  # a sync that changed nothing asks nothing
+    seen = _event_ids(tools.state)
+
+    (region["workspace"] / "guide" / "webhooks.md").write_text(ANSWER, encoding="utf-8")
+    tools.engine.sync_source("docs", "incremental")
+    assert tools.describe_gap("gaps", gap_id)["status"] == "open"
+
+    outcome = gap_recheck.after_changes(
+        region["config"], tools.state, "gaps", searcher, _changes_since(tools.state, seen)
+    )
+    assert outcome["closed"] == 1
+    closed = tools.describe_gap("gaps", gap_id)
+    assert closed["status"] == "closed"
+    assert closed["resolution"]["path"] == "guide/webhooks.md"
 
 
 def test_a_fix_is_not_a_close_until_the_reask_finds_it(region):

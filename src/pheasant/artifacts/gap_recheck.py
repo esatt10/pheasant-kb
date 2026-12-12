@@ -13,6 +13,14 @@ An untouched corpus re-asks nothing: the post-sync hook runs only when a sync
 indexed or removed something, and asks at most ``recheck_cap`` gaps, the ones
 asked most first. A person can ask one again at any time
 (:func:`recheck` with ``gap_ids``).
+
+Two ways in, one rule. :func:`after_sync` is the engine-side hook
+(`sync.post_sync`), which runs in the process that ran the sync.
+:func:`after_changes` takes finished syncs as a list of change-feed records
+(anything with ``source_id``, ``status`` and ``changed_content``, the shape of
+`sync_events` rows), so a cursor over `sync_events` can drive the re-ask from
+the process that answers questions instead; both decide what to re-ask the
+same way.
 """
 
 from __future__ import annotations
@@ -155,3 +163,44 @@ def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
             source_name,
             outcome["closed"],
         )
+
+
+_UNCHANGED = frozenset({"failed", "cancelled", "skipped"})
+
+
+def after_changes(
+    config: Any, state: Any, kb_id: str, searcher: Any, changes: list[Any]
+) -> dict[str, Any]:
+    """Re-ask after a batch of finished syncs, read from `sync_events`.
+
+    Each change is one finished sync: ``source_id`` (the source's name),
+    ``status`` and ``changed_content`` (whether it indexed or removed
+    anything). Syncs that changed nothing, failed, or belong to an internal
+    ``__`` source are ignored. One changed source limits the closing evidence
+    to it, as :func:`after_sync` does; several in one batch ask once over all
+    of them, because each gap is asked at most once per pass either way.
+    """
+
+    if not domain.enabled(config):
+        return {"checked": 0, "closed": 0, "gaps": []}
+    sources = sorted(
+        {
+            str(change.source_id)
+            for change in changes
+            if change.source_id
+            and not str(change.source_id).startswith("__")
+            and str(getattr(change, "status", "")) not in _UNCHANGED
+            and getattr(change, "changed_content", True)
+        }
+    )
+    if not sources:
+        return {"checked": 0, "closed": 0, "gaps": []}
+    source = sources[0] if len(sources) == 1 else None
+    return recheck(
+        config,
+        state,
+        kb_id,
+        searcher,
+        source=source,
+        actor=f"sync:{','.join(sources)}",
+    )
