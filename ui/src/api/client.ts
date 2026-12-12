@@ -16,7 +16,10 @@ import type {
   VoiceSession,
   VoiceStatus,
   AnswerDepth,
+  AttachResult,
   ChatAnswer,
+  ConfirmResult,
+  SuggestedQuestion,
   HistoryTurn,
   VisualResponse,
   WorkflowStep,
@@ -154,6 +157,41 @@ export function setApiToken(value: string): void {
   }
 }
 
+const KNOWLEDGE_BASE_KEY = "pheasant.knowledge-base";
+const KNOWLEDGE_BASE_CHANGED_EVENT = "pheasant:knowledge-base-changed";
+
+/**
+ * The knowledge base this browser works in, when it is not the region's own.
+ * Every request carries it as `X-Pheasant-Knowledge-Base`, which the server
+ * binds for the request (`api/knowledge_base_routes.py`), so no page needs to
+ * know which knowledge base it is showing. Kept per browser, not per tab: a
+ * reload lands where the person left off.
+ */
+export function getActiveKnowledgeBase(): string {
+  try {
+    return localStorage.getItem(KNOWLEDGE_BASE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setActiveKnowledgeBase(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(KNOWLEDGE_BASE_KEY, id);
+    else localStorage.removeItem(KNOWLEDGE_BASE_KEY);
+  } catch {
+    /* local storage may be unavailable */
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(KNOWLEDGE_BASE_CHANGED_EVENT));
+  }
+}
+
+export function onKnowledgeBaseChanged(listener: () => void): () => void {
+  window.addEventListener(KNOWLEDGE_BASE_CHANGED_EVENT, listener);
+  return () => window.removeEventListener(KNOWLEDGE_BASE_CHANGED_EVENT, listener);
+}
+
 /**
  * A browser sign-in comes back as `#pheasant_session=<credential>` (the
  * fragment never reaches a server log or a Referer). Adopt it as this tab's
@@ -276,6 +314,10 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   }
   const parent = browserTraceparent();
   if (parent && !headers.has("traceparent")) headers.set("traceparent", parent);
+  const knowledgeBase = getActiveKnowledgeBase();
+  if (knowledgeBase && !headers.has("x-pheasant-knowledge-base")) {
+    headers.set("x-pheasant-knowledge-base", knowledgeBase);
+  }
   const token = getApiToken();
   if (token && !headers.has("authorization")) {
     headers.set("authorization", `Bearer ${token}`);
@@ -461,6 +503,12 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     if (code === "ACCESS_SUSPENDED" && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(ACCESS_SUSPENDED_EVENT, { detail }));
+    }
+    // The knowledge base this browser remembered was removed (or is not this
+    // person's to see): go back to the region's own rather than failing every
+    // request until somebody clears local storage.
+    if (code === "UNKNOWN_KNOWLEDGE_BASE" && fetchInit.headers.get("x-pheasant-knowledge-base")) {
+      setActiveKnowledgeBase(null);
     }
     throw new ApiError(detail, response.status, code, retryable);
   }
@@ -902,6 +950,27 @@ export const api = {
         limit,
       })}`,
     ),
+  /** Add files to ask about; the receipt ids go with the next question. */
+  attach: (documents: { relative_path: string; text: string }[]) =>
+    request<AttachResult>("/assistant/attachments", {
+      method: "POST",
+      body: JSON.stringify({ documents, content_encoding: "base64" }),
+    }),
+  /** Whether an answer read before indexing stands, once the files are indexed. */
+  confirmAttachments: (body: {
+    question: string;
+    attachments: string[];
+    cited: string[];
+    session_id?: string | null;
+    conversation_id?: string | null;
+  }) =>
+    request<ConfirmResult>("/assistant/attachments/confirm", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  /** Starter questions from each source's guide, each checked by a search. */
+  suggestions: () =>
+    request<{ knowledge_base: string; questions: SuggestedQuestion[] }>("/assistant/suggestions"),
   chat: (body: {
     question: string;
     session_id?: string | null;
@@ -967,6 +1036,8 @@ export const api = {
       visual?: "none" | "diagram" | "image" | null;
       /** Keep the answer under this id for an hour (8-64 of `A-Za-z0-9_-`). */
       answer_id?: string | null;
+      /** Receipt ids from `attach`: files read now, before they are indexed. */
+      attachments?: string[] | null;
       /** The answering and judgement model, by `GET /models` id; unset is the default. */
       model?: string | null;
       decision_model?: string | null;

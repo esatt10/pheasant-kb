@@ -1,0 +1,402 @@
+"""Many knowledge bases on one region: created at runtime, scoped, switched, retired.
+
+A pooled knowledge base (``services/knowledge_bases.py``) shares every process
+and table of the region it lives on. What keeps it apart is scope
+(``services/kb_scope.py``): a pooled knowledge base sees only its own sources,
+and the configured one sees everything but the pooled ones'. These tests drive
+that through each surface a person or an agent reaches it by:
+
+* HTTP with the ``X-Pheasant-Knowledge-Base`` header (the web UI's switcher);
+* HTTP under ``/k/<kb>/`` (a bookmark, a script);
+* MCP's ``knowledge_base`` argument, and the two MCP tools that create and
+  manage one;
+
+and the lifecycle beat that archives an expired one and removes a retired one.
+
+The property every region that never creates a pooled knowledge base relies
+on is asserted first: with none, the scope adds nothing, so its searches and
+listings run the statements they ran before.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pheasant.api.app import create_app
+from pheasant.config.schema import PheasantConfig
+from pheasant.mcp_server.tools import PheasantTools
+from pheasant.search.criteria import source_of
+from pheasant.services import kb_scope
+from pheasant.services import knowledge_bases as kb_service
+from pheasant.services.errors import (
+    ConfiguredKnowledgeBase,
+    KnowledgeBaseArchived,
+    ServiceError,
+    SourceNotFound,
+    UnknownKnowledgeBase,
+)
+
+pytestmark = pytest.mark.module_database
+
+MAIN = {
+    "guide/deploy.md": (
+        "# Deployment guide\n\nThe gateway rotates credentials nightly. Restart the vault "
+        "service after a rotation.\n"
+    ),
+    "guide/search.md": "# Search internals\n\nHybrid retrieval fuses three arms.\n",
+}
+LAUNCH = {
+    "plan.md": (
+        "# Launch plan\n\nThe zeppelin launch window opens on the ninth. The zeppelin "
+        "crew rehearses the mooring drill twice.\n"
+    ),
+    "risks.md": "# Launch risks\n\nZeppelin mooring winds above forty knots delay the launch.\n",
+}
+HEADER = "X-Pheasant-Knowledge-Base"
+KB = "q3-launch"
+POOLED_SOURCE = f"{KB}~notes"
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for relative, text in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def region(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
+    root = tmp_path_factory.mktemp("pooled")
+    workspace = root / "workspace"
+    _write(workspace / "main", MAIN)
+    _write(workspace / "launch", LAUNCH)
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "name": "pooled",
+                "state_path": str(root / "state"),
+                "workspace_root": str(workspace),
+                "exports_path": str(root / "exports"),
+                "defaults": "standalone",
+            },
+            "server": {"host": "127.0.0.1"},
+            "storage": {"graph_snapshots": False},
+            "sources": [
+                {
+                    "name": "docs",
+                    "type": "markdown_folder",
+                    "path": str(workspace / "main"),
+                    "include": ["**/*.md"],
+                }
+            ],
+        }
+    )
+    tools = PheasantTools(config)
+    tools.engine.sync_source("docs", "full")
+    tools.engine.reload_graph()
+    kb_scope.invalidate()
+    configured = config.knowledge_base_id
+    before = {
+        "scope": kb_scope.scope(tools.state, configured, configured, None, None, None),
+        "clause": kb_scope.artifact_clause(tools.services, configured),
+    }
+    client = TestClient(create_app(config, config_path=root / "pheasant.yaml"))
+    yield {
+        "root": root,
+        "workspace": workspace,
+        "config": config,
+        "tools": tools,
+        "client": client,
+        "configured": configured,
+        "before": before,
+    }
+    # The scope's lookups are cached per process for a moment; leave none for
+    # the next module's region.
+    kb_scope.invalidate()
+
+
+@pytest.fixture(scope="module")
+def launched(region: dict[str, Any]) -> dict[str, Any]:
+    """A short-lived knowledge base made over HTTP, with one source indexed into it."""
+
+    client, tools = region["client"], region["tools"]
+    response = client.post("/knowledge-bases", json={"name": "Q3 launch", "ttl_days": 14})
+    assert response.status_code == 200, response.text
+    registered = tools.register_source(
+        KB,
+        "notes",
+        "markdown_folder",
+        path=str(region["workspace"] / "launch"),
+        include=["**/*.md"],
+    )
+    assert registered["source"]["name"] == POOLED_SOURCE
+    assert registered["knowledge_base"] == KB
+    tools.engine.sync_source(POOLED_SOURCE, "full")
+    tools.engine.reload_graph()
+    kb_scope.invalidate()
+    return {"created": response.json()}
+
+
+def _sources(payload: dict[str, Any]) -> set[str]:
+    return {source_of(hit) for hit in payload["results"]} - {""}
+
+
+def test_a_region_with_no_pooled_knowledge_base_scopes_nothing(region: dict[str, Any]) -> None:
+    assert region["before"]["scope"] == (None, None, None)
+    assert region["before"]["clause"] == ("", [])
+
+
+def test_creating_one_over_http_lists_it_after_the_configured_one(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    created = launched["created"]
+    assert created["id"] == KB
+    assert created["name"] == "Q3 launch"
+    assert created["kind"] == "short"
+    assert created["lifecycle"] == "active"
+    assert created["expires_at"]
+
+    listed = region["client"].get("/knowledge-bases").json()
+    ids = [entry["id"] for entry in listed["knowledge_bases"]]
+    assert ids[0] == region["configured"]
+    assert KB in ids
+    assert listed["configured"] == region["configured"]
+
+    described = region["client"].get(f"/knowledge-bases/{KB}").json()
+    assert described["sources"] == [POOLED_SOURCE]
+    assert described["documents"] == len(LAUNCH)
+
+    over_mcp = region["tools"].list_knowledge_bases()
+    assert [entry["id"] for entry in over_mcp["knowledge_bases"]] == ids
+
+
+def test_a_second_knowledge_base_of_the_same_name_is_refused(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    response = region["client"].post("/knowledge-bases", json={"name": "q3-launch"})
+    assert response.status_code == 409
+    assert response.json()["code"] == "KNOWLEDGE_BASE_EXISTS"
+
+
+def test_a_search_in_the_pooled_knowledge_base_sees_only_its_sources(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+    question = {"query": "zeppelin mooring launch", "mode": "hybrid", "max_results": 10}
+
+    by_header = client.post("/search", json=question, headers={HEADER: KB})
+    assert by_header.status_code == 200, by_header.text
+    assert by_header.json()["results"], "the pooled corpus answers nothing; the test proves nothing"
+    assert _sources(by_header.json()) == {POOLED_SOURCE}
+
+    by_prefix = client.post(f"/k/{KB}/search", json=question)
+    assert by_prefix.status_code == 200, by_prefix.text
+    assert _sources(by_prefix.json()) == {POOLED_SOURCE}
+
+    over_mcp = tools.search_context(KB, question["query"], mode="hybrid", max_results=10)
+    assert _sources(over_mcp) == {POOLED_SOURCE}
+
+
+def test_the_configured_knowledge_base_no_longer_sees_the_pooled_sources(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+    question = {"query": "zeppelin mooring launch", "mode": "hybrid", "max_results": 10}
+    plain = client.post("/search", json=question).json()
+    assert POOLED_SOURCE not in _sources(plain)
+    assert POOLED_SOURCE not in _sources(
+        tools.search_context(region["configured"], question["query"], max_results=10)
+    )
+
+    rotation = client.post("/search", json={"query": "gateway rotates credentials"}).json()
+    assert _sources(rotation) == {"docs"}
+    clause, params = kb_scope.artifact_clause(tools.services, region["configured"])
+    assert clause and params == [region["configured"]]
+
+
+def test_source_listings_are_scoped_on_both_surfaces(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+
+    def names(payload: Any) -> set[str]:
+        rows = payload if isinstance(payload, list) else payload.get("sources", [])
+        return {str(row["name"]) for row in rows if not str(row["name"]).startswith("__")}
+
+    assert names(client.get("/sources", headers={HEADER: KB}).json()) == {POOLED_SOURCE}
+    assert POOLED_SOURCE not in names(client.get("/sources").json())
+    assert names(tools.list_sources(KB)) == {POOLED_SOURCE}
+    assert POOLED_SOURCE not in names(tools.list_sources(region["configured"]))
+
+
+def test_another_knowledge_base_source_is_not_found_on_both_surfaces(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+
+    over_http = client.get("/sources/docs/overview", headers={HEADER: KB})
+    assert over_http.status_code == 404
+    assert over_http.json()["code"] == "UNKNOWN_SOURCE"
+
+    with pytest.raises(SourceNotFound) as refused:
+        tools.describe_source(KB, "docs")
+    assert str(refused.value) == over_http.json()["detail"]
+
+    backwards = client.get(f"/sources/{POOLED_SOURCE}/overview")
+    assert backwards.status_code == 404
+    assert backwards.json()["code"] == "UNKNOWN_SOURCE"
+
+
+def test_an_unknown_knowledge_base_is_refused_alike(region: dict[str, Any]) -> None:
+    client, tools = region["client"], region["tools"]
+    over_http = client.post("/search", json={"query": "anything"}, headers={HEADER: "nope-kb"})
+    assert over_http.status_code == 404
+    assert over_http.json()["code"] == "UNKNOWN_KNOWLEDGE_BASE"
+    assert client.post("/k/nope-kb/search", json={"query": "x"}).status_code == 404
+
+    with pytest.raises(UnknownKnowledgeBase) as refused:
+        tools.search_context("nope-kb", "anything")
+    assert str(refused.value) == over_http.json()["detail"]
+
+
+def test_the_whole_graph_views_answer_for_the_configured_knowledge_base_only(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    response = region["client"].get("/graph", headers={HEADER: KB})
+    assert response.status_code == 409
+    assert response.json()["code"] == "KNOWLEDGE_BASE_SCOPE_UNSUPPORTED"
+
+
+def test_the_configured_knowledge_base_has_no_lifecycle(region: dict[str, Any]) -> None:
+    response = region["client"].delete(f"/knowledge-bases/{region['configured']}")
+    assert response.status_code == 409
+    assert response.json()["code"] == "CONFIGURED_KNOWLEDGE_BASE"
+    with pytest.raises(ConfiguredKnowledgeBase):
+        region["tools"].manage_knowledge_base(region["configured"], "archive")
+
+
+def test_an_archived_knowledge_base_is_read_only_until_restored(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+    archived = client.post(f"/knowledge-bases/{KB}/archive").json()
+    assert archived["lifecycle"] == "archived"
+    try:
+        with pytest.raises(KnowledgeBaseArchived):
+            tools.register_source(
+                KB, "more", "markdown_folder", path=str(region["workspace"] / "launch")
+            )
+        still = client.post("/search", json={"query": "zeppelin"}, headers={HEADER: KB})
+        assert still.status_code == 200
+        assert _sources(still.json()) <= {POOLED_SOURCE}
+    finally:
+        restored = tools.manage_knowledge_base(KB, "restore")["knowledge_base"]
+    assert restored["lifecycle"] == "active"
+
+
+def test_mcp_creates_and_manages_a_knowledge_base(region: dict[str, Any]) -> None:
+    tools = region["tools"]
+    created = tools.create_knowledge_base("Scratch pad", placement="pool", ttl_days=1)
+    assert created["placement"] == "pool"
+    assert created["knowledge_base"]["id"] == "scratch-pad"
+    assert created["knowledge_base"]["kind"] == "short"
+
+    pinned = tools.manage_knowledge_base("scratch-pad", "update", pinned=True)
+    assert pinned["knowledge_base"]["kind"] == "long"
+    assert pinned["knowledge_base"]["expires_at"] is None
+
+    scheduled = tools.manage_knowledge_base("scratch-pad", "remove")["knowledge_base"]
+    assert scheduled["lifecycle"] == "purge_scheduled"
+    assert scheduled["purge_after"]
+    back = tools.manage_knowledge_base("scratch-pad", "cancel_removal")["knowledge_base"]
+    assert back["lifecycle"] == "archived"
+
+
+def test_the_beat_archives_what_expired_and_removes_what_is_due(region: dict[str, Any]) -> None:
+    tools, client = region["tools"], region["client"]
+    services = tools.services
+    kb_service.create(services, kb_service.CreateRequest(name="Brief sprint", ttl_days=2))
+    tools.register_source(
+        "brief-sprint", "notes", "markdown_folder", path=str(region["workspace"] / "launch")
+    )
+    removed: list[str] = []
+
+    def remove_source(name: str) -> None:
+        removed.append(name)
+        services.state.delete_source(name)
+
+    later = datetime.now(UTC) + timedelta(days=3)
+    first = kb_service.beat(services, remove_source, now=later)
+    assert "brief-sprint" in first["archived"]
+    assert kb_service.describe(services, "brief-sprint")["lifecycle"] == "archived"
+
+    kb_service.schedule_purge(services, "brief-sprint")
+    much_later = later + timedelta(days=30)
+    second = kb_service.beat(services, remove_source, now=much_later)
+    assert second["purged"] == ["brief-sprint"]
+    assert removed == ["brief-sprint~notes"]
+
+    gone = client.get("/knowledge-bases/brief-sprint")
+    assert gone.status_code == 404
+    assert gone.json()["code"] == "UNKNOWN_KNOWLEDGE_BASE"
+    assert "brief-sprint" not in {
+        entry["id"] for entry in client.get("/knowledge-bases").json()["knowledge_bases"]
+    }
+
+
+def test_every_refusal_is_a_service_error_in_the_contract_table() -> None:
+    from pheasant.readiness.contract import refusal_codes
+
+    codes = {entry["code"] for entry in refusal_codes()}
+    for code in (
+        "KNOWLEDGE_BASE_EXISTS",
+        "KNOWLEDGE_BASE_ARCHIVED",
+        "KNOWLEDGE_BASES_DISABLED",
+        "KNOWLEDGE_BASE_LIMIT",
+        "CONFIGURED_KNOWLEDGE_BASE",
+        "KNOWLEDGE_BASE_SCOPE_UNSUPPORTED",
+    ):
+        assert code in codes
+    assert issubclass(KnowledgeBaseArchived, ServiceError)
+
+
+def test_starter_questions_come_only_from_the_knowledge_base_asked_about(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    """Ask as you add's start screen met pooled knowledge bases: each lists its own."""
+
+    client = region["client"]
+    pooled = client.get("/assistant/suggestions", headers={HEADER: KB})
+    assert pooled.status_code == 200, pooled.text
+    questions = pooled.json()["questions"]
+    assert questions, "the pooled source offers no starter; the test proves nothing"
+    assert {q["source"] for q in questions} == {POOLED_SOURCE}
+    # The knowledge base reads its source as `notes`, never `q3-launch~notes`.
+    assert not any("~" in q["question"] for q in questions)
+
+    configured = client.get("/assistant/suggestions").json()["questions"]
+    assert POOLED_SOURCE not in {q["source"] for q in configured}
+
+
+def test_a_finished_sync_stores_a_pooled_guide_where_its_answers_read_it(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    from pheasant.services import source_guides
+    from pheasant.sync.change_feed import Change
+
+    services = region["tools"].services
+    services.state.execute("DELETE FROM source_guides WHERE source_name = ?", (POOLED_SOURCE,))
+    change = Change(id="e1", source_id=POOLED_SOURCE, status="healthy", finished_at="", details={})
+    assert source_guides.consume(services, [change]) == 1
+
+    citation = [{"source_id": POOLED_SOURCE}]
+    offered = source_guides.next_questions(services, KB, "anything else", citation)
+    assert offered and {q["source"] for q in offered} == {POOLED_SOURCE}
+    # Not under the configured knowledge base, where no pooled answer looks.
+    assert not source_guides._stored(services, region["configured"], POOLED_SOURCE)

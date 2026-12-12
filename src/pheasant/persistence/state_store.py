@@ -292,11 +292,13 @@ class StateStore:
                 "watch_changes": "trigger",
                 "watch_notices": "read_at",
                 "change_cursors": "position_id",
+                "source_guides": "guide_json",
                 # A column on a table every region has, so the marker alone
                 # would skip it (CLAUDE.md §6, the first trap).
                 "chunks": "page_end",
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
+                "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
                 column in self.backend.table_columns(table) for table, column in required.items()

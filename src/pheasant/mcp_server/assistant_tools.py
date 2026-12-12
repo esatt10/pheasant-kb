@@ -96,6 +96,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         model: str | None = None,
         decision_model: str | None = None,
         model_routing: dict | None = None,
+        attachments: list[str] | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -146,6 +147,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 model=model,
                 decision_model=decision_model,
                 model_routing=model_routing,
+                attachments=attachments,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -303,6 +305,7 @@ def register_assistant_tools(
         model: str | None = None,
         decision_model: str | None = None,
         model_routing: dict | None = None,
+        attachments: list[str] | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -359,9 +362,8 @@ def register_assistant_tools(
         variables). Unset reads it off the question; starting the question
         with @compose says the same as intent="compose".
 
-        source_names keeps every retrieval inside several sources at once
-        (["tf-foundry-core", "tf-security-network"]); one name means what
-        source_name means.
+        source_names keeps every retrieval inside several sources at once;
+        one name means what source_name means.
 
         artifacts says whether saved artifacts (composed answers and saved
         reports, the "artifacts" source) take part, like memory does for memory
@@ -382,11 +384,12 @@ def register_assistant_tools(
         Send model or model_routing, not both. Runtime overrides need no save
         permission; configure_model_routing saves defaults for Contributor/Admin.
 
-        session identifies the conversation this call belongs to. It is
-        recorded, never enforced -- pass a stable opaque string and the
-        region can keep one refined memory per session; omit it and nothing
-        changes. Like principal, it is asserted by you and verified by
-        nobody.
+        session names the conversation (a stable opaque string): recorded,
+        never enforced or verified, like principal; the region can keep one
+        refined memory per session.
+
+        attachments: your submit_documents receipt ids, read now (no
+        wait_for_sync); while "confirmation" is "pending", ask again later.
         """
 
         return tools.ask_knowledge_base(
@@ -417,6 +420,7 @@ def register_assistant_tools(
             model=model,
             decision_model=decision_model,
             model_routing=model_routing,
+            attachments=attachments,
         )
 
     @mcp.tool(meta=app_meta())

@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.extensions import extension_sources
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync.queue import INFLIGHT, PENDING
 
@@ -70,6 +70,7 @@ def wait_for_sync(
     name = str(request.source_name or "").strip()
     if not name or context.state.get_source(name) is None or context.state.source_removed(name):
         raise SourceNotFound(name or "(no source named)")
+    kb_scope.require_source(context, kb_id, name)
     try:
         budget = float(request.timeout_seconds)
     except (TypeError, ValueError) as exc:

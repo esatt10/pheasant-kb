@@ -81,7 +81,9 @@ def create_mcp_server(
             "call it again while timed_out is true. When it finishes, compare documents "
             "with what you added: health.percent is the share that reads (status "
             "'degraded' when at most half does) and last_sync.unreadable names what "
-            "could not be read, so tell the user what is missing. An error "
+            "could not be read, so tell the user what is missing. To ask about files "
+            "right away, pass submit_documents' receipt ids as ask_knowledge_base's "
+            "attachments: they are read before indexing, with no wait. An error "
             "saying to retry the call is temporary; retry it. How-to guides are "
             "skill:// resources (pheasant-ingest, pheasant-retrieval, pheasant-compose). "
             "/mcp/agent and /mcp/<extension> serve a subset of the tools; /mcp serves "
@@ -96,10 +98,12 @@ def create_mcp_server(
 
     @mcp.tool()
     @anticipated
-    def list_knowledge_bases() -> dict:
-        """Return registered knowledge bases and their status."""
+    def list_knowledge_bases(overview: bool = False) -> dict:
+        """This region's knowledge bases: size, freshness, kind, expiry.
 
-        return tools.list_knowledge_bases()
+        ``overview`` (Admin) adds totals and recent activity."""
+
+        return tools.list_knowledge_bases(overview)
 
     @mcp.tool()
     @anticipated

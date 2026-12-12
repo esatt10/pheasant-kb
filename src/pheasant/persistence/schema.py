@@ -16,6 +16,7 @@ import re
 
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
+from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
 from pheasant.persistence.sql import Dialect
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
 from pheasant.persistence.watch_tables import WATCH_SCHEMA
@@ -34,6 +35,22 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
   config_hash TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS knowledge_base_lifecycle (
+  kb_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  visibility TEXT NOT NULL,
+  owner TEXT,
+  template TEXT,
+  copied_from TEXT,
+  expires_at TEXT,
+  archived_at TEXT,
+  purge_after TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT
 );
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY,
@@ -1099,6 +1116,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 
 # DDL kept beside the module that owns the table; core in every other sense.
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
+CORE_SCHEMA += SOURCE_GUIDES_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

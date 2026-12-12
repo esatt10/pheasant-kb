@@ -1,0 +1,204 @@
+"""Source guides: what a source covers and questions it can answer, model-free.
+
+`services/source_guides.py`. The promises held here:
+
+- a guide is read off indexing (headings, entities) and every question it
+  offers was checked against a search scoped to its source;
+- it is a row, never indexed: no search returns it, and it rides
+  ``describe_source`` identically over HTTP and MCP;
+- it is rebuilt when the source changes and reused when it has not;
+- answers carry next questions from the cited sources' stored guides, and the
+  chat's starter questions come from the guides too, all without a model.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pheasant.api.app import create_app
+from pheasant.config.schema import PheasantConfig
+from pheasant.mcp_server.tools import PheasantTools
+from pheasant.services import retrieval, source_guides
+
+DEPLOYS = (
+    "# Deploys\n\n## Freeze windows\n\n"
+    "Deploys freeze on Fridays after 3pm while the release train is cut.\n\n"
+    "## Rollback\n\nA rollback restores the previous release train within minutes.\n"
+)
+WORKERS = (
+    "# Workers\n\n## Queue depth\n\n"
+    "Workers scale on queue depth, adding one replica per hundred waiting tasks.\n"
+)
+
+
+@pytest.fixture()
+def region(tmp_path: Path) -> dict[str, Any]:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "deploys.md").write_text(DEPLOYS, encoding="utf-8")
+    (workspace / "workers.md").write_text(WORKERS, encoding="utf-8")
+    config = PheasantConfig.model_validate(
+        {
+            "pheasant": {
+                "defaults": "standalone",
+                "name": "guides",
+                "state_path": str(tmp_path / "state"),
+                "workspace_root": str(workspace),
+                "exports_path": str(tmp_path / "exports"),
+            },
+            "server": {"host": "127.0.0.1"},
+            "storage": {"graph_snapshots": False},
+            "sources": [
+                {
+                    "name": "docs",
+                    "type": "markdown_folder",
+                    "path": str(workspace),
+                    "include": ["**/*.md"],
+                }
+            ],
+        }
+    )
+    tools = PheasantTools(config)
+    tools.engine.sync_source("docs", "full")
+    client = TestClient(create_app(config, config_path=str(tmp_path / "pheasant.yaml")))
+    return {"config": config, "tools": tools, "client": client, "workspace": workspace}
+
+
+def _overview(region: dict[str, Any]) -> dict[str, Any]:
+    response = region["client"].get("/sources/docs/overview")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_guide_names_the_sources_sections_and_questions_it_can_answer(region):
+    guide = _overview(region)["guide"]
+
+    assert guide["source"] == "docs"
+    assert guide["documents"] == 2
+    assert guide["model_written"] is False
+    headings = {entry["heading"] for entry in guide["headings"]}
+    assert {"Freeze windows", "Rollback", "Queue depth"} <= headings
+    assert guide["questions"], guide
+    assert all(q.startswith("What does docs say about ") for q in guide["questions"])
+    assert len(guide["questions"]) <= source_guides.MAX_QUESTIONS
+
+
+def test_a_question_no_scoped_search_can_answer_is_dropped(region, monkeypatch):
+    real = retrieval.search
+
+    def search(context: Any, request: retrieval.SearchRequest) -> dict[str, Any]:
+        if request.query == "Rollback":
+            return {"results": []}
+        return real(context, request)
+
+    monkeypatch.setattr(retrieval, "search", search)
+    region["tools"].services.state.execute("DELETE FROM source_guides")
+    questions = _overview(region)["guide"]["questions"]
+
+    assert "What does docs say about Rollback?" not in questions
+    assert "What does docs say about Freeze windows?" in questions
+
+
+def test_the_guide_is_stored_reused_and_rebuilt_when_the_source_changes(region):
+    first = _overview(region)["guide"]
+    state = region["tools"].services.state
+    stored = state.rows("SELECT generation, guide_json FROM source_guides")
+    assert [row["generation"] for row in stored] == [first["generation"]]
+    assert json.loads(stored[0]["guide_json"])["built_at"] == first["built_at"]
+
+    # Unchanged source: the stored row answers, nothing is rebuilt.
+    assert _overview(region)["guide"]["built_at"] == first["built_at"]
+
+    (region["workspace"] / "billing.md").write_text(
+        "# Billing\n\n## Invoices\n\nInvoices are issued on the first of the month.\n",
+        encoding="utf-8",
+    )
+    region["tools"].engine.sync_source("docs", "incremental")
+    second = _overview(region)["guide"]
+
+    assert second["generation"] != first["generation"]
+    assert second["documents"] == 3
+    assert "Invoices" in {entry["heading"] for entry in second["headings"]}
+
+
+def test_both_surfaces_carry_the_same_guide_and_no_search_returns_it(region):
+    http = _overview(region)["guide"]
+    kb = region["config"].knowledge_base_id
+    mcp = region["tools"].describe_source(kb, "docs")["guide"]
+    assert mcp == http
+
+    question = http["questions"][0]
+    found = region["client"].post("/search", json={"query": question, "max_results": 20})
+    assert found.status_code == 200, found.text
+    for hit in found.json()["results"]:
+        assert "source_guides" not in json.dumps(hit)
+        assert not str(hit.get("text") or hit.get("snippet") or "").startswith("What does docs")
+
+
+def test_the_chat_opens_on_checked_starter_questions(region):
+    response = region["client"].get("/assistant/suggestions")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["questions"]
+    guide = _overview(region)["guide"]
+    assert all(entry["source"] == "docs" for entry in body["questions"])
+    assert {entry["question"] for entry in body["questions"]} <= set(guide["questions"])
+
+
+def test_an_answer_offers_next_questions_from_its_sources_guides(region):
+    guide = _overview(region)["guide"]  # builds and stores it
+    asked = guide["questions"][0]
+    response = region["client"].post("/assistant/chat", json={"question": asked})
+    assert response.status_code == 200, response.text
+    answer = response.json()
+
+    assert answer["citations"], answer
+    suggestions = answer["suggestions"]
+    assert 0 < len(suggestions) <= 3
+    assert asked not in {entry["question"] for entry in suggestions}
+    assert {entry["question"] for entry in suggestions} <= set(guide["questions"])
+
+    kb = region["config"].knowledge_base_id
+    via_mcp = region["tools"].ask_knowledge_base(kb, asked)
+    assert via_mcp["suggestions"] == suggestions
+
+
+def test_next_questions_read_stored_guides_only(region, monkeypatch):
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("next questions must not search")
+
+    monkeypatch.setattr(retrieval, "search", refuse)
+    citations = [{"source_id": "docs"}]
+    kb = region["config"].knowledge_base_id
+
+    # No stored guide yet: nothing, and no search to build one.
+    assert source_guides.next_questions(region["tools"].services, kb, "q", citations) == []
+
+
+def test_a_finished_sync_rebuilds_the_stored_guide_through_the_change_feed(region):
+    from pheasant.services import watch_recheck
+
+    services = region["tools"].services
+    first = _overview(region)["guide"]
+    feed = watch_recheck.runner(services, watches=False)
+    source_guides.register(feed, services)
+    feed.tick()  # a new consumer starts at the newest sync
+
+    (region["workspace"] / "billing.md").write_text(
+        "# Billing\n\n## Invoices\n\nInvoices are issued on the first of the month.\n",
+        encoding="utf-8",
+    )
+    region["tools"].engine.sync_source("docs", "incremental")
+    assert feed.tick().get(source_guides.CONSUMER) == 1
+
+    stored = json.loads(
+        services.state.rows("SELECT guide_json FROM source_guides")[0]["guide_json"]
+    )
+    assert stored["generation"] != first["generation"]
+    assert "Invoices" in {entry["heading"] for entry in stored["headings"]}

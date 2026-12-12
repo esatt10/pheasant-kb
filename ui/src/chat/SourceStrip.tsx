@@ -88,6 +88,12 @@ export function SourceStrip({
                 {knowledge.scope ?? "artifact"}
               </span>
             ) : null}
+            {/* Read from a file added with the question, before it was indexed. */}
+            {citation.origin === "attachment" ? (
+              <span className="source-chip__memory" title="Added just now, not yet indexed">
+                just added
+              </span>
+            ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
           </button>
           {onOpen && openable(citation) ? (

@@ -156,6 +156,20 @@ def get(state: Any, kb_id: str, idempotency_key: str) -> dict[str, Any] | None:
     return _row(rows[0]) if rows else None
 
 
+def by_id(state: Any, kb_id: str, receipt: str) -> dict[str, Any] | None:
+    """One receipt by the id a caller was handed, inside one knowledge base.
+
+    The id is a digest, so it cannot be enumerated; the ``kb_id`` predicate is
+    what keeps a receipt of another knowledge base from answering here.
+    """
+
+    rows = state.rows(
+        "SELECT * FROM ingest_receipts WHERE receipt_id=? AND kb_id=?",
+        (str(receipt or ""), kb_id),
+    )
+    return _row(rows[0]) if rows else None
+
+
 def listing(
     state: Any,
     kb_id: str,

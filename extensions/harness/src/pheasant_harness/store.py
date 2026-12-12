@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pheasant_harness import journal_push
 from pheasant_harness.common import NotFound, StaleFence, canonical, loads, new_id, now
 
 ACTIVE_STATES = ("accepted", "running", "verifying", "delivering", "reconciling")
@@ -235,6 +236,8 @@ class RunStore:
                     # A guarded projection write matched nothing: the step moved on
                     # (a newer attempt, a superseded candidate). Roll everything back.
                     raise StaleFence(f"guarded write found no row: {sql.split(' WHERE ')[0][:60]}")
+        # Committed: wake whoever is following this run (journal_push's docstring).
+        journal_push.notify(self.kb, run_id, seq)
         return seq
 
     def events(

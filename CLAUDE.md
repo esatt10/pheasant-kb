@@ -276,7 +276,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 269 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 273 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1774,6 +1774,25 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   (`watches.removing()` around it, `notify_removal`): archive, retention and
   lost access pause, the rest end, restore resumes, and the actor is not told.
   `@unwatch` asks no model and runs no search. `tests/test_watched_questions.py`.
+- **A file can be asked about before it is indexed** (`services/attachments.py`,
+  `services/source_guides.py`, table `source_guides`; `POST
+  /assistant/attachments`, `/assistant/attachments/confirm`, `GET
+  /assistant/suggestions`, `attachments` on `/assistant/chat` and MCP
+  `ask_knowledge_base`, the chat's +). Files land through
+  `services.ingestion.submit` (receipts, denylist, a started sync); a question
+  naming their receipt ids reads an unindexed one now with
+  `pipeline.parse_file`, ranks its chunks with `question_anchors`, and cites
+  them `origin: "attachment"`, only for the receipt's `submitted_by`. The
+  answer's `confirmation` is `pending` until indexed, then a search in the
+  attachments' sources confirms it with no model call or it is answered again.
+  No new MCP tool: `submit_documents` + `ask_knowledge_base(attachments)`. Each
+  source's **guide** (headings incl. Markdown `#` lines, `mentions` entities,
+  templated questions each checked by a scoped search; no model) rides
+  `describe_source`, opens the chat (`starters`) and gives every answer
+  `suggestions` from stored guides only. It is rebuilt when its generation
+  (doc count, last index time) moves and by a change-feed consumer after a
+  sync; under ACL enforcement it is per caller and never stored.
+  `tests/test_ask_as_you_add.py`, `tests/test_source_guides.py`.
 - **A dropped stream is not a lost answer** (`services/answer_resume.py`,
   table `answer_streams`; `GET /assistant/chat/answers/{id}`). The UI sends
   a random `answer_id` with each question and the region keeps that answer's
@@ -1955,6 +1974,25 @@ operator provisions, the users decide.
   record the operator answers: nothing in pheasant provisions. Each stack
   mirrors its usage totals into the directory, which is how the operator
   reads the whole fleet at once. `tests/test_fleet.py`.
+- **Several knowledge bases can also share one region** (`knowledge_bases.*`;
+  `services/knowledge_bases.py`, `services/kb_scope.py`, `registry/kb_names.py`,
+  table `knowledge_base_lifecycle`; `/knowledge-bases*`, MCP
+  `create_knowledge_base` with `placement: pool`, `manage_knowledge_base`,
+  `list_knowledge_bases(overview=)`; the top bar's switcher and Admin →
+  Knowledge bases). A pooled knowledge base is a row, not a stack: its sources
+  are `<kb>~<name>` (shown as `<name>`), and every service reads its knowledge
+  base through `ServiceContext.knowledge_base`, which resolves an argument,
+  then the request's binding (`/k/<kb>/` prefix or `X-Pheasant-Knowledge-Base`,
+  bound by `api/knowledge_base_routes.KnowledgeBaseBinding`), then the
+  configured one. `kb_scope.scope` adds the knowledge base's sources to
+  retrieval criteria; the configured knowledge base excludes pooled sources
+  and is byte-identical while none exists. `/graph*` and `/taxonomy` are
+  refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`) until they are
+  scoped. Short-lived ones expire to `archived` and a removal purges after
+  `purge_grace_hours`, both on the scheduler beat through the region's own
+  source removal. Isolation is query scope, not row-level security, so the
+  knowledge bases of one region are one trust domain.
+  `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
 - **An operator holds a kill switch and a monthly spend limit**
   (`telemetry/spend.py`, `services/region_controls.py`, `region_settings`
   section `region_controls`; `GET`/`PUT /region/controls`, MCP

@@ -210,6 +210,28 @@ a {
   white-space: nowrap;
 }
 
+/* The knowledge base switcher keeps the name's look; it is a native select so
+   it works with a keyboard, a screen reader and a phone's picker. */
+.topbar__kb-switch {
+  appearance: none;
+  background: transparent;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  font: inherit;
+  font-size: calc(13px * var(--fs));
+  color: var(--muted);
+  cursor: pointer;
+  padding-right: calc(14px * var(--sp));
+  /* A press target is at least 24px each way (WCAG 2.2 target size). */
+  min-height: 24px;
+}
+
+.topbar__kb-switch:hover,
+.topbar__kb-switch:focus-visible {
+  color: var(--text);
+}
+
 .topbar__right {
   margin-left: auto;
   display: flex;
@@ -7211,3 +7233,9 @@ select.text-input {
 .watches__diff p { margin: 2px 0 0; white-space: pre-wrap; }
 .watches__before { color: var(--muted, inherit); text-decoration: line-through; text-decoration-color: var(--border); }
 @media (max-width: 600px) { .watches__diff { grid-template-columns: 1fr; } }
+
+/* Ask as you add: files for the next question, and questions to ask next. */
+.attachment-chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-bottom: calc(6px * var(--sp)); }
+.attachment-status { color: var(--muted); }
+.next-questions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
+.suggestion--small { font-size: 0.85em; padding: calc(4px * var(--sp)) calc(10px * var(--sp)); }

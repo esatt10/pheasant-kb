@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import SourceNotFound, SyncNotRunning
 from pheasant.sync.cancellation import cancel_source
 
@@ -54,6 +54,7 @@ def cancel_sync(context: ServiceContext, request: CancelSyncRequest) -> dict[str
     name = str(request.source_name or "").strip()
     if not name or not _registered(context, name):
         raise SourceNotFound(name or "(no source named)")
+    kb_scope.require_source(context, kb_id, name)
     reached = cancel_source(
         context.state,
         name,

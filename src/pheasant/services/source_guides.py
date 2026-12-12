@@ -1,0 +1,375 @@
+"""A source's guide: what it covers and questions it can answer, without a model.
+
+The chat used to open on five fixed suggestions that knew nothing about the
+region, and an answer ended without a hint of what else its sources could say.
+A guide is read off what indexing already produced:
+
+* **headings** — the last segment of each chunk's ``heading_path``, by how many
+  chunks sit under it;
+* **entities** — the named mentions the graph drew from the source's documents
+  (``mentions`` edges to ``entity`` nodes), by how many documents mention them;
+* **questions** — templated from those, and kept only when a search scoped to
+  the source returns a passage for them, so a starter question is never one the
+  region cannot answer.
+
+A guide is a row (``source_guides``), never a file: it is not chunked, indexed
+or returned by a search, so a region cannot cite its own guide. It is rebuilt
+when its ``generation`` (the source's document count and newest indexing time)
+moves. Under ACL enforcement a guide is built from what the caller may read and
+never stored, because one person's guide would name another's documents.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from pheasant.ingestion.taxonomy import PATH_SEPARATOR
+from pheasant.registry.kb_names import local_name, owner_of
+from pheasant.services import ServiceContext, kb_scope
+
+logger = logging.getLogger(__name__)
+
+MAX_HEADINGS = 8
+MAX_ENTITIES = 8
+MAX_QUESTIONS = 5
+#: Heading or entity candidates tried before giving up on questions.
+MAX_CANDIDATES = 12
+#: Chunks read for headings: a guide describes a source, it does not census it.
+MAX_CHUNKS_READ = 5000
+_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+#: Headings that name a document's furniture rather than its subject.
+_FURNITURE = frozenset(
+    {
+        "contents",
+        "table of contents",
+        "introduction",
+        "overview",
+        "summary",
+        "references",
+        "see also",
+        "notes",
+        "license",
+        "changelog",
+        "index",
+        "appendix",
+    }
+)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _generation(context: ServiceContext, source_name: str) -> str:
+    row = context.state.rows(
+        "SELECT COUNT(*) AS n, MAX(last_indexed_at) AS newest FROM artifacts WHERE source_id = ?",
+        (source_name,),
+    )
+    count, newest = (row[0]["n"], row[0]["newest"]) if row else (0, None)
+    return hashlib.sha256(f"{count}|{newest or ''}".encode()).hexdigest()[:16]
+
+
+def _admitted(
+    context: ServiceContext, source_name: str, principal: str | None, groups: list[str] | None
+) -> set[str] | None:
+    """The artifact ids the caller may read, or ``None`` when ACLs are off."""
+
+    from pheasant.services.inventory import reader
+
+    admit = reader(context, principal, groups)
+    if admit is None:
+        return None
+    rows = context.state.rows(
+        "SELECT a.id, a.acl FROM artifacts a WHERE a.source_id = ?", (source_name,)
+    )
+    return {str(row["id"]) for row in admit(rows)}
+
+
+def _headings(context: ServiceContext, source_name: str, admitted: set[str] | None) -> list[dict]:
+    """Section headings by how many documents use them.
+
+    A chunk's ``heading_path`` is set only where the source extracts a
+    taxonomy, so the Markdown headings in the chunk text are read too: either
+    is what indexing already holds, and neither needs a model.
+    """
+
+    rows = context.state.rows(
+        "SELECT artifact_id, heading_path, text FROM chunks WHERE source_id = ? "
+        "ORDER BY artifact_id, chunk_index LIMIT ?",
+        (source_name, MAX_CHUNKS_READ),
+    )
+    documents: dict[str, set[str]] = {}
+    for row in rows:
+        artifact = str(row["artifact_id"])
+        if admitted is not None and artifact not in admitted:
+            continue
+        found = [str(row["heading_path"] or "").split(PATH_SEPARATOR)[-1]]
+        found.extend(match.group(1) for match in _MARKDOWN_HEADING.finditer(str(row["text"])))
+        for raw in found:
+            heading = raw.strip().strip("#").strip()
+            if 2 < len(heading) <= 80 and heading.lower() not in _FURNITURE:
+                documents.setdefault(heading, set()).add(artifact)
+    ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
+    return [{"heading": h, "documents": len(d)} for h, d in ranked[:MAX_CANDIDATES]]
+
+
+def _entities(
+    context: ServiceContext, kb_id: str, source_name: str, admitted: set[str] | None
+) -> list[dict]:
+    rows = context.state.rows(
+        "SELECT e.source AS document, n.label FROM graph_edges e "
+        "JOIN graph_nodes n ON n.kb_id = e.kb_id AND n.node_id = e.target "
+        "WHERE e.kb_id = ? AND e.source_id = ? AND e.type = 'mentions' AND n.type = 'entity'",
+        # The graph is the region's, under its configured id, whichever
+        # knowledge base owns the source (`docs/how-to/knowledge-bases.md`).
+        (context.config.knowledge_base_id, source_name),
+    )
+    documents: dict[str, set[str]] = {}
+    for row in rows:
+        if admitted is not None and str(row["document"]) not in admitted:
+            continue
+        label = str(row["label"] or "").strip()
+        if 2 < len(label) <= 60:
+            documents.setdefault(label, set()).add(str(row["document"]))
+    ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
+    return [{"entity": e, "documents": len(d)} for e, d in ranked[:MAX_CANDIDATES]]
+
+
+def _questions(
+    context: ServiceContext,
+    kb_id: str,
+    source_name: str,
+    candidates: list[str],
+    principal: str | None,
+    groups: list[str] | None,
+) -> list[str]:
+    """Templated questions a search scoped to the source can find passages for."""
+
+    from pheasant.services import retrieval
+
+    kept: list[str] = []
+    for subject in candidates[:MAX_CANDIDATES]:
+        # A pooled source is `<kb>~<name>`; its knowledge base reads `<name>`.
+        question = f"What does {local_name(source_name)} say about {subject}?"
+        try:
+            found = retrieval.search(
+                context,
+                retrieval.SearchRequest(
+                    query=subject,
+                    source_name=source_name,
+                    knowledge_base=kb_id,
+                    max_results=3,
+                    principal=principal,
+                    principal_groups=groups,
+                ),
+            )
+        except Exception:  # noqa: BLE001 - a guide never fails the page asking for it
+            continue
+        if found.get("results"):
+            kept.append(question)
+        if len(kept) >= MAX_QUESTIONS:
+            break
+    return kept
+
+
+def _build(
+    context: ServiceContext,
+    kb_id: str,
+    source_name: str,
+    generation: str,
+    admitted: set[str] | None,
+    principal: str | None,
+    groups: list[str] | None,
+) -> dict[str, Any]:
+    headings = _headings(context, source_name, admitted)
+    entities = _entities(context, kb_id, source_name, admitted)
+    # Alternate so neither kind crowds the other out of five questions.
+    subjects: list[str] = []
+    for pair in zip(
+        [h["heading"] for h in headings], [e["entity"] for e in entities], strict=False
+    ):
+        subjects.extend(pair)
+    longer = headings if len(headings) > len(entities) else entities
+    key = "heading" if longer is headings else "entity"
+    subjects.extend(item[key] for item in longer[min(len(headings), len(entities)) :])
+    documents = len(admitted) if admitted is not None else _document_count(context, source_name)
+    return {
+        "source": source_name,
+        "documents": documents,
+        "generation": generation,
+        "built_at": _now(),
+        # Nothing here was written by a model, so it costs nothing to rebuild
+        # and cannot claim what the source does not hold.
+        "model_written": False,
+        "headings": headings[:MAX_HEADINGS],
+        "entities": entities[:MAX_ENTITIES],
+        "questions": _questions(context, kb_id, source_name, subjects, principal, groups),
+    }
+
+
+def _document_count(context: ServiceContext, source_name: str) -> int:
+    row = context.state.rows(
+        "SELECT COUNT(*) AS n FROM artifacts WHERE source_id = ?", (source_name,)
+    )
+    return int(row[0]["n"]) if row else 0
+
+
+def _stored(context: ServiceContext, kb_id: str, source_name: str) -> dict[str, Any] | None:
+    rows = context.state.rows(
+        "SELECT generation, guide_json FROM source_guides WHERE kb_id = ? AND source_name = ?",
+        (kb_id, source_name),
+    )
+    if not rows:
+        return None
+    try:
+        return json.loads(rows[0]["guide_json"])
+    except (TypeError, ValueError):
+        return None
+
+
+def guide(
+    context: ServiceContext,
+    source_name: str,
+    knowledge_base: str | None = None,
+    principal: str | None = None,
+    principal_groups: list[str] | None = None,
+) -> dict[str, Any]:
+    """The source's guide, rebuilt first if the source changed since it was built."""
+
+    kb_id = context.knowledge_base(knowledge_base)
+    generation = _generation(context, source_name)
+    admitted = _admitted(context, source_name, principal, principal_groups)
+    if admitted is not None:
+        return _build(
+            context, kb_id, source_name, generation, admitted, principal, principal_groups
+        )
+    stored = _stored(context, kb_id, source_name)
+    if stored is not None and stored.get("generation") == generation:
+        return stored
+    built = _build(context, kb_id, source_name, generation, None, principal, principal_groups)
+    try:
+        context.state.execute(
+            "INSERT INTO source_guides (kb_id, source_name, generation, built_at, guide_json) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(kb_id, source_name) DO UPDATE SET "
+            "generation = excluded.generation, built_at = excluded.built_at, "
+            "guide_json = excluded.guide_json",
+            (kb_id, source_name, generation, built["built_at"], json.dumps(built)),
+        )
+    except Exception:  # noqa: BLE001 - a read-only replica still answers with the guide
+        pass
+    return built
+
+
+def _sources(context: ServiceContext) -> list[str]:
+    rows = context.state.rows(
+        "SELECT DISTINCT a.source_id FROM artifacts a "
+        "WHERE substr(a.source_id, 1, 2) <> '__' ORDER BY a.source_id"
+    )
+    return [str(row["source_id"]) for row in rows]
+
+
+def starters(
+    context: ServiceContext,
+    knowledge_base: str | None = None,
+    principal: str | None = None,
+    principal_groups: list[str] | None = None,
+    limit: int = MAX_QUESTIONS,
+) -> dict[str, Any]:
+    """Questions to open a chat with: a few from each source's guide, round-robin."""
+
+    from pheasant.security.authorization import require_permission, scoped_principal
+
+    require_permission("knowledge.use")
+    principal, principal_groups = scoped_principal(principal, principal_groups)
+    kb_id = context.knowledge_base(knowledge_base)
+    per_source = [
+        (name, guide(context, name, kb_id, principal, principal_groups).get("questions") or [])
+        for name in _sources(context)
+        if kb_scope.owns(context.state, kb_id, name, context.config.knowledge_base_id)
+    ]
+    questions: list[dict[str, str]] = []
+    depth = 0
+    while len(questions) < limit and any(depth < len(q) for _, q in per_source):
+        for name, asked in per_source:
+            if depth < len(asked) and len(questions) < limit:
+                questions.append({"question": asked[depth], "source": name})
+        depth += 1
+    return {"knowledge_base": kb_id, "questions": questions}
+
+
+def next_questions(
+    context: ServiceContext,
+    kb_id: str,
+    question: str,
+    citations: list[dict[str, Any]],
+    limit: int = 3,
+) -> list[dict[str, str]]:
+    """Three questions to ask next, from the stored guides of the cited sources.
+
+    Reads stored rows only: no search, no model, no rebuild, so an answer pays
+    nothing for them. A source with no guide yet contributes nothing until a
+    start screen or a source overview builds one.
+    """
+
+    asked = question.strip().lower()
+    names: list[str] = []
+    for citation in citations:
+        name = citation.get("source_id") or citation.get("source_name")
+        if name and str(name) not in names:
+            names.append(str(name))
+    picked: list[dict[str, str]] = []
+    for name in names:
+        stored = _stored(context, kb_id, name) or {}
+        for text in stored.get("questions") or []:
+            if text.strip().lower() != asked and all(p["question"] != text for p in picked):
+                picked.append({"question": text, "source": name})
+            if len(picked) >= limit:
+                return picked
+    return picked
+
+
+#: This module's name on the change feed (`sync/change_feed.py`).
+CONSUMER = "source_guides"
+
+
+def consume(context: ServiceContext, changes: list[Any]) -> int:
+    """Rebuild the guide of each source a finished sync changed.
+
+    The change feed's consumer. A guide is rebuilt lazily anyway when its
+    generation moves, but answers read only stored guides, so rebuilding here
+    keeps their next questions current without making an answer pay for it.
+    Under ACL enforcement nothing is stored, so there is nothing to rebuild.
+    """
+
+    if context.config.security.acl_enforced:
+        return 0
+    from pheasant.services.artifacts import ARTIFACTS_SOURCE
+
+    sources = {
+        str(c.source_id)
+        for c in changes
+        if c.changed_content
+        and c.source_id
+        and c.source_id != ARTIFACTS_SOURCE
+        and not str(c.source_id).startswith("__")
+    }
+    configured = context.config.knowledge_base_id
+    for name in sorted(sources):
+        # Stored under the knowledge base that owns the source, where its
+        # answers read it (`next_questions`).
+        try:
+            guide(context, name, owner_of(name, configured))
+        except Exception:  # noqa: BLE001 - one source (an archived kb's) never stalls the feed
+            logger.warning("could not rebuild the guide of %s", name, exc_info=True)
+    return len(sources)
+
+
+def register(feed: Any, context: ServiceContext) -> None:
+    """Add the guide consumer to a change-feed runner."""
+
+    feed.register(CONSUMER, lambda changes: consume(context, changes))

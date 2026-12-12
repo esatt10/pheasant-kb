@@ -129,6 +129,25 @@ def register_harness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
+    def harness_wait_run(
+        knowledge_base: str, run_id: str, after_seq: int = 0, timeout: float = 25.0
+    ) -> dict:
+        """Wait (up to 55 s a call) until the run writes past after_seq or ends, instead of
+        polling: returns the new events and the run's status, or timed_out true when nothing
+        changed (call again with the same after_seq, which is next_after_seq of the last
+        answer)."""
+        return service.wait_run(services, run_id, after_seq, timeout, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
+    def harness_run_outputs(knowledge_base: str, run_id: str) -> dict:
+        """What a run made and where it went: each deliverable's destination (an artifact in
+        the artifacts source, a file, a commit), its full folder path, and its files as a tree
+        with sizes. A verified result not delivered yet is listed as a draft (saved false)."""
+        return service.run_outputs(services, run_id, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
     def harness_get_run_detail(knowledge_base: str, run_id: str) -> dict:
         """Steps, attempts, fences, evidence, artifacts, checks, sandboxes and integrity."""
         return service.run_detail(services, run_id, knowledge_base)

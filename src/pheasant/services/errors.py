@@ -362,6 +362,19 @@ class KnowledgeBaseFull(ServiceError):
         self.limit_gb = limit_gb
 
 
+class UnknownAttachment(ServiceError):
+    """A question named a receipt it may not read. One answer for unknown,
+    another person's and rejected, so a refusal never confirms that someone
+    else submitted a file."""
+
+    status = 404
+    code = "UNKNOWN_ATTACHMENT"
+
+    def __init__(self, receipt_id: str) -> None:
+        super().__init__(f"Unknown attachment: {receipt_id}")
+        self.receipt_id = receipt_id
+
+
 class UnknownJob(ServiceError):
     status = 404
     code = "UNKNOWN_JOB"
@@ -816,3 +829,6 @@ def database_exception_types() -> tuple[type[BaseException], ...]:
     except ModuleNotFoundError:
         return (pg_driver.OperationalError,)
     return (pg_driver.OperationalError, pg8000.exceptions.InterfaceError)
+
+
+from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)

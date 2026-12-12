@@ -180,7 +180,7 @@ def register_ingestion_routes(
 
         from pheasant.api.uploads import safe_filename
         from pheasant.ingestion.landing_service import LandingServiceError
-        from pheasant.registry.source_registry import SourceRegistry
+        from pheasant.services import ingestion as ingestion_service
         from pheasant.services.errors import LandingZoneUnwritable
 
         if not files:
@@ -281,28 +281,7 @@ def register_ingestion_routes(
                     detail="; ".join(item["error"] for item in rejected) or "Nothing stored",
                 )
 
-            registry = SourceRegistry(config, state)
-            existing = (
-                None
-                if state.source_removed(name)
-                else next((s for s in config.sources if s.name == name), None)
-            )
-            if existing is None:
-                source = source_from_payload(
-                    {
-                        "name": name,
-                        "type": "document_folder",
-                        "path": str(directory),
-                        "description": f"Documents uploaded through the UI ({name})",
-                        # Uploads are arbitrary documents, not a code tree: the
-                        # default include list is code-shaped and would silently
-                        # drop a dropped PDF or .docx.
-                        "include": ["**/*"],
-                    }
-                )
-                registry.register_source(source)
-                config.sources = [s for s in config.sources if s.name != name]
-                config.sources.append(source)
+            ingestion_service.register_landing_source(config, state, name, directory)
             audit(name, "upload_documents", {"files": [item["filename"] for item in stored]})
 
             syncing = False

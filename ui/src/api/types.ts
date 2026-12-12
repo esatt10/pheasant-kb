@@ -420,6 +420,51 @@ export interface Citation {
    *  from a path that starts with a scope directory. */
   memory?: CitationMemory;
   artifact?: CitationMemory & { semantic_type?: string };
+  /** `attachment`: read from a file added with the question, before indexing. */
+  origin?: "attachment";
+  /** The attachment's receipt id when `origin` is `attachment`. */
+  receipt_id?: string;
+}
+
+/** A file added with a question (`POST /assistant/attachments`). */
+export interface AttachmentState {
+  receipt_id: string;
+  relative_path: string;
+  source_name: string;
+  artifact_id?: string | null;
+  /** `reading`: read now, before indexing; `indexed`: read from the index. */
+  state: "reading" | "indexed" | "waiting" | string;
+  read?: boolean;
+  reason?: string;
+}
+
+export interface AttachResult {
+  accepted: { receipt_id: string; relative_path: string }[];
+  rejected?: { relative_path: string; reason?: string; code?: string }[];
+  attachments: string[];
+  syncing?: unknown;
+  next?: string;
+}
+
+/** Whether an answer read before indexing still stands. */
+export interface AttachmentConfirmation {
+  status: "pending" | "confirmed" | "updated";
+  receipts?: string[];
+  cited?: string[];
+  next?: string;
+}
+
+export interface ConfirmResult {
+  status: "pending" | "confirmed" | "updated";
+  attachments: AttachmentState[];
+  missing?: string[];
+  answer?: ChatAnswer;
+}
+
+/** A question a source's guide can answer, checked by a search. */
+export interface SuggestedQuestion {
+  question: string;
+  source: string;
 }
 
 export interface CitationMemory {
@@ -703,6 +748,12 @@ export interface Artifact extends ArtifactSummary {
 }
 
 export interface ChatAnswer {
+  /** The files asked about, and whether this answer read them. */
+  attachments?: AttachmentState[];
+  /** `pending` while an attachment read before indexing is not yet indexed. */
+  confirmation?: AttachmentConfirmation;
+  /** Next questions from the cited sources' guides (no search, no model). */
+  suggestions?: SuggestedQuestion[];
   models?: { chat: string | null; decision: string | null };
   model_routing?: {
     mode: ModelRoutingPolicy["mode"];

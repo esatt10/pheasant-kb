@@ -1,0 +1,247 @@
+"""Pooled knowledge bases over HTTP: `services.knowledge_bases`, and which one a request is about.
+
+Two halves. The routes are adapters, one per operation, the same ones MCP's
+``create_knowledge_base`` / ``manage_knowledge_base`` / ``list_knowledge_bases``
+call. The middleware names the knowledge base a request is about, two ways:
+
+* a path prefix, ``/k/<kb>/search`` (``/api/k/<kb>/...`` too), which is what a
+  bookmark, a script or a second browser tab uses; and
+* the ``X-Pheasant-Knowledge-Base`` header, which is what the web UI's switcher
+  sends with every call, so no URL in the app has to change.
+
+It binds that name for the request (``kb_scope.bind``), and every operation
+that resolves a knowledge base picks it up. With neither, nothing is bound and
+the configured knowledge base answers exactly as it did before.
+
+The middleware also refuses what a request names that the bound knowledge base
+does not own -- a source in the path or the ``source`` / ``source_name``
+query -- as *not found*, because routes written before pooled knowledge bases
+take a source name and act on it directly. And it refuses the whole-region
+graph surfaces for a pooled knowledge base rather than answering them
+unscoped: the graph's shared entity nodes belong to no one source, so a
+"scoped" walk would still cross knowledge bases. Both are spelled as the
+service layer spells a refusal.
+
+It is pure ASGI rather than ``BaseHTTPMiddleware`` so a streamed answer is not
+buffered, and it is added last so it runs first.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+from urllib.parse import parse_qs, unquote
+
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+
+from pheasant.registry.kb_names import KB_ID, owner_of
+from pheasant.services import kb_scope
+from pheasant.services import knowledge_bases as kb_service
+from pheasant.services.errors import (
+    KnowledgeBaseScopeUnsupported,
+    SourceNotFound,
+    UnknownKnowledgeBase,
+)
+
+HEADER = "x-pheasant-knowledge-base"
+_PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
+#: Paths whose next segment is a source name.
+_SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
+_SOURCE_QUERY = ("source", "source_name")
+#: Whole-region surfaces a pooled knowledge base is refused rather than answered unscoped.
+_UNSCOPED = re.compile(r"^/(?:api/)?(?:graph|taxonomy)(?:/|$)")
+#: Paths under ``/sources/`` that are not a source name.
+_SOURCE_WORDS = {"upload", "quick-add", "types", "defaults"}
+
+
+class CreateBody(BaseModel):
+    name: str
+    description: str | None = None
+    ttl_days: int | None = None
+    visibility: str = "everyone"
+    template: str = "empty"
+    copy_from: str | None = None
+    sources: list[str] = Field(default_factory=list)
+
+
+class UpdateBody(BaseModel):
+    description: str | None = None
+    ttl_days: int | None = None
+    visibility: str | None = None
+    pinned: bool | None = None
+
+
+def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source: Any) -> None:
+    """The routes, and the lifecycle beat on the scheduler wherever one runs."""
+
+    app.state.scheduler_upkeep = [
+        *getattr(app.state, "scheduler_upkeep", []),
+        lambda: kb_service.beat(services, remove_source),
+    ]
+
+    @app.get("/knowledge-bases")
+    def list_knowledge_bases(include_archived: bool = True) -> dict:
+        """Transport adapter. The operation is `services.knowledge_bases.list_all`."""
+
+        return {
+            "knowledge_bases": kb_service.list_all(services, include_archived=include_archived),
+            "configured": services.config.knowledge_base_id,
+        }
+
+    @app.post("/knowledge-bases")
+    def create_knowledge_base(body: CreateBody) -> dict:
+        return kb_service.create(
+            services,
+            kb_service.CreateRequest(
+                name=body.name,
+                description=body.description,
+                ttl_days=body.ttl_days,
+                visibility=body.visibility,
+                template=body.template,
+                copy_from=body.copy_from,
+                sources=list(body.sources),
+                actor="ui",
+                transport="http",
+            ),
+        )
+
+    # Static before the id route, or "overview" reads as a knowledge base.
+    @app.get("/knowledge-bases/overview")
+    def knowledge_base_overview() -> dict:
+        return kb_service.overview(services)
+
+    @app.get("/knowledge-bases/{kb_id}")
+    def describe_knowledge_base(kb_id: str) -> dict:
+        return kb_service.describe(services, kb_id)
+
+    @app.patch("/knowledge-bases/{kb_id}")
+    def update_knowledge_base(kb_id: str, body: UpdateBody) -> dict:
+        return kb_service.update(
+            services,
+            kb_id,
+            kb_service.UpdateRequest(
+                description=body.description,
+                ttl_days=body.ttl_days,
+                visibility=body.visibility,
+                pinned=body.pinned,
+            ),
+        )
+
+    @app.delete("/knowledge-bases/{kb_id}")
+    def remove_knowledge_base(kb_id: str) -> dict:
+        """Schedules the removal; `cancel-removal` undoes it until the grace period ends."""
+
+        return kb_service.schedule_purge(services, kb_id)
+
+    @app.post("/knowledge-bases/{kb_id}/archive")
+    def archive_knowledge_base(kb_id: str) -> dict:
+        return kb_service.archive(services, kb_id)
+
+    @app.post("/knowledge-bases/{kb_id}/restore")
+    def restore_knowledge_base(kb_id: str) -> dict:
+        return kb_service.restore(services, kb_id)
+
+    @app.post("/knowledge-bases/{kb_id}/cancel-removal")
+    def cancel_knowledge_base_removal(kb_id: str) -> dict:
+        return kb_service.cancel_purge(services, kb_id)
+
+
+def _refusal(error: Exception) -> tuple[int, bytes]:
+    """A service refusal, spelled as the HTTP adapter spells every other one."""
+
+    body = {
+        "detail": str(error),
+        "code": getattr(error, "code", "INVALID_REQUEST"),
+        "retryable": bool(getattr(error, "retryable", False)),
+    }
+    return int(getattr(error, "status", 400)), json.dumps(body).encode()
+
+
+class KnowledgeBaseBinding:
+    """Bind the knowledge base a request names, and refuse what it does not own."""
+
+    def __init__(self, app: Any, *, services: Any) -> None:
+        self.app = app
+        self.services = services
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path") or "")
+        requested: str | None = None
+        match = _PREFIX.match(path)
+        if match:
+            requested = match.group(2)
+            rest = (match.group(1) or "") + (match.group(3) or "/")
+            scope = dict(scope)
+            scope["path"] = rest
+            raw = scope.get("raw_path")
+            if isinstance(raw, bytes):
+                scope["raw_path"] = rest.encode()
+            path = rest
+        else:
+            for name, value in scope.get("headers") or []:
+                if name == HEADER.encode():
+                    requested = value.decode("latin-1").strip() or None
+                    break
+        configured = self.services.config.knowledge_base_id
+        kb_id = requested or configured
+        refusal = self._check(scope, path, kb_id, configured)
+        if refusal is not None:
+            if scope["type"] == "http":
+                await self._send(send, *refusal)
+            else:
+                await send({"type": "websocket.close", "code": 4404})
+            return
+        token = kb_scope.bind(requested)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            kb_scope.unbind(token)
+
+    def _check(
+        self, scope: dict, path: str, kb_id: str, configured: str
+    ) -> tuple[int, bytes] | None:
+        if kb_id != configured:
+            if not KB_ID.match(kb_id):
+                return _refusal(UnknownKnowledgeBase(kb_id))
+            row = kb_scope.lifecycle_row(self.services.state, kb_id)
+            if row is None or row.get("status") == "purged":
+                return _refusal(UnknownKnowledgeBase(kb_id))
+            if _UNSCOPED.match(path):
+                return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
+        names: list[str] = []
+        found = _SOURCE_PATHS.match(path)
+        if found and found.group(1) not in _SOURCE_WORDS:
+            names.append(found.group(1))
+        query = scope.get("query_string") or b""
+        if query:
+            parsed = parse_qs(query.decode("latin-1"))
+            for key in _SOURCE_QUERY:
+                names.extend(parsed.get(key) or [])
+        for name in names:
+            name = unquote(name)
+            if name and owner_of(name, configured) != kb_id:
+                return _refusal(SourceNotFound(name))
+        return None
+
+    @staticmethod
+    async def _send(send: Any, status: int, body: bytes) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+def install_knowledge_base_binding(app: FastAPI, *, services: Any) -> None:
+    app.add_middleware(KnowledgeBaseBinding, services=services)

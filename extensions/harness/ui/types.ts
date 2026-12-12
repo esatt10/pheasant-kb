@@ -256,6 +256,8 @@ export interface RunDetail extends Omit<RunStatus, "steps"> {
   integrity: { ok: boolean; missing: { object: string; kind: string }[] };
   withheld_evidence?: string[];
   connection_calls?: ConnectionCall[];
+  /** What the run made and where it went; the same answer as `GET .../outputs`. */
+  outputs?: RunOutputs;
 }
 
 export interface RunEvent {
@@ -376,3 +378,44 @@ export type HarnessCost = ChannelCost & {
   workloads?: { workload: string; runs: number; model_calls: number; cost: number | null }[];
   actions?: { action: string; model_calls: number; cost: number | null }[];
 };
+
+/** One file a run made, saved or still a draft (`GET /harness/runs/{id}/outputs`). */
+export interface OutputFile {
+  path: string;
+  bytes: number;
+  media_type?: string | null;
+  binary?: boolean;
+  description?: string;
+  /** Where it was saved: a folder path inside the artifacts source, or an absolute export path. */
+  location?: string;
+}
+
+export type OutputNode =
+  | { type: "folder"; name: string; path: string; files: number; children: OutputNode[] }
+  | ({ type: "file"; name: string } & OutputFile);
+
+export interface RunOutput {
+  kind: "artifact" | "file" | "connection" | "record" | "draft" | string;
+  operation_id: string | null;
+  state: "saved" | "pending" | "draft" | "removed" | "missing" | string;
+  saved: boolean;
+  title: string | null;
+  folder: string | null;
+  location: string | null;
+  detail?: string | null;
+  artifact_id?: string;
+  source?: string;
+  index_status?: string | null;
+  pull_request?: string | null;
+  files: OutputFile[];
+  tree: OutputNode[];
+  bytes?: number;
+  links: { artifact?: string; taxonomy?: { source: string; path: string } | null; pull_request?: string };
+}
+
+export interface RunOutputs {
+  run_id: string;
+  state: string;
+  outputs: RunOutput[];
+  summary: { deliverables: number; saved: number; files: number; location: string | null; links: RunOutput["links"] };
+}
