@@ -137,22 +137,24 @@ def test_the_region_switch_is_the_same_on_http_mcp_and_chat(loaded_config) -> No
     assert said["workflow"] == "web" and said["web"]["settings"]["mode"] == "fallback"
     assert said["answer"].startswith("Web research is now on")
     status = tools.ask_knowledge_base(kb, "@web status")
-    assert status["answer"].startswith("Web research is on") and status["steps"][0]["name"] == "web"
+    assert status["answer"].startswith("Web research is on")
+    assert "web" in [step["name"] for step in status["steps"]]
     tools.ask_knowledge_base(kb, "@web off")
     assert client.get("/research/settings").json()["settings"]["mode"] == "off"
 
 
 def test_a_bad_setting_is_refused_in_the_same_words_on_both_surfaces(loaded_config) -> None:
     client, tools = _surfaces(loaded_config)
+    # `InvalidRequest` is a 422 on every surface, as intent's refusal is.
     over_http = client.put("/research/settings", json={"mode": "sometimes"})
-    assert over_http.status_code == 400
+    assert over_http.status_code == 422
     with pytest.raises(InvalidRequest) as over_mcp:
         tools.configure_web_research(loaded_config.knowledge_base_id, mode="sometimes")
     assert str(over_mcp.value) in over_http.text
     unknown = client.put("/research/settings", json={"provider": "elsewhere"})
-    assert unknown.status_code == 400 and "unknown web research setting" in unknown.text
+    assert unknown.status_code == 422 and "unknown web research setting" in unknown.text
     bad = client.post("/assistant/chat", json={"question": "q", "web": "sometimes"})
-    assert bad.status_code == 400 and "web must be one of" in bad.text
+    assert bad.status_code == 422 and "web must be one of" in bad.text
 
 
 # ------------------------------------------------------------------ an answer

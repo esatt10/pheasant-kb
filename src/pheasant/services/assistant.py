@@ -43,7 +43,6 @@ from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for
     acquire_waiting,
     deep_spend,
 )
-from pheasant.services.archive import remover as archive_remover
 from pheasant.services.errors import (
     AssistantDeadline,
     AssistantDisabled,
@@ -324,7 +323,7 @@ def answer(
                 exclude_documents=request.exclude_documents,
                 current_document=request.current_document,
                 current_directory=request.current_directory,
-                remove_documents=archive_remover(context, request),
+                remove_documents=chat_commands.remover(context, request),
                 run_command=chat_commands.commander(context, request),
                 unwatch=watch_chat.unwatcher(context, request),
                 web_switch=web_research.switcher(context, request),
