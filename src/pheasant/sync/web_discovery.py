@@ -13,10 +13,10 @@ from io import BytesIO
 from threading import Lock
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
-from xml.etree import ElementTree
 
 from pheasant import cancel_scope
 from pheasant.security.url_policy import _addresses, _is_public
+from pheasant.web_sitemap import sitemap_locations
 
 logger = logging.getLogger(__name__)
 USER_AGENT = "pheasant"
@@ -80,31 +80,6 @@ def normalized(address: str, base: str = "") -> str:
     return urlunsplit(
         (parsed.scheme, host, path, quote("&".join(query), safe="=&%/+,:;?@!$'()*-._~"), "")
     )
-
-
-def sitemap_locations(text: str):
-    """Parse only the direct locations in a standard sitemap or sitemap index."""
-    import re
-
-    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.I):
-        raise ValueError("Unsupported XML declaration")
-    try:
-        tree = ElementTree.fromstring(text)
-    except ElementTree.ParseError as exc:
-        raise ValueError("Malformed sitemap") from exc
-    kind = tree.tag.rsplit("}", 1)[-1]
-    entry_tag = {"sitemapindex": "sitemap", "urlset": "url"}.get(kind)
-    if entry_tag is None:
-        raise ValueError("Expected a sitemap")
-
-    locations = (
-        child.text
-        for entry in tree
-        if entry.tag.rsplit("}", 1)[-1] == entry_tag
-        for child in entry
-        if child.tag.rsplit("}", 1)[-1] == "loc" and child.text
-    )
-    return kind, locations
 
 
 class Links(HTMLParser):

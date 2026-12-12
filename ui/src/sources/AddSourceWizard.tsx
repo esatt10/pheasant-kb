@@ -249,7 +249,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                       hourly at first, less often while it stays unchanged.
                     </span>
                   </label>
-                  <label className="check-row">
+                  <label className="checkbox">
                     <input type="checkbox" checked={crawl} onChange={(e) => setCrawl(e.target.checked)} />
                     Discover linked pages on these public domains and their subdomains
                   </label>

@@ -25,6 +25,7 @@ from xml.etree import ElementTree
 from bs4 import BeautifulSoup
 
 from pheasant.security.url_policy import _addresses, _is_public
+from pheasant.web_sitemap import sitemap_locations
 from pheasant_gtm import crawl
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Kind, now_iso
 from pheasant_gtm.guard import suspicious
@@ -1077,8 +1078,6 @@ def _feed(target: str, body: str, kind: Kind) -> Document:
 
 def sitemap(target: str, body: str) -> dict:
     """Read sitemap inventory without applying page-text relevance filters."""
-    from pheasant.sync.web_discovery import sitemap_locations
-
     try:
         kind, locations = sitemap_locations(body)
     except ValueError as exc:
