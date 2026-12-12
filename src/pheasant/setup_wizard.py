@@ -1220,6 +1220,31 @@ def build_sections() -> list[Section]:
                 ),
             ],
         ),
+        Section(
+            id="knowledge_bases",
+            title="Knowledge bases on this region",
+            blurb=(
+                "People can create more knowledge bases on this region, each a row "
+                "sharing its processes, database and indexer, scoped to its own "
+                "sources. Short-lived ones expire and are removed after a grace period."
+            ),
+            covers=("knowledge_bases",),
+            questions=[
+                Question(
+                    key="knowledge_bases.enabled",
+                    prompt="Let people create knowledge bases on this region?",
+                    kind="bool",
+                    advanced=True,
+                ),
+                Question(
+                    key="knowledge_bases.default_ttl_days",
+                    prompt="Days a new knowledge base lives by default (0: until archived)",
+                    kind="int",
+                    when=lambda a: bool(a.get("knowledge_bases.enabled", True)),
+                    advanced=True,
+                ),
+            ],
+        ),
     ]
 
 

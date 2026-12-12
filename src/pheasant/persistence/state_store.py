@@ -297,6 +297,7 @@ class StateStore:
                 "chunks": "page_end",
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
+                "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(
                 column in self.backend.table_columns(table) for table, column in required.items()

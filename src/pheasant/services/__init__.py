@@ -125,7 +125,6 @@ class ServiceContext:
         base: x")` and HTTP happily searched the configured one anyway.
         """
 
-        configured = self.config.knowledge_base_id
-        if requested and requested != configured:
-            raise UnknownKnowledgeBase(requested)
-        return configured
+        from pheasant.services import kb_scope
+
+        return kb_scope.resolve(self, requested)

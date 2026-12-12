@@ -3,6 +3,7 @@ import { AccessPanel } from "../admin/AccessPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
+import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
 import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
 import { useUiExtensions } from "../extensions";
@@ -73,7 +74,13 @@ export function AdminPage() {
       {current.id === "usage" ? <UsagePanel /> : null}
       {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
       {current.id === "controls" ? <ControlsPanel /> : null}
-      {current.id === "fleet" ? <FleetPanel /> : null}
+      {current.id === "fleet" ? (
+        <>
+          {/* The ones sharing this region first, then the fleet's other regions. */}
+          <PooledKnowledgeBasesPanel />
+          <FleetPanel />
+        </>
+      ) : null}
       {/* An extension's panel may load on first use; only it waits, not the tabs. */}
       <Suspense fallback={<span className="spinner" />}>
         {extensionTabs.map(({ id, Panel }) => (current.id === id ? <Panel key={id} /> : null))}

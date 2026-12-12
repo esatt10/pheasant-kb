@@ -70,7 +70,7 @@ def quality_issues(context: ServiceContext, request: QualityRequest) -> dict[str
         )
     limit = max(1, min(int(request.limit), MAX_ISSUES))
     offset = max(0, int(request.offset))
-    sources = _sources(context, request.source_name)
+    sources = _sources(context, request.source_name, kb_id)
 
     files: list[dict[str, Any]] = []
     for source in sources:
@@ -153,17 +153,23 @@ def document_quality(context: ServiceContext, row: Any) -> dict[str, Any]:
 _TOKENS = "COALESCE(SUM(COALESCE(c.token_estimate, LENGTH(c.text) / 4)), 0)"
 
 
-def _sources(context: ServiceContext, name: str | None) -> list[dict[str, Any]]:
+def _sources(
+    context: ServiceContext, name: str | None, kb_id: str | None = None
+) -> list[dict[str, Any]]:
     from pheasant.registry.source_registry import SourceRegistry
+    from pheasant.services import kb_scope
 
     if name:
         row = context.state.get_source(name)
         if row is None or context.state.source_removed(name):
             raise SourceNotFound(name)
+        if kb_id is not None:
+            kb_scope.require_source(context, kb_id, name)
         return [row]
+    registry = SourceRegistry(context.config, context.state)
     return [
         row
-        for row in SourceRegistry(context.config, context.state).list_sources(limit=10_000)
+        for row in registry.list_sources(limit=10_000, knowledge_base=kb_id)
         if not str(row.get("name") or "").startswith("__")
     ]
 

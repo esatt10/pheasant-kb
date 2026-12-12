@@ -20,13 +20,73 @@ class FleetTools:
         return fleet.describe(self.services)
 
     def create_knowledge_base(
-        self, name: str, description: str = "", admins: list[str] | None = None
+        self,
+        name: str,
+        description: str = "",
+        admins: list[str] | None = None,
+        placement: str = "auto",
+        ttl_days: int | None = None,
+        visibility: str = "everyone",
+        template: str = "empty",
+        copy_from: str | None = None,
+        sources: list[str] | None = None,
     ) -> dict:
-        from pheasant.services import fleet
+        from pheasant.services import fleet, knowledge_bases
 
-        return fleet.create_knowledge_base(
-            self.services, name=name, description=description, admins=list(admins or [])
+        if placement not in {"auto", "pool", "slot"}:
+            raise ValueError("placement is auto, pool or slot")
+        if placement == "slot" or (placement == "auto" and self.config.fleet.enabled):
+            return fleet.create_knowledge_base(
+                self.services, name=name, description=description, admins=list(admins or [])
+            )
+        created = knowledge_bases.create(
+            self.services,
+            knowledge_bases.CreateRequest(
+                name=name,
+                description=description or None,
+                ttl_days=ttl_days,
+                visibility=visibility,
+                template=template,
+                copy_from=copy_from,
+                sources=list(sources or []),
+                actor="mcp",
+                transport="mcp",
+            ),
         )
+        return {"placement": "pool", "knowledge_base": created}
+
+    def manage_knowledge_base(
+        self,
+        knowledge_base: str,
+        action: str,
+        ttl_days: int | None = None,
+        pinned: bool | None = None,
+        description: str | None = None,
+        visibility: str | None = None,
+    ) -> dict:
+        from pheasant.services import knowledge_bases as kbs
+
+        kb_id = self.services.knowledge_base(knowledge_base)
+        actions = {
+            "describe": lambda: kbs.describe(self.services, kb_id),
+            "archive": lambda: kbs.archive(self.services, kb_id),
+            "restore": lambda: kbs.restore(self.services, kb_id),
+            "remove": lambda: kbs.schedule_purge(self.services, kb_id),
+            "cancel_removal": lambda: kbs.cancel_purge(self.services, kb_id),
+            "update": lambda: kbs.update(
+                self.services,
+                kb_id,
+                kbs.UpdateRequest(
+                    description=description,
+                    ttl_days=ttl_days,
+                    visibility=visibility,
+                    pinned=pinned,
+                ),
+            ),
+        }
+        if action not in actions:
+            raise ValueError(f"action is one of {', '.join(actions)}")
+        return {"knowledge_base": actions[action]()}
 
     def request_capacity(self, quantity: int = 1, reason: str = "", kind: str = "slots") -> dict:
         from pheasant.services import fleet
@@ -57,18 +117,50 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def create_knowledge_base(
-        name: str, description: str = "", admins: list[str] | None = None
+        name: str,
+        description: str = "",
+        admins: list[str] | None = None,
+        placement: str = "auto",
+        ttl_days: int | None = None,
+        visibility: str = "everyone",
+        template: str = "empty",
+        copy_from: str | None = None,
+        sources: list[str] | None = None,
     ) -> dict:
-        """Create a new, empty knowledge base in a free slot (Admin only).
+        """Create a knowledge base.
 
-        You become its Admin, with anyone in ``admins`` (sign-in names from
-        your organization). It shares the operator's resources and nothing
-        else: it has its own sources, documents, Contributors and Readers.
-        Returns its address; its first page takes about a minute, because a
-        knowledge base nobody is using is asleep. FLEET_NO_CAPACITY means
-        every slot is in use: call request_capacity."""
+        ``placement: pool`` (the default where this region is not in a fleet)
+        makes one on this region's shared resources at once: pass its id as
+        ``knowledge_base`` to any tool. ``ttl_days`` archives it after that
+        many days (0 never); ``visibility: owner`` hides it from others;
+        ``template: copy`` with ``copy_from`` copies another's sources;
+        ``sources`` adds paths or URLs as add_source does.
+        ``placement: slot`` claims a fleet slot instead (Admin only), with
+        ``admins``; FLEET_NO_CAPACITY means call request_capacity."""
 
-        return tools.create_knowledge_base(name, description, admins)
+        return tools.create_knowledge_base(
+            name, description, admins, placement, ttl_days, visibility, template, copy_from, sources
+        )
+
+    @mcp.tool()
+    @anticipated
+    def manage_knowledge_base(
+        knowledge_base: str,
+        action: str,
+        ttl_days: int | None = None,
+        pinned: bool | None = None,
+        description: str | None = None,
+        visibility: str | None = None,
+    ) -> dict:
+        """Describe or change a knowledge base created on this region.
+
+        ``action``: describe; archive (read-only, reversible); restore;
+        remove (removed after the grace period, until then cancel_removal);
+        update (``ttl_days``, ``pinned``, ``description``, ``visibility``)."""
+
+        return tools.manage_knowledge_base(
+            knowledge_base, action, ttl_days, pinned, description, visibility
+        )
 
     @mcp.tool()
     @anticipated

@@ -1,0 +1,200 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
+import {
+  expiresIn,
+  knowledgeBases,
+  type KnowledgeBaseEntry,
+} from "../api/knowledgeBases";
+import { NewKnowledgeBaseDialog } from "../components/KnowledgeBaseSwitcher";
+import { bytes, compact } from "./UsagePanel";
+
+/**
+ * Every knowledge base sharing this region, in one table: size, freshness,
+ * the last week's requests and when each one ends. The same service answers
+ * `GET /knowledge-bases/overview` and MCP `list_knowledge_bases(overview)`.
+ * Archiving, restoring, removing and pinning are each one button; removal
+ * waits out the grace period and can be cancelled until then.
+ */
+export function PooledKnowledgeBasesPanel() {
+  const queryClient = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const overview = useQuery({
+    queryKey: ["knowledge-bases", "overview"],
+    queryFn: knowledgeBases.overview,
+    retry: false,
+  });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["knowledge-bases"] });
+  const act = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: Action }) => ACTIONS[action](id),
+    onSuccess: refresh,
+  });
+
+  if (overview.isLoading) return <p className="muted small">Loading…</p>;
+  if (overview.isError) {
+    return <div className="banner banner--error">{(overview.error as Error).message}</div>;
+  }
+  const data = overview.data!;
+  const { totals, settings } = data;
+
+  return (
+    <section className="section">
+      <h2 className="section__title">Knowledge bases in this region</h2>
+      <div className="stat-row admin-stats">
+        <Stat value={totals.knowledge_bases} label="Knowledge bases" />
+        <Stat value={totals.short_lived} label="Short-lived" />
+        <Stat value={totals.archived} label="Archived or being removed" />
+        <Stat value={compact(totals.documents)} label="Documents" />
+        <Stat value={bytes(totals.bytes)} label="Indexed" />
+      </div>
+      <p className="muted small">
+        Each shares this region's indexer, search and database, so a new one adds no compute. Up to{" "}
+        {settings.max_pooled} may exist at once
+        {settings.default_ttl_days ? `; new ones expire after ${settings.default_ttl_days} days unless set otherwise` : ""}
+        . Removal waits {settings.purge_grace_hours} hours and can be cancelled until then.
+      </p>
+      <p>
+        <button className="btn btn--primary" type="button" onClick={() => setCreating(true)}>
+          New knowledge base
+        </button>
+      </p>
+      {act.isError ? <div className="banner banner--error">{(act.error as Error).message}</div> : null}
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Knowledge base</th>
+            <th>Documents</th>
+            <th>Last synced</th>
+            <th>Requests (7 d)</th>
+            <th>Lifetime</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {data.knowledge_bases.map((kb) => (
+            <Row key={kb.id} kb={kb} busy={act.isPending} onAct={(action) => act.mutate({ id: kb.id, action })} />
+          ))}
+        </tbody>
+      </table>
+      {creating ? (
+        <NewKnowledgeBaseDialog
+          onClose={() => setCreating(false)}
+          onCreated={() => {
+            setCreating(false);
+            void refresh();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+type Action = "archive" | "restore" | "remove" | "cancelRemoval" | "pin" | "unpin";
+
+const ACTIONS: Record<Action, (id: string) => Promise<KnowledgeBaseEntry>> = {
+  archive: knowledgeBases.archive,
+  restore: knowledgeBases.restore,
+  remove: knowledgeBases.remove,
+  cancelRemoval: knowledgeBases.cancelRemoval,
+  pin: (id) => knowledgeBases.update(id, { pinned: true }),
+  unpin: (id) => knowledgeBases.update(id, { pinned: false }),
+};
+
+function Stat({ value, label }: { value: number | string; label: string }) {
+  return (
+    <div className="stat">
+      <span className="stat__value">{value}</span>
+      <span className="stat__label">{label}</span>
+    </div>
+  );
+}
+
+function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct: (action: Action) => void }) {
+  const configured = kb.kind === "configured";
+  const active = (getActiveKnowledgeBase() || null) === (configured ? null : kb.id);
+  return (
+    <tr className={kb.lifecycle === "active" ? undefined : "row--disabled"}>
+      <td>
+        {kb.name}
+        {configured ? <span className="pill admin-pill">this region's own</span> : null}
+        {active ? <span className="pill pill--accent admin-pill">open here</span> : null}
+        <div className="muted small">
+          {kb.id}
+          {kb.owner ? ` · ${kb.owner}` : ""}
+          {kb.visibility === "owner" ? " · owner only" : ""}
+          {kb.copied_from ? ` · copied from ${kb.copied_from}` : ""}
+        </div>
+      </td>
+      <td>
+        {compact(kb.documents)}
+        <div className="muted small">
+          {kb.source_count} source{kb.source_count === 1 ? "" : "s"} · {bytes(kb.bytes)}
+        </div>
+      </td>
+      <td className="small">{kb.last_indexed_at ? new Date(kb.last_indexed_at).toLocaleString() : "—"}</td>
+      <td>{kb.activity ? compact(kb.activity.requests_7d) : "—"}</td>
+      <td className="small">{lifetime(kb)}</td>
+      <td className="small">
+        {configured ? null : (
+          <span className="admin-actions">
+            {kb.lifecycle === "active" && !active ? (
+              <button className="btn btn--small" type="button" onClick={() => open(kb.id)}>
+                Open
+              </button>
+            ) : null}
+            {kb.lifecycle === "active" ? (
+              <>
+                <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct(kb.pinned ? "unpin" : "pin")}>
+                  {kb.pinned ? "Unpin" : "Pin"}
+                </button>
+                <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct("archive")}>
+                  Archive
+                </button>
+              </>
+            ) : null}
+            {kb.lifecycle === "archived" ? (
+              <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct("restore")}>
+                Restore
+              </button>
+            ) : null}
+            {kb.lifecycle === "purge_scheduled" ? (
+              <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct("cancelRemoval")}>
+                Keep it
+              </button>
+            ) : (
+              <button
+                className="btn btn--small btn--danger"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Remove ${kb.name}? Its sources and index go after the grace period.`)) {
+                    onAct("remove");
+                  }
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function lifetime(kb: KnowledgeBaseEntry): string {
+  if (kb.kind === "configured") return "Lives with the region";
+  if (kb.lifecycle === "purge_scheduled") {
+    return `Being removed ${expiresIn(kb.purge_after) ?? "soon"}`;
+  }
+  if (kb.lifecycle === "archived") return "Archived (read-only)";
+  if (kb.pinned) return "Pinned";
+  const expires = expiresIn(kb.expires_at);
+  return expires ? `Archived ${expires}` : "Until removed";
+}
+
+function open(id: string) {
+  setActiveKnowledgeBase(id);
+  // Back to the notebook, now reading the knowledge base just opened.
+  window.location.assign("/");
+}
