@@ -744,7 +744,7 @@ export function ChatPanel({
               use artifacts
             </label>
             {hasLive ? (
-              <label className="composer__memory" title="Ask the live sources too (start a question with @name to ask one)">
+              <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
                 <input type="checkbox" checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
                 use live sources
               </label>

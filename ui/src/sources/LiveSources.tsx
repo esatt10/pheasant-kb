@@ -91,7 +91,7 @@ export function LiveSourcesPanel() {
       ) : null}
       {data ? (
         <div className="button-row live-sources__switch">
-          <label className="composer__memory" title="Turn every live source on or off for this region">
+          <label className="composer__memory live-toggle" title="Turn every live source on or off for this region">
             <input
               type="checkbox"
               data-permission="settings.manage"
@@ -101,7 +101,7 @@ export function LiveSourcesPanel() {
             />
             live sources on
           </label>
-          <label className="composer__memory" title="Whether a question with no @key asks the live sources too">
+          <label className="composer__memory live-toggle" title="Whether a question with no @key asks the live sources too">
             <input
               type="checkbox"
               data-permission="settings.manage"
