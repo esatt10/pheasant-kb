@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CostSummary, costText } from "@pheasant/ui/admin/CostSummary";
 import { gtmApi } from "./api";
+import { gtmLocation } from "./GtmCatalog";
 import type { GtmTelemetry } from "./types";
 
 /**
@@ -53,13 +54,19 @@ function Table({ head, rows, empty }: { head: string[]; rows: (string | JSX.Elem
 
 export function GtmTelemetryPanel() {
   const [hours, setHours] = useState<number>(168);
+  const [companyLimit, setCompanyLimit] = useState(25);
   const data = useQuery<GtmTelemetry, Error>({
     queryKey: ["gtm-telemetry", hours],
     queryFn: () => gtmApi.gtmTelemetry(hours),
     refetchInterval: 15_000,
   });
   if (data.isLoading) return <p className="muted small">Loading GTM telemetry…</p>;
-  if (data.isError) return <div className="banner banner--error">{data.error.message}</div>;
+  if (data.isError && !data.data) return (
+    <div className="banner banner--error" role="alert">
+      <p>{data.error.message}</p>
+      <button className="btn btn--small" onClick={() => void data.refetch()}>Retry</button>
+    </div>
+  );
   const t = data.data!;
   const issues = Object.entries(t.errors_by_stage);
   const metricLines = Object.values(t.metrics).flat();
@@ -73,6 +80,9 @@ export function GtmTelemetryPanel() {
         </select>
         <span className="muted small">Updated {stamp(t.generated_at)} · refreshes every 15 s</span>
       </div>
+      {data.isRefetchError ? (
+        <p className="muted small" role="status">The last update failed. Showing telemetry from {stamp(t.generated_at)}.</p>
+      ) : null}
 
       <section className="section">
         <h3 className="section__title">Research runs</h3>
@@ -91,6 +101,24 @@ export function GtmTelemetryPanel() {
           <p className="muted small">The latest {t.runs.read} of {t.runs.total} runs are summarised below.</p>
         ) : null}
       </section>
+
+      {t.company_costs?.length ? (
+        <section className="section">
+          <h3 className="section__title">Catalog model usage by company</h3>
+          <p className="muted small">Usage is grouped by UTC day.</p>
+          <Table head={["Company", "Catalog", "Research calls", "Description calls", "Unpriced calls", "Cost"]}
+            empty="No catalog model calls in this period."
+            rows={t.company_costs.slice(0, companyLimit).map((row) => [
+              <Link key="company" to={gtmLocation(row.source, row.company_id)}>{row.company_id}</Link>,
+              row.source, count(row.by_kind.refresh?.model_calls ?? 0),
+              count(row.by_kind.describe?.model_calls ?? 0), count(row.unpriced_calls),
+              costText(row.cost, t.cost?.currency),
+            ])} />
+          {t.company_costs.length > companyLimit ? (
+            <button className="btn btn--small" onClick={() => setCompanyLimit((limit) => limit + 25)}>Show more companies</button>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="section">
         <h3 className="section__title">What research used</h3>

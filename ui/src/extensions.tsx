@@ -95,7 +95,7 @@ export function ExtensionsProvider({ children }: { children: ReactNode }) {
     queryKey: ["region-extensions", connected],
     enabled: connected && bundledExtensions.length > 0,
     queryFn: () => request<{ api_version: number; extensions: { id: string; ui_routes: string[] }[] }>("/extensions"),
-    retry: false,
+    retry: 2,
   });
   const active = connected && installed.data?.api_version === 1
     ? bundledExtensions.filter((extension) => installed.data?.extensions.some((entry) =>

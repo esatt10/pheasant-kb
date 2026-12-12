@@ -53,6 +53,11 @@ in one environment:
 Startup commands that need the database call
 `python -m pheasant.deployment.database wait` (and `ensure` for a new slot's
 database), so a deployment never depends on which driver the image ships.
+When an installed extension changes its storage revision, roll out a
+compatible image to every tier that opens that knowledge base's database,
+including the graph, logger, and database initialization job. Test a cold
+start and check `/ready`, graph-backed queries, and Admin telemetry after
+the rollout.
 Hosting several knowledge bases for other people — delegated access, the model
 catalog, usage and spend limits, the fleet directory of slots — is in
 [Host a region for someone else](how-to/hosted-regions.md).
