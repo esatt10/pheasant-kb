@@ -43,6 +43,7 @@ from pheasant.sync.connectors import (
     source_request_headers,
 )
 from pheasant.sync.web_adapters import SiteAdapter, adapter_for
+from pheasant.sync.web_discovery import PAGE_ATTEMPTS, Crawl, normalized
 from pheasant.sync.web_pacing import HostPacer
 
 
@@ -97,6 +98,8 @@ class WebCollectionConnector(SourceConnector):
         #: Each host's pace and this run's budget (`web_pacing`).
         self._pacer = HostPacer(source, self._robots_text)
         self._over_budget: set[str] = set()
+        self._crawl: Crawl | None = None
+        self._crawl_attempts: dict[str, float] = {}
 
     def begin_sync(self, mode: str = "incremental") -> None:
         super().begin_sync(mode)
@@ -105,10 +108,24 @@ class WebCollectionConnector(SourceConnector):
         self.deferred = 0
         self.script_shells = []
         self._adapter_cache = {}
+        self._crawl = None
+        self._over_budget = set()
+        self._crawl_attempts = {}
+        if self.source.connector.crawl:
+            settings = self.source.connector
+            if settings.headers or settings.connection:
+                raise ConnectorUnavailable("Web crawl requires an unauthenticated web collection")
+            self._crawl = Crawl(
+                self.source.urls,
+                settings,
+                ((self.get_checkpoint() or {}).get("cursor") or {}).get("crawl"),
+            )
         known = (self._previous_cursor or {}).get("robots") if mode == "incremental" else None
         self._pacer = HostPacer(self.source, self._robots_text, known=known)
 
     def _robots_text(self, url: str) -> str | None:
+        if self._crawl is not None:
+            return self._crawl.robots_text(url)
         response = _urlopen(
             url,
             headers=self.source.connector.headers,
@@ -117,7 +134,7 @@ class WebCollectionConnector(SourceConnector):
         return bytes(response.get("content") or b"").decode("utf-8", "replace")
 
     def _adapter(self, url: str) -> SiteAdapter | None:
-        return adapter_for(url) if self.source.connector.site_adapters else None
+        return adapter_for(url) if self.source.connector.site_adapters and not self._crawl else None
 
     def list_items(self) -> list[ConnectorItem]:
         github_tree_urls = [
@@ -133,8 +150,14 @@ class WebCollectionConnector(SourceConnector):
                 "again so pheasant can clone the repository and index its subfolder."
             )
         self._require_experimental_enabled()
+        urls = list(dict.fromkeys(self.source.urls))
+        seed_count = len(urls)
+        if self._crawl is not None:
+            if self.sync_mode != "validate_only":
+                self._crawl.inventory(self._pacer)
+            urls.extend(sorted(self._crawl.pages, key=self._crawl.pages.__getitem__))
         items: list[ConnectorItem] = []
-        for index, url in enumerate(self.source.urls):
+        for index, url in enumerate(urls):
             if not is_fetchable_url(url):
                 # Drop it here rather than at read time, so one unfetchable
                 # URL (a `file://` that would have read the host filesystem)
@@ -150,7 +173,14 @@ class WebCollectionConnector(SourceConnector):
             adapter = self._adapter(url)
             # An adapted page's format is known before it is fetched, so its
             # path says so (``….md``) and it chunks and renders as what it is.
-            relative = _relative_url_path(url, index, adapter.suffix if adapter else None)
+            relative = _relative_url_path(
+                url, index if index < seed_count else 0, adapter.suffix if adapter else None
+            )
+            if index >= seed_count:
+                # A newly discovered alias cannot rename an already indexed page.
+                path = Path(relative)
+                digest = hashlib.sha256(url.encode()).hexdigest()[:16]
+                relative = path.with_name(f"{path.stem[:100]}-{digest}{path.suffix}").as_posix()
             if not self._allows_url(relative):
                 # Say so: the operator named this URL, and a page dropped
                 # without a word reads as a page that was indexed and has
@@ -180,11 +210,16 @@ class WebCollectionConnector(SourceConnector):
         # Paths were named before this, so the order renames nothing.
         ordered = sorted(_distinct_paths(items), key=self._last_checked)
         due = [item.uri for item in ordered if self._due(self._cached_validators(item.uri))]
-        self._over_budget = self._pacer.plan(due)
+        if self._crawl is not None and self.sync_mode != "full":
+            self._over_budget = set(due[PAGE_ATTEMPTS:]) | self._pacer.plan(due[:PAGE_ATTEMPTS])
+        elif self._crawl is None:
+            self._over_budget = self._pacer.plan(due)
         return ordered
 
     def _last_checked(self, item: ConnectorItem) -> float:
         checked = self._cached_validators(item.uri).get("checked_at")
+        if self._crawl is not None:
+            return max(float(checked or -1), self._crawl.attempts.get(item.uri, -1))
         return float(checked) if isinstance(checked, int | float) else -1.0
 
     def _allows_url(self, relative: str) -> bool:
@@ -261,19 +296,28 @@ class WebCollectionConnector(SourceConnector):
             self._seen_validators[item.uri] = cached
             self.deferred += 1
             raise ItemNotModified(f"deferred to the next run (crawl budget): {item.uri}")
-        self._pacer.admit(item.uri)
         self.revalidated += 1
         adapter = self._adapter(item.uri)
-        if adapter is not None:
-            response = adapter.fetch(item.uri, self._fetch, self._adapter_cache)
-        else:
-            response = _urlopen(
+        if self._crawl is not None:
+            self._crawl_attempts[item.uri] = _wall_clock()
+            response = self._crawl.fetch(
                 item.uri,
-                headers=source_request_headers(self.source),
-                timeout=self.source.connector.request_timeout_seconds,
+                self._pacer,
                 etag=cached.get("etag"),
                 last_modified=cached.get("last_modified"),
             )
+        else:
+            self._pacer.admit(item.uri)
+            if adapter is not None:
+                response = adapter.fetch(item.uri, self._fetch, self._adapter_cache)
+            else:
+                response = _urlopen(
+                    item.uri,
+                    headers=source_request_headers(self.source),
+                    timeout=self.source.connector.request_timeout_seconds,
+                    etag=cached.get("etag"),
+                    last_modified=cached.get("last_modified"),
+                )
         if response.get("not_modified"):
             # Carry validators forward so the next sync stays conditional.
             self._seen_validators[item.uri] = {
@@ -283,6 +327,8 @@ class WebCollectionConnector(SourceConnector):
             }
             raise ItemNotModified(f"not modified (HTTP 304): {item.uri}")
         content = response["content"]
+        if self._crawl is not None and _served_html(response):
+            self._crawl.discover(normalized(item.uri), response["url"], content)
         if adapter is None and _served_html(response) and looks_like_script_shell(content):
             # Indexed anyway -- it is what the server sent -- but said, so a
             # page that holds "please enable JavaScript" is not mistaken for
@@ -343,12 +389,20 @@ class WebCollectionConnector(SourceConnector):
             entry = self._seen_validators.get(item.uri) or previous.get(item.uri)
             if entry:
                 validators[item.uri] = entry
+        if self._crawl is not None:
+            prior = self._crawl.attempts
+            self._crawl.attempts = {
+                url: self._crawl_attempts.get(url, prior.get(url))
+                for url in urls
+                if url in self._crawl_attempts or url in prior
+            }
         return (
             {
                 "item_count": len(items),
                 "last_url": urls[-1] if urls else None,
                 "validators": validators,
                 "robots": self._pacer.robots_state(),
+                **({"crawl": self._crawl.checkpoint()} if self._crawl else {}),
             },
             {
                 "item_count": len(items),
@@ -360,6 +414,7 @@ class WebCollectionConnector(SourceConnector):
                 "deferred": self.deferred,
                 # Pages whose server sent only a JavaScript shell.
                 "script_shells": list(self.script_shells),
+                **({"crawl_discovered": len(self._crawl.pages)} if self._crawl else {}),
                 # Each site's pace and what this run asked of it (`web_pacing`).
                 **self._pacer.report(),
             },

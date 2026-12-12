@@ -1230,6 +1230,12 @@ class SourceConnectorSettings(ModelMixin):
     max_refresh_seconds: int = 259200
     #: Web collections: read JavaScript-shell pages from the site's API (``web_adapters``).
     site_adapters: bool = True
+    #: Web collections: discover public pages from the seed domains and their subdomains.
+    crawl: bool = False
+    #: Maximum link hops from a seed. Sitemaps contribute pages at the first hop.
+    crawl_depth: int = 8
+    #: Maximum discovered URLs retained by one source.
+    crawl_max_urls: int = 20000
 
 
 @dataclass

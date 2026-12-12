@@ -73,6 +73,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
       : String(sync.interval_seconds),
   );
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
+  const [crawl, setCrawl] = useState(Boolean(connector.crawl));
   const [connectorText, setConnectorText] = useState(JSON.stringify(connector, null, 2));
   // The one connector setting nearly every service-backed source needs. It
   // holds an environment variable *name*, never a token, so promoting it out
@@ -149,6 +150,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
     if (apiKeyEnv.trim()) connectorPayload.api_key_env = apiKeyEnv.trim();
     if (connection) connectorPayload.connection = connection;
     else delete connectorPayload.connection;
+    if (type === "web_collection") connectorPayload.crawl = crawl;
     const payload: SourceWritePayload = {
       type,
       path: effectivePath ?? undefined,
@@ -232,9 +234,9 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                   there is no folder to pick.
                 </p>
                 <p>{typeInfo?.description}</p>
-                {type === "web_collection" ? (
+                {type === "web_collection" ? (<>
                   <label className="field">
-                    <span>Page URLs, one per line</span>
+                    <span>{crawl ? "Seed URLs, one per line" : "Page URLs, one per line"}</span>
                     <textarea
                       className="text-area"
                       value={urlsText}
@@ -247,7 +249,11 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                       hourly at first, less often while it stays unchanged.
                     </span>
                   </label>
-                ) : (
+                  <label className="check-row">
+                    <input type="checkbox" checked={crawl} onChange={(e) => setCrawl(e.target.checked)} />
+                    Discover linked pages on these public domains and their subdomains
+                  </label>
+                </>) : (
                   <p>
                     Choose a Connection below (connect accounts on the Sources page), or name
                     an environment variable that holds the token. Neither puts the token in
@@ -536,6 +542,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
               disabled={
                 (needsPath && !chosen) ||
                 (type === "web_collection" && patterns(urlsText).length === 0) ||
+                (type === "web_collection" && crawl && Boolean(connection)) ||
                 !name ||
                 nameTaken ||
                 mutation.isPending

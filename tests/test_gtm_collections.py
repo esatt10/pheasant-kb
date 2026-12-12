@@ -408,6 +408,16 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert narrowed["research"]["excerpt_limit"] == narrowed["research"]["excerpts"] == 1
         assert tools.engine.sync_source(source, "incremental").indexed_artifacts == 0
 
+        company_url = prefix + "/companies/acme"
+        assert client.delete(company_url).json()["status"] == "removed"
+        assert client.delete(company_url).json()["status"] == "removed"
+        assert client.get(company_url).status_code == 404
+        tools.engine.sync_source(source, "incremental")
+        assert not tools.state.rows(
+            "SELECT 1 FROM artifacts WHERE source_id=? AND relative_path LIKE 'acme/%'", (source,)
+        )
+        assert gtm_catalog.publication(tools.state, source, "acme", current["revision"])
+
 
 def parser_calls(monkeypatch):
     calls = []

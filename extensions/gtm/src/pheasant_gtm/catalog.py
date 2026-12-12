@@ -15,6 +15,8 @@ Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 Term = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Seed = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2048)]
 MAX_RESEARCH_LIMIT = 250
+STANDARD_PAGE_LIMIT = 72
+DEEP_PAGE_LIMIT = 160
 PageLimit = Annotated[int, Field(ge=4, le=MAX_RESEARCH_LIMIT)]
 ExcerptLimit = Annotated[int, Field(ge=1, le=MAX_RESEARCH_LIMIT)]
 ProductPageLimit = Annotated[int, Field(ge=0, le=MAX_RESEARCH_LIMIT)]
@@ -228,7 +230,7 @@ class TechnologySelection(Model):
 class Request(Model):
     company: str | None = Field(default=None, min_length=1, max_length=200)
     website: Seed | None = None
-    urls: list[Seed] = Field(default_factory=list, max_length=20)
+    urls: list[Seed] = Field(default_factory=list, max_length=MAX_RESEARCH_LIMIT)
     naics_code: (
         Annotated[str, StringConstraints(pattern=r"^(?:[0-9]{2,6}|[0-9]{2}-[0-9]{2})$")] | None
     ) = None
@@ -242,9 +244,9 @@ class Request(Model):
     industry_pack: Key | None = None
     dns_signals: bool = False
     depth: Literal["standard", "deep"] = "standard"
-    page_limit: PageLimit = 72
+    page_limit: PageLimit = STANDARD_PAGE_LIMIT
     excerpt_limit: ExcerptLimit | None = None
-    job_limit: int = Field(default=72, ge=0, le=MAX_RESEARCH_LIMIT)
+    job_limit: int = Field(default=STANDARD_PAGE_LIMIT, ge=0, le=MAX_RESEARCH_LIMIT)
     product_page_limit: ProductPageLimit = 0
     product_urls: list[Seed] = Field(default_factory=list, max_length=20)
     signal_days: int = Field(default=365, ge=1, le=3650)
@@ -260,7 +262,7 @@ class Request(Model):
     def validate_request(self) -> Request:
         if self.depth == "deep":
             if "page_limit" not in self.model_fields_set:
-                self.page_limit = 160
+                self.page_limit = DEEP_PAGE_LIMIT
             if "rendered_pages" not in self.acquisition.model_fields_set:
                 self.acquisition.rendered_pages = 3
         elif self.excerpt_limit is not None:
