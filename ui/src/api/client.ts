@@ -94,6 +94,8 @@ import type {
   ArtifactSettings,
   ArtifactSettingsView,
   WebResearchSettings,
+  GuardPolicy,
+  GuardFindingPage,
   SettingScopes,
   AnswerReuseSettings,
   ConflictPage,
@@ -1235,6 +1237,16 @@ export const api = {
     request<ConflictPage>(`/conflicts${qs(params)}`),
   resolveConflict: (id: string, body: { action: "prefer" | "archive" | "dismiss"; side?: "a" | "b"; note?: string }) =>
     request<EvidenceConflict>(`/conflicts/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify(body) }),
+  /** The sensitive content guard: policy, findings and decisions (`/guard/*`). */
+  guardPolicy: (scope?: SettingScope) => request<GuardPolicy>("/guard/policy", scopedInit(scope)),
+  configureGuard: (changes: Partial<Pick<GuardPolicy, "enabled" | "actions" | "disabled" | "business_contact_exception">>, scope?: SettingScope) =>
+    request<GuardPolicy>("/guard/policy", scopedWrite(changes, scope)),
+  guardFindings: (params: { status?: string; category?: string; exception?: boolean; limit?: number; offset?: number } = {}) =>
+    request<GuardFindingPage>(`/guard/findings${qs(params)}`),
+  resolveGuardFinding: (body: { source_name: string; path: string; action: "release" | "dismiss" | "erase"; note?: string }) =>
+    request<Record<string, unknown>>("/guard/findings/resolve", { method: "POST", body: JSON.stringify(body) }),
+  scanForSensitive: (body: { source_name?: string; offset?: number; limit?: number } = {}) =>
+    request<Record<string, unknown>>("/guard/scan", { method: "POST", body: JSON.stringify(body) }),
   answerReuse: (scope?: SettingScope) => request<AnswerReuseSettings>("/assistant/reuse/settings", scopedInit(scope)),
   configureAnswerReuse: (changes: Partial<Pick<AnswerReuseSettings, "mode" | "ttl_seconds">>, scope?: SettingScope) =>
     request<AnswerReuseSettings>("/assistant/reuse/settings", scopedWrite(changes, scope)),

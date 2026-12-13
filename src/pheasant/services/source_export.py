@@ -312,7 +312,7 @@ def _record(
     # Only a zip has somewhere to put a file's own bytes; for a text file read
     # from disk they are the content again, so they are not read twice.
     original = None
-    if fmt == "zip" and origin != "file":
+    if fmt == "zip" and origin not in ("file", "masked"):
         original = _indexed_bytes(row, limit=None)
     return record, original
 

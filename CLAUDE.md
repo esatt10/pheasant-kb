@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 289 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 291 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -882,7 +882,12 @@ only what changed; a source that owns no OKF output skips the per-document
 OKF walk on the fleet writer (`okf-owned:` fingerprint, and with no node
 carrying OKF frontmatter, `RowWorkingSet.source_carries`, no read of its
 documents at all); and each enrichment
-pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. A catalog's next sync is held while its last one runs, so
+pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. Each researching company records its stage, step, pages and web searches
+(`catalog_activity.py`, tables `gtm_catalog_activity` / `gtm_catalog_passes`);
+`get_gtm_catalog_activity` / `GET /gtm/catalogs/{name}/activity` read the pass
+and the GTM page's panel shows it, and `stop_gtm_catalog_research` skips what
+waits and ends what runs at its next step, checkpoint kept
+(`tests/test_gtm_catalog_activity.py`). A catalog's next sync is held while its last one runs, so
 another source's sync published meanwhile is claimed first.
 `tests/test_gtm_crawl.py`.
 
@@ -1990,6 +1995,27 @@ operator provisions, the users decide.
   `group:<name>`, admitted through the caller's groups.
   `tests/test_offboarding.py`.
 
+- **A sensitive content guard sits on the one path into the index**
+  (`security/content_guard.py`, `sync/content_guard_pass.py`,
+  `services/content_guard.py`, tables in `persistence/guard_tables.py`;
+  `/guard/*`, MCP `set_guard_policy` / `list_sensitive_findings` /
+  `resolve_finding` / `scan_for_sensitive_content`, Admin -> Content guard;
+  `docs/how-to/content-guard.md`). It runs in `SyncEngine._sync_source`
+  after parse and before chunks, vectors and graph, so every door is
+  covered and an unchanged file (skipped by sha256) is never rescanned.
+  Secrets and identifiers are masked as `[masked:<detector>]` and can never
+  be `allow`; contact and personal details are allowed and recorded; custom
+  patterns hold. A finding stores a salted hash, never the value. A
+  connector may declare `content_guard_exception = "business_contact"`
+  (GTM does): company emails (not free-mail) and phones are kept there,
+  recorded with the exception, and secrets are still masked. Policy is a
+  per-KB setting scope (`content_guard`); every change is audited, a
+  weakening twice. A masked document's file is never served (`read_document`
+  gives the masked chunks, raw refused, exports masked). Off on the
+  standalone table, on in pheasant-kb. Patterns open with the character
+  they must start with and check the preceding one by lookbehind, which is
+  2-9x faster than a leading lookbehind and matches the same text (~7 MB/s).
+  `tests/test_content_guard.py`.
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;
   `/access*`, MCP `list_access` / `grant_access` / `revoke_access` /

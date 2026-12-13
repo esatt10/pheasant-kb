@@ -60,7 +60,12 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised harness to 22,200 on 2026-12-13: harness_start_run takes source_names,
 #: as POST /harness/runs does, so an agent on /mcp can start a run that reads
 #: indexed sources (142 bytes on top of 21,967). Measured then: harness 22,109.
-OWNER_CEILINGS = {"core": 142_000, "harness": 22_200, "gtm": 20_000}
+#: Raised core to 144,500 on 2026-12-13 for the sensitive content guard, which
+#: Evan asked to reach from MCP: four tools (set_guard_policy, which reads when
+#: given no changes, list_sensitive_findings, resolve_finding,
+#: scan_for_sensitive_content; 2,486 bytes after folding a read tool and an
+#: erase tool into them). Measured then: core 144,293.
+OWNER_CEILINGS = {"core": 144_500, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

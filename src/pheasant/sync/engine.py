@@ -73,6 +73,7 @@ from pheasant.sync.connectors import (
     ItemNotModified,
     connector_for_source,
 )
+from pheasant.sync.content_guard_pass import GuardPass
 from pheasant.sync.fingerprint import (
     EMBEDDING_SCOPE,
     SOURCE_SCOPE,
@@ -2195,6 +2196,8 @@ class SyncEngine:
             fetched = 0
             transfer_skipped = 0
             refused: list[tuple[str, str]] = []
+            guard = GuardPass.for_source(self, source, connector)
+            guard_removed = 0
             unreadable = ReadFailures(source.name)
             embedded_chunks = 0
             indexed_bytes = 0
@@ -2267,6 +2270,17 @@ class SyncEngine:
                 parsed = prepared.parsed
                 if prepared.skipped or parsed is None:
                     continue
+                keep_media = True
+                if guard is not None:
+                    # The sensitive content guard reads the text the index
+                    # would hold, before any of it is committed: a value it
+                    # masks never reaches a chunk, a vector or the graph.
+                    verdict = guard.check(parsed)
+                    if verdict.parsed is None:
+                        guard_removed += guard.keep_out(parsed, artifacts)
+                        continue
+                    parsed = verdict.parsed
+                    keep_media = verdict.keep_media
                 now = utc_now()
                 from pheasant.security.acl import normalize_acl
 
@@ -2324,7 +2338,7 @@ class SyncEngine:
                     }
                     for chunk in parsed.chunks
                 ]
-                if prepared.media is not None:
+                if prepared.media is not None and keep_media:
                     # Before the commit, and outside the mutex: content-addressed
                     # and atomic, so a sync that fails after this leaves an
                     # unreferenced file rather than a referenced missing one.
@@ -2448,7 +2462,9 @@ class SyncEngine:
             outcome = read_health.status_for(readable_share)
             if len(unreadable):
                 details_extra["readable_percent"] = readable_share
-            removed = archived.prune(self, source.name, artifacts)
+            removed = archived.prune(self, source.name, artifacts) + guard_removed
+            if guard is not None:
+                details_extra.update(guard.finish(artifacts))
             if removed := removed + prune_vanished(self, source.name, connector, items, artifacts):
                 details_extra["removed_artifacts"] = removed
             pruned_vectors = self._finalize_index_state(

@@ -889,6 +889,9 @@ def create_mcp_server(
     from pheasant.mcp_server.answer_tools import register_answer_tools
 
     register_answer_tools(mcp, tools, anticipated)
+    from pheasant.mcp_server.guard_tools import register_guard_tools
+
+    register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
     register_gap_tools(mcp, tools, anticipated)

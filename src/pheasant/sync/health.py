@@ -152,6 +152,7 @@ def file_quality(
     tokens: int = 0,
     read_error: str | None = None,
     script_shell: bool = False,
+    sensitive: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One file's state: ``ok``, ``warning`` or ``error``, and every flag with its reason.
 
@@ -192,9 +193,32 @@ def file_quality(
         elif tokens < LOW_TEXT_TOKENS:
             reason = f"only about {tokens} tokens of text were extracted from it"
             flags.append(_flag("little_text", "warning", reason))
+    if sensitive:
+        flags.append(_sensitive(sensitive))
     severities = {flag["severity"] for flag in flags}
     status = "error" if "error" in severities else "warning" if flags else "ok"
     return {"status": status, "flags": flags}
+
+
+def _sensitive(found: dict[str, Any]) -> dict[str, str]:
+    """The content guard's ``sensitive`` flag (`persistence/guard_tables.source_flags`)."""
+
+    count = int(found.get("count") or 0)
+    outcome = str(found.get("outcome") or "")
+    values = f"{count} sensitive value{'s' if count != 1 else ''}"
+    if outcome in ("held", "blocked"):
+        reason = (
+            f"the content guard kept it out of the index for {values}; "
+            "an Admin can release or erase it"
+        )
+        return _flag("sensitive", "error", reason)
+    if outcome == "indexed_unmasked":
+        reason = f"{values} found in its indexed text; a full sync of its source masks them"
+        return _flag("sensitive", "warning", reason)
+    if outcome == "flagged":
+        reason = f"it holds {values} the content guard records but keeps"
+        return _flag("sensitive", "warning", reason)
+    return _flag("sensitive", "warning", f"the content guard masked {values} when it was indexed")
 
 
 def script_shells(state: Any, name: str) -> set[str]:

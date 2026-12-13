@@ -4,6 +4,7 @@ import { api } from "@pheasant/ui/api/client";
 import { SourceSyncProgress } from "@pheasant/ui/components/SyncProgress";
 import { GtmRegistration } from "./GtmRegistration";
 import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
+import { GtmResearchActivity } from "./GtmResearchActivity";
 
 export function GtmPage() {
   const [search, setSearch] = useSearchParams();
@@ -51,6 +52,7 @@ export function GtmPage() {
         </div>
       ) : null}
       {catalog?.progress ? <SourceSyncProgress row={catalog.progress} /> : null}
+      {catalog ? <GtmResearchActivity key={`activity-${catalog.name}`} source={catalog.name} /> : null}
       {catalog ? <GtmCatalog key={catalog.name} source={catalog.name} selected={search.get("company")} /> : null}
       {sources.isSuccess && !catalog ? <p className="muted">
         {requested ? "This catalog is unavailable." : "Add a company to create your first GTM catalog."}

@@ -91,6 +91,13 @@ SECTIONS: dict[str, Section] = {
             ("auto_save", "index_on_save"),
             "Admin > Artifacts",
         ),
+        Section(
+            "content_guard",
+            "Sensitive content guard",
+            KNOWLEDGE_BASE,
+            ("enabled", "actions", "custom_patterns", "disabled"),
+            "Admin > Content guard",
+        ),
         Section("knowledge_gaps_scan", "Knowledge gap scan", KNOWLEDGE_BASE, (), "Quality"),
         Section("session_policy", "Sessions", WORKSPACE, (), "Admin > Access"),
         Section("region_controls", "Kill switch and spend", WORKSPACE, (), "Admin > Controls"),

@@ -37,6 +37,10 @@ def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
     relative = str(row["relative_path"] or "")
     if not is_fetched_page(row["path"], relative, row["mime_type"]):
         raise InvalidRequest(f"{relative} is not a fetched web page")
+    from pheasant.services.source_browser import guard_masked
+
+    if guard_masked(context, str(row["id"])):
+        raise DocumentNotFound(f"{relative} (its page holds values the content guard masks)")
     stored = snapshot_path(context, row)
     if stored is None:
         raise DocumentNotFound(f"{relative} (no snapshot of the page is held here)")

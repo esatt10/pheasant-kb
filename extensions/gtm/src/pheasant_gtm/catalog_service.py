@@ -14,9 +14,9 @@ from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.services.inventory import ARTIFACT_SCOPE, reader
+from pheasant_gtm import catalog_activity, enrichment, research_service
 from pheasant_gtm import catalog_store as gtm_catalog
 from pheasant_gtm import collection_service as gtm_collections
-from pheasant_gtm import enrichment, research_service
 from pheasant_gtm.catalog import (
     MAX_RESEARCH_LIMIT,
     Enrichment,
@@ -544,3 +544,27 @@ def refresh(
             "sync": {"status": "researching", "by": "research_service"},
         }
     return {**gtm_collections.refresh(context, source, knowledge_base), "company_id": company_id}
+
+
+def activity(context: ServiceContext, source: str, knowledge_base: str | None = None) -> dict:
+    """Whether a catalog's research is running, how far along it is, and what it did last."""
+
+    require_permission("knowledge.use")
+    kb = _assert_catalog(context, source, knowledge_base)
+    return {"knowledge_base": kb, **catalog_activity.activity(context.state, source)}
+
+
+def stop(context: ServiceContext, source: str, knowledge_base: str | None = None) -> dict:
+    """Stop a catalog's research: what waits is skipped, what runs ends at its
+    next step and keeps its checkpoint, so a later refresh resumes it."""
+
+    require_permission("sources.manage")
+    kb = _assert_catalog(context, source, knowledge_base)
+    identity = current_identity()
+    by = getattr(identity, "principal", None) if identity is not None else None
+    stopped = catalog_activity.stop(context.state, source, by)
+    return {
+        "knowledge_base": kb,
+        **stopped,
+        "activity": catalog_activity.activity(context.state, source),
+    }

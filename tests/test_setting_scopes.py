@@ -29,6 +29,7 @@ from pheasant.mcp_server.tools import PheasantTools
 from pheasant.services import (
     answer_reuse,
     artifact_settings,
+    content_guard,
     kb_scope,
     live_sources,
     setting_scopes,
@@ -178,6 +179,18 @@ def test_the_other_per_knowledge_base_settings_follow_the_same_rule(
     assert live["overrides"] == ["enabled"]
     assert live_sources.settings(services, KB).enabled is False
     assert live_sources.settings(services).enabled is True
+
+    guarded = content_guard.update_policy(
+        services, {"enabled": True, "actions": {"contact": "mask"}}, "test", KB
+    )
+    assert set(guarded["overrides"]) == {"enabled", "actions"}
+    assert content_guard.policy_for(services, KB).enabled is True
+    assert content_guard.policy_for(services, KB).action("contact") == "mask"
+    assert content_guard.policy_for(services).enabled is False
+    assert content_guard.policy_for(services).action("contact") == "allow"
+    # The exception is the workspace's: a knowledge base does not set it alone.
+    with pytest.raises(InvalidRequest):
+        content_guard.update_policy(services, {"business_contact_exception": False}, "test", KB)
 
 
 def test_http_reads_the_knowledge_base_the_request_is_bound_to(region: dict[str, Any]) -> None:

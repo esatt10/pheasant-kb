@@ -530,6 +530,18 @@ With `security.entra.delegated_access`; `404 ACCESS_NOT_DELEGATED` without.
 | GET | `/access/sessions` | Session age and idle limits, the configuration's ceilings, and whether directory checks are on (Admin). |
 | PUT | `/access/sessions` | Shorten `session_hours` or `session_idle_minutes` below the configuration's; `0` returns one to it (Admin). |
 
+## Content guard
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/guard/policy` | The guard's policy for a knowledge base, where each value came from, the detectors, the GTM exception and finding counts. |
+| PUT | `/guard/policy` | Change `enabled`, `actions`, `custom_patterns`, `disabled` (per knowledge base, `scope`) or `business_contact_exception` (workspace) (Admin). Audited. |
+| GET | `/guard/findings` | Flagged documents: detectors, lines, outcome, exception; never the values. Filters `source_name`, `category`, `severity`, `status`, `exception`. |
+| POST | `/guard/findings/resolve` | `release`, `dismiss` or `erase` one flagged document (Admin). Audited. |
+| POST | `/guard/scan` | Record findings in documents indexed before the guard was on; changes nothing (Admin). Pages by `next_offset`. |
+
+A submission whose content the policy blocks is refused with `403 CONTENT_GUARD_BLOCKED`.
+
 ## Fleet (several knowledge bases)
 
 With `fleet.enabled`; `404 FLEET_NOT_ENABLED` without. All Admin.

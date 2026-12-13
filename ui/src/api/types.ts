@@ -2294,7 +2294,7 @@ export interface DocumentContent {
    * `file` when read from the indexed file; `extracted` for a binary format's
    * indexed text; `chunks` when a text file was not readable here as indexed.
    */
-  content_origin: "file" | "extracted" | "chunks" | null;
+  content_origin: "file" | "extracted" | "chunks" | "masked" | null;
   truncated: boolean;
   outline: DocumentOutlineEntry[];
   /** The line span of the cited passage this document was opened at. */
@@ -2693,4 +2693,61 @@ export interface SettingScopes {
     where: string;
     overrides: string[];
   }[];
+}
+
+/** The sensitive content guard's policy (`GET /guard/policy`). */
+export type GuardAction = "mask" | "hold" | "block" | "allow";
+export interface GuardPolicy {
+  enabled: boolean;
+  actions: Record<string, GuardAction>;
+  custom_patterns: { name: string; pattern: string }[];
+  business_contact_exception: boolean;
+  disabled: string[];
+  categories: Record<string, { action: GuardAction; detectors: string[]; can_allow: boolean }>;
+  actions_available: GuardAction[];
+  detectors: { name: string; category: string; severity: string; enabled: boolean }[];
+  exception: {
+    name: string;
+    enabled: boolean;
+    applies_to: string;
+    allows: string[];
+    keeps: string;
+    never_allows: string[];
+  };
+  changed: string[];
+  documents: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface GuardFinding {
+  detector: string;
+  category: string;
+  severity: string;
+  action: string;
+  exception: string | null;
+  line: number | null;
+  occurrences: number;
+  value_hash: string;
+}
+
+export interface GuardDocument {
+  source: string;
+  relative_path: string;
+  artifact_id: string | null;
+  outcome: string;
+  status: string;
+  severity: string;
+  last_seen_at: string | null;
+  meaning: string;
+  findings: GuardFinding[];
+}
+
+export interface GuardFindingPage {
+  knowledge_base: string;
+  status: string;
+  total: number;
+  offset: number;
+  next_offset: number | null;
+  documents: GuardDocument[];
+  values_stored: false;
 }

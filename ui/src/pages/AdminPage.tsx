@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { AccessPanel } from "../admin/AccessPanel";
 import { AnswersPanel } from "../admin/AnswersPanel";
 import { AuditPanel } from "../admin/AuditPanel";
+import { ContentGuardPanel } from "../admin/ContentGuardPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
@@ -35,6 +36,9 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   { id: "web", label: "Web research", permission: "settings.manage" },
   // Answer reuse and the sources answers found disagreeing: the same tier.
   { id: "answers", label: "Answers", permission: "settings.manage" },
+  // Secrets and personal details in documents, and the GTM business-contact
+  // exception: the same tier, per knowledge base.
+  { id: "guard", label: "Content guard", permission: "settings.manage" },
   // The deployment's configuration file, which was the Settings page.
   { id: "config", label: "Configuration", permission: "settings.manage" },
   { id: "fleet", label: "Knowledge bases", permission: "security.manage" },
@@ -46,7 +50,7 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
  * Tabs whose settings a pooled knowledge base may set for itself; every other
  * tab is one value for the whole workspace (`services/setting_scopes.py`).
  */
-const PER_KNOWLEDGE_BASE: Record<string, string> = { web: "web_research", answers: "answer_reuse" };
+const PER_KNOWLEDGE_BASE: Record<string, string> = { web: "web_research", answers: "answer_reuse", guard: "content_guard" };
 
 /**
  * Administration: who may use the region, the models it offers, what it was
@@ -117,6 +121,7 @@ export function AdminPage() {
       {current.id === "controls" ? <ControlsPanel /> : null}
       {current.id === "web" ? <WebResearchPanel scope={scope} /> : null}
       {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
+      {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
       {current.id === "config" ? (
         <Suspense fallback={<span className="spinner" />}>
           <ConfigPage embedded />

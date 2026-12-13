@@ -138,11 +138,14 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         "COALESCE(c.state_json::jsonb->'overrides','{}'::jsonb))) AS manual_values,"
         "(SELECT jsonb_agg(f.key ORDER BY f.key) FROM "
         "jsonb_each(CAST(p.profile_json AS jsonb)->'fields') f "
-        "WHERE f.value->'manual'->>'outcome'='superseded') AS superseded "
+        "WHERE f.value->'manual'->>'outcome'='superseded') AS superseded,"
+        "act.outcome='stopped' AND act.ended_at IS NOT NULL AS stopped "
         "FROM gtm_catalog_companies c LEFT JOIN gtm_catalog_publications p "
         "ON (p.source_id,p.company_id,p.revision)=(c.source_id,c.company_id,c.revision) "
         "LEFT JOIN artifacts a ON a.source_id=c.source_id "
         "AND a.relative_path=c.company_id||'/company-context.md' "
+        "LEFT JOIN gtm_catalog_activity act "
+        "ON (act.source_id,act.company_id)=(c.source_id,c.company_id) "
         'WHERE c.source_id=? AND c.removed_at IS NULL ORDER BY c.company_id COLLATE "C" LIMIT ?',
         (source, STATUS_LIMIT + 1),
     )
@@ -152,8 +155,11 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         failure = json.loads(failure) if isinstance(failure, str) else failure
         entry = {
             "company_id": row["company_id"],
+            # A stopped run keeps its checkpoint and resumes when asked again.
             "status": "failed"
             if row["failed"]
+            else "stopped"
+            if row["collecting"] and row["stopped"]
             else "collecting"
             if row["collecting"]
             else "published"
@@ -219,17 +225,28 @@ def failure_summary(failure: dict) -> dict:
     }
 
 
+#: Which companies are due for research: one rule for `due`, the activity's
+#: count of what is waiting, and a stop that skips them (`catalog_activity`).
+#: Takes ``refresh_all, now, FAILURE_RETRY_SECONDS, now``.
+DUE = (
+    "(? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
+    "(refresh_seconds IS NULL AND jsonb_exists(state_json::jsonb,'failed') "
+    "AND checked_at+?<=?) OR "
+    "(revision IS NOT NULL AND NOT jsonb_exists(state_json::jsonb,'failed') AND "
+    "NOT jsonb_exists(state_json::jsonb->'snapshot','web_pages')))"
+)
+
+
+def due_params(now: float, refresh_all: bool = False) -> tuple:
+    return (refresh_all, now, FAILURE_RETRY_SECONDS, now)
+
+
 def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> list[dict]:
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at,checked_at "
-        "FROM gtm_catalog_companies WHERE source_id=? AND removed_at IS NULL "
-        "AND (? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
-        "(refresh_seconds IS NULL AND jsonb_exists(state_json::jsonb,'failed') "
-        "AND checked_at+?<=?) OR "
-        "(revision IS NOT NULL AND NOT jsonb_exists(state_json::jsonb,'failed') AND "
-        "NOT jsonb_exists(state_json::jsonb->'snapshot','web_pages'))) "
+        f"FROM gtm_catalog_companies WHERE source_id=? AND removed_at IS NULL AND {DUE} "
         "ORDER BY requested_at NULLS LAST,checked_at NULLS FIRST,company_id LIMIT ?",
-        (source, refresh_all, now, FAILURE_RETRY_SECONDS, now, BATCH_SIZE),
+        (source, *due_params(now, refresh_all), BATCH_SIZE),
     )
 
 
