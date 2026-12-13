@@ -21,9 +21,8 @@ from pheasant.sync.connectors import (
     ConnectorUnavailable,
     SourceConnector,
 )
-from pheasant_gtm import catalog_store as gtm_catalog
-from pheasant_gtm import collection_store as gtm_collections
 from pheasant_gtm import (
+    catalog_activity,
     enrichment,
     field_report,
     native_description,
@@ -37,6 +36,8 @@ from pheasant_gtm import (
     web_search,
     workflow,
 )
+from pheasant_gtm import catalog_store as gtm_catalog
+from pheasant_gtm import collection_store as gtm_collections
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Request, ordered_fields
 from pheasant_gtm.context import (
     SOURCES_DOCUMENT,
@@ -256,6 +257,9 @@ class GTMConnector(SourceConnector):
             )
         )
         failures: dict[str, str] = {}
+        catalog_activity.plan(
+            self.state, name, [row["company_id"] for row in due], self.activity_runner
+        )
         workers = min(catalog_workers(), len(due)) or 1
         progress = self.listing_progress
         if progress and workers > 1:
@@ -354,10 +358,39 @@ class GTMConnector(SourceConnector):
             return False
         return self._publish(row, settings, target, snapshot)
 
+    #: Who researches, as the GTM page names it (`research_service` sets its own).
+    activity_runner = "sync"
+
     def _research_company(self, row: dict, index: int, total: int) -> str | None:
-        """Research and publish one catalog company. Returns its failure, if any."""
-        name = self.source.name
+        """Research and publish one catalog company. Returns its failure, if any.
+
+        What it is doing is recorded as it goes (`catalog_activity`), and a stop
+        asked for meanwhile ends it at its next step with its checkpoint kept."""
+
         cancel_scope.check()
+        name, company = self.source.name, row["company_id"]
+        if not catalog_activity.begin(self.state, name, row, self.activity_runner):
+            return None  # stopped and skipped before it started
+        outcome, error = "interrupted", None
+        try:
+            error, published = self._research(row, index, total)
+            outcome = "failed" if error else "published" if published else "unchanged"
+            return error
+        except catalog_activity.ResearchStopped:
+            outcome = "stopped"
+            # Checked, as a finished company is: the next refresh resumes it.
+            gtm_catalog.checked(self.state, name, row, time.time())
+            return None
+        except BaseException as exc:
+            error = str(exc)[:300] or type(exc).__name__
+            raise
+        finally:
+            catalog_activity.end(self.state, name, company, outcome, error)
+
+    def _research(self, row: dict, index: int, total: int) -> tuple[str | None, bool]:
+        """Research one company: its failure, if any, and whether it published."""
+
+        name = self.source.name
         company = row["company_id"]
         if self.listing_progress:
             self.listing_progress("researching", index - 1, total, company)
@@ -401,10 +434,14 @@ class GTMConnector(SourceConnector):
                 )
             # Keep the prior publication and allow other companies to proceed.
             gtm_catalog.checked(self.state, name, row, time.time(), failed=True)
-            return str(exc)[:300]
+            return str(exc)[:300], False
+        catalog_activity.stage(self.state, name, company, "describe")
+        if catalog_activity.stopping(self.state, name, company):
+            raise catalog_activity.ResearchStopped(company)
         if self._publish(row, settings, target, snapshot, progress=(index - 1, total)):
             gtm_catalog.checked(self.state, name, row, time.time())
-        return None
+            return None, True
+        return None, False
 
     def _escalations(self, policy) -> native_description.Budget:
         """One budget per pass, shared by every company the pass describes."""
@@ -758,10 +795,12 @@ class GTMConnector(SourceConnector):
         responses = {}
         old_parsed = previous.get("parsed", {}) if mode == "incremental" else {}
         failed_reads = set(pending["failed_reads"])
+        last_read: dict = {}
 
         def reader(
             url: str, robots: dict, *, optional: bool = False, **options
         ) -> tuple[str, str, str]:
+            last_read.update(url=url, at=time.time())
             try:
                 result = fetch(url, robots, **options)
             except FetchError as exc:
@@ -810,18 +849,36 @@ class GTMConnector(SourceConnector):
             responses.clear()
             pending["failed_reads"] = sorted(failed_reads)
             save({"snapshot": previous, "pending": pending})
-            if self.listing_progress:
-                attempts = sum(task["attempts"] for task in run["tasks"])
-                focused = sum(t["attempts"] for t in run["tasks"] if t["role"] == "offering")
-                detail = (
-                    "waiting for publisher retry window"
-                    if run.get("next_step_at")
-                    else "indexing company passages and checking field coverage"
-                    if run["phase"] == "research"
-                    else f"researching offerings · {focused} attempts"
-                    if run["phase"] == "offerings"
-                    else f"{attempts} page {'attempt' if attempts == 1 else 'attempts'} saved"
+            attempts = sum(task["attempts"] for task in run["tasks"])
+            focused = sum(t["attempts"] for t in run["tasks"] if t["role"] == "offering")
+            detail = (
+                "waiting for publisher retry window"
+                if run.get("next_step_at")
+                else "indexing company passages and checking field coverage"
+                if run["phase"] == "research"
+                else f"researching offerings · {focused} attempts"
+                if run["phase"] == "offerings"
+                else f"{attempts} page {'attempt' if attempts == 1 else 'attempts'} saved"
+            )
+            if row:
+                # Raises ResearchStopped when someone stopped this research.
+                catalog_activity.step(
+                    self.state,
+                    name,
+                    row["company_id"],
+                    {
+                        "stage": run["phase"],
+                        "step": detail,
+                        "page_attempts": attempts,
+                        "pages_read": len(run["documents"]),
+                        "web_searches": run.get("web_search") or {},
+                        "last_url": last_read.get("url"),
+                        "last_read_at": last_read.get("at"),
+                        "next_step_at": run.get("next_step_at"),
+                        "errors": len(run.get("errors") or []),
+                    },
                 )
+            if self.listing_progress:
                 if catalog_progress and row:
                     current, total = catalog_progress
                     self.listing_progress(
@@ -830,7 +887,11 @@ class GTMConnector(SourceConnector):
                 else:
                     self.listing_progress("researching", attempts, None, detail)
             if retry_at := run.get("next_step_at"):
-                cancel_scope.sleep(max(0, retry_at - time.time()))
+                # In short waits, so a stop ends a long publisher wait promptly.
+                while (remaining := retry_at - time.time()) > 0:
+                    if row and catalog_activity.stopping(self.state, name, row["company_id"]):
+                        raise catalog_activity.ResearchStopped(row["company_id"])
+                    cancel_scope.sleep(min(remaining, 10.0))
         if (run["identity"].get("selected") or {}).get("fallback_url"):
             # Identity alternatives can recover a failed website. Failures in
             # the following evidence collection still obey allow_partial.

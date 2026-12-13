@@ -176,6 +176,20 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
+    def get_gtm_catalog_activity(knowledge_base: str, source_name: str) -> dict:
+        """Whether a catalog's research is running: companies done of total, each running
+        company's stage, step, pages and web searches, elapsed time and the last activity."""
+        return gtm_catalog.activity(tools.services, source_name, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
+    def stop_gtm_catalog_research(knowledge_base: str, source_name: str) -> dict:
+        """Stop a catalog's research. Waiting companies are skipped; running ones end at
+        their next step and keep their checkpoint, so a later refresh resumes them."""
+        return gtm_catalog.stop(tools.services, source_name, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
     def remove_gtm_company(knowledge_base: str, source_name: str, company_id: str) -> dict:
         """Remove a company from its catalog and queue removal of its indexed documents."""
         return gtm_catalog.remove(tools.services, source_name, company_id, knowledge_base)

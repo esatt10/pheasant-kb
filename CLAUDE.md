@@ -882,7 +882,12 @@ only what changed; a source that owns no OKF output skips the per-document
 OKF walk on the fleet writer (`okf-owned:` fingerprint, and with no node
 carrying OKF frontmatter, `RowWorkingSet.source_carries`, no read of its
 documents at all); and each enrichment
-pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. A catalog's next sync is held while its last one runs, so
+pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. Each researching company records its stage, step, pages and web searches
+(`catalog_activity.py`, tables `gtm_catalog_activity` / `gtm_catalog_passes`);
+`get_gtm_catalog_activity` / `GET /gtm/catalogs/{name}/activity` read the pass
+and the GTM page's panel shows it, and `stop_gtm_catalog_research` skips what
+waits and ends what runs at its next step, checkpoint kept
+(`tests/test_gtm_catalog_activity.py`). A catalog's next sync is held while its last one runs, so
 another source's sync published meanwhile is claimed first.
 `tests/test_gtm_crawl.py`.
 

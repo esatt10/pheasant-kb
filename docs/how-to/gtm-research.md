@@ -43,6 +43,14 @@ To remove a company, use **Remove company** on its brief, call `remove_gtm_compa
 | Inspect collection coverage and revisions | `GET /gtm/collections/{source_name}` | `describe_gtm_collection` |
 | Trigger an incremental refresh | `POST /gtm/collections/{source_name}/sync` | `sync_gtm_collection` |
 | Download full evidence for an analyst | `GET /gtm/collections/{source_name}/evidence` | |
+| See what a catalog's research is doing now | `GET /gtm/catalogs/{source_name}/activity` | `get_gtm_catalog_activity` |
+| Stop a catalog's research | `POST /gtm/catalogs/{source_name}/stop` | `stop_gtm_catalog_research` |
+
+### Watch and stop a catalog's research
+
+The **GTM** page shows a panel above the catalog while research runs: how many companies are done out of how many, the elapsed time, each running company's stage and step, its pages read and web searches made, and the last thing any company did. The panel reads `get_gtm_catalog_activity` (or `GET /gtm/catalogs/{source_name}/activity`), which every running company updates at each research step, whether a catalog sync or the research service runs it. `state` is `running`, `stopping`, `waiting` (companies are due and nothing runs yet) or `idle`; `counts` has the pass's total, done, running and waiting, and each outcome (`published`, `unchanged`, `failed`, `stopped`, `interrupted`). A company whose process died stops showing as running after 15 minutes without a step, unless it announced a longer wait for a publisher.
+
+**Stop research** (`stop_gtm_catalog_research`, Contributor) skips every company still waiting and ends each running one at its next step. A stopped company keeps its checkpoint and its last published profile, shows `stopped` in `describe_gtm_collection`, and resumes where it left off the next time it is refreshed. A refresh or a scheduled check after the stop starts a new pass.
 
 When a refresh is queued, follow `wait_for_sync` or `GET /sources/{source_name}/wait` using the previous `last_indexed_at`. Then verify the new indexed revision and query `search_context` with `source_name` set to the collection name. During a refresh, `describe_gtm_collection` reports the crawler phase and page attempts. Interrupted refreshes retain their private checkpoint. An unresolved identity leaves the previous indexed revision available, and so does an exhausted transient fetch failure (a timeout or 5xx that outlasted its retries) unless the company was verified and such pages are no more than a fifth of the pages attempted. A large site seen from a datacentre network always has a few; the refresh then publishes, keeps any earlier copy of those pages, and lists their errors in the report's exceptions. A transient retry waits 5 seconds per attempt made unless `retry_delay_seconds` or the publisher's `Retry-After` names a delay, and other pages are read meanwhile.
 
