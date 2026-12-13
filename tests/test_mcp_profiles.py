@@ -476,6 +476,10 @@ def test_mcp_info_lists_the_knowledge_base_urls(region):
     assert urls["knowledge_base"] == "kb"
     assert urls["this_knowledge_base"].endswith("/k/kb/mcp")
     assert urls["workspace"].endswith("/mcp/workspace")
+    agent = urls["profiles"]["agent"]
+    assert agent["this_knowledge_base"].endswith("/k/kb/mcp/agent")
+    assert agent["workspace"].endswith("/mcp/workspace/agent")
+    assert info["stdio_scopes"]["this_knowledge_base"] == ["--knowledge-base", "kb"]
 
 
 # -- client config ------------------------------------------------------------------

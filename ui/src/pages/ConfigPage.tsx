@@ -12,7 +12,11 @@ import { diffContext, lineDiff } from "../util/diff";
 
 type Mode = "form" | "yaml";
 
-export function ConfigPage() {
+/**
+ * The region's configuration. Admin → Configuration hosts it (`embedded`);
+ * `/config` opens that tab, so the old address still lands somewhere.
+ */
+export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
   const configQuery = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
   const [mode, setMode] = useState<Mode>("form");
@@ -120,11 +124,20 @@ export function ConfigPage() {
   }
 
   return (
-    <div className="page page--wide">
-      <div className="page__header">
-        <h1>Settings</h1>
-        <div className="muted small">{configQuery.data?.path}</div>
-      </div>
+    <div className={embedded ? "admin-config" : "page page--wide"}>
+      {embedded ? (
+        <p className="muted small">
+          <span className="pill admin-pill">Workspace</span> The deployment's configuration file (
+          <code>{configQuery.data?.path}</code>): one value for every knowledge base in this region. A
+          knowledge base's own web research, answer reuse, live sources and artifact settings are set on
+          their tabs with the selector above.
+        </p>
+      ) : (
+        <div className="page__header">
+          <h1>Settings</h1>
+          <div className="muted small">{configQuery.data?.path}</div>
+        </div>
+      )}
 
       {/* The things people actually want to change live above the raw config
           editor, as purpose-built panels: what this knowledge base is, what

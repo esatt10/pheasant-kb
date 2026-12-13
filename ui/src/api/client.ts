@@ -94,6 +94,7 @@ import type {
   ArtifactSettings,
   ArtifactSettingsView,
   WebResearchSettings,
+  SettingScopes,
   AnswerReuseSettings,
   ConflictPage,
   EvidenceConflict,
@@ -470,6 +471,25 @@ function invalidJsonResponse(requestPath: string, contentType: string | null): s
     responseType +
     " instead of JSON. Check the UI API base and proxy; a separately hosted UI must send API requests to the Pheasant server."
   );
+}
+
+/**
+ * Where a setting is read and changed: `undefined` follows the open knowledge
+ * base, as every other request does; `{ knowledgeBase: null }` is the
+ * workspace (the region's own row, which every knowledge base inherits); a
+ * pooled knowledge base's id reads and writes that knowledge base's overrides
+ * (`services/setting_scopes.py`).
+ */
+export type SettingScope = { knowledgeBase: string | null } | undefined;
+
+function scopedInit(scope: SettingScope): RequestInit | undefined {
+  if (!scope) return undefined;
+  return { headers: { "x-pheasant-knowledge-base": scope.knowledgeBase ?? "" } };
+}
+
+function scopedWrite(changes: object, scope: SettingScope): RequestInit {
+  const body = scope ? { ...changes, scope: scope.knowledgeBase ? "knowledge_base" : "workspace" } : changes;
+  return { method: "PUT", ...scopedInit(scope), body: JSON.stringify(body) };
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1202,17 +1222,22 @@ export const api = {
   },
   artifactSettings: () => request<ArtifactSettingsView>("/artifacts/settings"),
   /** The region's web research: off, fallback (when the knowledge base is thin) or always. */
-  webResearch: () => request<WebResearchSettings>("/research/settings"),
-  configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>) =>
-    request<WebResearchSettings>("/research/settings", { method: "PUT", body: JSON.stringify(changes) }),
+  webResearch: (scope?: SettingScope) => request<WebResearchSettings>("/research/settings", scopedInit(scope)),
+  configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>, scope?: SettingScope) =>
+    request<WebResearchSettings>("/research/settings", scopedWrite(changes, scope)),
+  /** Which settings are workspace-wide and which a knowledge base may set for itself. */
+  settingScopes: (knowledgeBase?: string | null) =>
+    request<SettingScopes>(`/settings/scopes${qs({ knowledge_base: knowledgeBase ?? undefined })}`, {
+      headers: { "x-pheasant-knowledge-base": "" },
+    }),
   /** Disagreements answers found among cited sources (`GET /conflicts`). */
   conflicts: (params: { status?: "open" | "resolved" | "all"; limit?: number; offset?: number } = {}) =>
     request<ConflictPage>(`/conflicts${qs(params)}`),
   resolveConflict: (id: string, body: { action: "prefer" | "archive" | "dismiss"; side?: "a" | "b"; note?: string }) =>
     request<EvidenceConflict>(`/conflicts/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify(body) }),
-  answerReuse: () => request<AnswerReuseSettings>("/assistant/reuse/settings"),
-  configureAnswerReuse: (changes: Partial<Pick<AnswerReuseSettings, "mode" | "ttl_seconds">>) =>
-    request<AnswerReuseSettings>("/assistant/reuse/settings", { method: "PUT", body: JSON.stringify(changes) }),
+  answerReuse: (scope?: SettingScope) => request<AnswerReuseSettings>("/assistant/reuse/settings", scopedInit(scope)),
+  configureAnswerReuse: (changes: Partial<Pick<AnswerReuseSettings, "mode" | "ttl_seconds">>, scope?: SettingScope) =>
+    request<AnswerReuseSettings>("/assistant/reuse/settings", scopedWrite(changes, scope)),
   clearAnswerReuse: () => request<{ knowledge_base: string; cleared: number }>("/assistant/reuse", { method: "DELETE" }),
   configureArtifacts: (changes: Partial<ArtifactSettings>) =>
     request<ArtifactSettingsView>("/artifacts/settings", { method: "PUT", body: JSON.stringify(changes) }),

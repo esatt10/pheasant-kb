@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { McpInfo } from "../api/types";
@@ -39,6 +40,97 @@ function Profiles({ info }: { info: McpInfo }) {
           />
         </div>
       ))}
+    </div>
+  );
+}
+
+type Scope = "this_knowledge_base" | "workspace" | "selection";
+
+const SCOPES: { id: Scope; label: string; note: string }[] = [
+  {
+    id: "this_knowledge_base",
+    label: "This knowledge base",
+    note: "Every tool acts here, and a call naming another knowledge base is refused.",
+  },
+  {
+    id: "workspace",
+    label: "Workspace",
+    note: "A search that names no knowledge base searches them all at once, each kept to a fair share of the results and tagged with where it came from. A tool that acts on one asks which.",
+  },
+  {
+    id: "selection",
+    label: "A selection",
+    note: "The workspace, narrowed to the knowledge bases you list after kb=.",
+  },
+];
+
+/**
+ * Which knowledge bases an agent reaches: this one, the whole workspace, or
+ * a selection, with the full tool list or a smaller one. Remote clients get a
+ * URL; a client started on this machine gets the `pheasant mcp` flags.
+ */
+function Scopes({ info }: { info: McpInfo }) {
+  const urls = info.knowledge_base_urls;
+  const stdio = info.stdio_scopes;
+  const [scope, setScope] = useState<Scope>("this_knowledge_base");
+  const [profile, setProfile] = useState<string>("");
+  if (!urls && !stdio) return null;
+  const remote = info.mode === "remote" && urls;
+  const chosen = SCOPES.find((entry) => entry.id === scope) ?? SCOPES[0];
+  const profiles = Object.keys(urls?.profiles ?? {});
+  let line: string | null = null;
+  if (remote && urls) {
+    if (scope === "selection") {
+      const base = profile ? urls.profiles?.[profile]?.workspace : urls.workspace;
+      line = base ? `${base}?kb=<knowledge base>,<knowledge base>` : urls.selection;
+    } else {
+      line = (profile ? urls.profiles?.[profile]?.[scope] : urls[scope]) ?? null;
+    }
+  } else if (stdio) {
+    const flags = stdio[scope];
+    if (flags) {
+      const extra = profile ? ` --profile ${profile}` : "";
+      line = `pheasant client-config claude-code -c ${info.config_path}${extra} ${flags.join(" ")} -o .mcp.json`;
+    }
+  }
+  return (
+    <div className="section" data-testid="mcp-scopes">
+      <h3 className="section__title">Which knowledge bases</h3>
+      <div className="tabs" role="tablist" aria-label="Which knowledge bases the agent reaches">
+        {SCOPES.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            role="tab"
+            aria-selected={scope === entry.id}
+            className={scope === entry.id ? "tab active" : "tab"}
+            onClick={() => setScope(entry.id)}
+          >
+            {entry.id === "this_knowledge_base" && urls ? urls.knowledge_base : entry.label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small" style={{ margin: "8px 0" }}>
+        {chosen.note}
+      </p>
+      {profiles.length ? (
+        <label className="field small" style={{ marginBottom: 8 }}>
+          <span>Tools</span>
+          <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+            <option value="">All tools</option>
+            {profiles.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {line ? (
+        <CopyLine command={line} />
+      ) : (
+        <p className="muted small">Open a knowledge base to connect an agent to it alone.</p>
+      )}
     </div>
   );
 }
@@ -88,6 +180,7 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
       ) : null}
 
       <Profiles info={info} />
+      <Scopes info={info} />
 
       {configs.vscode ? (
         <div className="section">
@@ -169,6 +262,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
                 ) : null}
 
                 <Profiles info={info.data} />
+                <Scopes info={info.data} />
               </>
             )}
 

@@ -22,7 +22,7 @@ test("extension pages join More under the section they name, or Extensions", () 
   assert.equal(byLabel.Harness.section, "Build");
   assert.equal(byLabel.Harness.icon, "agent");
   assert.equal(byLabel.GTM.section, "Extensions");
-  // Workspace (Quality, Settings, Admin) closes the list.
+  // Workspace (All knowledge bases, Quality, Admin) closes the list.
   assert.equal(more[more.length - 1].section, "Workspace");
 });
 
@@ -30,7 +30,9 @@ test("places a person cannot open are not offered", () => {
   const ids = navigation([], nobody).all.map((place) => place.id);
   assert.ok(!ids.includes("admin"));
   assert.ok(!ids.includes("tuning"));
-  assert.ok(ids.includes("settings"));
+  // Settings left More: configuration is an Admin tab now (/config opens it).
+  assert.ok(!ids.includes("settings"));
+  assert.ok(ids.includes("workspace"), "the workspace view is everyone's");
   const managers = navigation([], everyone);
   assert.ok(managers.all.some((place) => place.id === "tuning"), "Tuning stays reachable from the command bar");
   assert.ok(!managers.more.some((place) => place.id === "tuning"), "but More shows Quality for it");
@@ -50,17 +52,18 @@ test("Activity is current on its old address, Ask only on its own", () => {
 
 test("sections keep their order and group consecutive places", () => {
   const grouped = sections(navigation([harness, gtm], everyone).more);
-  assert.deepEqual(grouped.map((group) => group.section), ["Build", "Extensions", "Workspace"]);
+  assert.deepEqual(grouped.map((group) => group.section), ["Build", "Extensions", "This knowledge base", "Workspace"]);
 });
 
 test("the breakpoints shell.css repeats", () => {
   assert.deepEqual({ ...BREAKPOINTS }, { compact: 600, expanded: 1240 });
 });
 
-test("Watches is in More, under Workspace, and found by @watch", () => {
+test("Watches is in More, under This knowledge base, and found by @watch", () => {
   const { more, primary } = navigation([], everyone);
   const watches = more.find((place) => place.id === "watches");
-  assert.equal(watches.section, "Workspace");
+  // A watched question belongs to the knowledge base it was asked in.
+  assert.equal(watches.section, "This knowledge base");
   assert.ok(!primary.some((place) => place.id === "watches"), "the five primary places stay five");
   assert.ok(watches.keywords.includes("@watch"));
 });

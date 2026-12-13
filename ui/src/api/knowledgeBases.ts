@@ -103,6 +103,17 @@ export const knowledgeBases = {
   remove: (id: string) => request<KnowledgeBaseEntry>(path(id), { method: "DELETE", ...unbound }),
   cancelRemoval: (id: string) =>
     request<KnowledgeBaseEntry>(`${path(id)}/cancel-removal`, { method: "POST", ...unbound }),
+  /** Skip the grace period (Admins only). `confirm` must be the knowledge base's id. */
+  removeNow: (id: string, confirm: string) =>
+    request<RemovedNow>(`${path(id)}/remove-now`, { method: "POST", ...json({ confirm }) }),
 };
+
+export interface RemovedNow {
+  id: string;
+  name: string;
+  lifecycle: "purged" | "purge_scheduled";
+  removed_sources: string[];
+  finished: boolean;
+}
 
 export { expiresIn } from "../util/expiresIn";

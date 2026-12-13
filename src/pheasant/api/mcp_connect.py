@@ -146,10 +146,26 @@ def connection_info(
                 "this_knowledge_base": f"{base}/k/{knowledge_base}/mcp",
                 "workspace": f"{http_url}/workspace",
                 "selection": f"{http_url}/workspace?kb=<knowledge base>,<knowledge base>",
+                # Each smaller tool set at each scope: `/k/<kb>/mcp/agent`,
+                # `/mcp/workspace/agent` (`kb_endpoints` composes them).
+                "profiles": {
+                    profile: {
+                        "this_knowledge_base": f"{base}/k/{knowledge_base}/mcp/{profile}",
+                        "workspace": f"{http_url}/workspace/{profile}",
+                    }
+                    for profile in mcp_profiles()
+                },
             }
             if http_url and knowledge_base
             else None
         ),
+        # The same three scopes over stdio (`pheasant mcp --knowledge-base`,
+        # `--workspace`), for a client started on this machine.
+        "stdio_scopes": {
+            "this_knowledge_base": ["--knowledge-base", knowledge_base] if knowledge_base else None,
+            "workspace": ["--workspace"],
+            "selection": ["--workspace", "<knowledge base>,<knowledge base>"],
+        },
         "mode": "remote" if remote and http_url else "local",
         "server_name": name,
         "streamable_http_url": http_url,
