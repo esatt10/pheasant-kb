@@ -307,6 +307,7 @@ function useTheme(): "light" | "dark" {
 function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
   const navigate = useNavigate();
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const exportRef = useRef<HTMLDetailsElement>(null);
   const queryClient = useQueryClient();
   const { dispatch } = useSession();
   const theme = useTheme();
@@ -389,7 +390,6 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
     }
   };
   const error = (download.error ?? remove.error ?? watching.error) as Error | null;
-  const exportRef = useRef<HTMLDetailsElement>(null);
   const exportAs = (format: "zip" | "html" | "markdown") => {
     if (exportRef.current) exportRef.current.open = false;
     download.mutate({ format });
