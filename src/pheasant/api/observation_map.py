@@ -116,6 +116,7 @@ RULES: tuple[Rule, ...] = (
     # Reading the ledger and who may use the region: an audit trail.
     _r(READS, "/usage*", "admin_read"),
     _r(READS, "/access*", "admin_read"),
+    _r(READS, "/audit*", "admin_read"),
     # What a page repeats on a timer.
     _r(READS, "/jobs", "poll"),
     _r(READS, "/jobs/*", "poll"),
@@ -176,6 +177,7 @@ RULES: tuple[Rule, ...] = (
             "/taxonomy",
             "/telemetry",
             "/tuning",
+            "/verifications",
             "/watches",
             # Extensions register their own families.
             "/harness",
