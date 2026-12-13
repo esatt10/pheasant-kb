@@ -32,7 +32,6 @@ answer cites as the page's; nothing in it is followed.
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from dataclasses import asdict, dataclass, fields, replace
@@ -65,31 +64,19 @@ def _defaults(context: ServiceContext) -> AssistantWebSettings:
     return configured if isinstance(configured, AssistantWebSettings) else AssistantWebSettings()
 
 
-def _overlay(context: ServiceContext) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = getattr(context, "state", None)
-    if state is None:
-        return {}, {}
-    rows = state.rows(
-        "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
-        (context.config.knowledge_base_id, SECTION),
-    )
-    if not rows:
-        return {}, {}
-    row = dict(rows[0])
-    try:
-        data = json.loads(row.get("data_json") or "{}")
-    except ValueError:
-        data = {}
-    return (
-        {k: v for k, v in data.items() if k in CHANGEABLE},
-        {"updated_at": row.get("updated_at"), "updated_by": row.get("updated_by")},
-    )
+def _overlay(
+    context: ServiceContext, knowledge_base: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from pheasant.services import setting_scopes
+
+    return setting_scopes.read(context, SECTION, CHANGEABLE, knowledge_base)
 
 
-def current(context: ServiceContext) -> AssistantWebSettings:
-    """The settings in force: ``assistant.web`` with the region's changes on top."""
+def current(context: ServiceContext, knowledge_base: str | None = None) -> AssistantWebSettings:
+    """The settings in force: ``assistant.web`` with the region's changes on top,
+    and the knowledge base's own overrides on those (``setting_scopes``)."""
 
-    overlay, _meta = _overlay(context)
+    overlay, _meta = _overlay(context, knowledge_base)
     try:
         return replace(_defaults(context), **overlay)
     except (TypeError, ValueError):  # a row written by a newer build
@@ -101,7 +88,7 @@ def keep_source(context: ServiceContext, knowledge_base: str | None = None) -> s
     from pheasant.registry.kb_names import qualify
 
     kb_id = context.knowledge_base(knowledge_base)
-    return qualify(kb_id, current(context).keep_source, context.config.knowledge_base_id)
+    return qualify(kb_id, current(context, kb_id).keep_source, context.config.knowledge_base_id)
 
 
 def connected(context: ServiceContext) -> bool:
@@ -119,8 +106,8 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
     """
 
     require_permission("knowledge.use")
-    overlay, meta = _overlay(context)
-    settings = current(context)
+    overlay, meta = _overlay(context, knowledge_base)
+    settings = current(context, knowledge_base)
     return {
         "settings": _public(settings),
         "defaults": _public(_defaults(context)),
@@ -150,6 +137,9 @@ def update(
     """Change the region's web research for every replica; what is now in force."""
 
     require_permission("settings.manage")
+    from pheasant.services import setting_scopes
+
+    changes, scope = setting_scopes.split_scope(changes)
     if not isinstance(changes, dict) or not changes:
         raise InvalidRequest("name a web research setting to change: " + ", ".join(CHANGEABLE))
     unknown = sorted(set(changes) - set(CHANGEABLE))
@@ -157,24 +147,21 @@ def update(
         raise InvalidRequest(
             f"unknown web research setting(s): {', '.join(unknown)}; known: {', '.join(CHANGEABLE)}"
         )
-    overlay, _meta = _overlay(context)
     defaults = _defaults(context)
-    typed = {f.name: f.type for f in fields(AssistantWebSettings)}
-    for name, value in changes.items():
-        overlay[name] = _coerce(name, value, str(typed[name]))
-    try:
-        replace(defaults, **overlay)
-    except ValueError as exc:
-        raise InvalidRequest(str(exc)) from exc
-    overlay = {k: v for k, v in overlay.items() if v != getattr(defaults, k)}
-    now = datetime.now(UTC).isoformat(timespec="seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (context.config.knowledge_base_id, SECTION, json.dumps(overlay), now, actor),
+    where = setting_scopes.target(
+        context, SECTION, CHANGEABLE, asdict(defaults), knowledge_base, scope, changes
     )
+    typed = {f.name: f.type for f in fields(AssistantWebSettings)}
+    coerced = {
+        name: (None if value is None else _coerce(name, value, str(typed[name])))
+        for name, value in changes.items()
+    }
+    overlay = setting_scopes.apply(where, coerced)
+    try:
+        replace(defaults, **{**where.inherited, **overlay})
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest(str(exc)) from exc
+    setting_scopes.store(context, where, SECTION, overlay, actor)
     return describe(context, knowledge_base)
 
 

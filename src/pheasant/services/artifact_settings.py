@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, fields
-from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.config.schema import ARTIFACT_KINDS, ArtifactsSettings
@@ -32,34 +31,28 @@ def _defaults(context: ServiceContext) -> dict[str, Any]:
     return {k: v for k, v in asdict(configured).items() if k in _TYPES}
 
 
-def _overlay(context: ServiceContext) -> tuple[dict[str, Any], dict[str, Any]]:
-    rows = context.state.rows(
-        "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
-        (context.config.knowledge_base_id, SECTION),
-    )
-    if not rows:
-        return {}, {}
-    row = dict(rows[0])
-    data = json.loads(row.get("data_json") or "{}")
-    return (
-        {k: v for k, v in data.items() if k in _TYPES},
-        {"updated_at": row.get("updated_at"), "updated_by": row.get("updated_by")},
-    )
+def _overlay(
+    context: ServiceContext, knowledge_base: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from pheasant.services import setting_scopes
+
+    return setting_scopes.read(context, SECTION, _TYPES, knowledge_base)
 
 
-def current(context: ServiceContext) -> ArtifactsSettings:
-    """The settings in force: the config's defaults with the region's changes on top."""
+def current(context: ServiceContext, knowledge_base: str | None = None) -> ArtifactsSettings:
+    """The settings in force: the config's defaults with the region's changes on
+    top, and the knowledge base's own (``auto_save``, ``index_on_save``) on those."""
 
-    overlay, _meta = _overlay(context)
+    overlay, _meta = _overlay(context, knowledge_base)
     return ArtifactsSettings(**{**_defaults(context), **overlay})
 
 
-def describe(context: ServiceContext) -> dict[str, Any]:
+def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
     """The settings in force, what the config says, and who changed what."""
 
-    overlay, meta = _overlay(context)
+    overlay, meta = _overlay(context, knowledge_base)
     return {
-        "settings": asdict(current(context)),
+        "settings": asdict(current(context, knowledge_base)),
         "defaults": _defaults(context),
         "changed": sorted(overlay),
         **meta,
@@ -93,14 +86,22 @@ def _coerce(name: str, value: Any) -> Any:
     return kinds
 
 
-def update(context: ServiceContext, changes: dict[str, Any], actor: str | None) -> dict[str, Any]:
+def update(
+    context: ServiceContext,
+    changes: dict[str, Any],
+    actor: str | None,
+    knowledge_base: str | None = None,
+) -> dict[str, Any]:
     """Change some settings for every replica; the settings now in force.
 
     A key set back to its config default is dropped from the overlay, so
-    "what did somebody change" stays answerable.
+    "what did somebody change" stays answerable. A pooled knowledge base may
+    set ``auto_save`` and ``index_on_save`` for itself (``setting_scopes``).
     """
     require_permission("artifacts.manage")
+    from pheasant.services import setting_scopes
 
+    changes, scope = setting_scopes.split_scope(changes)
     if not isinstance(changes, dict) or not changes:
         raise InvalidRequest("name at least one artifacts setting to change")
     unknown = sorted(set(changes) - set(_TYPES))
@@ -108,27 +109,21 @@ def update(context: ServiceContext, changes: dict[str, Any], actor: str | None) 
         raise InvalidRequest(
             f"unknown artifacts setting(s): {', '.join(unknown)}; known: {', '.join(_TYPES)}"
         )
-    overlay, _meta = _overlay(context)
-    defaults = _defaults(context)
-    for name, value in changes.items():
-        overlay[name] = _coerce(name, value)
-        if overlay[name] == defaults.get(name):
-            overlay.pop(name)
-    now = datetime.now(UTC).isoformat(timespec="seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (context.config.knowledge_base_id, SECTION, json.dumps(overlay), now, actor),
+    where = setting_scopes.target(
+        context, SECTION, _TYPES, _defaults(context), knowledge_base, scope, changes
     )
+    coerced = {
+        name: (None if value is None else _coerce(name, value)) for name, value in changes.items()
+    }
+    overlay = setting_scopes.apply(where, coerced)
+    setting_scopes.store(context, where, SECTION, overlay, actor)
     if {"index_interval_seconds", "yield_to_content"} & set(changes):
         from pheasant.services import artifacts
 
         artifacts.apply_pacing(context)
     if "taxonomy_enabled" in changes:
         apply_taxonomy(context)
-    return describe(context)
+    return describe(context, knowledge_base)
 
 
 def apply_taxonomy(context: ServiceContext) -> None:

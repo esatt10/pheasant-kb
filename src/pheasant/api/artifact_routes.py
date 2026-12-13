@@ -152,16 +152,20 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         )
 
     @app.get("/artifacts/settings")
-    def get_artifact_settings() -> dict:
+    def get_artifact_settings(knowledge_base: str | None = None) -> dict:
         """Transport adapter. The operation is `services.artifact_settings.describe`."""
 
-        return artifact_settings.describe(services)
+        return artifact_settings.describe(services, knowledge_base)
 
     @app.put("/artifacts/settings")
-    def configure_artifacts(body: dict[str, Any], principal: str | None = None) -> dict:
+    def configure_artifacts(
+        body: dict[str, Any], principal: str | None = None, knowledge_base: str | None = None
+    ) -> dict:
         """Transport adapter. The operation is `services.artifact_settings.update`."""
 
-        return artifact_settings.update(services, body, artifact_service.owner(principal))
+        return artifact_settings.update(
+            services, body, artifact_service.owner(principal), knowledge_base
+        )
 
     @app.post("/artifacts/delete")
     def delete_artifacts(body: SelectionBody) -> dict:

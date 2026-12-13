@@ -17,6 +17,7 @@ __all__ = [
     "KnowledgeBaseLimit",
     "KnowledgeBaseScopeUnsupported",
     "KnowledgeBasesDisabled",
+    "RemovalConfirmationRequired",
 ]
 
 
@@ -83,4 +84,21 @@ class KnowledgeBaseScopeUnsupported(ServiceError):
         super().__init__(
             f"The graph views answer for this region's configured knowledge base only, "
             f"not {kb_id!r}: use search, answers, documents or the taxonomy of a source"
+        )
+
+
+class RemovalConfirmationRequired(ServiceError):
+    """Removing a knowledge base now, without the grace period, names it twice.
+
+    The grace period is what makes a removal reversible, so skipping it asks
+    the caller to type the knowledge base's id again as ``confirm``.
+    """
+
+    status = 422
+    code = "REMOVAL_CONFIRMATION_REQUIRED"
+
+    def __init__(self, kb_id: str) -> None:
+        super().__init__(
+            f"Removing {kb_id!r} now cannot be undone: send confirm={kb_id!r} to remove it "
+            "without the grace period, or use remove to schedule it"
         )

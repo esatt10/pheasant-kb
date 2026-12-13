@@ -108,6 +108,8 @@ HTTP_PERMISSIONS = {
     ("POST", "/knowledge-bases/{kb_id}/archive"): "sources.manage",
     ("POST", "/knowledge-bases/{kb_id}/restore"): "sources.manage",
     ("POST", "/knowledge-bases/{kb_id}/cancel-removal"): "sources.manage",
+    ("POST", "/knowledge-bases/{kb_id}/remove-now"): "security.manage",
+    ("GET", "/settings/scopes"): "knowledge.use",
     ("GET", "/mcp/info"): "knowledge.use",
     ("GET", "/media"): "knowledge.use",
     ("GET", "/metrics"): "knowledge.use",

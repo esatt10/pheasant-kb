@@ -72,6 +72,10 @@ class CreateBody(BaseModel):
     sources: list[str] = Field(default_factory=list)
 
 
+class RemoveNowBody(BaseModel):
+    confirm: str | None = None
+
+
 class UpdateBody(BaseModel):
     description: str | None = None
     ttl_days: int | None = None
@@ -140,6 +144,12 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         """Schedules the removal; `cancel-removal` undoes it until the grace period ends."""
 
         return kb_service.schedule_purge(services, kb_id)
+
+    @app.post("/knowledge-bases/{kb_id}/remove-now")
+    def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
+        """An admin's override of the grace period; `confirm` names the knowledge base again."""
+
+        return kb_service.remove_now(services, kb_id, body.confirm, remove_source)
 
     @app.post("/knowledge-bases/{kb_id}/archive")
     def archive_knowledge_base(kb_id: str) -> dict:

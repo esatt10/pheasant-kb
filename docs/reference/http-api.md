@@ -49,6 +49,8 @@ grants anything:
 | GET | `/knowledge-bases/overview` | All of them with seven days of requests, totals, what expires soon and the settings (`security.manage`). |
 | GET · PATCH · DELETE | `/knowledge-bases/{id}` | Describe; change `description`, `ttl_days`, `visibility`, `pinned`; schedule removal after the grace period. |
 | POST | `/knowledge-bases/{id}/archive` · `/restore` · `/cancel-removal` | Make it read-only, active again, or keep it from removal. Same operations as MCP `manage_knowledge_base`. |
+| POST | `/knowledge-bases/{id}/remove-now` | Remove it now, skipping the grace period (`security.manage`): `{"confirm": "<id>"}`, else `422 REMOVAL_CONFIRMATION_REQUIRED`. MCP `manage_knowledge_base` `remove_now`. |
+| GET | `/settings/scopes` | Which runtime settings are workspace-wide and which a knowledge base overrides, with the values in force for `knowledge_base`. HTTP only. |
 | GET | `/knowledge-base/overview` | What the knowledge base holds, without searching: every source with its document count, totals and file types (`principal` scopes it under ACL enforcement). Same operation as MCP `describe_knowledge_base`. |
 | GET | `/documents` | The indexed documents, listed: `source_name`, `extension` (repeatable), `path_contains`, `path_prefix`, `exclude_document` (repeatable), `order` (`path` \| `recent`), `limit` (≤ 500), `offset`, `principal`. Returns `total` and `pagination.has_more`. Same operation as MCP `list_documents`. |
 | GET | `/documents/detail` | One document by `path` (relative, `<source>/<path>`, or a unique part), optional `source_name`: outline, symbols, `links_to`, `linked_from`, unresolved references; `candidates` when ambiguous, 404 `UNKNOWN_DOCUMENT` when absent. Same operation as MCP `describe_document`. |

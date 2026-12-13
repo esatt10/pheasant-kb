@@ -13,6 +13,30 @@ class FleetTools:
     """``services.fleet`` adapters. Parse, call, return."""
 
     services: Any
+    config: Any
+    state: Any
+    engine: Any
+    _remote_graph: bool
+
+    def _remove_source(self, source_name: str) -> dict:
+        """Remove one source the way ``DELETE /sources/{name}`` does.
+
+        A process that holds the graph removes it here; a serving replica,
+        whose graph is another process's, disables the source and publishes
+        a ``delete_source`` task for the indexer, as the HTTP route does.
+        """
+
+        if not self._remote_graph:
+            self.engine.remove_source(source_name)
+            return {"status": "removed", "source_name": source_name}
+        self.state.set_source_enabled(source_name, False, "removal_queued")
+        task = self._publish_sync(source_name, "incremental", operation="delete_source")
+        self.state.mark_source_removed(source_name)
+        return {
+            "status": "removal_queued",
+            "source_name": source_name,
+            "queued_tasks": [task["task_id"]],
+        }
 
     def list_fleet(self) -> dict:
         from pheasant.services import fleet
@@ -64,6 +88,7 @@ class FleetTools:
         description: str | None = None,
         visibility: str | None = None,
         member: str | None = None,
+        confirm: str | None = None,
     ) -> dict:
         from pheasant.services import kb_members
         from pheasant.services import knowledge_bases as kbs
@@ -75,6 +100,9 @@ class FleetTools:
             "restore": lambda: kbs.restore(self.services, kb_id),
             "remove": lambda: kbs.schedule_purge(self.services, kb_id),
             "cancel_removal": lambda: kbs.cancel_purge(self.services, kb_id),
+            "remove_now": lambda: kbs.remove_now(
+                self.services, kb_id, confirm, self._remove_source
+            ),
             "members": lambda: kb_members.list_members(self.services, kb_id),
             "add_member": lambda: kb_members.add_member(self.services, kb_id, member or ""),
             "remove_member": lambda: kb_members.remove_member(self.services, kb_id, member or ""),
@@ -156,16 +184,18 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         description: str | None = None,
         visibility: str | None = None,
         member: str | None = None,
+        confirm: str | None = None,
     ) -> dict:
         """Describe or change a knowledge base made on this region.
 
         ``action``: describe; archive (read-only); restore; remove (after a
-        grace period; cancel_removal undoes it); update (the other fields;
+        grace period; cancel_removal undoes it); remove_now (admin, no grace,
+        ``confirm`` its id); update (the other fields;
         ``visibility`` everyone, owner or members); members, add_member and
         remove_member (``member``: a sign-in name or email) for a team space."""
 
         return tools.manage_knowledge_base(
-            knowledge_base, action, ttl_days, pinned, description, visibility, member
+            knowledge_base, action, ttl_days, pinned, description, visibility, member, confirm
         )
 
     @mcp.tool()

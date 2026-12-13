@@ -40,6 +40,7 @@ from pheasant.api.model_routes import register_model_routes
 from pheasant.api.readiness_routes import register_readiness_routes
 from pheasant.api.region_routes import register_region_routes
 from pheasant.api.search_models import BatchSearchRequest, SearchRequest
+from pheasant.api.setting_scope_routes import register_setting_scope_routes
 from pheasant.api.source_url_routes import register_source_url_routes
 from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
@@ -5147,6 +5148,7 @@ def create_app(
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
     register_web_research_routes(app, services=services)
+    register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
     register_watch_routes(app, services=services)
     register_team_routes(

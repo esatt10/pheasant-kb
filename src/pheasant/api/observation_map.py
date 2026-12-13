@@ -174,6 +174,7 @@ RULES: tuple[Rule, ...] = (
             "/search",
             "/research",
             "/security",
+            "/settings",
             "/snapshots",
             "/sources",
             "/sync",

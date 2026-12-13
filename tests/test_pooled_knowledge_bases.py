@@ -38,6 +38,7 @@ from pheasant.services import knowledge_bases as kb_service
 from pheasant.services.errors import (
     ConfiguredKnowledgeBase,
     KnowledgeBaseArchived,
+    RemovalConfirmationRequired,
     ServiceError,
     SourceNotFound,
     UnknownKnowledgeBase,
@@ -414,6 +415,64 @@ def test_the_beat_archives_what_expired_and_removes_what_is_due(region: dict[str
     }
 
 
+def test_an_admin_removes_a_knowledge_base_now_without_the_grace_period(
+    region: dict[str, Any],
+) -> None:
+    from pheasant.services import audit
+
+    tools, client = region["tools"], region["client"]
+    services = tools.services
+    kb_service.create(services, kb_service.CreateRequest(name="Hot fix"))
+    tools.register_source(
+        "hot-fix", "notes", "markdown_folder", path=str(region["workspace"] / "launch")
+    )
+    removed: list[str] = []
+
+    def remove_source(name: str) -> None:
+        removed.append(name)
+        services.state.delete_source(name)
+
+    # Naming it again is the confirmation; anything else removes nothing.
+    with pytest.raises(RemovalConfirmationRequired):
+        kb_service.remove_now(services, "hot-fix", None, remove_source)
+    with pytest.raises(RemovalConfirmationRequired):
+        kb_service.remove_now(services, "hot-fix", "hot-fi", remove_source)
+    assert removed == []
+    assert kb_service.describe(services, "hot-fix")["lifecycle"] == "active"
+
+    done = kb_service.remove_now(services, "hot-fix", "hot-fix", remove_source)
+    assert done["lifecycle"] == "purged"
+    assert done["finished"] is True
+    assert removed == ["hot-fix~notes"]
+    assert client.get("/knowledge-bases/hot-fix").status_code == 404
+
+    events = audit.list_events(services.state, action="knowledge_base.removed_now")["events"]
+    assert events and events[0]["entity_id"] == "hot-fix"
+    assert events[0]["details"]["sources"] == ["hot-fix~notes"]
+
+
+def test_remove_now_refuses_the_configured_knowledge_base_and_an_unconfirmed_call(
+    region: dict[str, Any],
+) -> None:
+    tools, client = region["tools"], region["client"]
+    configured = region["configured"]
+    with pytest.raises(ConfiguredKnowledgeBase):
+        kb_service.remove_now(tools.services, configured, configured, lambda name: None)
+
+    kb_service.create(tools.services, kb_service.CreateRequest(name="Keep me"))
+    refused = client.post("/knowledge-bases/keep-me/remove-now", json={})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "REMOVAL_CONFIRMATION_REQUIRED"
+    with pytest.raises(ValueError, match="REMOVAL_CONFIRMATION_REQUIRED|confirm"):
+        tools.manage_knowledge_base("keep-me", "remove_now", confirm="nope")
+    assert kb_service.describe(tools.services, "keep-me")["lifecycle"] == "active"
+
+    done = client.post("/knowledge-bases/keep-me/remove-now", json={"confirm": "keep-me"})
+    assert done.status_code == 200, done.text
+    assert done.json()["finished"] is True
+    assert client.get("/knowledge-bases/keep-me").status_code == 404
+
+
 def test_every_refusal_is_a_service_error_in_the_contract_table() -> None:
     from pheasant.readiness.contract import refusal_codes
 
@@ -425,6 +484,7 @@ def test_every_refusal_is_a_service_error_in_the_contract_table() -> None:
         "KNOWLEDGE_BASE_LIMIT",
         "CONFIGURED_KNOWLEDGE_BASE",
         "KNOWLEDGE_BASE_SCOPE_UNSUPPORTED",
+        "REMOVAL_CONFIRMATION_REQUIRED",
     ):
         assert code in codes
     assert issubclass(KnowledgeBaseArchived, ServiceError)

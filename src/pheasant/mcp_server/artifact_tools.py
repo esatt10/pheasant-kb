@@ -188,8 +188,8 @@ class ArtifactTools:
         from pheasant.services.artifacts import owner
 
         if not changes:
-            return artifact_settings.describe(self.services)
-        return artifact_settings.update(self.services, changes, owner(principal))
+            return artifact_settings.describe(self.services, knowledge_base)
+        return artifact_settings.update(self.services, changes, owner(principal), knowledge_base)
 
 
 def register_artifact_tools(
