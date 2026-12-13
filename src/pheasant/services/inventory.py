@@ -256,10 +256,11 @@ def overview(
     by_extension = [{"extension": ext, "documents": count} for ext, count in common]
     if folded:
         by_extension.append({"extension": "other", "documents": folded})
+    name, description = _identity(context, kb_id)
     return {
         "knowledge_base": kb_id,
-        "name": context.config.knowledge_base_name,
-        "description": context.config.pheasant.description,
+        "name": name,
+        "description": description,
         "sources": sources,
         "totals": {
             "sources": len(sources),
@@ -269,6 +270,23 @@ def overview(
         "by_extension": by_extension,
         "last_indexed_at": max(latest.values(), default=None),
     }
+
+
+def _identity(context: ServiceContext, kb_id: str) -> tuple[str, str | None]:
+    """The name and description of the knowledge base being described.
+
+    A pooled knowledge base keeps its own in ``knowledge_bases``; reading the
+    configured one's from the config for every scope described kb-dev as
+    kb-personal.
+    """
+
+    if kb_id != context.config.knowledge_base_id:
+        rows = context.state.rows(
+            "SELECT name, description FROM knowledge_bases WHERE id=?", (kb_id,)
+        )
+        if rows:
+            return str(rows[0]["name"] or kb_id), rows[0]["description"]
+    return context.config.knowledge_base_name, context.config.pheasant.description
 
 
 def normalize_extensions(raw: Any) -> list[str]:

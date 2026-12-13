@@ -661,3 +661,16 @@ def test_the_artifact_scope_names_each_knowledge_base_s_own_source() -> None:
     assert artifact_scope.is_artifacts_source(f"{KB}~artifacts")
     assert artifact_scope.is_artifacts_source("artifacts")
     assert not artifact_scope.is_artifacts_source(POOLED_SOURCE)
+
+
+def test_a_pooled_overview_names_its_own_knowledge_base(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+    over_http = client.get("/knowledge-base/overview", headers={HEADER: KB}).json()
+    assert over_http["knowledge_base"] == KB
+    assert over_http["name"] == "Q3 launch"
+    assert over_http["name"] != region["config"].knowledge_base_name
+    assert tools.describe_knowledge_base(KB)["name"] == "Q3 launch"
+    configured = client.get("/knowledge-base/overview").json()
+    assert configured["name"] == region["config"].knowledge_base_name
