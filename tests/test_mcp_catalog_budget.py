@@ -46,11 +46,15 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: search_context_batch and ask_knowledge_base, on top of 133,666, less 146
 #: bytes trimmed from ask_knowledge_base's argument text. Measured then:
 #: core 135,217.
-#: Raised core to 137,000 on 2026-12-13 for evidence conflicts and answer reuse:
+#: Raised core to 140,000 on 2026-12-13 for Team ready: set_source_owner,
+#: refresh_source_permissions, verify_answer, list_verifications and
+#: list_audit_events, and manage_knowledge_base's member actions add ~3,900
+#: bytes. Measured then: core 139,109.
+#: Raised core to 141,000 on 2026-12-13 for evidence conflicts and answer reuse:
 #: one conflicts tool (an action, like live_sources), configure_answer_reuse and
 #: ask_knowledge_base's reuse argument, less what was trimmed from its text.
-#: Measured then: core 136,864.
-OWNER_CEILINGS = {"core": 137_000, "harness": 22_000, "gtm": 20_000}
+#: Measured then: core 140,756.
+OWNER_CEILINGS = {"core": 141_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

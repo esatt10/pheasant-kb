@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Watch, WatchChange, WatchNotice } from "../api/types";
+import { verificationLabel } from "../util/verification";
 import { useSession } from "../state/session";
 
 /**
@@ -162,8 +163,56 @@ function WatchRow({
           Unwatch
         </button>
       </div>
+      {watch.rechecked ? <VerifyControl watch={watch} /> : null}
       {open && watch.rechecked ? <Changes id={watch.id} /> : null}
     </>
+  );
+}
+
+/**
+ * Vouch that a watched answer is right, for 30, 90 or 180 days or until its
+ * evidence changes (`POST /watches/{id}/verify`). It lapses to "needs
+ * re-check" when a document behind it changes; it never decides who may read it.
+ */
+function VerifyControl({ watch }: { watch: Watch }) {
+  const queryClient = useQueryClient();
+  const [days, setDays] = useState<string>("90");
+  const settle = { onSuccess: () => queryClient.invalidateQueries({ queryKey: ["watches"] }) };
+  const verify = useMutation({
+    mutationFn: () => api.verifyWatch(watch.id, days === "none" ? null : Number(days)),
+    ...settle,
+  });
+  const clear = useMutation({ mutationFn: () => api.unverifyWatch(watch.id), ...settle });
+  const mark = watch.verification;
+  return (
+    <div className="watches__actions">
+      {mark ? (
+        <span className={`pill${mark.state === "verified" ? " pill--verified" : " pill--warn"}`}>
+          {verificationLabel(mark)}
+        </span>
+      ) : null}
+      <select
+        className="text-input text-input--small"
+        aria-label="Verify for"
+        value={days}
+        onChange={(event) => setDays(event.target.value)}
+      >
+        <option value="30">30 days</option>
+        <option value="90">90 days</option>
+        <option value="180">180 days</option>
+        <option value="none">Until it changes</option>
+      </select>
+      <button type="button" className="btn btn--small" onClick={() => verify.mutate()} disabled={verify.isPending}>
+        {mark ? "Verify again" : "Verify"}
+      </button>
+      {mark ? (
+        <button type="button" className="btn btn--small btn--ghost" onClick={() => clear.mutate()} disabled={clear.isPending}>
+          Remove verification
+        </button>
+      ) : null}
+      {verify.isError ? <span className="error small">{(verify.error as Error).message}</span> : null}
+      {clear.isError ? <span className="error small">{(clear.error as Error).message}</span> : null}
+    </div>
   );
 }
 

@@ -161,6 +161,19 @@ def effective(context: ServiceContext) -> ServiceContext:
     return context if config is context.config else dataclass_replace(context, config=config)
 
 
+def _audit(context: ServiceContext, action: str, entity: str, details: dict[str, Any]) -> None:
+    from pheasant.services import audit
+
+    audit.record(
+        context.state,
+        action,
+        "model",
+        entity,
+        knowledge_base=context.config.knowledge_base_id,
+        details=details,
+    )
+
+
 def set_defaults(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
     """Choose the region's default answering and judgement models (Admin).
 
@@ -207,6 +220,7 @@ def set_defaults(context: ServiceContext, changes: dict[str, Any]) -> dict[str, 
         ),
     )
     logger.info("default models set: by=%s to=%s", actor, saved)
+    _audit(context, "models.defaults_changed", "defaults", {"defaults": saved})
     return describe(context)
 
 
@@ -449,6 +463,7 @@ def select_embedding(context: ServiceContext, embedding_id: str) -> dict[str, An
     embedding_selection.select(context.state, config.knowledge_base_id, entry.id, actor)
     embedding_selection.forget(config)
     logger.info("embedding model selected: by=%s from=%s to=%s", actor, previous, entry.id)
+    _audit(context, "models.embedding_selected", entry.id, {"previous": previous})
     result: dict[str, Any] = {
         "status": "unchanged" if previous == entry.id else "selected",
         "previous": previous,

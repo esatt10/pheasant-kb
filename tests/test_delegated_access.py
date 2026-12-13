@@ -147,6 +147,12 @@ def test_the_grant_ladder(region, tenant):
     assert people["bob@example.com"]["subject"] == _oid(1)
     assert people["bob@example.com"]["pending"] is False
 
+    # Every grant is in the audit trail, attributed to who made it.
+    events = client.get("/audit", params={"action": "access.granted"}, headers=admin).json()
+    granted_by = {e["entity_id"]: e["actor"] for e in events["events"]}
+    assert set(granted_by) == {"bob@example.com", "carol@example.com", "dave@example.com"}
+    assert granted_by["carol@example.com"] == "bob@example.com"
+
 
 def test_a_grant_above_the_caller_cannot_be_changed_or_removed_by_them(region, tenant):
     _, client = region

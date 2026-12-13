@@ -173,7 +173,7 @@ def test_acl_normalization_rules() -> None:
 
 def test_is_allowed_semantics() -> None:
     ids = expand_principal("user:alice", None, {"user:alice": ["eng"]})
-    assert ids == {"user:alice", "group:eng"}
+    assert ids == {"user:alice", "group:eng", "group:organization"}
     assert is_allowed('{"allow": ["group:eng"], "public": false}', ids, default_public=True)
     assert not is_allowed('{"allow": ["user:bob"], "public": false}', ids, default_public=True)
     assert is_allowed(None, None, default_public=True)  # un-ACL'd public default

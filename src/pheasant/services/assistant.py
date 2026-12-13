@@ -35,6 +35,7 @@ from pheasant.services import (
     live_sources,
     source_guides,
     usage_traces,
+    verification,
     watch_chat,
     web_research,
 )
@@ -355,8 +356,7 @@ def answer(
             web_research.augment(
                 context, request, payload, config, answer_env, credential, on_step, routed
             )
-            # Whether the cited sources disagree (`services/conflicts.py`).
-            answer_extras.after(
+            answer_extras.after(  # do the cited sources disagree (`services/conflicts.py`)
                 context, request, probe, payload, config, answer_env, credential, routed, on_step
             )
             payload["suggestions"] = source_guides.next_questions(
@@ -371,6 +371,9 @@ def answer(
             )
             if routing_trace is not None:
                 payload["model_routing"] = routing_trace
+            # A watched question someone vouched for says so (never gates access).
+            if (vouched := verification.for_question(context, asked)) is not None:
+                payload["verification"] = vouched
             # A composed answer is kept as an artifact the moment it exists,
             # for every surface: `services/artifacts.py`.
             kept = artifacts.keep_composed(

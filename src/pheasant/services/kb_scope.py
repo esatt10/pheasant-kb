@@ -114,10 +114,14 @@ def lifecycle_row(state: Any, kb_id: str) -> dict[str, Any] | None:
     return _cached(state, f"row:{kb_id}", load)
 
 
-def visible(row: dict[str, Any]) -> bool:
-    """Whether the caller may see a pooled knowledge base at all."""
+def visible(row: dict[str, Any], state: Any = None) -> bool:
+    """Whether the caller may see a pooled knowledge base at all.
 
-    if row.get("visibility") != "owner":
+    ``members`` admits its owner and its members (`services/kb_members.py`),
+    read through the same short cache as the row.
+    """
+
+    if row.get("visibility") not in {"owner", "members"}:
         return True
     from pheasant.security.authorization import allowed
     from pheasant.security.identity import current_identity
@@ -125,7 +129,24 @@ def visible(row: dict[str, Any]) -> bool:
     identity = current_identity()
     if identity is None or allowed("security.manage"):
         return True
-    return bool(identity.principal) and identity.principal == row.get("owner")
+    principal = (identity.principal or "").lower()
+    if principal and principal == str(row.get("owner") or "").lower():
+        return True
+    if row.get("visibility") != "members" or state is None or not principal:
+        return False
+    return principal in members_of(state, str(row.get("kb_id") or row.get("id") or ""))
+
+
+def members_of(state: Any, kb_id: str) -> frozenset[str]:
+    """A pooled knowledge base's members, lower-cased, cached like its row."""
+
+    def load() -> frozenset[str]:
+        found = state.rows(
+            "SELECT email FROM access_grants WHERE kb_id=? AND kind='member'", (kb_id,)
+        )
+        return frozenset(str(row["email"]).lower() for row in found if row["email"])
+
+    return _cached(state, f"members:{kb_id}", load)
 
 
 def resolve(context: Any, requested_kb: str | None = None) -> str:
@@ -137,7 +158,7 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
     name = (requested_kb or "").strip() or _REQUESTED.get() or configured
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
-        if row is None or row.get("status") == "purged" or not visible(row):
+        if row is None or row.get("status") == "purged" or not visible(row, context.state):
             raise UnknownKnowledgeBase(name)
     _CURRENT.set(name)
     if name != configured:

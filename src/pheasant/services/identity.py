@@ -408,7 +408,7 @@ class IdentityService(DelegatedAccess):
             reply = entra.token_request(tenant, form)
         except entra.EntraUnavailable as exc:
             logger.warning("Entra refused the sign-in code: %s", exc)
-            raise SignInFailed("Microsoft did not accept the sign-in code") from exc
+            raise SignInFailed("the identity provider did not accept the sign-in code") from exc
         id_token = str(reply.get("id_token") or "")
         # The tenant the sign-in was sent to is the only one whose token is
         # accepted back: a code from another directory proves nothing here.

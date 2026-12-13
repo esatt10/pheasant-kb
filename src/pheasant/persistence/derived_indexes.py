@@ -27,9 +27,10 @@ def migrate_derived_indexes(store: Any) -> None:
     on every boot rather than marked done (``usage_ledger.protect``).
     """
 
-    from pheasant.persistence import usage_ledger
+    from pheasant.persistence import team_schema, usage_ledger
 
     usage_ledger.protect(store)
+    team_schema.protect(store)
     _artifact_terms_node_lookup(store)
     _graph_edges_hierarchy(store)
     _graph_artifact_lookup(store)

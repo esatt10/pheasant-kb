@@ -396,6 +396,7 @@ class PheasantRetriever:
         self._memory_context: tuple[Any, dict[str, dict[str, Any]]] | None = None
         self._acl_identity_cache: set[str] | None = None
         self._arm_failures: list[dict[str, str]] = []
+        self._withheld = 0  # most documents sharing kept back from one search
         self._diagnostic_lock = threading.Lock()
 
     def _artifact_allowed(
@@ -600,6 +601,7 @@ class PheasantRetriever:
             **({"live": self.live} if self.live is not None and mode == "hybrid" else {}),
         )
         failed_arms = payload.get("arm_failures") or []
+        self._withheld = max(self._withheld, int(payload.get("withheld") or 0))
         if mode in {"hybrid", "vector"} and "vector" not in failed_arms:
             # Named on the step whether the query's vector came from the
             # provider or the embedding cache: the arm ranked with this model.

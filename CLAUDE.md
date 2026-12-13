@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 283 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 284 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1945,6 +1945,27 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
 
 Off by default; `docs/how-to/hosted-regions.md`. Two halves, one idea: the
 operator provisions, the users decide.
+
+- **Team ready: sharing, team spaces, verified answers, an audit trail**
+  (`docs/how-to/team-ready.md`; `api/team_routes.py`, `mcp_server/team_tools.py`,
+  tables in `persistence/team_schema.py`). Drive and SharePoint record each
+  document's sharing as its ACL (people, groups, domain, link; `normalize_acl`),
+  so `security.acl` withholds what the asker cannot open there and answers
+  carry a `withheld` count, never names; `sync/permissions.py` re-reads sharing
+  only and rewrites only rows whose sharing moved (`POST
+  /sources/{name}/permissions/refresh`). Groups come from `security.idp`,
+  cached per person keyed on the idp generation. A source has an owner
+  (`registry/source_owners.py`, one statement in `list_sources`); a pooled
+  knowledge base can be `visibility: members` (`services/kb_members.py`,
+  members kept out of the region's access snapshot). A watched question can be
+  verified for 30/90/180 days or until its evidence changes
+  (`services/verification.py`); the watch re-check lapses it to
+  `needs_recheck` with a notice, and it is never an access rule. Every grant,
+  member, owner, source, archive, model, price, control and setting change is
+  one insert into `audit_events` (`services/audit.record`), append-only by
+  trigger like `usage_daily`, read at `GET /audit` / MCP `list_audit_events`
+  and exported capped at 50,000 rows. An https `security.entra.tenant_id` is a
+  generic OIDC issuer read by discovery. `tests/test_team_ready.py`.
 
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;

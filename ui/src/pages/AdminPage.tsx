@@ -1,6 +1,7 @@
 import { Suspense, useState } from "react";
 import { AccessPanel } from "../admin/AccessPanel";
 import { AnswersPanel } from "../admin/AnswersPanel";
+import { AuditPanel } from "../admin/AuditPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
@@ -29,6 +30,8 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   // Answer reuse and the sources answers found disagreeing: the same tier.
   { id: "answers", label: "Answers", permission: "settings.manage" },
   { id: "fleet", label: "Knowledge bases", permission: "security.manage" },
+  // Who did what: the append-only trail of grants, removals and changes.
+  { id: "audit", label: "Audit", permission: "security.manage" },
 ];
 
 /**
@@ -83,6 +86,7 @@ export function AdminPage() {
       {current.id === "controls" ? <ControlsPanel /> : null}
       {current.id === "web" ? <WebResearchPanel /> : null}
       {current.id === "answers" ? <AnswersPanel /> : null}
+      {current.id === "audit" ? <AuditPanel /> : null}
       {current.id === "fleet" ? (
         <>
           {/* The ones sharing this region first, then the fleet's other regions. */}

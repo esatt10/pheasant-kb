@@ -41,6 +41,7 @@ import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, openable } from "./SourceStrip";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { useLiveSources } from "../sources/LiveSources";
+import { verificationLabel } from "../util/verification";
 
 export type { ChatTurn } from "../state/session";
 
@@ -1089,6 +1090,19 @@ function AnswerTurn({
       ) : null}
       {answer.scope ? <AnswerScope scope={answer.scope} /> : null}
       {answer.inventory_hint ? <p className="msg__hint">{answer.inventory_hint}</p> : null}
+      {answer.verification ? (
+        <p className="msg__hint">
+          <span className={`pill${answer.verification.state === "verified" ? " pill--verified" : " pill--warn"}`}>
+            {verificationLabel(answer.verification)}
+          </span>
+        </p>
+      ) : null}
+      {answer.withheld ? (
+        <p className="msg__hint">
+          {answer.withheld} document{answer.withheld === 1 ? " that is" : "s that are"} not shared with you{" "}
+          {answer.withheld === 1 ? "was" : "were"} left out of this answer.
+        </p>
+      ) : null}
       {answer.keywords?.unknown ? (
         <p className="msg__hint">
           {answer.keywords.unknown} is not a keyword, so it was searched as written. Type @ at the

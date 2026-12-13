@@ -51,7 +51,7 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, enrich_passes, follow_up, limits, post_sync
+from pheasant.sync import archived, enrich_passes, follow_up, limits, permissions, post_sync
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
@@ -2178,6 +2178,10 @@ class SyncEngine:
             items, held = archived.admit(self.state, source.name, items)
             held_out = {"archived_documents": len(held)} if held else {}
             details_extra.update(held_out, **getattr(connector, "listing_details", {}))
+            # Sharing moves without the bytes (`sync/permissions.py`).
+            details_extra.update(
+                permissions.refresh(self.state, source.name, connector.connector_type, items)
+            )
             indexed = 0
             skipped = 0
             fetched = 0

@@ -102,6 +102,8 @@ export interface SourceRecord {
   job?: JobRecord | null;
   /** This source's own slice of that job — its counter, not the whole run's. */
   progress?: SourceProgress | null;
+  /** Who answers for this source (Team ready); null when nobody does. */
+  owner?: string | null;
   /** Commit evidence for a repository materialized from a remote URL. */
   repository?: {
     managed?: boolean;
@@ -867,6 +869,10 @@ export interface ChatAnswer {
   /** Whether this answer was served from a kept one (`answer_reuse`). */
   reuse?: { hit: boolean; age_seconds?: number; reused_answer_id?: string; sources?: number; kept_as?: string };
   receipt?: AnswerReceipt;
+  /** Documents the asker may not read that would have been searched (a count, never names). */
+  withheld?: number;
+  /** A watched answer to this question that someone vouched for. */
+  verification?: Verification & { artifact_id?: string };
   /** The files asked about, and whether this answer read them. */
   attachments?: AttachmentState[];
   /** `pending` while an attachment read before indexing is not yet indexed. */
@@ -2508,6 +2514,60 @@ export interface Watch {
   latest?: { answer?: string; citations?: unknown[] };
   created_question?: boolean;
   already_watching?: boolean;
+  /** Someone's word that this answer is right (`services/verification.py`). Never an access rule. */
+  verification?: Verification | null;
+}
+
+/** A verified answer: who vouched, until when, and whether it still holds. */
+export interface Verification {
+  by: string;
+  at: string;
+  until: string | null;
+  state: "verified" | "needs_recheck" | "expired";
+  version: number;
+  lapsed_at: string | null;
+  reason: string | null;
+}
+
+/** One row of the region's append-only audit trail (`GET /audit`). */
+export interface AuditEvent {
+  id: string;
+  created_at: string;
+  actor: string | null;
+  via: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  knowledge_base: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface AuditPage {
+  events: AuditEvent[];
+  count: number;
+  next: string | null;
+  filters: Record<string, string>;
+}
+
+export interface AuditFilters {
+  actor?: string;
+  action?: string;
+  action_prefix?: string;
+  entity_type?: string;
+  knowledge_base?: string;
+  via?: string;
+  since?: string;
+  until?: string;
+}
+
+/** A person in a pooled knowledge base whose visibility is `members`. */
+export interface KnowledgeBaseMember {
+  member: string;
+  display_name: string;
+  added_by: string | null;
+  added_at: string | null;
+  knowledge_base: string;
+  owner: boolean;
 }
 
 export interface WatchList {

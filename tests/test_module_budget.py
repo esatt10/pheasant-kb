@@ -74,14 +74,18 @@ CEILINGS: dict[str, int] = {
     # attachments and next questions; the work itself is in
     # `services/attachments.py` and `services/source_guides.py`. Raised to
     # 830 on 2026-12-12 for live sources (keys taken off a question, the live
-    # report); the work is in `services/live_sources.py`.
-    "services/assistant.py": 830,
+    # report); the work is in `services/live_sources.py`. 831 on 2026-12-13
+    # for answer reuse, conflicts and receipts (the work is in
+    # `services/answer_extras.py`).
+    "services/assistant.py": 831,
     # Live sources (2026-12-12) crossed 800 in four modules by a handful of
     # lines each: a `live` argument passed through, the arm's merge, the
     # per-query keys of a batch and the metrics registration. The work itself
     # is in `federation/` and `services/live_sources.py`.
     "assistant/answering.py": 805,
-    "search/hybrid.py": 815,
+    # 820 on 2026-12-13 for Team ready's `withheld` count (the work is
+    # `security/acl.withheld`).
+    "search/hybrid.py": 820,
     "services/retrieval.py": 850,
     "telemetry/metrics.py": 805,
     # Raised to 3206 for `backup`/`restore` refusing a Postgres region (whose

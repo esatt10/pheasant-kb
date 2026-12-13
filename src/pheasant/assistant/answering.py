@@ -696,6 +696,8 @@ def answer_question(
             or (llm is not None and result.mode == "extractive")
         ),
     }
+    if withheld := getattr(retriever, "_withheld", 0):
+        payload["withheld"] = withheld  # sharing kept documents back (never their names)
     if judged := getattr(result, "decisions", None):
         payload["decisions"] = judged
         # An answer the acceptance gate rejected is returned, and said to be.

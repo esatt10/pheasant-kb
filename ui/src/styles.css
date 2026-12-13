@@ -7287,3 +7287,39 @@ select.text-input {
   margin: 0;
   padding-left: calc(18px * var(--sp));
 }
+/* Admin → Audit, and the Team ready marks (owner, permissions, verified). */
+.audit__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--sp));
+  align-items: flex-end;
+  margin-bottom: calc(12px * var(--sp));
+}
+.audit__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 8rem;
+}
+.audit__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--sp));
+}
+.team-members {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--sp));
+  margin-top: calc(8px * var(--sp));
+}
+.team-members__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--sp));
+  align-items: center;
+}
+.pill--verified {
+  color: var(--success, #2e7d32);
+  border-color: currentColor;
+}
