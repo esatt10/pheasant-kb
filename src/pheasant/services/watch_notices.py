@@ -52,6 +52,7 @@ REASONS = (
     "source_removed",
     "access_lost",
     "restored",
+    "verification_lapsed",
 )
 PAUSING = frozenset({"archived", "archived_retention", "access_lost"})
 RESTORABLE = frozenset({"archived", "archived_retention", "access_lost"})
@@ -70,6 +71,7 @@ REASON_LABELS: dict[str, str] = {
     "source_removed": "Source removed",
     "access_lost": "Paused: you no longer have access",
     "restored": "Restored",
+    "verification_lapsed": "Verification needs a re-check: its sources changed",
 }
 
 

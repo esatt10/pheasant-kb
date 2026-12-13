@@ -193,3 +193,16 @@ def is_allowed(
     if identities is None:
         return False
     return bool(identities.intersection(acl.get("allow") or []))
+
+
+def withheld(acls: dict[str, Any], identities: Any, default_public: bool) -> int:
+    """How many of these candidate documents the caller may not read.
+
+    Reported as a count beside the results (``withheld``), never their names:
+    a reader learns that sharing kept something back, so they can ask its
+    owner, without learning what it was.
+    """
+
+    return sum(
+        1 for acl in acls.values() if not is_allowed(acl, identities, default_public=default_public)
+    )

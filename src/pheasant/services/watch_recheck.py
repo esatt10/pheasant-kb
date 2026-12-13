@@ -229,6 +229,10 @@ def recheck_one(
     now = _now()
     if stamp == watch_state.get("fingerprint") and not watch_state.get("dirty"):
         return "unchanged"
+    if stamp != watch_state.get("fingerprint"):
+        from pheasant.services import verification
+
+        verification.lapse(context, record, "evidence changed")
     if not allow_answer:
         watch_state["dirty"] = True
         payload["watch"] = watch_state

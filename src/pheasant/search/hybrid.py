@@ -473,7 +473,7 @@ class HybridSearch:
             _filter_stage("memory_policy")
 
         if enforced:
-            from pheasant.security.acl import acl_subject, expand_principal, is_allowed
+            from pheasant.security.acl import acl_subject, expand_principal, is_allowed, withheld
 
             identities = expand_principal(
                 principal, principal_groups, getattr(security, "groups", None)
@@ -504,6 +504,7 @@ class HybridSearch:
                 }
             )
             acls = self.store.state.artifact_acls(candidate_ids)
+            kept_back = withheld(acls, identities, default_public)
 
             def visible(item: dict[str, Any]) -> bool:
                 key = subject(item)
@@ -579,6 +580,8 @@ class HybridSearch:
             payload["counts"]["live"], payload["live"] = len(live_results), live_report
         if failed_arms:
             payload["arm_failures"] = sorted(failed_arms)
+        if enforced and kept_back:  # documents sharing kept from this caller
+            payload["withheld"] = kept_back
         # Reported only when the region has memory, so a corpus without it
         # returns the exact payload it did before — the same "add the key only
         # when it says something" rule `heading_path` follows.
