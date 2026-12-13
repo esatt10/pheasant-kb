@@ -16,7 +16,7 @@ const WORKSPACE = "__workspace__";
  * page knows it happened. A region with no pooled knowledge base shows its
  * name as before, with "New knowledge base…" as the only other choice.
  *
- * "Workspace: all knowledge bases" opens the workspace page, every knowledge
+ * "Workspace…" opens the workspace page, every knowledge
  * base side by side; it changes which one is open only when one is opened
  * there.
  */
@@ -69,7 +69,11 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
         value={current}
         onChange={(event) => choose(event.target.value)}
       >
-        <option value={WORKSPACE}>Workspace: all knowledge bases</option>
+        {/* Short: a select is as wide as its longest option, and the top bar
+            has to fit a 390px phone. */}
+        <option value={WORKSPACE} title="Every knowledge base, side by side">
+          Workspace…
+        </option>
         {entries.map((entry) => (
           <option key={entry.id} value={entry.id}>
             {label(entry)}
