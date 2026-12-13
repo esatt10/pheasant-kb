@@ -11,6 +11,7 @@ from typing import Any
 from pheasant.config.schema import PheasantConfig
 from pheasant.ingestion.landing_service import LocalLandingZone
 from pheasant.persistence import artifact_outbox
+from pheasant.registry.kb_names import qualify
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.sync import archived
 
@@ -18,6 +19,16 @@ from pheasant.sync import archived
 #: serving replica cannot write (spelled here too: sync cannot import services).
 RECORD_WRITE = "record"
 RECORD_ARCHIVE = "record_archive"
+#: The configured knowledge base's artifacts source (``services.artifact_scope``);
+#: a pooled knowledge base's is ``<kb>~artifacts``.
+ARTIFACTS = "artifacts"
+
+
+def source_of(engine: Any, task: dict) -> str:
+    """The artifacts source a task's knowledge base owns."""
+
+    configured = engine.config.knowledge_base_id
+    return qualify(str(task.get("kb_id") or configured), ARTIFACTS, configured)
 
 
 def _apply_record(engine: Any, task: dict) -> str | None:
@@ -34,7 +45,7 @@ def _apply_record(engine: Any, task: dict) -> str | None:
         suffix = " FOR UPDATE"
         current = engine.state.rows(
             "SELECT revision FROM artifact_outbox WHERE kb_id=? AND folder=?" + suffix,
-            (engine.config.knowledge_base_id, task["folder"]),
+            (task["kb_id"], task["folder"]),
         )
         if not current or current[0]["revision"] != task["revision"]:
             return None
@@ -47,20 +58,22 @@ def _apply_record(engine: Any, task: dict) -> str | None:
         return None
 
 
-def apply(engine: Any) -> tuple[int, bool, list[dict], list[str]]:
-    """Apply pending intents: ``(completed, index artifacts, tasks, record sources)``."""
+def apply(engine: Any) -> tuple[int, list[str], list[dict], list[str]]:
+    """Apply pending intents: ``(completed, artifacts sources to index, tasks, record sources)``.
 
-    kb = engine.config.knowledge_base_id
-    tasks = artifact_outbox.pending(engine.state, kb)
+    Every knowledge base's: each lands in its own artifacts source.
+    """
+
+    tasks = artifact_outbox.pending_in_region(engine.state, engine.config.knowledge_base_id)
     if not tasks:
-        return 0, False, [], []
+        return 0, [], [], []
     zone = LocalLandingZone(engine.paths.state)
-    directory = zone.directory("artifacts")
-    indexed = False
+    to_index: list[str] = []
     completed = 0
     acknowledgments: list[dict] = []
     record_sources: list[str] = []
     for task in tasks:
+        kb, name = task["kb_id"], source_of(engine, task)
         try:
             if task["operation"] in (RECORD_WRITE, RECORD_ARCHIVE):
                 synced = _apply_record(engine, task)
@@ -69,7 +82,7 @@ def apply(engine: Any) -> tuple[int, bool, list[dict], list[str]]:
                 acknowledgments.append(task)
                 completed += 1
                 continue
-            with engine._source_write_lock("artifacts"), engine.state.conn:
+            with engine._source_write_lock(name), engine.state.conn:
                 suffix = " FOR UPDATE"
                 current = engine.state.rows(
                     "SELECT revision FROM artifact_outbox WHERE kb_id=? AND folder=?" + suffix,
@@ -78,43 +91,31 @@ def apply(engine: Any) -> tuple[int, bool, list[dict], list[str]]:
                 if not current or current[0]["revision"] != task["revision"]:
                     continue
                 payload = json.loads(task["payload_json"])
-                if not engine.state.get_source("artifacts"):
-                    source = PheasantConfig.model_validate(
-                        {
-                            "sources": [
-                                {
-                                    "name": "artifacts",
-                                    "type": "document_folder",
-                                    "path": directory,
-                                    "include": ["**/*"],
-                                    "sync": payload.get("pacing", {"on_startup": False}),
-                                }
-                            ]
-                        }
-                    ).sources[0]
-                    SourceRegistry(engine.config, engine.state).register_source(source)
+                if not engine.state.get_source(name):
+                    _register(engine, name, zone.directory(name), payload)
                 if task["operation"] == "publish":
                     live = engine.state.rows(
                         "SELECT archived_at FROM saved_artifacts WHERE kb_id=? AND id=?",
                         (kb, payload["artifact_id"]),
                     )
                     if live and not live[0]["archived_at"]:
-                        files = [(name, text.encode("utf-8")) for name, text in payload["files"]]
+                        files = [(n, text.encode("utf-8")) for n, text in payload["files"]]
                         files.extend(
-                            (name, base64.b64decode(data, validate=True))
-                            for name, data in payload.get("binary_files", [])
+                            (n, base64.b64decode(data, validate=True))
+                            for n, data in payload.get("binary_files", [])
                         )
-                        for name, content in files:
+                        for file_name, content in files:
                             zone.write(
-                                "artifacts",
-                                f"{task['folder']}/{name}",
+                                name,
+                                f"{task['folder']}/{file_name}",
                                 content,
                                 unique=False,
                             )
-                        indexed |= bool(payload.get("index", True))
+                        if payload.get("index", True) and name not in to_index:
+                            to_index.append(name)
             # The operation owns the same source lock; apply obtains it itself.
             if task["operation"] == "remove":
-                archived.apply(engine, "artifacts")
+                archived.apply(engine, name)
             acknowledgments.append(task)
             completed += 1
         except Exception as exc:
@@ -123,12 +124,29 @@ def apply(engine: Any) -> tuple[int, bool, list[dict], list[str]]:
                 (str(exc)[:1000], kb, task["folder"], task["revision"]),
             )
             raise
-    return completed, indexed, acknowledgments, record_sources
+    return completed, to_index, acknowledgments, record_sources
+
+
+def _register(engine: Any, name: str, directory: Any, payload: dict) -> None:
+    source = PheasantConfig.model_validate(
+        {
+            "sources": [
+                {
+                    "name": name,
+                    "type": "document_folder",
+                    "path": directory,
+                    "include": ["**/*"],
+                    "sync": payload.get("pacing", {"on_startup": False}),
+                }
+            ]
+        }
+    ).sources[0]
+    SourceRegistry(engine.config, engine.state).register_source(source)
 
 
 def acknowledge(engine: Any, tasks: list[dict]) -> None:
     for task in tasks:
         engine.state.execute(
             "DELETE FROM artifact_outbox WHERE kb_id=? AND folder=? AND revision=?",
-            (engine.config.knowledge_base_id, task["folder"], task["revision"]),
+            (task["kb_id"], task["folder"], task["revision"]),
         )

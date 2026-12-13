@@ -56,8 +56,8 @@ class LiveSourceTools:
             if action != "settings":
                 changes["enabled"] = action == "on"
             if not changes:
-                return live_sources.describe_settings(context)
-            return live_sources.update_settings(context, changes, actor=None)
+                return live_sources.describe_settings(context, kb)
+            return live_sources.update_settings(context, changes, None, kb)
         if not name:
             raise InvalidRequest(f"action {action} needs name")
         if action == "describe":

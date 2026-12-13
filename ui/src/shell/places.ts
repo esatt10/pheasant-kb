@@ -57,25 +57,35 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["jobs", "syncs", "queue", "background", "history", "progress"],
   },
   {
+    id: "workspace",
+    to: "/workspace",
+    label: "All knowledge bases",
+    icon: "sources",
+    group: "more",
+    section: "Workspace",
+    order: 1,
+    keywords: ["workspace", "knowledge bases", "overview", "switch"],
+  },
+  {
     id: "watches",
     to: "/watches",
     label: "Watches",
     icon: "watch",
     group: "more",
-    section: "Workspace",
+    section: "This knowledge base",
     order: 5,
     keywords: ["watched", "questions", "changes", "notices", "@watch"],
   },
   {
     id: "quality",
     to: "/evaluation",
-    label: "Quality",
+    label: "Retrieval quality",
     icon: "quality",
     group: "more",
-    section: "Workspace",
+    section: "This knowledge base",
     order: 10,
     matches: ["/tuning"],
-    keywords: ["effectiveness", "evaluation", "metrics"],
+    keywords: ["quality", "effectiveness", "evaluation", "metrics"],
   },
   {
     id: "gaps",
@@ -83,7 +93,7 @@ export const CORE_PLACES: readonly Place[] = [
     label: "Knowledge gaps",
     icon: "gaps",
     group: "more",
-    section: "Workspace",
+    section: "This knowledge base",
     order: 12,
     keywords: ["unanswered", "missing", "questions", "gaps"],
   },
@@ -93,13 +103,24 @@ export const CORE_PLACES: readonly Place[] = [
     label: "Tuning",
     icon: "tuning",
     group: "more",
-    section: "Workspace",
+    section: "This knowledge base",
     order: 15,
     permission: "tuning.manage",
     keywords: ["experiments", "parameters"],
   },
-  { id: "settings", to: "/config", label: "Settings", icon: "settings", group: "more", section: "Workspace", order: 20, keywords: ["config", "configuration"] },
-  { id: "admin", to: "/admin", label: "Admin", icon: "admin", group: "more", section: "Workspace", order: 30, permission: "settings.manage", keywords: ["access", "usage", "fleet", "telemetry"] },
+  // The region's configuration lives in Admin (its Configuration tab, with the
+  // scope selector); /config still opens it there, so nothing here points at it.
+  {
+    id: "admin",
+    to: "/admin",
+    label: "Admin",
+    icon: "admin",
+    group: "more",
+    section: "Workspace",
+    order: 30,
+    permission: "settings.manage",
+    keywords: ["access", "usage", "fleet", "telemetry", "settings", "config", "configuration"],
+  },
 ];
 
 /** What an extension says about its pages (`UiExtension.nav`). */
@@ -149,8 +170,10 @@ export function navigation(
   return { primary, more, all };
 }
 
+/** What belongs to the open knowledge base, then what spans every one, last. */
 function sectionRank(section: string | undefined): number {
-  return section === "Workspace" ? 1 : 0;
+  if (section === "Workspace") return 2;
+  return section === "This knowledge base" ? 1 : 0;
 }
 
 /** Whether `place` is the one the path belongs to. */

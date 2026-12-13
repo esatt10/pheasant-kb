@@ -45,7 +45,7 @@ from pheasant.search.criteria import (
     scoped_sources,
 )
 from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, workspace_search
 from pheasant.services.errors import InvalidRequest
 from pheasant.telemetry import metrics
 
@@ -227,6 +227,8 @@ class SearchRequest:
     #: `parse_expansion` accepts; off by default, so a caller that does not ask
     #: receives the payload it always did.
     expand: Any = None
+    #: Several knowledge bases in one retrieval, ``["*"]`` all (`services.workspace_search`).
+    knowledge_bases: list[str] | None = None
 
     @property
     def filtering(self) -> bool:
@@ -279,9 +281,11 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     retrieval latency.
     """
 
-    kb_id = context.knowledge_base(request.knowledge_base)
     from pheasant.services import models
 
+    if workspace_search.wanted(request) is not None:
+        return workspace_search.run(context, request)
+    kb_id = context.knowledge_base(request.knowledge_base)
     models.follow(context)  # the embedding model an admin switched to, if it moved
     # A malformed expansion is refused before anything is retrieved.
     request, live = _live(context, request, kb_id)
@@ -337,7 +341,7 @@ def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> Sear
 
     state = context.state
     scope = (request.source_name, request.source_names, request.exclude_sources)
-    scope = artifacts.scope(request.artifacts, *scope, state=state)
+    scope = artifacts.scope_in(context, kb_id, request.artifacts, *scope)
     configured = context.config.knowledge_base_id
     source_name, source_names, exclude_sources = kb_scope.scope(state, kb_id, configured, *scope)
     source_name, source_names = scoped_sources(source_name, source_names)
@@ -598,13 +602,13 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     go to the hit more queries agreed on. Each merged hit carries a ``batch``
     block naming the queries that returned it and its best rank among them.
 
-    Queries run in order on the calling thread. Concurrent reads do not scale
-    on SQLite in a container (see CLAUDE.md, "Serving concurrency"), and a
-    batch that fanned out would take several request slots' worth of work
-    while holding one.
+    Queries run in order on the calling thread: a batch that fanned out would
+    take several request slots' worth of work while holding one.
     """
 
     queries = _batch_queries(request.queries, request.criteria.max_results)
+    if workspace_search.wanted(request.criteria) is not None:
+        return workspace_search.run_batch(context, request, queries)
     kb_id = context.knowledge_base(request.criteria.knowledge_base)
     # Expanded once over the merged context, not once per query: the queries
     # of a batch overlap, and a walk per query would repeat the same

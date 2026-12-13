@@ -41,12 +41,12 @@ logger = logging.getLogger(__name__)
 
 
 def _sources_of(citations: list[dict[str, Any]] | None) -> list[str]:
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
+    from pheasant.services.artifacts import is_artifacts_source
 
     seen: list[str] = []
     for citation in citations or []:
         source = citation.get("source_id") or citation.get("source")
-        if source and source != ARTIFACTS_SOURCE and source not in seen:
+        if source and not is_artifacts_source(source) and source not in seen:
             seen.append(str(source))
     return seen
 
@@ -146,7 +146,7 @@ def _document_changes(
 def _due(context: ServiceContext, changed_sources: set[str] | None) -> list[dict[str, Any]]:
     """Live, watched artifacts that ask a question and a change may have moved."""
 
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
+    from pheasant.services.artifacts import is_artifacts_source
 
     rows = context.state.rows(
         "SELECT DISTINCT s.id, s.kind, s.title, s.owner, s.payload_json FROM saved_artifacts s "
@@ -158,7 +158,7 @@ def _due(context: ServiceContext, changed_sources: set[str] | None) -> list[dict
     for row in rows:
         payload = json.loads(row["payload_json"] or "{}")
         watch_state = payload.get("watch") or {}
-        sources = set(watch_state.get("sources") or []) - {ARTIFACTS_SOURCE}
+        sources = {s for s in watch_state.get("sources") or [] if not is_artifacts_source(s)}
         if (
             changed_sources is None
             or watch_state.get("dirty")
@@ -311,16 +311,31 @@ def recheck(
 def consume(context: ServiceContext, changes: list[Any]) -> dict[str, int]:
     """The change feed's consumer: syncs that changed content, outside ``artifacts``."""
 
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
+    from pheasant.registry.kb_names import owner_of
+    from pheasant.services import kb_scope
+    from pheasant.services.artifacts import is_artifacts_source
 
     sources = {
         str(c.source_id)
         for c in changes
-        if c.changed_content and c.source_id and c.source_id != ARTIFACTS_SOURCE
+        if c.changed_content and c.source_id and not is_artifacts_source(c.source_id)
     }
     if not sources:
         return {"checked": 0}
-    return recheck(context, sources)
+    # A watch is its knowledge base's: each is re-checked there, for the
+    # changes in sources that knowledge base owns.
+    configured = context.config.knowledge_base_id
+    by_kb: dict[str, set[str]] = {}
+    for name in sources:
+        by_kb.setdefault(owner_of(name, configured), set()).add(name)
+    totals: dict[str, int] = {}
+    for kb_id in sorted(by_kb):
+        with kb_scope.bound(kb_id):
+            result = recheck(context, by_kb[kb_id])
+        for key, value in result.items():
+            if isinstance(value, int) and not isinstance(value, bool):
+                totals[key] = totals.get(key, 0) + value
+    return totals or {"checked": 0}
 
 
 def runner(context: ServiceContext, *, watches: bool = True) -> Any:
@@ -335,7 +350,7 @@ def runner(context: ServiceContext, *, watches: bool = True) -> Any:
 
     feed = Runner(
         context.state,
-        _kb(context),
+        context.config.knowledge_base_id,
         lease=SourceLease(context.state, "__watches__"),
         interval_seconds=float(getattr(context.config.artifacts, "watch_recheck_seconds", 15.0)),
     )

@@ -29,7 +29,7 @@ import json
 import logging
 import re
 import secrets
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -68,29 +68,16 @@ def _defaults(context: ServiceContext) -> AssistantReuseSettings:
     )
 
 
-def _overlay(context: ServiceContext) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = getattr(context, "state", None)
-    if state is None:
-        return {}, {}
-    rows = state.rows(
-        "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
-        (context.config.knowledge_base_id, SECTION),
-    )
-    if not rows:
-        return {}, {}
-    row = dict(rows[0])
-    try:
-        data = json.loads(row.get("data_json") or "{}")
-    except ValueError:
-        data = {}
-    return (
-        {k: v for k, v in data.items() if k in CHANGEABLE},
-        {"updated_at": row.get("updated_at"), "updated_by": row.get("updated_by")},
-    )
+def _overlay(
+    context: ServiceContext, knowledge_base: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from pheasant.services import setting_scopes
+
+    return setting_scopes.read(context, SECTION, CHANGEABLE, knowledge_base)
 
 
-def current(context: ServiceContext) -> AssistantReuseSettings:
-    overlay, _meta = _overlay(context)
+def current(context: ServiceContext, knowledge_base: str | None = None) -> AssistantReuseSettings:
+    overlay, _meta = _overlay(context, knowledge_base)
     try:
         return replace(_defaults(context), **overlay)
     except (TypeError, ValueError):  # a row written by a newer build
@@ -111,8 +98,8 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
     """What reuse does now, where each value came from, and what is kept."""
 
     require_permission("knowledge.use")
-    settings = current(context)
-    overlay, meta = _overlay(context)
+    settings = current(context, knowledge_base)
+    overlay, meta = _overlay(context, knowledge_base)
     return {
         "mode": settings.mode,
         "ttl_seconds": settings.ttl_seconds,
@@ -132,6 +119,9 @@ def update(
     """Change answer reuse for every replica; what is now in force."""
 
     require_permission("settings.manage")
+    from pheasant.services import setting_scopes
+
+    changes, scope = setting_scopes.split_scope(changes)
     if not isinstance(changes, dict) or not changes:
         raise InvalidRequest("name an answer reuse setting to change: " + ", ".join(CHANGEABLE))
     unknown = sorted(set(changes) - set(CHANGEABLE))
@@ -139,28 +129,24 @@ def update(
         raise InvalidRequest(
             f"unknown answer reuse setting(s): {', '.join(unknown)}; known: {', '.join(CHANGEABLE)}"
         )
-    overlay, _meta = _overlay(context)
     defaults = _defaults(context)
+    where = setting_scopes.target(
+        context, SECTION, CHANGEABLE, asdict(defaults), knowledge_base, scope, changes
+    )
+    coerced: dict[str, Any] = {}
     for name, value in changes.items():
-        if name == "ttl_seconds":
+        if name == "ttl_seconds" and value is not None:
             try:
                 value = int(value)
             except (TypeError, ValueError) as exc:
                 raise InvalidRequest("ttl_seconds must be a whole number of seconds") from exc
-        overlay[name] = value
+        coerced[name] = value
+    overlay = setting_scopes.apply(where, coerced)
     try:
-        replace(defaults, **overlay)
-    except ValueError as exc:
+        replace(defaults, **{**where.inherited, **overlay})
+    except (TypeError, ValueError) as exc:
         raise InvalidRequest(str(exc)) from exc
-    overlay = {k: v for k, v in overlay.items() if v != getattr(defaults, k)}
-    now = datetime.now(UTC).isoformat(timespec="seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (context.config.knowledge_base_id, SECTION, json.dumps(overlay), now, actor),
-    )
+    setting_scopes.store(context, where, SECTION, overlay, actor)
     return describe(context, knowledge_base)
 
 

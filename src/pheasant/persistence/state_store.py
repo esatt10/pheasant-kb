@@ -12,6 +12,7 @@ from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIR
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
 from pheasant.persistence.gap_store import REQUIRED_COLUMNS as GAP_REQUIRED_COLUMNS
+from pheasant.persistence.guard_tables import REQUIRED_COLUMNS as GUARD_REQUIRED_COLUMNS
 from pheasant.persistence.lexical_index import (
     bm25_repeat_counts,
     migrate_lexical_index,
@@ -279,6 +280,7 @@ class StateStore:
                 # skip the DDL and leave every progress write failing.
                 "evaluation_runs": "heartbeat_at",
                 "evaluation_replays": "id",
+                "evaluation_requests": "last_error",
                 # A table added after the marker: absent, it must force the DDL.
                 "archived_documents": "acl",
                 "sync_runs": "cancel_reason",
@@ -307,6 +309,7 @@ class StateStore:
                 **GAP_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
                 **ANSWER_REQUIRED_COLUMNS,
+                **GUARD_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }

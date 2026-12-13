@@ -66,6 +66,7 @@ from pheasant.evaluation import gates as gate_checks
 from pheasant.evaluation import metrics as metric_functions
 from pheasant.evaluation import proof as proof_projection
 from pheasant.evaluation import report as report_projection
+from pheasant.evaluation import scope as evaluation_scope
 from pheasant.evaluation import snapshots as snapshot_builder
 from pheasant.evaluation import store as evaluation_store
 from pheasant.evaluation import variants as variant_matrix
@@ -609,6 +610,7 @@ def run_evaluation(
     effective_as_of: str | None = None,
     force: bool = False,
     on_progress: Any = None,
+    knowledge_base: str | None = None,
 ) -> RunOutcome:
     """One complete batch. Read-only unless promotion is explicitly enabled.
 
@@ -617,12 +619,53 @@ def run_evaluation(
     ``effective_as_of``"). Both are supported, and the report always names
     which ran -- a longitudinal chart that silently mixed them would be
     comparing two different questions.
+
+    ``knowledge_base`` names the knowledge base measured (the configured one
+    when unset): its runs, cohorts and report are filed under its id, its
+    questions are its own rows of the ledger, and its replayed searches see
+    its sources only (``evaluation/scope.py``). A batch that finishes, or is
+    skipped for a reason other than another batch holding the lease, settles
+    the knowledge base's pending request (``store.request_run``), so a request
+    whose process stopped is finished by the scheduler beat and only once.
     """
 
+    scope = evaluation_scope.scope_for(
+        engine.state, knowledge_base, engine.config.knowledge_base_id
+    )
+    with evaluation_scope.using(scope):
+        outcome = _run_scoped(
+            engine,
+            scope,
+            mode=mode,
+            effective_as_of=effective_as_of,
+            force=force,
+            on_progress=on_progress,
+        )
+    if outcome.skipped_reason != LEASE_HELD:
+        try:
+            evaluation_store.settle_request(engine.state, scope.kb_id)
+        except Exception:  # noqa: BLE001 - the request row is bookkeeping
+            logger.debug("evaluation: could not settle the run request", exc_info=True)
+    return outcome
+
+
+#: The skip reason when another process is already running a batch.
+LEASE_HELD = "another process holds the evaluation lease"
+
+
+def _run_scoped(
+    engine: Any,
+    scope: evaluation_scope.EvaluationScope,
+    *,
+    mode: str,
+    effective_as_of: str | None,
+    force: bool,
+    on_progress: Any,
+) -> RunOutcome:
     config = engine.config
     state = engine.state
     settings = config.evaluation
-    kb_id = config.knowledge_base_id
+    kb_id = scope.kb_id
     started_at = utc_now()
     started_clock = time.monotonic()
 
@@ -666,7 +709,7 @@ def run_evaluation(
                 run_id="",
                 snapshot_id="",
                 status="skipped",
-                skipped_reason="another process holds the evaluation lease",
+                skipped_reason=LEASE_HELD,
             )
 
         # 1-2. Resolve evaluation time and build the snapshot manifest.
@@ -831,6 +874,8 @@ def run_evaluation(
             max_results=int(settings.max_results),
             mode=str(settings.mode),
             shadow=pending,
+            source_names=scope.source_names,
+            exclude_sources=scope.exclude_sources,
         )
         budget = int(settings.maximum_queries_per_run)
         deadline = float(settings.maximum_runtime_seconds)

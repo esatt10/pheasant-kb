@@ -102,6 +102,7 @@ _SETTINGS = (
     "/tuning/pinned",
     "/live-sources/settings",
     "/workplace/settings",
+    "/guard/policy",
 )
 
 RULES: tuple[Rule, ...] = (
@@ -159,6 +160,7 @@ RULES: tuple[Rule, ...] = (
             "/fs",
             "/gaps",
             "/graph",
+            "/guard",
             "/ingest",
             "/interactions",
             "/jobs",
@@ -174,6 +176,7 @@ RULES: tuple[Rule, ...] = (
             "/search",
             "/research",
             "/security",
+            "/settings",
             "/snapshots",
             "/sources",
             "/sync",

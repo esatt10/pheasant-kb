@@ -876,6 +876,12 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     public.discard("export_source_file")
     public.discard("classify")
     public.discard("clean_directory")
+    # `guard_masked` is the predicate `read_document`, the raw viewer and the
+    # page snapshot ask before serving an original file: whether the content
+    # guard masked what was indexed, so only the masked text may be shown. A
+    # helper inside operations that are in the matrix, not one of its own;
+    # tests/test_content_guard.py drives it.
+    public.discard("guard_masked")
     # Dictation exists on one transport on purpose: it mints a live
     # transcription session for a person's microphone, and an agent has no
     # microphone — it sends text through `ask_knowledge_base`. Driven over HTTP

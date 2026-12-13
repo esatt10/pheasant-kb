@@ -346,6 +346,89 @@ def test_a_new_process_starts_on_the_selected_embedding(tmp_path, monkeypatch):
     second.close()
 
 
+def _with_default(default: str) -> dict:
+    return {**CATALOG, "default_embedding": default}
+
+
+@pytest.mark.parametrize("fingerprint", ["unrecorded", "recorded_as_the_new_default"])
+@pytest.mark.parametrize("emptied", [False, True])
+def test_vectors_left_by_a_change_of_default_are_found_by_their_width(
+    tmp_path, monkeypatch, fingerprint, emptied
+):
+    """A store built while ``large`` was the default, then left by a new
+    *default* (no Admin switch), never said which model built it: unrecorded,
+    it was read as built by the new default, and a startup reconcile then
+    recorded that over the old table. ``GET /models`` said ``ready`` while the
+    store refused every query vector. Found on a hosted region's second
+    knowledge base, empty, with a 3,072-wide table under a 1,536-wide model."""
+
+    from pheasant.ingestion.pipeline import utc_now
+    from pheasant.search import embedding_selection
+    from pheasant.sync.engine import SyncEngine
+    from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
+
+    monkeypatch.setenv("TEST_FOUNDRY_KEY", "k-123")
+    first = SyncEngine(_config(tmp_path, _with_default("large")))
+    first.state.migrate()
+    first.sync_source("notes", "full")
+    assert first.vectors.store.dimensions() == 96
+    chunks = first.vectors.store.count()
+    assert chunks > 0
+    if emptied:  # what is left of a knowledge base whose documents went
+        first.state.execute("DELETE FROM chunks")
+        first.state.execute("DELETE FROM artifacts")
+    first.close()
+
+    second = SyncEngine(_config(tmp_path, _with_default("small")))
+    assert second.config.search.embeddings.dimensions == 32
+    second.state.execute("DELETE FROM sync_fingerprints WHERE scope=?", (EMBEDDING_SCOPE,))
+    if fingerprint == "recorded_as_the_new_default":
+        second.state.set_fingerprint(
+            EMBEDDING_SCOPE, embedding_fingerprint(second.config), utc_now()
+        )
+    width = embedding_selection.stored_width(second.vectors)
+    assert width == 96
+    assert embedding_selection.status(second.config, second.state, width=width) == {
+        "state": "reindex_pending",
+        "ready": False,
+    }
+    # Without the width the claim is all there is, as before.
+    assert embedding_selection.status(second.config, second.state)["state"] == "ready"
+
+    report = embedding_selection.ensure_space(second)
+    assert report is not None and report["dropped"] is True
+    if emptied:
+        assert second.vectors.store.count() == 0
+        assert embedding_selection.stored_width(second.vectors) is None
+    else:
+        assert report["embedded"] == chunks
+        assert second.vectors.store.dimensions() == 32
+        assert second.vectors.store.count() == chunks
+    assert second.state.get_fingerprint(EMBEDDING_SCOPE) == embedding_fingerprint(second.config)
+    width = embedding_selection.stored_width(second.vectors)
+    assert embedding_selection.status(second.config, second.state, width=width)["ready"]
+    assert embedding_selection.ensure_space(second) is None  # settled: nothing more to do
+    second.close()
+
+
+def test_a_store_of_the_configured_width_is_not_second_guessed(tmp_path, monkeypatch):
+    from pheasant.search import embedding_selection
+    from pheasant.sync.engine import SyncEngine
+
+    monkeypatch.setenv("TEST_FOUNDRY_KEY", "k-123")
+    engine = SyncEngine(_config(tmp_path))
+    engine.state.migrate()
+    engine.sync_source("notes", "full")
+    assert embedding_selection.stored_width(engine.vectors) == 32
+    chunks = engine.vectors.store.count()
+    # Unrecorded at the configured width: kept and recorded, never dropped.
+    first = engine.reconcile_embeddings()
+    assert first["dropped"] is False and engine.vectors.store.count() == chunks
+    assert engine.reconcile_embeddings() == {"change": "none", "embedded": 0, "dropped": False}
+    assert embedding_selection.ensure_space(engine) is None
+    engine.close()
+
+
 def test_without_embedding_entries_nothing_about_embeddings_changes(tmp_path):
     from pheasant.search import embedding_selection
     from pheasant.sync.engine import SyncEngine

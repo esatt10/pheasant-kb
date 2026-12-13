@@ -71,7 +71,11 @@ from pheasant.services.artifact_scope import (  # noqa: F401 - the module's publ
     ARTIFACT_MODES,
     ARTIFACTS_SOURCE,
     artifacts_mode,
+    is_artifacts_source,
     scope,
+    scope_in,
+    source_for,
+    source_of,
 )
 from pheasant.services.artifact_views import (  # noqa: F401 - the module's public names
     EXPORT_FORMATS,
@@ -125,6 +129,12 @@ class SaveRequest:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _kb(context: ServiceContext) -> str:
+    """The knowledge base this call is bound to: whose artifacts these are."""
+
+    return context.knowledge_base()
 
 
 def owner(principal: str | None = None) -> str | None:
@@ -235,7 +245,7 @@ def _store(
             "updated_at, session_id, channel, publication_state) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
                 artifact_id,
-                context.config.knowledge_base_id,
+                _kb(context),
                 who,
                 kind,
                 title,
@@ -254,7 +264,7 @@ def _store(
 
             publish(
                 context.state,
-                context.config.knowledge_base_id,
+                _kb(context),
                 artifact_id,
                 record,
                 receipt=payload.get("trace"),
@@ -264,7 +274,7 @@ def _store(
         else:
             from pheasant.artifacts.publications import keep_version
 
-            keep_version(context.state, context.config.knowledge_base_id, artifact_id, record)
+            keep_version(context.state, _kb(context), artifact_id, record)
     if deferred:
         _wake_projection(context)
     else:
@@ -292,7 +302,7 @@ def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
 
     from pheasant.services import ingestion
 
-    folder = record["payload"]["folder"]
+    source, folder = source_of(context), record["payload"]["folder"]
     items = [
         ingestion.SubmissionItem(
             relative_path=f"{folder}/{name}",
@@ -306,30 +316,33 @@ def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
             context,
             ingestion.SubmissionRequest(
                 items=items,
-                source_name=ARTIFACTS_SOURCE,
+                source_name=source,
                 submission_id=f"artifact-{record['id']}",
                 agent_id=record.get("owner"),
+                knowledge_base=_kb(context),
             ),
         )
         _ensure_source(context, str(landed["directory"]))
         from pheasant.services import artifact_settings
 
         if artifact_settings.current(context).index_on_save and context.indexing is not None:
-            context.indexing.start_sync(ARTIFACTS_SOURCE)
+            context.indexing.start_sync(source)
     except (ServiceError, OSError):
         logger.warning("could not land artifact %s in its source", record["id"], exc_info=True)
 
 
 def _ensure_source(context: ServiceContext, directory: str) -> None:
-    """Register ``artifacts`` as a landing-zone ``document_folder``, once."""
+    """Register the bound knowledge base's artifacts source, once.
 
-    config = context.config
-    known = any(s.name == ARTIFACTS_SOURCE for s in config.sources) or bool(
-        context.state.get_source(ARTIFACTS_SOURCE)
-    )
+    A landing-zone ``document_folder``: ``artifacts`` for the configured
+    knowledge base, ``<kb>~artifacts`` for a pooled one.
+    """
+
+    config, name = context.config, source_of(context)
+    known = any(s.name == name for s in config.sources) or bool(context.state.get_source(name))
     # Registered here or by another replica (a runtime source lives in the
     # state store), and not removed since: nothing to do.
-    if known and not context.state.source_removed(ARTIFACTS_SOURCE):
+    if known and not context.state.source_removed(name):
         apply_pacing(context)
         return
     from pheasant.config.schema import PheasantConfig
@@ -341,7 +354,7 @@ def _ensure_source(context: ServiceContext, directory: str) -> None:
         {
             "sources": [
                 {
-                    "name": ARTIFACTS_SOURCE,
+                    "name": name,
                     "type": "document_folder",
                     "path": directory,
                     "description": "Artifacts the region kept: composed files and saved reports",
@@ -355,20 +368,21 @@ def _ensure_source(context: ServiceContext, directory: str) -> None:
         }
     ).sources[0]
     SourceRegistry(config, context.state).register_source(source)
-    config.sources = [s for s in config.sources if s.name != ARTIFACTS_SOURCE] + [source]
+    config.sources = [s for s in config.sources if s.name != name] + [source]
 
 
-def apply_pacing(context: ServiceContext) -> None:
-    """Hold the ``artifacts`` source to the settings' schedule, if it is registered."""
+def apply_pacing(context: ServiceContext, name: str | None = None) -> None:
+    """Hold an artifacts source (the bound knowledge base's by default) to the
+    settings' schedule, if it is registered."""
 
     from pheasant.config.schema import PheasantConfig
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.services import artifact_settings
 
-    config = context.config
-    source = next((s for s in config.sources if s.name == ARTIFACTS_SOURCE), None)
+    config, name = context.config, name or source_of(context)
+    source = next((s for s in config.sources if s.name == name), None)
     if source is None:
-        row = context.state.get_source(ARTIFACTS_SOURCE)
+        row = context.state.get_source(name)
         if not row or not row.get("config_json"):
             return
         source = PheasantConfig.model_validate(
@@ -380,7 +394,7 @@ def apply_pacing(context: ServiceContext) -> None:
     for key, value in wanted.items():
         setattr(source.sync, key, value)
     SourceRegistry(config, context.state).register_source(source)
-    config.sources = [s for s in config.sources if s.name != ARTIFACTS_SOURCE] + [source]
+    config.sources = [s for s in config.sources if s.name != name] + [source]
 
 
 def keep_composed(
@@ -553,7 +567,7 @@ def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
 def _with_payload(context: ServiceContext, record: dict[str, Any]) -> dict[str, Any]:
     from pheasant.artifacts import publications
 
-    publication = publications.status(context.state, context.config.knowledge_base_id, record["id"])
+    publication = publications.status(context.state, _kb(context), record["id"])
     return {
         **summary_of(record),
         **(
@@ -561,7 +575,7 @@ def _with_payload(context: ServiceContext, record: dict[str, Any]) -> dict[str, 
             if publication
             else {}
         ),
-        "knowledge_base": context.config.knowledge_base_id,
+        "knowledge_base": _kb(context),
         "payload": record["payload"],
     }
 
@@ -583,7 +597,7 @@ def _load(
         return get_record(context, artifact_id, principal)
     rows = context.state.rows(
         f"SELECT {COLUMNS} FROM saved_artifacts WHERE id=? AND kb_id=?",
-        (str(artifact_id), context.config.knowledge_base_id),
+        (str(artifact_id), _kb(context)),
     )
     if not rows:
         raise ArtifactNotFound(artifact_id)
@@ -632,7 +646,7 @@ def list_artifacts(
 def _save_payload(context: ServiceContext, artifact_id: str, payload: dict[str, Any]) -> None:
     context.state.execute(
         "UPDATE saved_artifacts SET payload_json=?, updated_at=? WHERE id=? AND kb_id=?",
-        (json.dumps(payload, default=str), _now(), artifact_id, context.config.knowledge_base_id),
+        (json.dumps(payload, default=str), _now(), artifact_id, _kb(context)),
     )
 
 
@@ -646,11 +660,11 @@ def _remove(context: ServiceContext, folder: str, names: list[str], actor: str |
         _wake_projection(context)
         return names
     removed: list[str] = []
-    paths = [f"{folder}/{name}" for name in names]
+    source, paths = source_of(context), [f"{folder}/{name}" for name in names]
     indexed = {
         str(r["relative_path"])
         for r in context.state.rows(
-            "SELECT relative_path FROM artifacts WHERE source_id=?", (ARTIFACTS_SOURCE,)
+            "SELECT relative_path FROM artifacts WHERE source_id=?", (source,)
         )
     }
     present = [path for path in paths if path in indexed]
@@ -658,7 +672,7 @@ def _remove(context: ServiceContext, folder: str, names: list[str], actor: str |
         archive.archive_documents(
             context,
             archive.ArchiveRequest(
-                documents=[f"{ARTIFACTS_SOURCE}/{path}" for path in present],
+                documents=[f"{source}/{path}" for path in present],
                 actor=actor or "artifacts",
             ),
         )
@@ -716,13 +730,13 @@ def _forget(
     from pheasant.artifacts.publications import deprecate
     from pheasant.services import watch_notices
 
-    deprecate(context.state, context.config.knowledge_base_id, artifact_id)
+    deprecate(context.state, _kb(context), artifact_id)
     # Its watchers are told in the transaction that removes it: both or neither.
     with context.state.conn:
         watch_notices.notify_removal(context, [artifact_id], reason, actor)
         context.state.conn.execute(
             "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
-            (artifact_id, context.config.knowledge_base_id),
+            (artifact_id, _kb(context)),
         )
 
 
@@ -735,8 +749,17 @@ def forget_removed(context: ServiceContext, source_name: str, paths: list[str]) 
     remove an artifact exactly as they remove anything else.
     """
 
-    if source_name != ARTIFACTS_SOURCE:
+    if not is_artifacts_source(source_name):
         return
+    from pheasant.registry.kb_names import owner_of
+    from pheasant.services import kb_scope
+
+    # Removed from a knowledge base's own artifacts source: its artifacts.
+    with kb_scope.bound(owner_of(source_name, context.config.knowledge_base_id)):
+        _forget_paths(context, paths)
+
+
+def _forget_paths(context: ServiceContext, paths: list[str]) -> None:
     by_artifact: dict[str, list[str]] = {}
     folder_of: dict[str, str] = {}
     for path in paths:

@@ -88,6 +88,38 @@ def test_a_guide_names_the_sources_sections_and_questions_it_can_answer(region):
     assert len(guide["questions"]) <= source_guides.MAX_QUESTIONS
 
 
+def test_a_code_comment_or_a_rule_is_not_a_heading(region):
+    """A ``#`` line in code is a comment, and a row of dashes names nothing.
+
+    On the hosted region a repository's guide was led by ``# -----`` rules
+    from Python files, and its starter questions asked what the source says
+    about them.
+    """
+
+    workspace = region["workspace"]
+    (workspace / "tool.py").write_text(
+        "# ---------------------------------------------------------------\n"
+        "# Freeze the release train\n"
+        "def freeze():\n    return True\n",
+        encoding="utf-8",
+    )
+    (workspace / "notes.md").write_text(
+        "# Notes on rollout\n\n## ==========\n\n## Canary hosts\n\n"
+        "Canary hosts take the release first.\n",
+        encoding="utf-8",
+    )
+    region["config"].sources[0].include = ["**/*.md", "**/*.py"]
+    region["tools"].engine.sync_source("docs", "incremental")
+    region["tools"].services.state.execute("DELETE FROM source_guides")
+    guide = _overview(region)["guide"]
+
+    headings = {entry["heading"] for entry in guide["headings"]}
+    assert "Canary hosts" in headings
+    assert "Freeze the release train" not in headings
+    assert not any(set(h) <= set("-=#_* ") for h in headings), headings
+    assert not any("---" in q or "===" in q for q in guide["questions"])
+
+
 def test_a_question_no_scoped_search_can_answer_is_dropped(region, monkeypatch):
     real = retrieval.search
 
@@ -202,3 +234,90 @@ def test_a_finished_sync_rebuilds_the_stored_guide_through_the_change_feed(regio
     )
     assert stored["generation"] != first["generation"]
     assert "Invoices" in {entry["heading"] for entry in stored["headings"]}
+
+
+def test_a_date_or_a_figure_heavy_line_is_not_a_heading_and_names_rank_first():
+    """A web page's text yields date lines and addresses as often as sections.
+
+    On the hosted region a web collection's guide was led by
+    ``15 December 2023`` and a street address: ties sorted by text, and digits
+    sort before letters.
+    """
+
+    assert source_guides._heading_of("15 December 2023; 17 October 2018") is None
+    assert source_guides._heading_of("2023-12-15") is None
+    assert source_guides._heading_of("Token rotation") == "Token rotation"
+    assert source_guides._heading_of("OAuth 2.0 scopes") == "OAuth 2.0 scopes"
+    ranked = source_guides._ranked(
+        {"1600 Amphitheatre Parkway": {"a"}, "Token rotation": {"b"}, "Scopes": {"c"}}
+    )
+    assert [entry["heading"] for entry in ranked] == [
+        "Scopes",
+        "Token rotation",
+        "1600 Amphitheatre Parkway",
+    ]
+
+
+def test_under_access_rules_next_questions_come_from_the_cited_documents(region):
+    """Under ACL enforcement no guide is stored, so nothing was ever offered.
+
+    pheasant-kb enforces ACLs, and every answer there carried no suggestions.
+    The cited documents' own headings are what the caller was allowed to read.
+    """
+
+    services = region["tools"].services
+    kb = region["config"].knowledge_base_id
+    found = retrieval.search(
+        services, retrieval.SearchRequest(query="rollback release train", max_results=5)
+    )["results"]
+    assert found
+    region["config"].security.acl_enforced = True
+    services.state.execute("DELETE FROM source_guides")
+
+    asked = "How do rollbacks work?"
+    suggestions = source_guides.next_questions(services, kb, asked, found)
+
+    assert 0 < len(suggestions) <= 3, suggestions
+    questions = [entry["question"] for entry in suggestions]
+    assert all(q.startswith("What does docs say about ") for q in questions)
+    assert any("Freeze windows" in q or "Rollback" in q for q in questions), questions
+    assert services.state.rows("SELECT 1 FROM source_guides") == []
+    assert source_guides.next_questions(services, kb, asked, []) == []
+
+
+def test_a_question_heading_is_not_offered_and_named_sections_come_before_one_word_ones(
+    region,
+):
+    """On pheasant-kb an answer offered "What does pheasant-kb say about What is in it?".
+
+    A heading that is a question leans on its document for its subject, and a
+    one-word heading ("Build") read as the least useful of the three offered.
+    """
+
+    assert source_guides._heading_of("What is in it?") is None
+    assert source_guides._heading_of("Build") == "Build"
+
+    (region["workspace"] / "image.md").write_text(
+        "# Image\n\n## Build\n\nThe image builds from the official base.\n\n"
+        "## What is in it?\n\nPostgreSQL and the BM25 extension.\n\n"
+        "## Upgrade from the old image\n\nDump the old database and restore it.\n",
+        encoding="utf-8",
+    )
+    services = region["tools"].services
+    region["tools"].engine.sync_source("docs", "incremental")
+    found = retrieval.search(
+        services, retrieval.SearchRequest(query="official base BM25 extension", max_results=5)
+    )["results"]
+    region["config"].security.acl_enforced = True
+    services.state.execute("DELETE FROM source_guides")
+
+    questions = [
+        entry["question"]
+        for entry in source_guides.next_questions(
+            services, region["config"].knowledge_base_id, "How is the image built?", found
+        )
+    ]
+
+    assert questions, found
+    assert not any("What is in it" in q for q in questions), questions
+    assert questions[0] == "What does docs say about Upgrade from the old image?", questions

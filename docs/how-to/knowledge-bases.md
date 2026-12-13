@@ -64,10 +64,47 @@ sources. The configured knowledge base never sees pooled sources. A source
 name from another knowledge base is refused as `UNKNOWN_SOURCE` (404), and an
 unknown or removed knowledge base as `UNKNOWN_KNOWLEDGE_BASE` (404).
 
-The graph surfaces (`/graph` and everything under it, `/taxonomy`) are not
-scoped yet, so over HTTP they are refused inside a pooled knowledge base with
-`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409) rather than showing every knowledge
-base's graph.
+The graph views (`/graph`, its neighbours, slices, paths and diagnostics)
+show a pooled knowledge base the nodes and edges of its own sources, and the
+configured one everything else; a shared entity with no source of its own
+shows in the configured view only. The summary on the Graph page is kept per
+published graph and knowledge base, so an unchanged graph is summarized once.
+The whole-graph exports (`/graph/export/*`) and a `/taxonomy` that names no
+source are still refused inside a pooled knowledge base with
+`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409); name one of its sources.
+
+### An MCP URL per knowledge base
+
+An agent connects to the knowledge bases it should act on, by URL:
+
+| URL | Serves | `knowledge_base` on a tool |
+|---|---|---|
+| `/mcp` | the region, as always | optional, the configured one by default |
+| `/k/<kb>/mcp` | one knowledge base | optional and filled in; naming another is `KNOWLEDGE_BASE_NOT_SERVED_HERE` (403) |
+| `/mcp/workspace` | every knowledge base you can see | left out of a search: all of them (below); required on any other tool that acts on one (`KNOWLEDGE_BASE_REQUIRED`, 422) |
+| `/mcp/workspace?kb=a,b` | a selection | as the workspace, over `a` and `b` only; a selection of one behaves as that knowledge base's URL |
+
+The instructions an agent receives on `initialize` say which of these it
+connected to. Profiles compose with each (`/k/<kb>/mcp/agent`,
+`/mcp/workspace/agent`), and `GET /mcp/info` lists the URLs as
+`knowledge_base_urls`, with a client config for each. A stdio server takes
+the same choice as `pheasant mcp --knowledge-base <kb>` or
+`--workspace [a,b]`, and `pheasant client-config` writes it.
+
+### Searching several knowledge bases at once
+
+`search_context` and `search_context_batch` with no knowledge base on the
+workspace URL, or `POST /search` and `/search/batch` with
+`knowledge_bases: ["*"]` (or names), run **one** retrieval over the chosen
+knowledge bases' sources, not one per knowledge base
+(`services/workspace_search.py`). It fetches up to three times
+`max_results` (at most 100), and each knowledge base holds
+`ceil(max_results / n)` of the results, in rank order, then gives back what it
+does not use. Every hit names its `knowledge_base`, and `workspace` says which
+were searched, each one's share and how many hits each returned. It spans at
+most 50 knowledge bases, reads no live sources, and runs as the region (each
+knowledge base's own settings, such as web research, apply only when it is
+searched by name). A knowledge base the caller cannot see is `404`.
 
 ## Lifetime
 
@@ -84,10 +121,23 @@ The beat that archives and purges runs wherever the scheduler runs. A purge
 that fails part way stays `purge_scheduled`, and the next beat removes what is
 left. Pinning a knowledge base keeps it from expiring.
 
+An Admin (`security.manage`) can skip the grace period: **Remove now**
+(`POST /knowledge-bases/{id}/remove-now` with `{"confirm": "<id>"}`, MCP
+`manage_knowledge_base(id, "remove_now", confirm=id)`) removes its sources at
+once through the same purge the beat runs. The knowledge base's id must be sent
+again as `confirm`, because nothing brings it back; without it the answer is
+`422 REMOVAL_CONFIRMATION_REQUIRED` and nothing changes. Each one is an
+`audit_events` row (`knowledge_base.removed_now`) naming its sources and the
+grace period it skipped. On a fleet the source removals are queued
+`delete_source` tasks, so the answer can read `purge_scheduled` with
+`finished: false` until the indexer has removed them and the next beat marks it
+`purged`.
+
 MCP: `manage_knowledge_base(knowledge_base, action)`, where `action` is
-`describe`, `update`, `archive`, `restore`, `remove` or `cancel_removal`.
+`describe`, `update`, `archive`, `restore`, `remove`, `remove_now` or
+`cancel_removal`.
 HTTP: `GET`/`PATCH`/`DELETE /knowledge-bases/{id}` and
-`POST /knowledge-bases/{id}/archive|restore|cancel-removal`.
+`POST /knowledge-bases/{id}/archive|restore|cancel-removal|remove-now`.
 
 ## See all of them
 
@@ -126,6 +176,27 @@ api scales on requests as before.
 `enabled`, `default_ttl_days`, `purge_grace_hours`, `max_pooled`,
 `pooled_limit_gb`. A running
 server reads them per call.
+
+### Workspace or knowledge base
+
+Every runtime setting the region keeps declares its scope
+(`services/setting_scopes.py`), and `GET /settings/scopes?knowledge_base=<id>`
+lists them with the values in force:
+
+| Scope | Sections | Who it reaches |
+|---|---|---|
+| Knowledge base | web research (`mode`, `keep`, `max_pages`, `results_per_search`), answer reuse (`mode`, `ttl_seconds`), live sources (`enabled`, `default`), artifacts (`auto_save`, `index_on_save`) | The knowledge base the change names. A pooled one keeps only the keys it overrides and inherits the rest from the workspace. |
+| Workspace | session policy, kill switch and spend, model prices, default models, model routing, the embedding model, sync schedule, and every other key of the sections above | Every knowledge base on the region. |
+
+A change goes to the knowledge base the request is bound to (`/k/<kb>/…`, the
+`X-Pheasant-Knowledge-Base` header, or the `knowledge_base` argument on MCP).
+With none named, or for the configured knowledge base, it changes the
+workspace value, which is what it did before pooled knowledge bases existed.
+Send `"scope": "workspace"` from a pooled knowledge base to change the
+workspace value instead; a workspace-wide key sent for one knowledge base is
+refused (`422`) with the reason. `null` for a key puts a pooled knowledge base
+back on the workspace value, and an override equal to the workspace value is
+not kept.
 
 ## What it does not do yet
 

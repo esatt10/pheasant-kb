@@ -174,3 +174,21 @@
   flex-basis: 100%;
   padding-left: 1.5rem;
 }
+
+.gtm-activity {
+  margin: calc(10px * var(--sp)) 0 calc(16px * var(--sp));
+  padding: calc(10px * var(--sp)) calc(12px * var(--sp));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.gtm-activity__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--sp));
+  margin-bottom: calc(6px * var(--sp));
+}
+.gtm-activity__companies { margin: calc(8px * var(--sp)) 0 0; padding-left: 1.2em; }
+.gtm-activity__companies li { margin: calc(4px * var(--sp)) 0; overflow-wrap: anywhere; }
+.gtm-activity p { margin: calc(6px * var(--sp)) 0 0; }

@@ -73,6 +73,7 @@ from pheasant.sync.connectors import (
     ItemNotModified,
     connector_for_source,
 )
+from pheasant.sync.content_guard_pass import GuardPass
 from pheasant.sync.fingerprint import (
     EMBEDDING_SCOPE,
     SOURCE_SCOPE,
@@ -705,7 +706,15 @@ class SyncEngine:
 
         current = embedding_fingerprint(self.config)
         recorded = self.state.get_fingerprint(EMBEDDING_SCOPE)
-        previous = embedding_selection.previous_space(self.config, recorded, current)
+        # The table's width overrules a fingerprint it contradicts: a store left
+        # by a change of default otherwise records the new space over old vectors.
+        previous = embedding_selection.stored_space(
+            self.config,
+            recorded,
+            current,
+            width=embedding_selection.stored_width(self.vectors),
+            expected=self.config.search.embeddings.dimensions,
+        )
         change = embedding_change(previous, current)
         report = {"change": change, "embedded": 0, "dropped": False}
 
@@ -2187,6 +2196,7 @@ class SyncEngine:
             fetched = 0
             transfer_skipped = 0
             refused: list[tuple[str, str]] = []
+            guard = GuardPass.for_source(self, source, connector)
             unreadable = ReadFailures(source.name)
             embedded_chunks = 0
             indexed_bytes = 0
@@ -2259,6 +2269,8 @@ class SyncEngine:
                 parsed = prepared.parsed
                 if prepared.skipped or parsed is None:
                     continue
+                if (parsed := guard.screen(parsed, artifacts)) is None:
+                    continue  # held by the content guard: nothing of it is committed
                 now = utc_now()
                 from pheasant.security.acl import normalize_acl
 
@@ -2316,7 +2328,7 @@ class SyncEngine:
                     }
                     for chunk in parsed.chunks
                 ]
-                if prepared.media is not None:
+                if prepared.media is not None and guard.keep_media:
                     # Before the commit, and outside the mutex: content-addressed
                     # and atomic, so a sync that fails after this leaves an
                     # unreferenced file rather than a referenced missing one.
@@ -2441,6 +2453,7 @@ class SyncEngine:
             if len(unreadable):
                 details_extra["readable_percent"] = readable_share
             removed = archived.prune(self, source.name, artifacts)
+            removed += guard.finish(artifacts, details_extra)
             if removed := removed + prune_vanished(self, source.name, connector, items, artifacts):
                 details_extra["removed_artifacts"] = removed
             pruned_vectors = self._finalize_index_state(

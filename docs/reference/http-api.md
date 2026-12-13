@@ -49,6 +49,8 @@ grants anything:
 | GET | `/knowledge-bases/overview` | All of them with seven days of requests, totals, what expires soon and the settings (`security.manage`). |
 | GET · PATCH · DELETE | `/knowledge-bases/{id}` | Describe; change `description`, `ttl_days`, `visibility`, `pinned`; schedule removal after the grace period. |
 | POST | `/knowledge-bases/{id}/archive` · `/restore` · `/cancel-removal` | Make it read-only, active again, or keep it from removal. Same operations as MCP `manage_knowledge_base`. |
+| POST | `/knowledge-bases/{id}/remove-now` | Remove it now, skipping the grace period (`security.manage`): `{"confirm": "<id>"}`, else `422 REMOVAL_CONFIRMATION_REQUIRED`. MCP `manage_knowledge_base` `remove_now`. |
+| GET | `/settings/scopes` | Which runtime settings are workspace-wide and which a knowledge base overrides, with the values in force for `knowledge_base`. HTTP only. |
 | GET | `/knowledge-base/overview` | What the knowledge base holds, without searching: every source with its document count, totals and file types (`principal` scopes it under ACL enforcement). Same operation as MCP `describe_knowledge_base`. |
 | GET | `/documents` | The indexed documents, listed: `source_name`, `extension` (repeatable), `path_contains`, `path_prefix`, `exclude_document` (repeatable), `order` (`path` \| `recent`), `limit` (≤ 500), `offset`, `principal`. Returns `total` and `pagination.has_more`. Same operation as MCP `list_documents`. |
 | GET | `/documents/detail` | One document by `path` (relative, `<source>/<path>`, or a unique part), optional `source_name`: outline, symbols, `links_to`, `linked_from`, unresolved references; `candidates` when ambiguous, 404 `UNKNOWN_DOCUMENT` when absent. Same operation as MCP `describe_document`. |
@@ -99,8 +101,10 @@ Every route answers for the knowledge base a request names: a `/k/<kb>/`
 prefix on the path (`/k/q3-launch/search`) or the `X-Pheasant-Knowledge-Base`
 header, else the configured one. An unknown or removed knowledge base is
 `404 UNKNOWN_KNOWLEDGE_BASE`, another knowledge base's source `404
-UNKNOWN_SOURCE`, and `/graph…` and `/taxonomy` inside a pooled one `409
-KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`. See
+UNKNOWN_SOURCE`. Inside a pooled one the graph views (`/graph`,
+`/graph/neighbors`, `/graph/slice`, `/graph/path`, `/graph/diagnostics`) show
+its own sources only, and `/graph/export/*` and a `/taxonomy` that names no
+source are `409 KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`. See
 [Knowledge bases on one region](../how-to/knowledge-bases.md).
 
 
@@ -313,11 +317,11 @@ a region must not retrieve its own measurements as knowledge.
 |---|---|---|
 | POST | `/evaluation/evidence` | Record one typed observation about one result. Body: `query`, `target_id`, `event_type`, optional `target_type`, `interaction_id`, `principal`, `session_id`, `position`, `outcome_reference`. Returns the derived polarity, strength, weight **and the four multipliers behind it**. `400` on an event type outside the taxonomy — a proof row naming an unweighted event is a row no metric can read. |
 | GET | `/evaluation/taxonomy` | Every event type, its polarity and strength, and what it licenses, plus this deployment's two decisive defaults (`unknown_is_negative`, `non_selection_is_negative`). |
-| POST | `/evaluation/run` | Start a batch as a background job; returns `job_id`. Body: `mode` (`current_state` \| `historical`), `as_of`, `force`. `400` when evaluation is disabled and `force` is not set. Watch it via `GET /jobs/{id}`. |
+| POST | `/evaluation/run` | Start a batch as a background job; returns `job_id`. Body: `mode` (`current_state` \| `historical`), `as_of`, `force`, `knowledge_base` (default: the request's knowledge base). The request is kept as a row until its run settles, so the scheduler beat finishes it if this replica stops (at most 3 tries). `400` when evaluation is disabled and `force` is not set. Watch it via `GET /jobs/{id}`. |
 | GET | `/evaluation/report` | The latest report, or `?run=<run_id>`. The whole document: health vector, gates, attribution, generalization, candidate decisions, limitations, and all three explanations. |
 | GET | `/evaluation/runs` | Recent runs with status, mode and whether the gates passed. |
 | GET | `/evaluation/trend` | One metric across snapshots. `metric`, `cohort` (default `anchor` — the only cohort whose membership is frozen), `variant` (default `B5`), `limit`. |
-| GET | `/evaluation/status` | What a batch is doing **right now**, read from `/state` rather than from the process running it — so it answers for a run this replica did not start, and for one whose container has since stopped. Returns `status`, `phase`, `phase_detail`, `completed_units`/`total_units` (cohort/variant replays), `fraction`, `attempts` and `error`. A run whose heartbeat expired reports `interrupted`, never a spinner nobody will stop. `?run=` for a specific one. |
+| GET | `/evaluation/status` | What a batch is doing **right now**, read from `/state` rather than from the process running it — so it answers for a run this replica did not start, and for one whose container has since stopped. Returns `status`, `phase`, `phase_detail`, `completed_units`/`total_units` (cohort/variant replays), `fraction`, `attempts` and `error`. A run whose heartbeat expired reports `interrupted`, never a spinner nobody will stop. Also `state` (`off`, `collecting`, `due`, `queued`, `running`, `interrupted`, `ready`, `failed`) with `reason` and `next_step`, and `questions` / `needed`: the answered questions this knowledge base has recorded and how many a batch needs. `?run=` for a specific one, `?knowledge_base=` for another knowledge base (`report`, `runs`, `cohorts`, `metrics` and `trend` take it too). |
 | GET | `/evaluation/cohorts` | The query sets recent runs used, with purpose, size and whether frozen. An empty cohort explains an `insufficient_evidence` better than the metric can. |
 | GET | `/evaluation/metrics` | Per-query rows behind an aggregate: the audit trail, on demand. `run`, `metric`, `cohort` (by purpose), `variant`, `limit`. Each row carries the full result payload — formula, substituted calculation, operands, proof references, limitation. |
 
@@ -525,6 +529,18 @@ With `security.entra.delegated_access`; `404 ACCESS_NOT_DELEGATED` without.
 | DELETE | `/access/disabled/{person}` | Lift a withdrawal; the person signs in again (Admin). |
 | GET | `/access/sessions` | Session age and idle limits, the configuration's ceilings, and whether directory checks are on (Admin). |
 | PUT | `/access/sessions` | Shorten `session_hours` or `session_idle_minutes` below the configuration's; `0` returns one to it (Admin). |
+
+## Content guard
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/guard/policy` | The guard's policy for a knowledge base, where each value came from, the detectors, the GTM exception and finding counts. |
+| PUT | `/guard/policy` | Change `enabled`, `actions`, `custom_patterns`, `disabled` (per knowledge base, `scope`) or `business_contact_exception` (workspace) (Admin). Audited. |
+| GET | `/guard/findings` | Flagged documents: detectors, lines, outcome, exception; never the values. Filters `source_name`, `category`, `severity`, `status`, `exception`. |
+| POST | `/guard/findings/resolve` | `release`, `dismiss` or `erase` one flagged document (Admin). Audited. |
+| POST | `/guard/scan` | Record findings in documents indexed before the guard was on; changes nothing (Admin). Pages by `next_offset`. |
+
+A submission whose content the policy blocks is refused with `403 CONTENT_GUARD_BLOCKED`.
 
 ## Fleet (several knowledge bases)
 

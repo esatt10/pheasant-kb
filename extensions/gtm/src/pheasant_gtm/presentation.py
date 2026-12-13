@@ -114,6 +114,7 @@ def acquisition(run: dict) -> dict:
     return {
         "page_attempts": sum(task["attempts"] for task in run["tasks"]),
         "search_attempts": sum(query["attempts"] for query in run["queries"]),
+        "web_search": run.get("web_search"),
         "outcomes": dict(Counter(task["outcome"] for task in run["tasks"] if "outcome" in task)),
         "document_methods": dict(
             Counter(doc.get("acquisition", "page") for doc in run["documents"].values())

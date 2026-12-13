@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 286 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 291 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -829,6 +829,19 @@ walking the NAICS tree a level at a time over the Census definitions,
 Wikidata, Wikipedia and EDGAR are documents the answer weighs rather than
 an override; GTM's answers share the api's answer slots through
 `PHEASANT_GTM_ANSWER_SLOTS` (4). `tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
+GTM's searches (name discovery, news, careers, filings, regulators, deep-mode
+gaps) go through the region's web research search service
+(`pheasant_gtm/web_search.py` over `pheasant.web.search`, SearXNG), gated by
+the knowledge base's web research `mode` (`off` sends nothing and the run says
+why); a result is only a lead, kept as a source when attributed, and a page
+off the company's site is attributed only from a known or credible host
+(`pheasant_gtm/credibility.py`: registries, operator pages and the site's own
+`sameAs` profiles; government, education and established press), the credible
+ones left out of a field's first ask (`native_description.secondary_pages`)
+and read only by its research re-ask. Counted on
+the run (`acquisition.web_search`) and in GTM's own counter, pheasant_gtm_web_searches_total;
+`BRAVE_SEARCH_API_KEY` is a fallback only where no service is connected.
+`tests/test_gtm_web_search.py`.
 
 **An extension can run beside the writer rather than inside it**
 (`Extension.background`, started by `cli._serve_app` with a
@@ -874,7 +887,12 @@ only what changed; a source that owns no OKF output skips the per-document
 OKF walk on the fleet writer (`okf-owned:` fingerprint, and with no node
 carrying OKF frontmatter, `RowWorkingSet.source_carries`, no read of its
 documents at all); and each enrichment
-pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. A catalog's next sync is held while its last one runs, so
+pass is a `pheasant.sync.enrich.*_seconds` measure on the sync's span. Each researching company records its stage, step, pages and web searches
+(`catalog_activity.py`, tables `gtm_catalog_activity` / `gtm_catalog_passes`);
+`get_gtm_catalog_activity` / `GET /gtm/catalogs/{name}/activity` read the pass
+and the GTM page's panel shows it, and `stop_gtm_catalog_research` skips what
+waits and ends what runs at its next step, checkpoint kept
+(`tests/test_gtm_catalog_activity.py`). A catalog's next sync is held while its last one runs, so
 another source's sync published meanwhile is claimed first.
 `tests/test_gtm_crawl.py`.
 
@@ -1982,6 +2000,27 @@ operator provisions, the users decide.
   `group:<name>`, admitted through the caller's groups.
   `tests/test_offboarding.py`.
 
+- **A sensitive content guard sits on the one path into the index**
+  (`security/content_guard.py`, `sync/content_guard_pass.py`,
+  `services/content_guard.py`, tables in `persistence/guard_tables.py`;
+  `/guard/*`, MCP `set_guard_policy` / `list_sensitive_findings` /
+  `resolve_finding` / `scan_for_sensitive_content`, Admin -> Content guard;
+  `docs/how-to/content-guard.md`). It runs in `SyncEngine._sync_source`
+  after parse and before chunks, vectors and graph, so every door is
+  covered and an unchanged file (skipped by sha256) is never rescanned.
+  Secrets and identifiers are masked as `[masked:<detector>]` and can never
+  be `allow`; contact and personal details are allowed and recorded; custom
+  patterns hold. A finding stores a salted hash, never the value. A
+  connector may declare `content_guard_exception = "business_contact"`
+  (GTM does): company emails (not free-mail) and phones are kept there,
+  recorded with the exception, and secrets are still masked. Policy is a
+  per-KB setting scope (`content_guard`); every change is audited, a
+  weakening twice. A masked document's file is never served (`read_document`
+  gives the masked chunks, raw refused, exports masked). Off on the
+  standalone table, on in pheasant-kb. Patterns open with the character
+  they must start with and check the preceding one by lookbehind, which is
+  2-9x faster than a leading lookbehind and matches the same text (~7 MB/s).
+  `tests/test_content_guard.py`.
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;
   `/access*`, MCP `list_access` / `grant_access` / `revoke_access` /
@@ -2098,12 +2137,29 @@ operator provisions, the users decide.
   bound by `api/knowledge_base_routes.KnowledgeBaseBinding`), then the
   configured one. `kb_scope.scope` adds the knowledge base's sources to
   retrieval criteria; the configured knowledge base excludes pooled sources
-  and is byte-identical while none exists. `/graph*` and `/taxonomy` are
-  refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`) until they are
-  scoped. Short-lived ones expire to `archived` and a removal purges after
+  and is byte-identical while none exists. The graph views are scoped by
+  `services/graph_views.GraphScope` (a pooled one sees its own sources, the
+  configured one the rest and the sourceless shared nodes), and
+  `/graph/diagnostics` is aggregate SQL on a row graph, kept per published
+  generation and scope; `/graph/export/*` and a `/taxonomy` naming no source
+  are refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`). Short-lived ones expire to `archived` and a removal purges after
   `purge_grace_hours`, both on the scheduler beat through the region's own
   source removal. Isolation is query scope, not row-level security, so the
-  knowledge bases of one region are one trust domain.
+  knowledge bases of one region are one trust domain. MCP has a URL per
+  scope (`mcp_server/kb_endpoints.py`): `/k/<kb>/mcp` fills `knowledge_base`
+  in and refuses another (`KNOWLEDGE_BASE_NOT_SERVED_HERE`), `/mcp/workspace`
+  (`?kb=a,b` for a selection) makes a tool that acts on one name it
+  (`KNOWLEDGE_BASE_REQUIRED`), and `initialize`'s instructions say which;
+  `/mcp` is unchanged. On a workspace or selection URL a search that names
+  no knowledge base spans them all in one retrieval
+  (`services/workspace_search.py`, HTTP `knowledge_bases` on `/search`): it
+  over-fetches `max_results` x3 (at most 100), holds each knowledge base a
+  `ceil(max_results / n)` share in rank order, tags every hit
+  `knowledge_base`, and reads no live sources. Over stdio,
+  `pheasant mcp --knowledge-base <kb>` or `--workspace [a,b]` pins the same
+  scope (`kb_endpoints.pinned`), and `client-config` writes it. The agent
+  profile adds watches, saved artifacts and quality to its core tools.
+  `tests/test_mcp_profiles.py`.
   `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,
@@ -3845,6 +3901,15 @@ they stay for the lesson, not as a description of the code.
   *selection*, not the process's config, which a replica that has not
   followed a switch yet still has pointing at the old model. Found by the
   first live check after deploying; every test region reconciles at startup.
+  "Built by the default" was itself only true until the *default* changed:
+  a slot created under `-large` and left by a new default (not a switch)
+  read as built by `-small`, a startup reconcile recorded that over the
+  3,072-wide table, and every query vector was refused for six days while
+  `GET /models` said `ready` (an empty knowledge base, so nothing else
+  noticed). A fingerprint is a claim and the table's width a fact:
+  `embedding_selection.stored_space` lets a width the configured model does
+  not produce overrule what was recorded, in `reconcile_embeddings`,
+  `ensure_space` and the status (`tests/test_model_catalog.py`).
 - **A missing field can be what is hiding a leak.** `Exclusion.admits`
   matched a hit's node id and its (source, path). A chunk or heading the
   graph arm reaches is its own node, with its file in `artifact_id` and no

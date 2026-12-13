@@ -680,7 +680,7 @@ def test_end_to_end_api_checkpoint_and_review(monkeypatch, loaded_config):
     calls = []
     reader = sample_reader(calls)
     original = workflow.advance
-    monkeypatch.setattr(workflow, "advance", lambda run: original(run, reader=reader))
+    monkeypatch.setattr(workflow, "advance", lambda run, **kw: original(run, reader=reader, **kw))
     state = StateStore.from_config(loaded_config)
     region = SimpleNamespace(
         config=loaded_config, state=state, knowledge_base=lambda _: loaded_config.knowledge_base_id
@@ -1150,7 +1150,9 @@ def test_legacy_evidence_and_unavailable_parser_fail_closed(monkeypatch, loaded_
 
         run_id = gtm.start(store, Request(website=SITE, search=False))["run_id"]
         advance = workflow.advance
-        monkeypatch.setattr(workflow, "advance", lambda run: advance(run, reader=sample_reader([])))
+        monkeypatch.setattr(
+            workflow, "advance", lambda run, **kw: advance(run, reader=sample_reader([]), **kw)
+        )
 
         def unavailable(*args, **kwargs):
             raise IsolationUnavailable("parser unavailable")

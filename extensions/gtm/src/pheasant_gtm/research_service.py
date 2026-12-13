@@ -325,6 +325,7 @@ class ResearchService:
         connector.region_searcher = self.engine.region_searcher
         connector.following_up = False
         connector.listing_progress = None
+        connector.activity_runner = "research service"
         return connector
 
     def _run(self, source: Any, row: dict, work: str) -> None:

@@ -16,6 +16,15 @@ without the content you just added.
 So do not move on after the write call returns. Wait for the index, then
 check that it holds what you meant to add.
 
+## Where a write lands
+
+A write lands in the knowledge base it names. On `/k/<kb>/mcp` that is the
+URL's knowledge base and you leave `knowledge_base` out; on `/mcp/workspace` a
+write must name one (`KNOWLEDGE_BASE_REQUIRED` otherwise), because a guess is
+how content ends up in a knowledge base nobody meant. `list_quality_issues`
+and `get_evaluation_report` read one knowledge base's quality, never the
+region's.
+
 ## Workflow
 
 1. **Note where the source stands.** `describe_source(knowledge_base,

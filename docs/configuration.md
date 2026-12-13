@@ -107,6 +107,7 @@ standalone is selected:
 | `security.allow_workspace_roots` | `["/workspace", "/memory", "/state", "/exports", "/data"]` | `["/workspace", "/exports"]` |
 | `security.allow_user_selected_source_paths` | `false` | `true` |
 | `security.acl_enforced` | `true` | `false` |
+| `security.content_guard.enabled` | `true` | `false` |
 | `memory.default_policy` | `prefer` | `auto` |
 | `memory.steering_enabled` | `true` | `false` |
 | `memory.usage_tracking` | `true` | `false` |
@@ -1241,6 +1242,19 @@ value — two trust boundaries, and workers hold the second by necessity. And a
 `worker` refuses to hold a database DSN, a model provider key, the IdP token,
 the graph token, the landing token or a source list, none of which it can
 use.
+
+### `security.content_guard`
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `content_guard.enabled` | bool | `false` (pheasant-kb: `true`) | Check every document as a sync commits it, and mask, hold or block secrets, identifiers and personal details before they are searchable. See [Keep secrets and personal details out of search](how-to/content-guard.md). |
+| `content_guard.actions` | map[str,str] | `{}` | A category (`secrets`, `identifiers`, `contact`, `personal`, `custom`) to `mask`, `hold`, `block` or `allow`. Unset categories take the built-in defaults: secrets and identifiers `mask`, contact and personal `allow` (recorded), custom `hold`. `secrets` and `identifiers` can never be `allow`. |
+| `content_guard.custom_patterns` | list[str] | `[]` | Up to 20 regular expressions, 200 characters each, in the `custom` category. |
+| `content_guard.business_contact_exception` | bool | `true` | GTM company research keeps company emails (not free-mail) and phone numbers whatever the `contact` action. Secrets and identifiers stay masked there. |
+
+An Admin changes all of it at runtime, per knowledge base (Admin -> Content
+guard, `PUT /guard/policy`, MCP `set_guard_policy`); the GTM exception is
+workspace-wide only. Every change is audited.
 
 ### `security.entra.delegated_access`
 

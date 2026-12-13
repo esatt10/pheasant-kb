@@ -19,6 +19,7 @@ can contain. Two consequences are deliberate:
 from __future__ import annotations
 
 import re
+from typing import Any
 
 #: Not a slug character, not a path separator, legal in a URL path segment.
 SEP = "~"
@@ -61,3 +62,31 @@ CACHE: dict[tuple[int, str], tuple[float, object]] = {}
 
 def invalidate() -> None:
     CACHE.clear()
+
+
+def owned_source_names(state: Any, kb_id: str, configured: str) -> list[str]:
+    """Names of the sources ``kb_id`` owns, removed ones excluded (uncached)."""
+
+    rows = state.rows(
+        "SELECT s.name FROM sources s WHERE s.knowledge_base_id=? "
+        "AND NOT EXISTS (SELECT 1 FROM removed_sources r WHERE r.source_id=s.id) "
+        "ORDER BY s.name",
+        (kb_id,),
+    )
+    return [str(row["name"]) for row in rows if owner_of(str(row["name"]), configured) == kb_id]
+
+
+def pooled_source_names(state: Any, configured: str) -> list[str]:
+    """Every source a pooled knowledge base owns: what the configured one leaves out (uncached).
+
+    Keyed off the lifecycle table, not "any other id": a region whose
+    ``pheasant.name`` was renamed keeps its old sources under the old id, and
+    those are still the configured knowledge base's.
+    """
+
+    rows = state.rows(
+        "SELECT s.name FROM sources s JOIN knowledge_base_lifecycle l "
+        "ON l.kb_id=s.knowledge_base_id WHERE s.knowledge_base_id<>? ORDER BY s.name",
+        (configured,),
+    )
+    return [str(row["name"]) for row in rows]

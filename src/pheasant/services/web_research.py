@@ -32,8 +32,8 @@ answer cites as the page's; nothing in it is followed.
 
 from __future__ import annotations
 
-import json
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
@@ -65,31 +65,19 @@ def _defaults(context: ServiceContext) -> AssistantWebSettings:
     return configured if isinstance(configured, AssistantWebSettings) else AssistantWebSettings()
 
 
-def _overlay(context: ServiceContext) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = getattr(context, "state", None)
-    if state is None:
-        return {}, {}
-    rows = state.rows(
-        "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
-        (context.config.knowledge_base_id, SECTION),
-    )
-    if not rows:
-        return {}, {}
-    row = dict(rows[0])
-    try:
-        data = json.loads(row.get("data_json") or "{}")
-    except ValueError:
-        data = {}
-    return (
-        {k: v for k, v in data.items() if k in CHANGEABLE},
-        {"updated_at": row.get("updated_at"), "updated_by": row.get("updated_by")},
-    )
+def _overlay(
+    context: ServiceContext, knowledge_base: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from pheasant.services import setting_scopes
+
+    return setting_scopes.read(context, SECTION, CHANGEABLE, knowledge_base)
 
 
-def current(context: ServiceContext) -> AssistantWebSettings:
-    """The settings in force: ``assistant.web`` with the region's changes on top."""
+def current(context: ServiceContext, knowledge_base: str | None = None) -> AssistantWebSettings:
+    """The settings in force: ``assistant.web`` with the region's changes on top,
+    and the knowledge base's own overrides on those (``setting_scopes``)."""
 
-    overlay, _meta = _overlay(context)
+    overlay, _meta = _overlay(context, knowledge_base)
     try:
         return replace(_defaults(context), **overlay)
     except (TypeError, ValueError):  # a row written by a newer build
@@ -101,7 +89,7 @@ def keep_source(context: ServiceContext, knowledge_base: str | None = None) -> s
     from pheasant.registry.kb_names import qualify
 
     kb_id = context.knowledge_base(knowledge_base)
-    return qualify(kb_id, current(context).keep_source, context.config.knowledge_base_id)
+    return qualify(kb_id, current(context, kb_id).keep_source, context.config.knowledge_base_id)
 
 
 def connected(context: ServiceContext) -> bool:
@@ -119,8 +107,8 @@ def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict
     """
 
     require_permission("knowledge.use")
-    overlay, meta = _overlay(context)
-    settings = current(context)
+    overlay, meta = _overlay(context, knowledge_base)
+    settings = current(context, knowledge_base)
     return {
         "settings": _public(settings),
         "defaults": _public(_defaults(context)),
@@ -150,6 +138,9 @@ def update(
     """Change the region's web research for every replica; what is now in force."""
 
     require_permission("settings.manage")
+    from pheasant.services import setting_scopes
+
+    changes, scope = setting_scopes.split_scope(changes)
     if not isinstance(changes, dict) or not changes:
         raise InvalidRequest("name a web research setting to change: " + ", ".join(CHANGEABLE))
     unknown = sorted(set(changes) - set(CHANGEABLE))
@@ -157,24 +148,21 @@ def update(
         raise InvalidRequest(
             f"unknown web research setting(s): {', '.join(unknown)}; known: {', '.join(CHANGEABLE)}"
         )
-    overlay, _meta = _overlay(context)
     defaults = _defaults(context)
-    typed = {f.name: f.type for f in fields(AssistantWebSettings)}
-    for name, value in changes.items():
-        overlay[name] = _coerce(name, value, str(typed[name]))
-    try:
-        replace(defaults, **overlay)
-    except ValueError as exc:
-        raise InvalidRequest(str(exc)) from exc
-    overlay = {k: v for k, v in overlay.items() if v != getattr(defaults, k)}
-    now = datetime.now(UTC).isoformat(timespec="seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (context.config.knowledge_base_id, SECTION, json.dumps(overlay), now, actor),
+    where = setting_scopes.target(
+        context, SECTION, CHANGEABLE, asdict(defaults), knowledge_base, scope, changes
     )
+    typed = {f.name: f.type for f in fields(AssistantWebSettings)}
+    coerced = {
+        name: (None if value is None else _coerce(name, value, str(typed[name])))
+        for name, value in changes.items()
+    }
+    overlay = setting_scopes.apply(where, coerced)
+    try:
+        replace(defaults, **{**where.inherited, **overlay})
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest(str(exc)) from exc
+    setting_scopes.store(context, where, SECTION, overlay, actor)
     return describe(context, knowledge_base)
 
 
@@ -286,6 +274,33 @@ WEB_RULE = (
 )
 
 
+def scoped(request: Any) -> str | None:
+    """What the question was narrowed to, in words, or ``None`` when it is open.
+
+    A folder or file (``path_prefix``, ``@current``, ``@dir``), chosen sources
+    or source types. Leaving documents out (``exclude_documents``) narrows
+    nothing to a place, so it is not a scope here.
+    """
+
+    from pheasant.assistant import keywords as first_words
+
+    path = str(getattr(request, "path_prefix", None) or "").strip()
+    source = str(getattr(request, "source_name", None) or "").strip()
+    if path:
+        return f"{source}/{path}" if source else path
+    if first_words.read(getattr(request, "question", "") or "").scope:
+        return "the open document or folder"
+    names = [str(n) for n in getattr(request, "source_names", None) or () if str(n).strip()]
+    if source and source not in names:
+        names.insert(0, source)
+    if names:
+        return names[0] if len(names) == 1 else f"{len(names)} sources"
+    types = [str(t) for t in getattr(request, "source_types", None) or () if str(t).strip()]
+    if types:
+        return ", ".join(types) + " sources"
+    return None
+
+
 def should_run(mode: str, payload: dict[str, Any]) -> tuple[bool, str]:
     """Whether web research runs for this answer, and why (or why not)."""
 
@@ -356,6 +371,18 @@ def augment(
     }
     payload["web"] = block
     run, why = should_run(mode, payload)
+    narrowed = scoped(request) if run and decided_by == "region" else None
+    if narrowed:
+        # A scope is the person saying where the answer comes from. The
+        # region's mode is a default for open questions; only this question's
+        # own word (`web`, `@web`) brings the web into a scoped one.
+        run, why = (
+            False,
+            (
+                f"the question is scoped to {narrowed}; web research joins a scoped "
+                "question only when it is turned on for it"
+            ),
+        )
     block["reason"] = why
     if not run:
         return block
@@ -491,6 +518,10 @@ def _rewrite(
     if not answer:
         answer = _extractive(question, web_citations)
     used = chat.mark_used_citations(answer, citations)
+    for citation in web_citations:
+        if citation["index"] in used:
+            page_text = documents[citation["index"]].text
+            citation["snippet"] = cited_passage(page_text, answer, citation["index"])
     payload["answer"] = answer
     payload["citations"] = citations
     payload["refusal"] = None
@@ -568,9 +599,74 @@ def _keep(
     finally:
         reset_identity(token)
     block["kept"] = helped
+    point_at_kept(context, payload, result.get("source_name"))
     block["source"] = result.get("source_name")
     block["sync"] = result.get("sync")
     block["keep"] = "kept"
+
+
+_WORD = re.compile(r"[^\W\d_]{4,}")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def cited_passage(text: str, answer: str, index: int, limit: int = 500) -> str:
+    """The part of a page the answer leaned on, where the page's opening was.
+
+    A page is cited whole, and its opening is usually navigation. The words of
+    the answer's sentences that cite ``[index]`` pick the stretch of the page
+    holding most of them (no model), which the chip previews and the viewer
+    highlights. No match keeps the opening.
+    """
+
+    marker = f"[{index}]"
+    terms = {
+        word.lower()
+        for sentence in _SENTENCE.split(answer)
+        if marker in sentence
+        for word in _WORD.findall(sentence)
+    }
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not terms or not lines:
+        return text[:limit]
+    best, best_score = "", 0
+    for start in range(len(lines)):
+        window = ""
+        for line in lines[start:]:
+            joined = f"{window}\n{line}" if window else line
+            if window and len(joined) > limit:
+                break
+            window = joined
+        score = len(terms & {word.lower() for word in _WORD.findall(window)})
+        if score > best_score:
+            best, best_score = window, score
+    return best[:limit] if best_score >= 2 else text[:limit]
+
+
+def point_at_kept(context: ServiceContext, payload: dict[str, Any], name: str | None) -> None:
+    """Point each kept page's citation at the document its sync is writing.
+
+    Without this a web citation names only its URL, so it opens nowhere in the
+    taxonomy view even once the page is indexed. The path is the one the web
+    connector will give it (``seed_paths``); the viewer waits the seconds the
+    sync takes.
+    """
+
+    if not name:
+        return
+    from pheasant.services.source_urls import _source
+    from pheasant.sync.web_connector import seed_paths
+
+    try:
+        paths = seed_paths(_source(context, name))
+    except Exception:  # pointing is a convenience; the answer stands without it
+        logger.debug("could not name the kept pages' documents", exc_info=True)
+        return
+    for citation in payload.get("citations") or []:
+        if citation.get("type") == "web_page" and citation.get("used"):
+            path = paths.get(citation.get("url") or "")
+            if path:
+                citation["source_id"] = name
+                citation["relative_path"] = path
 
 
 def keep_pages(

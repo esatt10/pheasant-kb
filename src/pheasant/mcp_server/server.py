@@ -9,6 +9,7 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import installed_extensions
 from pheasant.graph.exporter import node_link
 from pheasant.mcp_server.access_tools import register_access_tools
+from pheasant.mcp_server.answer_tools import register_answer_tools
 from pheasant.mcp_server.archive_tools import register_archive_tools
 from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
@@ -16,6 +17,7 @@ from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
 from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
+from pheasant.mcp_server.guard_tools import register_guard_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
 from pheasant.mcp_server.live_source_tools import register_live_source_tools
@@ -29,6 +31,7 @@ from pheasant.mcp_server.sync_pipeline_tools import register_sync_pipeline_tools
 from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
+from pheasant.mcp_server.web_research_tools import register_web_research_tools
 from pheasant.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -89,7 +92,8 @@ def create_mcp_server(
             "saying to retry the call is temporary; retry it. How-to guides are "
             "skill:// resources (pheasant-ingest, pheasant-retrieval, pheasant-compose). "
             "/mcp/agent and /mcp/<extension> serve a subset of the tools; /mcp serves "
-            "them all."
+            "them all. /k/<knowledge base>/mcp serves one knowledge base and "
+            "/mcp/workspace every one you can see (?kb=a,b for a selection)."
         ),
         # An unversioned SDK 2.x server reports an empty `serverInfo.version`
         # (1.x reported the SDK's own version, which was never pheasant's).
@@ -882,12 +886,9 @@ def create_mcp_server(
     register_region_tools(mcp, tools, anticipated)
     register_access_tools(mcp, tools, anticipated)
     register_model_tools(mcp, tools, anticipated)
-    from pheasant.mcp_server.web_research_tools import register_web_research_tools
-
     register_web_research_tools(mcp, tools, anticipated)
-    from pheasant.mcp_server.answer_tools import register_answer_tools
-
     register_answer_tools(mcp, tools, anticipated)
+    register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
     register_gap_tools(mcp, tools, anticipated)
@@ -897,6 +898,7 @@ def create_mcp_server(
             extension.register_mcp(mcp, tools, anticipated)
 
     from pheasant.mcp_server.authorization import list_only_callable_tools
+    from pheasant.mcp_server.kb_endpoints import serve_endpoints
     from pheasant.mcp_server.profiles import serve_profiles
     from pheasant.mcp_server.schema_titles import list_without_generated_titles
     from pheasant.mcp_server.skills import register_skills
@@ -905,6 +907,7 @@ def create_mcp_server(
     list_only_callable_tools(mcp)
     list_without_generated_titles(mcp)
     mcp.pheasant_profiles = serve_profiles(mcp, default=profile)
+    serve_endpoints(mcp, config)  # /k/<kb>/mcp and /mcp/workspace (kb_endpoints.py)
     return mcp
 
 
@@ -1003,6 +1006,7 @@ def _anticipated_failures(surface: str) -> Any:
         operation = getattr(fn, "__name__", surface)
 
         from pheasant.mcp_server.authorization import authorized
+        from pheasant.mcp_server.kb_binding import bound_to
 
         fn = authorized(fn)
 
@@ -1010,7 +1014,8 @@ def _anticipated_failures(surface: str) -> Any:
         def wrapper(*args, **kwargs):
             def run():
                 try:
-                    return fn(*args, **kwargs)
+                    with bound_to(operation, kwargs):
+                        return fn(*args, **kwargs)
                 except (ValueError, KeyError) as exc:
                     # `str(KeyError("x"))` is `"'x'"`; the message reads
                     # better to a model without the quoting `repr` adds.
@@ -1241,11 +1246,13 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
             streamable_http_path="/",
             **_streamable_http_options(config),
         )
+        from pheasant.mcp_server.kb_endpoints import mount_workspace
         from pheasant.mcp_server.profiles import mount_profiles
 
         # `/mcp/agent`, `/mcp/<extension id>`: the same handler and session
         # manager as `/mcp/`, with a profile in force (profiles.py).
         mount_profiles(app, mcp.pheasant_profiles)
+        mount_workspace(app, mcp.pheasant_profiles, config)
         return app
     except Exception:  # pragma: no cover - depends on the installed mcp version
         logger.warning("MCP streamable-http app unavailable; /mcp not mounted", exc_info=True)
@@ -1253,12 +1260,16 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
 
 
 def run_mcp_server(
-    config: PheasantConfig, transport: str = "stdio", profile: str | None = None
+    config: PheasantConfig,
+    transport: str = "stdio",
+    profile: str | None = None,
+    knowledge_bases: tuple[str, ...] | None = None,
 ) -> None:
     """Run the MCP server with the selected transport.
 
     ``profile`` (``agent``, an extension id) serves that subset of the tools,
-    for stdio clients that have no URL to choose one with.
+    and ``knowledge_bases`` one, a selection or ``()`` the workspace
+    (``kb_endpoints.pinned``), for stdio clients that have no URL to choose with.
 
     Every transport parameter is passed here rather than to the constructor:
     SDK 2.x takes them on ``run()``, per transport, and raises ``TypeError``
@@ -1272,7 +1283,10 @@ def run_mcp_server(
     # (and a stand-in for it) sees exactly the call it always did.
     mcp = create_mcp_server(config, profile=profile) if profile else create_mcp_server(config)
     if transport == "stdio":
-        mcp.run(transport="stdio")
+        from pheasant.mcp_server.kb_endpoints import pinned
+
+        with pinned(knowledge_bases):
+            mcp.run(transport="stdio")
         return
     if transport == "sse":
         mcp.run(

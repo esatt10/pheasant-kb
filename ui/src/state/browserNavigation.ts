@@ -23,6 +23,10 @@ export interface OpenFile {
   chunkId?: string | null;
   /** A section to open at (a Markdown link's `#fragment`). */
   anchor?: string | null;
+  /** The cited text, when the citation names no chunk (a page web research read). */
+  passage?: string | null;
+  /** The document is still being indexed: wait for it rather than fail. */
+  awaitIndex?: boolean;
 }
 
 /**

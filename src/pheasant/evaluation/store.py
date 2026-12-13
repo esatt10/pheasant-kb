@@ -856,3 +856,96 @@ def metric_trend(
         (*params, int(limit)),
     )
     return [dict(row) for row in reversed(rows)]
+
+
+# --------------------------------------------------------------------------
+# run requests
+#
+# A batch asked for from the UI or an agent used to be a daemon thread on the
+# api replica that answered, and nothing else. A replica scaled to zero, or
+# replaced, took the batch with it and left no record that anybody had asked.
+# A request is a row per knowledge base: the api still starts the run at once,
+# and the scheduler beat finishes any request whose run did not settle. One
+# row per knowledge base, because asking twice while a batch is pending is one
+# request, not two.
+
+REQUEST_ATTEMPT_LIMIT = 3
+
+
+def request_run(
+    state: Any,
+    kb_id: str,
+    *,
+    now: str,
+    mode: str = "current_state",
+    as_of: str | None = None,
+    force: bool = False,
+    requested_by: str | None = None,
+) -> None:
+    """Record that a batch was asked for, replacing an earlier pending ask."""
+
+    state.execute("DELETE FROM evaluation_requests WHERE kb_id=?", (kb_id,))
+    state.execute(
+        "INSERT INTO evaluation_requests(kb_id, requested_at, requested_by, mode, as_of, "
+        "forced, attempts, last_error) VALUES(?,?,?,?,?,?,0,NULL) "
+        "ON CONFLICT (kb_id) DO NOTHING",
+        (kb_id, now, requested_by, mode, as_of, 1 if force else 0),
+    )
+
+
+def pending_requests(state: Any) -> list[dict[str, Any]]:
+    """Requests still owed a run, oldest first, under the attempt limit."""
+
+    rows = state.rows(
+        "SELECT kb_id, requested_at, requested_by, mode, as_of, forced, attempts, last_error "
+        "FROM evaluation_requests WHERE attempts < ? ORDER BY requested_at",
+        (REQUEST_ATTEMPT_LIMIT,),
+    )
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["force"] = bool(item.pop("forced", 0))
+        item["attempts"] = int(item.get("attempts") or 0)
+        out.append(item)
+    return out
+
+
+def pending_request(state: Any, kb_id: str) -> dict[str, Any] | None:
+    """This knowledge base's outstanding request, whatever its attempts."""
+
+    rows = state.rows(
+        "SELECT kb_id, requested_at, requested_by, mode, as_of, forced, attempts, last_error "
+        "FROM evaluation_requests WHERE kb_id=?",
+        (kb_id,),
+    )
+    if not rows:
+        return None
+    item = dict(rows[0])
+    item["force"] = bool(item.pop("forced", 0))
+    item["attempts"] = int(item.get("attempts") or 0)
+    return item
+
+
+def note_attempt(state: Any, kb_id: str, error: str | None = None, *, count: bool = True) -> None:
+    """Count one try at a request, so a batch that always fails stops being retried.
+
+    Counted *before* the run, so a process killed mid-batch still used up an
+    attempt; ``count=False`` records the error of an attempt already counted.
+    """
+
+    if count:
+        state.execute(
+            "UPDATE evaluation_requests SET attempts = attempts + 1, last_error=? WHERE kb_id=?",
+            ((error or "")[:2000] or None, kb_id),
+        )
+        return
+    state.execute(
+        "UPDATE evaluation_requests SET last_error=? WHERE kb_id=?",
+        ((error or "")[:2000] or None, kb_id),
+    )
+
+
+def settle_request(state: Any, kb_id: str) -> None:
+    """A run for this knowledge base finished, so its request is answered."""
+
+    state.execute("DELETE FROM evaluation_requests WHERE kb_id=?", (kb_id,))

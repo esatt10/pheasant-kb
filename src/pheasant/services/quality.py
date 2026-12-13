@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
+from pheasant.persistence import guard_tables
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.services.inventory import reader
@@ -52,7 +53,7 @@ class QualityRequest:
     #: ``warning`` or ``error``; neither lists both.
     severity: str | None = None
     #: One flag code (``unreadable``, ``stale``, ``script_shell``, ``no_text``,
-    #: ``little_text``); none lists every code.
+    #: ``little_text``, ``sensitive``); none lists every code.
     code: str | None = None
     limit: int = 50
     offset: int = 0
@@ -145,6 +146,7 @@ def document_quality(context: ServiceContext, row: Any) -> dict[str, Any]:
         tokens=int(measured[0]["tokens"] or 0) if measured else 0,
         read_error=_error(failure),
         script_shell=str(row["path"]) in script_shells(context.state, name),
+        sensitive=guard_tables.source_flags(context.state, name).get(str(row["relative_path"])),
     )
 
 
@@ -301,6 +303,7 @@ def _snapshot_key(context: ServiceContext, source: dict[str, Any]) -> tuple:
         len(archived),
         hashlib.sha256(raw.encode()).hexdigest() if raw else "",
         bool(context.config.security.acl_enforced),
+        guard_tables.source_version(state, name),
     )
     return (name, version)
 
@@ -383,6 +386,7 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
     failures = current_failures(context.state, source)
     failed = dict(failures.items) if failures else {}
     shells = script_shells(context.state, name)
+    sensitive = guard_tables.source_flags(context.state, name)
     by_id: dict[str, dict[str, Any]] = {}
     for row in rows:
         path = str(row["relative_path"])
@@ -392,6 +396,7 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
             tokens=int(row["tokens"] or 0),
             read_error=_error(failed.get(path)),
             script_shell=str(row["path"]) in shells,
+            sensitive=sensitive.get(path),
         )
         by_id[str(row["id"])] = _file(row["id"], name, path, row["last_indexed_at"], quality)
     # A failing file the index holds is judged by its own ACL; only the ones
@@ -411,6 +416,16 @@ def _build_snapshot(context: ServiceContext, source: dict[str, Any]) -> _Snapsho
         for path, (uri, error) in failed.items()
         if path not in indexed
     ]
+    # A document the content guard holds back is not indexed and not a
+    # failure: it is listed with its own flag, so cleanup finds it.
+    never_read.extend(
+        {
+            **_file(None, name, path, None, file_quality(held=False, sensitive=found)),
+            "url": None,
+        }
+        for path, found in sensitive.items()
+        if path not in indexed and path not in failed
+    )
     return _Snapshot(rows=rows, by_id=by_id, never_read=never_read)
 
 

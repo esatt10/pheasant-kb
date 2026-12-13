@@ -80,7 +80,9 @@ def _who(principal: str | None) -> str:
 
 
 def _kb(context: ServiceContext) -> str:
-    return context.config.knowledge_base_id
+    """The bound knowledge base: a watch is listed where it was made."""
+
+    return context.knowledge_base()
 
 
 def enabled(context: ServiceContext) -> bool:

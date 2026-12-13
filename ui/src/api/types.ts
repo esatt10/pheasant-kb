@@ -515,6 +515,14 @@ export interface WebResearchSettings {
   source: string;
   updated_at?: string | null;
   updated_by?: string | null;
+  /** Where it applies (`services/setting_scopes.py`). */
+  scope?: "workspace" | "knowledge_base";
+  /** The keys a pooled knowledge base may set for itself. */
+  per_knowledge_base?: string[];
+  /** The knowledge base it was read for. */
+  knowledge_base?: string;
+  /** The keys that knowledge base set for itself (the rest follow the workspace). */
+  overrides?: string[];
 }
 
 export type WebResearchMode = "off" | "fallback" | "always";
@@ -861,6 +869,14 @@ export interface AnswerReuseSettings {
   updated_at?: string | null;
   updated_by?: string | null;
   stored: number;
+  /** Where it applies (`services/setting_scopes.py`). */
+  scope?: "workspace" | "knowledge_base";
+  /** The keys a pooled knowledge base may set for itself. */
+  per_knowledge_base?: string[];
+  /** The knowledge base it was read for. */
+  knowledge_base?: string;
+  /** The keys that knowledge base set for itself (the rest follow the workspace). */
+  overrides?: string[];
 }
 
 export interface ChatAnswer {
@@ -1136,6 +1152,19 @@ export interface McpInfo {
   tools: McpToolSummary[];
   client_configs: Record<string, string>;
   profiles?: McpProfile[];
+  /** One knowledge base, the workspace, or a selection (`mcp_server/kb_endpoints.py`). */
+  knowledge_base_urls?: McpKnowledgeBaseUrls | null;
+  /** The same scopes over stdio: what `pheasant mcp` takes for each. */
+  stdio_scopes?: { this_knowledge_base: string[] | null; workspace: string[]; selection: string[] };
+}
+
+export interface McpKnowledgeBaseUrls {
+  knowledge_base: string;
+  this_knowledge_base: string;
+  workspace: string;
+  selection: string;
+  /** Each smaller tool set (`agent`, an extension's) at each scope. */
+  profiles?: Record<string, { this_knowledge_base: string; workspace: string }>;
 }
 
 export interface QuickAddResponse {
@@ -1478,7 +1507,37 @@ export interface EvaluationStatus {
   enabled?: boolean;
   promotion_enabled?: boolean;
   auto_trigger?: boolean;
+  /** The knowledge base this status describes. */
+  knowledge_base?: string;
+  /**
+   * One word for where retrieval quality stands in this knowledge base, with
+   * `reason` saying why and `next_step` what moves it on.
+   */
+  state?: RetrievalQualityState;
+  reason?: string;
+  next_step?: string;
+  /** Questions recorded for this knowledge base, and how many a batch needs. */
+  questions?: number;
+  needed?: number;
+  /** A run asked for and not finished yet; the beat finishes it. */
+  request?: {
+    requested_at?: string;
+    requested_by?: string | null;
+    mode?: string;
+    attempts?: number;
+    last_error?: string | null;
+  } | null;
 }
+
+export type RetrievalQualityState =
+  | "off"
+  | "collecting"
+  | "due"
+  | "queued"
+  | "running"
+  | "interrupted"
+  | "ready"
+  | "failed";
 
 export interface EvaluationHealthEntry {
   /**
@@ -2235,7 +2294,7 @@ export interface DocumentContent {
    * `file` when read from the indexed file; `extracted` for a binary format's
    * indexed text; `chunks` when a text file was not readable here as indexed.
    */
-  content_origin: "file" | "extracted" | "chunks" | null;
+  content_origin: "file" | "extracted" | "chunks" | "masked" | null;
   truncated: boolean;
   outline: DocumentOutlineEntry[];
   /** The line span of the cited passage this document was opened at. */
@@ -2620,4 +2679,75 @@ export interface WatchNotice {
   restorable: boolean;
   created_at: string;
   read: boolean;
+}
+
+/** `GET /settings/scopes`: every setting section and where it applies. */
+export interface SettingScopes {
+  knowledge_base: string;
+  configured: string;
+  sections: {
+    section: string;
+    label: string;
+    scope: "workspace" | "knowledge_base";
+    per_knowledge_base: string[];
+    where: string;
+    overrides: string[];
+  }[];
+}
+
+/** The sensitive content guard's policy (`GET /guard/policy`). */
+export type GuardAction = "mask" | "hold" | "block" | "allow";
+export interface GuardPolicy {
+  enabled: boolean;
+  actions: Record<string, GuardAction>;
+  custom_patterns: { name: string; pattern: string }[];
+  business_contact_exception: boolean;
+  disabled: string[];
+  categories: Record<string, { action: GuardAction; detectors: string[]; can_allow: boolean }>;
+  actions_available: GuardAction[];
+  detectors: { name: string; category: string; severity: string; enabled: boolean }[];
+  exception: {
+    name: string;
+    enabled: boolean;
+    applies_to: string;
+    allows: string[];
+    keeps: string;
+    never_allows: string[];
+  };
+  changed: string[];
+  documents: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface GuardFinding {
+  detector: string;
+  category: string;
+  severity: string;
+  action: string;
+  exception: string | null;
+  line: number | null;
+  occurrences: number;
+  value_hash: string;
+}
+
+export interface GuardDocument {
+  source: string;
+  relative_path: string;
+  artifact_id: string | null;
+  outcome: string;
+  status: string;
+  severity: string;
+  last_seen_at: string | null;
+  meaning: string;
+  findings: GuardFinding[];
+}
+
+export interface GuardFindingPage {
+  knowledge_base: string;
+  status: string;
+  total: number;
+  offset: number;
+  next_offset: number | null;
+  documents: GuardDocument[];
+  values_stored: false;
 }

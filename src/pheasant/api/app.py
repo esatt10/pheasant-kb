@@ -28,6 +28,7 @@ from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
 from pheasant.api.gap_routes import register_gap_routes
+from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
 from pheasant.api.inventory_routes import register_inventory_routes
 from pheasant.api.job_routes import register_job_routes
@@ -40,6 +41,7 @@ from pheasant.api.model_routes import register_model_routes
 from pheasant.api.readiness_routes import register_readiness_routes
 from pheasant.api.region_routes import register_region_routes
 from pheasant.api.search_models import BatchSearchRequest, SearchRequest
+from pheasant.api.setting_scope_routes import register_setting_scope_routes
 from pheasant.api.source_url_routes import register_source_url_routes
 from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
@@ -94,12 +96,13 @@ from pheasant.security.service_auth import (
     inbound_configured,
     inbound_method,
 )
-from pheasant.services import ServiceContext, ServiceError, live_sources
+from pheasant.services import ServiceContext, ServiceError, graph_views, kb_scope, live_sources
 from pheasant.services import assistant as assistant_service
 from pheasant.services import graph as graph_service
 from pheasant.services import retrieval as retrieval_service
 from pheasant.services.archive import Indexing
 from pheasant.services.identity import IdentityService
+from pheasant.services.kb_errors import KnowledgeBaseScopeUnsupported
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 from pheasant.sync.remote_worker import ResultCache
@@ -307,6 +310,7 @@ class EvaluationRunRequest(BaseModel):
     mode: str = "current_state"
     as_of: str | None = None
     force: bool = False
+    knowledge_base: str | None = None
 
 
 class TuningRunRequest(BaseModel):
@@ -2899,6 +2903,7 @@ def create_app(
         """
 
         import pheasant.evaluation as evaluation
+        from pheasant.services import retrieval_quality
 
         if not config.evaluation.enabled and not req.force:
             raise HTTPException(
@@ -2908,6 +2913,11 @@ def create_app(
                     "force=true for a one-off run."
                 ),
             )
+        # The request row is what lets the scheduler finish this batch if the
+        # replica running it stops (`services/retrieval_quality.start`).
+        kb_id = retrieval_quality.start(
+            services, req.knowledge_base, mode=req.mode, as_of=req.as_of, force=bool(req.force)
+        )
         job = app.state.jobs.create(
             "evaluation", f"evaluation ({req.mode})", targets=["evaluation"]
         )
@@ -2919,6 +2929,7 @@ def create_app(
                     mode=req.mode,
                     effective_as_of=req.as_of,
                     force=bool(req.force),
+                    knowledge_base=kb_id,
                     on_progress=lambda phase, detail: app.state.jobs.progress(
                         job.id, phase=phase, detail=detail or phase, source="evaluation"
                     ),
@@ -2943,10 +2954,10 @@ def create_app(
         threading.Thread(
             target=background_target(target), name="pheasant-evaluation", daemon=True
         ).start()
-        return {"job_id": job.id, "status": "running", "mode": req.mode}
+        return {"job_id": job.id, "status": "running", "mode": req.mode, "knowledge_base": kb_id}
 
     @app.get("/evaluation/report")
-    def evaluation_report(run: str | None = None) -> dict:
+    def evaluation_report(run: str | None = None, knowledge_base: str | None = None) -> dict:
         """The most recent report, or a named one."""
 
         import pheasant.evaluation as evaluation
@@ -2955,7 +2966,7 @@ def create_app(
         report = (
             evaluation_store.load_report(state, run)
             if run
-            else evaluation.latest_report(state, config.knowledge_base_id)
+            else evaluation.latest_report(state, services.knowledge_base(knowledge_base))
         )
         if report is None:
             raise HTTPException(
@@ -2969,12 +2980,14 @@ def create_app(
         return report
 
     @app.get("/evaluation/runs")
-    def evaluation_runs(limit: int = 20) -> dict:
+    def evaluation_runs(limit: int = 20, knowledge_base: str | None = None) -> dict:
         from pheasant.evaluation import store as evaluation_store
 
         return {
             "runs": evaluation_store.list_runs(
-                state, config.knowledge_base_id, limit=max(1, min(int(limit), 200))
+                state,
+                services.knowledge_base(knowledge_base),
+                limit=max(1, min(int(limit), 200)),
             )
         }
 
@@ -3400,7 +3413,7 @@ def create_app(
         return {"pruned": experiment_id, "removed": removed}
 
     @app.get("/evaluation/status")
-    def evaluation_status(run: str | None = None) -> dict:
+    def evaluation_status(run: str | None = None, knowledge_base: str | None = None) -> dict:
         """What a batch is doing right now — read from `/state`, not a process.
 
         This is the endpoint a progress bar polls, and the reason it reads the
@@ -3413,16 +3426,15 @@ def create_app(
         finished and how far it got — never a spinner nobody will ever stop.
         """
 
-        import pheasant.evaluation as evaluation
+        from pheasant.services import retrieval_quality
 
-        payload = evaluation.progress(state, config.knowledge_base_id, run)
-        payload["enabled"] = bool(config.evaluation.enabled)
-        payload["promotion_enabled"] = bool(config.evaluation.promotion.enabled)
-        payload["auto_trigger"] = bool(config.evaluation.on_material_snapshot)
-        return payload
+        # Also where the knowledge base stands (`state`, `reason`, `next_step`,
+        # `questions` of `needed`), so the page says what to do rather than
+        # showing an error for a batch that has not happened yet.
+        return retrieval_quality.status(services, knowledge_base, run)
 
     @app.get("/evaluation/cohorts")
-    def evaluation_cohorts(limit: int = 20) -> dict:
+    def evaluation_cohorts(limit: int = 20, knowledge_base: str | None = None) -> dict:
         """The query sets the last runs used, and what each one is for.
 
         Served because a reader looking at a number needs to know which
@@ -3434,7 +3446,7 @@ def create_app(
         from pheasant.evaluation import store as evaluation_store
 
         cohorts = evaluation_store.list_cohorts(
-            state, config.knowledge_base_id, limit=max(1, min(int(limit), 100))
+            state, services.knowledge_base(knowledge_base), limit=max(1, min(int(limit), 100))
         )
         return {
             "cohorts": [
@@ -3459,6 +3471,7 @@ def create_app(
         cohort: str | None = None,
         variant: str | None = None,
         limit: int = 200,
+        knowledge_base: str | None = None,
     ) -> dict:
         """Per-query rows behind an aggregate: the audit trail, on demand.
 
@@ -3472,7 +3485,7 @@ def create_app(
 
         resolved = run
         if not resolved:
-            latest = evaluation.latest_run(state, config.knowledge_base_id)
+            latest = evaluation.latest_run(state, services.knowledge_base(knowledge_base))
             resolved = str(latest["run_id"]) if latest else None
         if not resolved:
             raise HTTPException(status_code=404, detail="No evaluation run has completed yet")
@@ -3494,6 +3507,7 @@ def create_app(
         cohort: str = "anchor",
         variant: str = "B5",
         limit: int = 50,
+        knowledge_base: str | None = None,
     ) -> dict:
         """One metric's history across snapshots, oldest first.
 
@@ -3510,7 +3524,7 @@ def create_app(
             "variant": variant,
             "points": evaluation.trend(
                 state,
-                config.knowledge_base_id,
+                services.knowledge_base(knowledge_base),
                 metric,
                 cohort_name=cohort,
                 variant_id=variant,
@@ -3957,13 +3971,18 @@ def create_app(
             items = {t.strip() for t in (value or "").split(",") if t.strip()}
             return items or None
 
-        return node_link(
-            serving_graph,
-            node_limit=limit,
-            link_limit=link_limit,
-            node_types=_set(types),
-            exclude_node_types=_set(exclude_types),
-            source_id=source,
+        scope = _graph_scope()
+        return graph_views.scope_node_link(
+            node_link(
+                serving_graph,
+                node_limit=limit,
+                link_limit=link_limit,
+                node_types=_set(types),
+                exclude_node_types=_set(exclude_types),
+                source_id=source,
+                **scope.wire(),
+            ),
+            scope,
         )
 
     @app.get("/graph/export/node-link-json")
@@ -3984,7 +4003,7 @@ def create_app(
         max_nodes: int | None = None,
     ) -> dict:
         types = [t for t in edge_types.split(",") if t] if edge_types else None
-        return graph_neighbors(
+        payload = graph_neighbors(
             serving_graph,
             node_id,
             depth,
@@ -3993,6 +4012,10 @@ def create_app(
             exclude_edge_types=_edge_type_set(exclude_edge_types),
             exclude_node_types=_edge_type_set(exclude_types),
         )
+        scope = _graph_scope()
+        if scope.whole:
+            return payload
+        return graph_views.scope_neighbors(payload, scope, serving_graph.nodes.get(node_id))
 
     @app.get("/graph/slice")
     def graph_slice_route(
@@ -4012,78 +4035,49 @@ def create_app(
         """
 
         types = [t for t in edge_types.split(",") if t] if edge_types else None
-        return graph_slice(
-            serving_graph,
-            node_id,
-            depth,
-            types,
-            limit,
-            exclude_edge_types=_edge_type_set(exclude_edge_types),
-            exclude_node_types=_edge_type_set(exclude_types),
+        return graph_views.scope_slice(
+            graph_slice(
+                serving_graph,
+                node_id,
+                depth,
+                types,
+                limit,
+                exclude_edge_types=_edge_type_set(exclude_edge_types),
+                exclude_node_types=_edge_type_set(exclude_types),
+            ),
+            _graph_scope(),
         )
+
+    def _graph_scope() -> graph_views.GraphScope:
+        return graph_views.scope_for(state, config.knowledge_base_id, kb_scope.requested())
 
     @app.get("/graph/diagnostics")
     def graph_diagnostics(top: int = 20) -> dict:
         """Structural health of the graph, for the full-screen workspace.
 
-        Answers the questions a picture cannot: which nodes are hubs, how much
-        of the graph is disconnected, which edge types actually carry weight,
-        and how the sources compare. One pinned read of the graph — this walks
-        it, so it must not be on a hot path the UI polls.
+        Which nodes are hubs, how much is disconnected, which edge types carry
+        weight -- for the knowledge base the request names, kept per published
+        generation (`services/graph_views.py`), so an unchanged graph is
+        summarized once rather than walked on every visit.
         """
-        graph_obj = serving_graph
-        remote = getattr(graph_obj, "remote_diagnostics", None)
-        if callable(remote):
-            return remote(top=top)
-        # `iter_edges`/`node_map` hand back the live mappings instead of
-        # copying 850k edges per call; both require holding `reading()` for
-        # the whole walk, which is exactly what this block does.
-        with graph_obj.reading():
-            node_types = graph_obj.type_counts()
-            total_nodes = graph_obj.number_of_nodes()
-            total_links = graph_obj.number_of_edges()
-            nodes = graph_obj.node_map()
-            degree: dict[str, int] = {}
-            edge_types: dict[str, int] = {}
-            for (source_id, target_id), edge_map in graph_obj.iter_edges():
-                count = len(edge_map)
-                degree[source_id] = degree.get(source_id, 0) + count
-                degree[target_id] = degree.get(target_id, 0) + count
-                for data in edge_map.values():
-                    kind = str(data.get("type") or "unknown")
-                    edge_types[kind] = edge_types.get(kind, 0) + 1
-            hubs = sorted(degree.items(), key=lambda item: (-item[1], item[0]))[: max(1, top)]
-            # An orphan is a node no edge touches. On a healthy index this is
-            # near zero; a large number means enrichment did not run, or a
-            # source indexed content that nothing links to.
-            #
-            # `iter_nodes`, not the `nodes` map above: that one answers `get`
-            # and nothing else on a store-backed graph, because iterating it
-            # would be a full scan disguised as a dict walk. `nodes` stays for
-            # the hub lookups below, which are the point-reads it exists for.
-            orphans = [node_id for node_id, _ in graph_obj.iter_nodes() if node_id not in degree]
-            hub_rows = [
-                {
-                    "node_id": node_id,
-                    "degree": count,
-                    "label": (nodes.get(node_id) or {}).get("label"),
-                    "type": (nodes.get(node_id) or {}).get("type"),
-                }
-                for node_id, count in hubs
-            ]
-        return {
-            "total_nodes": total_nodes,
-            "total_links": total_links,
-            "node_types": node_types,
-            "edge_types": dict(sorted(edge_types.items(), key=lambda kv: -kv[1])),
-            "orphan_count": len(orphans),
-            "orphan_sample": orphans[:20],
-            "density": round(total_links / total_nodes, 3) if total_nodes else 0.0,
-            "hubs": hub_rows,
-        }
+        scope = _graph_scope()
+        result = graph_views.diagnostics(
+            serving_graph, scope, top, graph_views.generation_of(serving_graph, engine)
+        )
+        if not scope.whole and "scope" not in result:
+            # A graph service from before scoping answered for the whole graph.
+            raise KnowledgeBaseScopeUnsupported(scope.knowledge_base or "")
+        return result
 
     @app.get("/graph/path")
     def graph_path(source: str, target: str, max_depth: int = 8) -> dict:
+        scope = _graph_scope()
+        for end in (source, target) if not scope.whole else ():
+            if not scope.admits((serving_graph.nodes.get(end) or {}).get("source_id")):
+                raise HTTPException(status_code=404, detail=f"Unknown node: {end}")
+        return graph_views.scope_path(_graph_path(source, target, max_depth), scope)
+
+    def _graph_path(source: str, target: str, max_depth: int = 8) -> dict:
         """Shortest path between two nodes, as a navigable chain.
 
         "How are these two things related?" is the question a graph is
@@ -4233,11 +4227,18 @@ def create_app(
                 node_types=set(parameters.get("node_types") or []) or None,
                 exclude_node_types=set(parameters.get("exclude_node_types") or []) or None,
                 source_id=parameters.get("source_id"),
+                source_ids=parameters.get("source_ids"),
+                exclude_source_ids=parameters.get("exclude_source_ids"),
             )
         elif operation == "cytoscape":
             result = cytoscape(graph_obj)
         elif operation == "diagnostics":
-            result = graph_diagnostics(int(parameters.get("top") or 20))
+            result = graph_views.diagnostics(
+                graph_obj,
+                graph_views.GraphScope.from_wire(parameters),
+                int(parameters.get("top") or 20),
+                graph_views.generation_of(graph_obj, engine),
+            )
         elif operation == "taxonomy":
             result = taxonomy(
                 source=parameters.get("source"),
@@ -4871,9 +4872,23 @@ def create_app(
             counts = graph_obj.type_counts()
             total_nodes = graph_obj.number_of_nodes()
             total_links = graph_obj.number_of_edges()
-        registered = _with_sync_state(SourceRegistry(config, state).list_sources())
-        artifacts = state.rows("SELECT COUNT(*) AS n FROM artifacts")
-        chunks = state.rows("SELECT COUNT(*) AS n FROM chunks")
+        # The knowledge base this request is bound to (`/k/<kb>` or the
+        # header) lists its own sources and counts its own documents: the Ask
+        # page's Sources rail reads them, and listing every knowledge base's
+        # sources there let a question in one be scoped to another's.
+        from pheasant.services import kb_scope
+
+        kb_id = services.knowledge_base(None)
+        registered = _with_sync_state(
+            SourceRegistry(config, state).list_sources(limit=10_000, knowledge_base=kb_id)
+        )
+        owned, owned_params = kb_scope.artifact_clause(services, kb_id, "source_id")
+        artifacts = state.rows(
+            f"SELECT COUNT(*) AS n FROM artifacts WHERE 1=1{owned}", tuple(owned_params)
+        )
+        chunks = state.rows(
+            f"SELECT COUNT(*) AS n FROM chunks WHERE 1=1{owned}", tuple(owned_params)
+        )
         indexed = int(artifacts[0]["n"]) if artifacts else 0
         # "Content" excludes the knowledge-base root and its source nodes:
         # a freshly-created KB has those and nothing else, and showing a
@@ -5080,6 +5095,7 @@ def create_app(
             origin=request_origin(request.headers, request.url.scheme, request.url.netloc),
             config_path=str(app.state.config_path),
             tools=_mcp_tool_summaries(),
+            knowledge_base=kb_scope.requested() or config.knowledge_base_id,
         )
 
     # ------------------------------------------------------------------
@@ -5147,7 +5163,9 @@ def create_app(
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
     register_web_research_routes(app, services=services)
+    register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
+    register_guard_routes(app, services=services)
     register_watch_routes(app, services=services)
     register_team_routes(
         app,
@@ -5242,6 +5260,7 @@ UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with t
         "/syncs",
         "/config",
         "/admin",
+        "/workspace",
         "/gaps",
     }
 )

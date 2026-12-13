@@ -17,6 +17,7 @@ import re
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
+from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
 from pheasant.persistence.live_schema import LIVE_SCHEMA
 from pheasant.persistence.sql import Dialect
@@ -782,6 +783,20 @@ CREATE INDEX IF NOT EXISTS idx_evaluation_runs_time
 -- migration with "no such column". It is created in `StateStore.migrate`,
 -- after the ALTER — exactly where `idx_memory_records_canon_key` is, and for
 -- exactly the same reason.
+-- A batch someone asked for, one row per knowledge base, until a run for it
+-- settles. The api starts the run at once; the scheduler beat finishes any
+-- request whose run did not, so a replica that stops mid-batch loses nothing
+-- but time. `attempts` caps a batch that always fails.
+CREATE TABLE IF NOT EXISTS evaluation_requests (
+  kb_id TEXT PRIMARY KEY,
+  requested_at TEXT NOT NULL,
+  requested_by TEXT,
+  mode TEXT NOT NULL DEFAULT 'current_state',
+  as_of TEXT,
+  forced INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT
+);
 -- One replayed (cohort, variant) pair, checkpointed as it completes.
 --
 -- This is what makes a batch **resumable** rather than merely idempotent. A
@@ -1119,7 +1134,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 
 # DDL kept beside the module that owns the table; core in every other sense.
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
-CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA
+CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

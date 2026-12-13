@@ -102,7 +102,9 @@ class Ledger:
             },
             "accepted_revisions": self.revisions,
             "failed_avenues": self.failed_avenues()[-12:],
-            "budget_remaining": self.remaining(),
+            # Dollars stay out of what a model reads (and of anything it
+            # writes from it): the cap is enforced by the broker and planner.
+            "budget_remaining": {k: v for k, v in self.remaining().items() if k != "spend_usd"},
         }
         text = json.dumps(head, sort_keys=True)
         # Read/inspect results are grounds for the draft, not search hits or

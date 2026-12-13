@@ -97,9 +97,15 @@ class RunStore:
         limit: int = 50,
         states=None,
         activity_for: str | None = None,
+        knowledge_base: str | None = None,
     ) -> list[dict]:
         sql = "SELECT * FROM harness_runs WHERE kb_id=?"
         params: list = [self.kb]
+        if knowledge_base is not None:
+            # A pooled knowledge base's runs carry its id in their request;
+            # the configured one's carry none ("" here).
+            sql += " AND COALESCE(CAST(request_json AS jsonb)->>'knowledge_base','')=?"
+            params.append(knowledge_base)
         if actor is not None:
             sql += " AND actor=?"
             params.append(actor)

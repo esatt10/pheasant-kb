@@ -63,16 +63,18 @@ def register_live_source_routes(app: FastAPI, *, services: Any) -> None:
         )
 
     @app.get("/live-sources/settings")
-    def live_search_settings() -> dict:
+    def live_search_settings(knowledge_base: str | None = None) -> dict:
         """Whether live sources are asked, by default, and their limits."""
 
-        return live_sources.describe_settings(services)
+        return live_sources.describe_settings(services, knowledge_base)
 
     @app.put("/live-sources/settings")
-    def update_live_search_settings(changes: dict[str, Any]) -> dict:
+    def update_live_search_settings(
+        changes: dict[str, Any], knowledge_base: str | None = None
+    ) -> dict:
         """Turn live sources on or off, or change the default and limits, for every replica."""
 
-        return live_sources.update_settings(services, changes, actor=None)
+        return live_sources.update_settings(services, changes, None, knowledge_base)
 
     @app.get("/live-sources/{name}")
     def describe_live_source(name: str) -> dict:

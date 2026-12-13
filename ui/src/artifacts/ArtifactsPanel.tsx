@@ -307,6 +307,7 @@ function useTheme(): "light" | "dark" {
 function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
   const navigate = useNavigate();
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const exportRef = useRef<HTMLDetailsElement>(null);
   const queryClient = useQueryClient();
   const { dispatch } = useSession();
   const theme = useTheme();
@@ -389,108 +390,102 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
     }
   };
   const error = (download.error ?? remove.error ?? watching.error) as Error | null;
+  const exportAs = (format: "zip" | "html" | "markdown") => {
+    if (exportRef.current) exportRef.current.open = false;
+    download.mutate({ format });
+  };
 
   return (
     <div className="artifact">
+      {/* Three bands, each with one job: what this is (and where it lives),
+          which part of it is shown with what can be done to the whole, and
+          what can be done to the one file on screen. Delete sits last and
+          apart, so it is never the button beside Export. */}
       <div className="artifact__head">
-        <button type="button" className="btn btn--small btn--ghost" onClick={onBack} title="All artifacts">
+        <button type="button" className="btn btn--small btn--ghost" onClick={onBack} title="All artifacts" aria-label="All artifacts">
           ←
         </button>
         <div className="artifact__title">
-          <strong>{data.title}</strong>
+          <strong title={data.title}>{data.title}</strong>
           <span className="muted small">
             {describe(data)}
             {data.owner ? ` · ${data.owner}` : ""}
           </span>
         </div>
-        {watched.data?.enabled ? (
-          <button
-            type="button"
-            className="btn btn--small"
-            onClick={() => watching.mutate(!isWatched)}
-            disabled={watching.isPending || Boolean(data.archived_at)}
-            title={
-              isWatched
-                ? "Stop watching this artifact"
-                : "Be told before this artifact is deleted or archived; a question is also asked again after a sync"
-            }
-          >
-            {isWatched ? "Unwatch" : "Watch"}
-          </button>
-        ) : null}
-        {data.folder ? (
-          <button
-            type="button"
-            className="btn btn--small"
-            onClick={() => {
-              dispatch({ type: "open-browser", source: data.source ?? ARTIFACTS_SOURCE, path: data.folder ?? "" });
-              navigate("/");
-            }}
-            title={`Its files in the taxonomy view: ${data.source}/${data.folder}`}
-          >
-            Folder
-          </button>
-        ) : null}
+        <div className="artifact__head-actions">
+          {watched.data?.enabled ? (
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => watching.mutate(!isWatched)}
+              disabled={watching.isPending || Boolean(data.archived_at)}
+              title={
+                isWatched
+                  ? "Stop watching this artifact"
+                  : "Be told before this artifact is deleted or archived; a question is also asked again after a sync"
+              }
+            >
+              {isWatched ? "Unwatch" : "Watch"}
+            </button>
+          ) : null}
+          {data.folder ? (
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => {
+                dispatch({ type: "open-browser", source: data.source ?? ARTIFACTS_SOURCE, path: data.folder ?? "" });
+                navigate("/");
+              }}
+              title={`Its files in the taxonomy view: ${data.source}/${data.folder}`}
+            >
+              Folder
+            </button>
+          ) : null}
+        </div>
       </div>
-      <div className="artifact__tabs" role="tablist" aria-label="Files">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={file === null}
-          className={`chip${file === null ? " chip--active" : ""}`}
-          onClick={() => setFile(null)}
-        >
-          {data.kind === "report" ? "Report" : "Everything"}
-        </button>
-        {data.files.map((f) => (
+      <div className="artifact__bar">
+        <div className="artifact__tabs" role="tablist" aria-label="Files">
           <button
             type="button"
             role="tab"
-            key={f.name}
-            aria-selected={file === f.name}
-            className={`chip chip--mono${file === f.name ? " chip--active" : ""}`}
-            onClick={() => setFile(f.name)}
+            aria-selected={file === null}
+            className={`chip${file === null ? " chip--active" : ""}`}
+            onClick={() => setFile(null)}
           >
-            {f.name}
+            {data.kind === "report" ? "Report" : "Everything"}
           </button>
-        ))}
-      </div>
-      <div className="artifact__actions">
-        {current?.previewable && !current.binary ? (
-          <div className="segmented" role="group" aria-label="Show as">
-            <button type="button" className={mode === "preview" ? "active" : ""} onClick={() => setMode("preview")}>
-              Preview
+          {data.files.map((f) => (
+            <button
+              type="button"
+              role="tab"
+              key={f.name}
+              aria-selected={file === f.name}
+              className={`chip chip--mono${file === f.name ? " chip--active" : ""}`}
+              onClick={() => setFile(f.name)}
+            >
+              {f.name}
             </button>
-            <button type="button" className={mode === "code" ? "active" : ""} onClick={() => setMode("code")}>
-              Code
+          ))}
+        </div>
+        <details className="artifact__export" ref={exportRef}>
+          <summary className="btn btn--small">Export ▾</summary>
+          <div className="artifact__export-menu" role="menu">
+            {data.files.length ? (
+              <button type="button" role="menuitem" onClick={() => exportAs("zip")} title="Every file, a README and the HTML report">
+                Download .zip
+              </button>
+            ) : null}
+            <button type="button" role="menuitem" onClick={() => exportAs("html")} title="One self-contained page, in pheasant's style">
+              HTML page
+            </button>
+            <button type="button" role="menuitem" onClick={() => exportAs("markdown")}>
+              Markdown
             </button>
           </div>
-        ) : null}
-        {current ? (
-          <>
-            {!current.binary ? <button type="button" className="btn btn--small" onClick={copy}>
-              {copied ? "Copied" : "Copy"}
-            </button> : null}
-            <button type="button" className="btn btn--small" onClick={() => download.mutate({ file: current.name })}>
-              Download
-            </button>
-          </>
-        ) : null}
-        <span className="artifact__spacer" />
-        {data.files.length ? (
-          <button type="button" className="btn btn--small" onClick={() => download.mutate({ format: "zip" })} title="Every file, a README and the HTML report">
-            Download .zip
-          </button>
-        ) : null}
-        <button type="button" className="btn btn--small" onClick={() => download.mutate({ format: "html" })} title="One self-contained page, in pheasant's style">
-          Export HTML
-        </button>
-        <button type="button" className="btn btn--small" onClick={() => download.mutate({ format: "markdown" })}>
-          Markdown
-        </button>
+        </details>
         <button data-permission="artifacts.manage"
           type="button"
-          className="btn btn--small btn--ghost"
+          className="btn btn--small btn--ghost artifact__delete"
           onClick={() => {
             if (window.confirm(`Remove "${data.title}" from active knowledge and search? Published versions remain in history.`))
               remove.mutate();
@@ -500,6 +495,28 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
           Delete
         </button>
       </div>
+      {current ? (
+        <div className="artifact__actions" aria-label={`${current.name}`}>
+          {current.previewable && !current.binary ? (
+            <div className="segmented" role="group" aria-label="Show as">
+              <button type="button" className={mode === "preview" ? "active" : ""} onClick={() => setMode("preview")}>
+                Preview
+              </button>
+              <button type="button" className={mode === "code" ? "active" : ""} onClick={() => setMode("code")}>
+                Code
+              </button>
+            </div>
+          ) : null}
+          {!current.binary ? (
+            <button type="button" className="btn btn--small" onClick={copy}>
+              {copied ? "Copied" : "Copy"}
+            </button>
+          ) : null}
+          <button type="button" className="btn btn--small" onClick={() => download.mutate({ file: current.name })}>
+            Download
+          </button>
+        </div>
+      ) : null}
       {error ? <p className="error small">{error.message}</p> : null}
       <div className="artifact__frame-wrap">
         {document_.data !== undefined ? (

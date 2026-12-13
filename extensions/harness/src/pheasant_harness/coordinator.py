@@ -31,6 +31,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from pheasant.services.kb_scope import bound as kb_bound
 from pheasant.telemetry.usage import channel as usage_channel
 from pheasant.telemetry.usage import tally as usage_tally
 from pheasant_harness import budget, connections, delivery, faults, tools
@@ -124,8 +125,14 @@ class Coordinator:
         tenant: str | None = None,
         workflow_version: int = WORKFLOW_VERSION,
         parent_run: str | None = None,
+        knowledge_base: str | None = None,
     ) -> dict:
         data = request.model_dump(mode="json") if hasattr(request, "model_dump") else dict(request)
+        if knowledge_base:
+            # A run started in a pooled knowledge base is that one's: it is
+            # listed there and its searches run there. The configured one
+            # writes nothing, so its requests read as they always have.
+            data["knowledge_base"] = knowledge_base
         fingerprint = digest_value(data)
         existing = self.runs.find_by_key(actor, client_key)
         if existing is not None:
@@ -276,7 +283,9 @@ class Coordinator:
             with (
                 usage_channel("harness"),
                 usage_tally() as counted,
+                budget.counting(run_id, counted),
                 connections.caller(actor=owner, run_id=run_id, purpose="coordinator"),
+                kb_bound(self.runs.get(run_id)["request"].get("knowledge_base")),
             ):
                 for _ in range(max_rounds):
                     run = self._view(self.runs.get(run_id))
@@ -1843,17 +1852,32 @@ class Coordinator:
             "wait": run["wait"],
             "result": run["result"],
             "steps": {r["status"]: r["n"] for r in steps},
-            "budget": {
-                "limits": run["limits"],
-                "spent": usage["spent"],
-                "reserved": usage["reserved"],
-                "remaining": budget.remaining(run["limits"], usage),
-            },
+            "budget": self._budget_view(run, usage),
             "effects": effects,
             "created_at": run["created_at"],
             "updated_at": run["updated_at"],
             "deadline_at": run["deadline_at"],
         }
+
+    def _budget_view(self, run: dict, usage: dict) -> dict:
+        """The run's budget as its reader may see it.
+
+        Spend is the meter's money, which is the operator's: an Admin a
+        customer granted sees the cap and nothing of what was spent against it,
+        as on the Usage tab.
+        """
+        from pheasant_harness import telemetry
+
+        view = {
+            "limits": dict(run["limits"]),
+            "spent": dict(usage["spent"]),
+            "reserved": dict(usage["reserved"]),
+            "remaining": budget.remaining(run["limits"], usage),
+        }
+        if not telemetry._operator(self.harness):
+            view["spent"]["spend_usd"] = None
+            view["remaining"]["spend_usd"] = None
+        return view
 
     def detail(self, run_id: str) -> dict:
         run = self._view(self.runs.get(run_id))

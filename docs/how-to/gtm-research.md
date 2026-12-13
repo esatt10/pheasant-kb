@@ -14,7 +14,7 @@ Enable the optional sidecar with the root Compose stack. Use your usual deployme
 docker compose -f compose.yaml -f deploy/compose/docker-compose.gtm.yml up -d --build
 ```
 
-The overlay builds the Pheasant image with the GTM extension and runs `gtm-parser` without a network, credentials, region state, or exposed ports. The API and indexer reach it through a shared Unix socket. Each request still executes in a seccomp-confined parser. The indexer fetches public URLs and controls publication. Standalone regions use the local parser sandbox described below. Set `BRAVE_SEARCH_API_KEY` if the API or indexer should discover targets or supporting sources through Brave.
+The overlay builds the Pheasant image with the GTM extension and runs `gtm-parser` without a network, credentials, region state, or exposed ports. The API and indexer reach it through a shared Unix socket. Each request still executes in a seccomp-confined parser. The indexer fetches public URLs and controls publication. Standalone regions use the local parser sandbox described below. GTM searches the web through the region's own web research search service (SearXNG at `PHEASANT_WEB_SEARCH_URL` or `assistant.web.search_url`) when web research is not `off` for the knowledge base the research belongs to; see [Web search](#web-search).
 
 Open **GTM** in Pheasant's main navigation to browse company catalogs. Use **Add company** to register a company and its seed URLs. In **Sources**, choose **Taxonomy** on a catalog row to browse its company folders in the workspace. The Activity page shows how many page attempts the indexer has checkpointed.
 
@@ -43,6 +43,14 @@ To remove a company, use **Remove company** on its brief, call `remove_gtm_compa
 | Inspect collection coverage and revisions | `GET /gtm/collections/{source_name}` | `describe_gtm_collection` |
 | Trigger an incremental refresh | `POST /gtm/collections/{source_name}/sync` | `sync_gtm_collection` |
 | Download full evidence for an analyst | `GET /gtm/collections/{source_name}/evidence` | |
+| See what a catalog's research is doing now | `GET /gtm/catalogs/{source_name}/activity` | `get_gtm_catalog_activity` |
+| Stop a catalog's research | `POST /gtm/catalogs/{source_name}/stop` | `stop_gtm_catalog_research` |
+
+### Watch and stop a catalog's research
+
+The **GTM** page shows a panel above the catalog while research runs: how many companies are done out of how many, the elapsed time, each running company's stage and step, its pages read and web searches made, and the last thing any company did. The panel reads `get_gtm_catalog_activity` (or `GET /gtm/catalogs/{source_name}/activity`), which every running company updates at each research step, whether a catalog sync or the research service runs it. `state` is `running`, `stopping`, `waiting` (companies are due and nothing runs yet) or `idle`; `counts` has the pass's total, done, running and waiting, and each outcome (`published`, `unchanged`, `failed`, `stopped`, `interrupted`). A company whose process died stops showing as running after 15 minutes without a step, unless it announced a longer wait for a publisher.
+
+**Stop research** (`stop_gtm_catalog_research`, Contributor) skips every company still waiting and ends each running one at its next step. A stopped company keeps its checkpoint and its last published profile, shows `stopped` in `describe_gtm_collection`, and resumes where it left off the next time it is refreshed. A refresh or a scheduled check after the stop starts a new pass.
 
 When a refresh is queued, follow `wait_for_sync` or `GET /sources/{source_name}/wait` using the previous `last_indexed_at`. Then verify the new indexed revision and query `search_context` with `source_name` set to the collection name. During a refresh, `describe_gtm_collection` reports the crawler phase and page attempts. Interrupted refreshes retain their private checkpoint. An unresolved identity leaves the previous indexed revision available, and so does an exhausted transient fetch failure (a timeout or 5xx that outlasted its retries) unless the company was verified and such pages are no more than a fifth of the pages attempted. A large site seen from a datacentre network always has a few; the refresh then publishes, keeps any earlier copy of those pages, and lists their errors in the report's exceptions. A transient retry waits 5 seconds per attempt made unless `retry_delay_seconds` or the publisher's `Retry-After` names a delay, and other pages are read meanwhile.
 
@@ -114,7 +122,7 @@ published company classification still follows the evidence rules above.
 | Computer and electronics manufacturing | [EPA Sustainable Materials Management](https://www.epa.gov/electronics-batteries-management/sustainable-materials-management-smm-electronics-challenge-2) | Named organizations in program announcements, distinct from facility and permit records |
 | Telecom and selected food or agricultural operations | [FCC ULS](https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf), [USDA FSIS](https://ask.fsis.usda.gov/article/Where-can-I-find-information-about-a-USDA-inspected-establishment) and [USDA AMS](https://www.ams.usda.gov/services/organic-certification/farms-operations) | Licensees, inspected plants and certified operations |
 
-Set `target.search` and configure Brave Search to look for company records
+Set `target.search` and connect the region's web search to look for company records
 on the selected agency sites. The planner reads up to two results per agency
 within the existing page budget and follows publisher robots rules. It retains
 exact cited passages when a record identifies the target in its title or links
@@ -296,7 +304,19 @@ pheasant gtm report RUN_ID --evidence --output profile.json
 
 `--config` goes immediately after `gtm` when using a nondefault config. `start` saves the run ID before fetching any pages. `resume` prints progress to stderr and the final structured summary to stdout. `step` advances one operation and `report` reads the summary without advancing it. If the process exits, resume with the same ID. A hard crash can leave a lease for up to 150 seconds. A worker that has lost its lease cannot overwrite a later checkpoint. Checkpoints created before isolation are held with status `security_upgrade_required`. Start a new run to re-collect those sources.
 
-Set `BRAVE_SEARCH_API_KEY` in the CLI or API process for unattended name discovery and external news, careers, company fact, and SEC filing searches. An explicit domain works with direct site discovery. When a name is ambiguous, an analyst can inspect the candidate domains in the evidence export and start a new run with the intended domain.
+### Web search
+
+GTM's unattended searches (name discovery, external news, careers, company fact, SEC filing and regulator searches, and deep-mode gap searches) use the search service the region's web research already uses: a SearXNG instance at `PHEASANT_WEB_SEARCH_URL` or `assistant.web.search_url`. The knowledge base's web research setting decides (`GET /research/settings`, Admin → Web research, MCP `configure_web_research`): while its `mode` is `off`, GTM sends no query anywhere and the run says so; any other mode lets GTM send its queries (a company name, a `site:` restriction and field terms, never anything read from the knowledge base). A news search asks only for results inside the signal window. A search result is a lead: GTM reads the page and keeps it only when it is attributed to the company, so only pages that helped become sources. Each run counts its searches under `acquisition.web_search` in its status and report, the metric `pheasant_gtm_web_searches_total{provider,outcome}` counts them per region, and each step span carries `pheasant.gtm.added.web_searches`. `BRAVE_SEARCH_API_KEY` still works for a deployment that set it, only where no search service is connected. An explicit domain works with direct site discovery. When a name is ambiguous, an analyst can inspect the candidate domains in the evidence export and start a new run with the intended domain.
+
+#### Which web pages a description can cite
+
+A page off the company's own site is kept, indexed and cited only when its host is one GTM trusts for company facts (`pheasant_gtm/credibility.py`), and only when it names the company the way any independent page must:
+
+- **Primary:** the company's own site.
+- **Known:** a registry or reference that identifies companies (Wikipedia, Wikidata, SEC EDGAR, GLEIF, OpenCorporates, Companies House), a page the operator supplied (`target.urls` or the input web collection), or a page under a profile the company's own home page names as itself (its schema.org `sameAs` links, such as its LinkedIn page).
+- **Credible:** a government, military, education or intergovernmental host (`.gov`, `.gov.uk`, `.gouv.fr`, `.edu`, `.ac.uk`, `europa.eu` and the like), or an established news, business, trade or science publication or press wire (Reuters, AP, Bloomberg, the Financial Times, Business Wire, TechCrunch and others on the list).
+
+Anything else a search returns stays a lead: GTM may follow it to the company's site, but never keeps, indexes or cites it. Credible pages are also secondary: each description field is first answered from the company's own pages and its known references, with the credible pages left out of what it reads, and the credible pages are read only when that answer is rejected, thin or empty (the research re-ask and the escalation). A kept page carries its `standing` in the catalog's page record.
 
 ## Isolation and evidence handling
 
@@ -333,7 +353,7 @@ Choose **Deep research** when registering a source or **Enable deep research and
 
 Set these limits in registration, in **Research limits** on a company brief, in a catalog refresh with `?deep=true&page_limit=250&excerpt_limit=250`, or through `sync_gtm_company`. An excerpt-only change can reuse the company's saved pages. For an individual run, set the two values on the HTTP or MCP request, or use `pheasant gtm start --depth deep --page-limit 250 --excerpt-limit 250`.
 
-Deep mode gathers a bounded primary corpus, indexes normalized passages in a company-scoped lexical index, and runs field-specific searches. It applies each field's source, recency, and dependency rules. It reserves up to 16 page attempts to follow up on evidence gaps, including corporate facts, customer support, investor disclosures, and technology investment. When external search is enabled with a Brave key, it can add up to three first-party searches during this follow-up. Otherwise it prioritizes URLs already discovered on the company site. The job checkpoints the fetched documents and reports document, passage, field coverage, and search-attempt counts.
+Deep mode gathers a bounded primary corpus, indexes normalized passages in a company-scoped lexical index, and runs field-specific searches. It applies each field's source, recency, and dependency rules. It reserves up to 16 page attempts to follow up on evidence gaps, including corporate facts, customer support, investor disclosures, and technology investment. When web search is available for the knowledge base, it can add up to three first-party searches during this follow-up. Otherwise it prioritizes URLs already discovered on the company site. The job checkpoints the fetched documents and reports document, passage, field coverage, and search-attempt counts.
 
 The 20-company demo uses deep mode with 64 collection page attempts, up to 24 job postings, and 24 additional targeted offering-page attempts per company. These are limits. A company's crawl can finish earlier when it runs out of relevant pages, and a page attempt can end without indexable content.
 

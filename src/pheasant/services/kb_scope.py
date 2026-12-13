@@ -23,9 +23,10 @@ all, so a region that never creates one searches byte-identically.
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
@@ -36,6 +37,7 @@ from pheasant.registry.kb_names import KB_ID, local_name, owner_of, qualify
 __all__ = [
     "KB_ID",
     "bind",
+    "binds_request",
     "bound",
     "current",
     "local_name",
@@ -50,6 +52,9 @@ __all__ = [
 _REQUESTED: ContextVar[str | None] = ContextVar("pheasant_requested_kb", default=None)
 #: The knowledge base the current operation resolved to (usage and spans).
 _CURRENT: ContextVar[str | None] = ContextVar("pheasant_current_kb", default=None)
+#: Knowledge bases a search with none named searches across (the MCP
+#: workspace URL); an empty tuple is every one the caller can see.
+_ACROSS: ContextVar[tuple[str, ...] | None] = ContextVar("pheasant_across_kbs", default=None)
 
 #: A placeholder source no knowledge base can own (``~`` twice is never a
 #: qualified name), so an empty pooled knowledge base searches nothing rather
@@ -78,8 +83,43 @@ def bound(kb_id: str | None) -> Iterator[None]:
         unbind(token)
 
 
+def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Run ``fn(context, request, ...)`` bound to the knowledge base the request names.
+
+    Every setting read along the way (web research, live sources, answer
+    reuse, artifact saving) is then that knowledge base's, whichever surface
+    named it (``setting_scopes``). A request that names none runs exactly as
+    before, under whatever binding its transport set.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(context: Any, request: Any, *args: Any, **kwargs: Any) -> Any:
+        named = (getattr(request, "knowledge_base", None) or "").strip()
+        if not named:
+            return fn(context, request, *args, **kwargs)
+        with bound(context.knowledge_base(named)):
+            return fn(context, request, *args, **kwargs)
+
+    return wrapper
+
+
 def requested() -> str | None:
     return _REQUESTED.get()
+
+
+def across() -> tuple[str, ...] | None:
+    return _ACROSS.get()
+
+
+@contextmanager
+def searching_across(knowledge_bases: tuple[str, ...] = ()) -> Iterator[None]:
+    """Let a search that names no knowledge base search across these."""
+
+    token = _ACROSS.set(tuple(knowledge_bases))
+    try:
+        yield
+    finally:
+        _ACROSS.reset(token)
 
 
 def current(default: str | None = None) -> str | None:
@@ -199,13 +239,7 @@ def sources_of(state: Any, kb_id: str, configured: str) -> list[str]:
     """Names of the sources ``kb_id`` owns, removed ones excluded."""
 
     def load() -> list[str]:
-        rows = state.rows(
-            "SELECT s.name FROM sources s WHERE s.knowledge_base_id=? "
-            "AND NOT EXISTS (SELECT 1 FROM removed_sources r WHERE r.source_id=s.id) "
-            "ORDER BY s.name",
-            (kb_id,),
-        )
-        return [str(row["name"]) for row in rows if owner_of(str(row["name"]), configured) == kb_id]
+        return kb_names.owned_source_names(state, kb_id, configured)
 
     return _cached(state, f"sources:{kb_id}", load)
 
@@ -214,15 +248,7 @@ def foreign_sources(state: Any, configured: str) -> list[str]:
     """Every source a pooled knowledge base owns: what the configured one leaves out."""
 
     def load() -> list[str]:
-        # Keyed off the lifecycle table, not "any other id": a region whose
-        # ``pheasant.name`` was renamed keeps its old sources under the old id,
-        # and those are still the configured knowledge base's.
-        rows = state.rows(
-            "SELECT s.name FROM sources s JOIN knowledge_base_lifecycle l "
-            "ON l.kb_id=s.knowledge_base_id WHERE s.knowledge_base_id<>? ORDER BY s.name",
-            (configured,),
-        )
-        return [str(row["name"]) for row in rows]
+        return kb_names.pooled_source_names(state, configured)
 
     return _cached(state, "foreign", load)
 

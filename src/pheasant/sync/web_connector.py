@@ -47,6 +47,52 @@ from pheasant.sync.web_discovery import PAGE_ATTEMPTS, Crawl, normalized
 from pheasant.sync.web_pacing import HostPacer
 
 
+def _url_relative_path(url: str, index: int, seed_count: int, adapter: SiteAdapter | None) -> str:
+    """The path a listed URL is indexed under, before shared paths are told apart."""
+
+    # An adapted page's format is known before it is fetched, so its
+    # path says so (``….md``) and it chunks and renders as what it is.
+    relative = _relative_url_path(
+        url, index if index < seed_count else 0, adapter.suffix if adapter else None
+    )
+    if index >= seed_count:
+        # A newly discovered alias cannot rename an already indexed page.
+        path = Path(relative)
+        digest = hashlib.sha256(url.encode()).hexdigest()[:16]
+        relative = path.with_name(f"{path.stem[:100]}-{digest}{path.suffix}").as_posix()
+    return relative
+
+
+def _url_item(url: str, relative: str, adapter: SiteAdapter | None) -> ConnectorItem:
+    return ConnectorItem(
+        identity=f"web:{url}",
+        relative_path=relative,
+        uri=url,
+        mime_type=adapter.mime_type if adapter else mimetypes.guess_type(urlparse(url).path)[0],
+        metadata={"url": url, **({"adapter": adapter.name} if adapter else {})},
+    )
+
+
+def seed_paths(source: SourceConfig) -> dict[str, str]:
+    """Where each listed URL of a collection that does not crawl will be indexed.
+
+    The same names ``list_items`` gives, worked out without a request, so a
+    caller that just added pages (web research keeping what an answer cited)
+    can point at the documents before the sync that writes them has run.
+    """
+
+    if source.connector.crawl:
+        return {}
+    urls = list(dict.fromkeys(source.urls))
+    items = []
+    for index, url in enumerate(urls):
+        if not is_fetchable_url(url):
+            continue
+        adapter = adapter_for(url) if source.connector.site_adapters else None
+        items.append(_url_item(url, _url_relative_path(url, index, len(urls), adapter), adapter))
+    return {item.uri: item.relative_path for item in _distinct_paths(items)}
+
+
 def registration_connector(source_type: str, connector: dict[str, Any] | None) -> dict[str, Any]:
     """The connector settings a source registered at runtime starts with.
 
@@ -174,16 +220,7 @@ class WebCollectionConnector(SourceConnector):
                 )
                 continue
             adapter = self._adapter(url)
-            # An adapted page's format is known before it is fetched, so its
-            # path says so (``….md``) and it chunks and renders as what it is.
-            relative = _relative_url_path(
-                url, index if index < seed_count else 0, adapter.suffix if adapter else None
-            )
-            if index >= seed_count:
-                # A newly discovered alias cannot rename an already indexed page.
-                path = Path(relative)
-                digest = hashlib.sha256(url.encode()).hexdigest()[:16]
-                relative = path.with_name(f"{path.stem[:100]}-{digest}{path.suffix}").as_posix()
+            relative = _url_relative_path(url, index, seed_count, adapter)
             if not self._allows_url(relative):
                 # Say so: the operator named this URL, and a page dropped
                 # without a word reads as a page that was indexed and has
@@ -196,17 +233,7 @@ class WebCollectionConnector(SourceConnector):
                     self.source.include,
                 )
                 continue
-            items.append(
-                ConnectorItem(
-                    identity=f"web:{url}",
-                    relative_path=relative,
-                    uri=url,
-                    mime_type=adapter.mime_type
-                    if adapter
-                    else mimetypes.guess_type(urlparse(url).path)[0],
-                    metadata={"url": url, **({"adapter": adapter.name} if adapter else {})},
-                )
-            )
+            items.append(_url_item(url, relative, adapter))
         # Most in need first: a page never read, then the one checked longest
         # ago. A run with a budget (`web_pacing`) then always moves the
         # collection forward rather than re-reading its first pages forever.

@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 
+export { focusFromPassage } from "./passageFocus";
+
 /**
  * Finding a cited passage in a *rendered* document.
  *
@@ -127,6 +129,12 @@ export function locatePassage(haystack: string, passage: string): [number, numbe
 }
 
 /** The text of a cited passage, from the document text and the chunk's line span. */
+/**
+ * A focus for a citation that names no chunk: the lines of `text` holding
+ * `passage` (a page web research cited, whose snippet is the stretch the
+ * answer leaned on). Lines when one of the passage's lines is found whole,
+ * else only the excerpt, which the rendered views still highlight.
+ */
 export function passageText(
   text: string,
   focus: { start_line?: number | null; end_line?: number | null; excerpt?: string } | null,

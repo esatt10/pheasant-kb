@@ -145,6 +145,50 @@ def previous_space(config: Any, recorded: str | None, current: str) -> str | Non
     return default if default is not None and default != current else None
 
 
+def stored_width(vectors: Any) -> int | None:
+    """The width of the vectors on disk, read from the store (``None``: unknown)."""
+
+    store = getattr(vectors, "store", None)
+    if store is None:
+        return None
+    try:
+        width = store.dimensions()
+    except Exception:  # noqa: BLE001 - no table yet, or a store that cannot say
+        return None
+    return int(width) if width else None
+
+
+def stored_space(
+    config: Any,
+    recorded: str | None,
+    current: str,
+    *,
+    width: int | None,
+    expected: int | None,
+) -> str | None:
+    """The space the stored vectors are in: :func:`previous_space`, overruled by
+    what is on disk when the two cannot both be true.
+
+    A fingerprint is a claim about the vectors; their width is a fact about
+    them. A store built while one model was the default, and left by a change
+    of *default* rather than an Admin's switch, never recorded which model
+    built it, so :func:`previous_space` reads the new default as the space it
+    was built in, and a startup reconcile then records that claim over a table
+    of the old width. Every query vector was refused by the store from then on
+    while ``GET /models`` said ``ready``. Found on a hosted region's second
+    knowledge base: a 3,072-wide table under a 1,536-wide model for six days.
+    A width other than the one ``expected`` means another space, whatever was
+    recorded. With either width unknown this is :func:`previous_space`.
+    """
+
+    previous = previous_space(config, recorded, current)
+    if current == "disabled" or not width or not expected or int(width) == int(expected):
+        return previous
+    if previous in {None, current}:
+        return f"stored-width:{int(width)}"
+    return previous
+
+
 def in_force(config: Any, embedder: Any) -> bool:
     """Whether a live embedder is the one ``config.search.embeddings`` now names."""
 
@@ -214,8 +258,18 @@ def ensure_space(engine: Any) -> dict | None:
     from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 
     current = embedding_fingerprint(config)
-    recorded = engine.state.get_fingerprint(EMBEDDING_SCOPE)
-    if previous_space(config, recorded, current) in {None, current}:
+
+    def settled() -> bool:
+        previous = stored_space(
+            config,
+            engine.state.get_fingerprint(EMBEDDING_SCOPE),
+            current,
+            width=stored_width(engine.vectors),
+            expected=config.search.embeddings.dimensions,
+        )
+        return previous in {None, current}
+
+    if settled():
         return None
     from pheasant.sync.locks import SourceLease, SourceLeaseError
 
@@ -226,7 +280,7 @@ def ensure_space(engine: Any) -> dict | None:
         logger.warning("Another process is still re-embedding; continuing without it")
         return None
     try:
-        if engine.state.get_fingerprint(EMBEDDING_SCOPE) == current:
+        if settled():
             return None  # the holder we waited for did it
         return engine.reconcile_embeddings()
     finally:
@@ -239,19 +293,27 @@ def _rebuild_indexer(engine: Any) -> None:
     engine.vectors = vector_indexer_from_config(engine.config, background=True, state=engine.state)
 
 
-def status(config: Any, state: Any) -> dict[str, Any]:
-    """Whether the vectors on disk are in the selected model's space."""
+def status(config: Any, state: Any, *, width: int | None = None) -> dict[str, Any]:
+    """Whether the vectors on disk are in the selected model's space.
+
+    ``width`` is the stored vectors' width when the caller can read it
+    (:func:`stored_width`); a width the selected model does not produce is
+    ``reindex_pending`` whatever the fingerprint says (:func:`stored_space`).
+    """
 
     from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 
     # The selection, not this process's config: a process that has not followed
     # a switch yet would otherwise compare the store with the model it left.
-    current = space_of(config, active_id(config, state)) or embedding_fingerprint(config)
+    chosen = active_id(config, state)
+    current = space_of(config, chosen) or embedding_fingerprint(config)
+    entry = next((e for e in catalog(config) if str(e.id) == chosen), None)
+    expected = getattr(entry, "dimensions", None) or config.search.embeddings.dimensions
     recorded = state.get_fingerprint(EMBEDDING_SCOPE)
     if recorded is None and default_space(config) == current:
         # Never recorded, and still on the default: the space it was built in.
         recorded = current
-    recorded = previous_space(config, recorded, current)
+    recorded = stored_space(config, recorded, current, width=width, expected=expected)
     if recorded == current:
         state_name = "ready"
     elif recorded is None:

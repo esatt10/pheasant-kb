@@ -8,7 +8,6 @@ import hashlib
 import html
 import json
 import logging
-import os
 import re
 import time
 from collections import Counter, defaultdict
@@ -36,6 +35,7 @@ from pheasant_gtm import (
     technology_coverage,
     technology_selection,
     technology_sources,
+    web_search,
 )
 from pheasant_gtm.catalog import (
     CRM_ONLY,
@@ -47,6 +47,8 @@ from pheasant_gtm.catalog import (
     ordered_fields,
     words,
 )
+from pheasant_gtm.credibility import CITABLE, standing
+from pheasant_gtm.credibility import profiles as credibility_profiles
 from pheasant_gtm.evidence import (
     candidate,
     crm_preview,
@@ -459,20 +461,29 @@ def _rate_limited(run: dict, address: str, error: Exception) -> bool:
     return True
 
 
-def _search(run: dict, query: dict, key: str) -> None:
+def _search(run: dict, query: dict, searcher: Any) -> None:
+    """Run one queued search: ``searcher`` is the region's web search
+    (``web_search.RegionSearch``) or, for a deployment that still sets one, a
+    Brave key."""
     query["attempts"] += 1
     try:
-        freshness = None
+        since = until = None
         if query["kind"] == "news":
-            start = date.fromisoformat(run["as_of"]) - timedelta(days=run["request"]["signal_days"])
-            freshness = f"{start.isoformat()}to{run['as_of']}"
-        results = search(query["query"], key, freshness=freshness)
+            until = date.fromisoformat(run["as_of"])
+            since = until - timedelta(days=run["request"]["signal_days"])
+        if isinstance(searcher, str):
+            freshness = f"{since.isoformat()}to{until.isoformat()}" if since and until else None
+            results = search(query["query"], searcher, freshness=freshness)
+        else:
+            results = searcher.search(query["query"], since=since, until=until)
     except (FetchError, ValueError) as exc:
+        web_search.record(run, searcher, query, None, str(exc))
         query["done"] = not (getattr(exc, "retryable", False) and query["attempts"] < 2)
         if query["kind"] == "regulatory":
             query["outcome"] = "search unavailable"
         _error(run, "search", query["query"], str(exc), retrying=not query["done"])
         return
+    web_search.record(run, searcher, query, len(results))
     query["done"] = True
     if query["kind"] == "regulatory":
         query["outcome"] = "searched"
@@ -932,7 +943,20 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
                 doc.attributed, doc.origin = True, host(run["website"])
                 return
             return
-    # Independent pages need entity corroboration beyond a short name mention.
+    # Independent pages need entity corroboration beyond a short name mention,
+    # and a host the company is described from: a page off a site nobody vouches
+    # for stays a lead (credibility.py), however well it names the company.
+    doc.origin = host(doc.url)
+    doc.standing = standing(
+        doc.url,
+        run["website"],
+        role=role,
+        acquisition=doc.acquisition,
+        profiles=_profiles(run),
+    )
+    if doc.standing not in CITABLE:
+        doc.attributed = False
+        return
     sample = doc.title + " " + doc.text[:4000]
     matched = subject(sample, name, allow_first_person=False)
     corroborated = host(run["website"]) in sample.lower() or any(
@@ -948,7 +972,15 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
         and name
         and len(name_key(name).split()) >= 2
     )
-    doc.origin = host(doc.url)
+
+
+def _profiles(run: dict) -> list[str]:
+    """The company's own profile links, as its home page names them."""
+
+    official = run["documents"].get(run["website"])
+    if not official or not official.get("attributed"):
+        return []
+    return credibility_profiles(site_identity(Document(**official), run["company"]))
 
 
 def _put(run: dict, doc: Document) -> None:
@@ -1788,7 +1820,7 @@ def collection_attempts(run: dict) -> int:
     )
 
 
-def _deep_research(run: dict, request: Request, fields: list[FieldSpec], search_key: str) -> bool:
+def _deep_research(run: dict, request: Request, fields: list[FieldSpec], search_key: Any) -> bool:
     index = runbook.PassageIndex([doc for doc in docs(run) if doc.acquisition != "regulatory"])
     run["candidates"].extend(runbook.company_statements(index, run["company"], run["website"]))
     resolved = resolve(fields, run["candidates"], run["as_of"])
@@ -2441,7 +2473,7 @@ def _regulatory_record(run: dict, route: dict, doc: Document) -> bool:
 def _regulatory_step(
     run: dict,
     request: Request,
-    search_key: str,
+    search_key: Any,
     reader: Callable,
     scoped_reader: Callable | None,
     now: float,
@@ -2524,18 +2556,23 @@ def advance(
     llm: LLM | None = None,
     decider: Decider | None = None,
     classifier: Decider | None = None,
+    searcher: Any = None,
 ) -> dict:
     """Advance one bounded checkpoint. Side effects are public reads and optional inference.
 
     ``classifier`` asks the NAICS question alone, for a caller (a catalog sync)
     that asks no other: a guessed industry code is the error it prevents.
+    ``searcher`` is the web search the run may use
+    (``web_search.for_knowledge_base``); ``env`` overrides it in tests.
     """
     if run.get("paused"):
         return run
     now = time.time() if now is None else now
     token = _CLOCK.set(now)
     try:
-        return _advance(run, now, reader, scoped_reader, renderer, env, llm, decider, classifier)
+        return _advance(
+            run, now, reader, scoped_reader, renderer, env, llm, decider, classifier, searcher
+        )
     finally:
         _CLOCK.reset(token)
 
@@ -2550,6 +2587,7 @@ def _advance(
     llm: LLM | None,
     decider: Decider | None,
     classifier: Decider | None,
+    searcher: Any = None,
 ) -> dict:
     robots_checked = run.setdefault("robots_checked", {})
     for origin in list(run["robots"]):
@@ -2561,9 +2599,9 @@ def _advance(
     run.pop("next_step_at", None)
     request = Request.model_validate(run["request"])
     fields = [FieldSpec.model_validate(data) for data in run["catalog"]]
-    search_key = (
-        os.environ.get("BRAVE_SEARCH_API_KEY", "") if env is None else env.get("search_key")
-    )
+    # The region's web search, scoped to this run's knowledge base by the caller
+    # (``web_search.for_knowledge_base``), or why there is none.
+    search_key = web_search.resolve(env, searcher)
     phase = run["phase"]
     if phase == "identity":
         identity = [
@@ -2600,8 +2638,10 @@ def _advance(
                     run,
                     "identity",
                     run["company"] or "",
-                    "name discovery requires BRAVE_SEARCH_API_KEY or an official website",
+                    "name discovery needs web search or an official website: "
+                    + web_search.reason(search_key),
                 )
+                web_search.note_unavailable(run, search_key)
             _choose_identity(run, request)
     elif phase == "collect":
         for link in run.pop("discovery_leads", ()):
@@ -2676,8 +2716,12 @@ def _advance(
                 _error(run, "collect", "", "page budget reached", remaining=len(planned))
             if queries and not search_key:
                 _error(
-                    run, "search", "", "external discovery inactive without BRAVE_SEARCH_API_KEY"
+                    run,
+                    "search",
+                    "",
+                    "external discovery inactive: " + web_search.reason(search_key),
                 )
+                web_search.note_unavailable(run, search_key)
             run["phase"] = "extract"
     elif phase == "extract":
         if "regulatory" in run and _regulatory_step(

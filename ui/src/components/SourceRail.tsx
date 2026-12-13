@@ -7,6 +7,7 @@ import { SourceStatus } from "./SourceStatus";
 import { TileFold, TileGrip } from "./Tiles";
 import { colorForNode } from "../graph/graphStyles";
 import { HealthPill } from "../browser/HealthPill";
+import { sourceLabel } from "../util/sourceLabel";
 
 /**
  * The Sources rail.
@@ -168,7 +169,7 @@ export function SourceRail({
               >
                 <span className="source-item__top">
                   <span className="source-dot" style={{ background: colorForNode("source") }} />
-                  <span className="source-item__name">{source.name}</span>
+                  <span className="source-item__name" title={source.name}>{sourceLabel(source.name)}</span>
                   <span className="source-item__count" title={summary.isSuccess
                     ? `${count.toLocaleString()} indexed documents · ${documents ? (100 * count / documents).toFixed(1) : "0"}% of visible documents`
                     : "Document counts are loading"}>

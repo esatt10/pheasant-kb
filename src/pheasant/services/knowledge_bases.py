@@ -41,6 +41,7 @@ from pheasant.services.errors import (  # kb_errors, re-exported there
     KnowledgeBaseExists,
     KnowledgeBaseLimit,
     KnowledgeBasesDisabled,
+    RemovalConfirmationRequired,
     UnknownKnowledgeBase,
 )
 
@@ -546,6 +547,81 @@ def _pause_sources(context: ServiceContext, kb_id: str, *, paused: bool) -> None
     invalidate()
 
 
+def _purge(context: ServiceContext, kb_id: str, remove_source: Callable[[str], Any]) -> bool:
+    """Remove a knowledge base's sources; ``True`` once none is left and it is purged.
+
+    A removal that fails stops the pass and leaves the row as it was, so the
+    next beat removes what is left.
+    """
+
+    from pheasant.services import kb_scope
+
+    for name in kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
+        try:
+            remove_source(name)
+        except Exception:  # noqa: BLE001 - the next beat tries what is left
+            logger.warning("Purging %s: removing %s failed", kb_id, name, exc_info=True)
+            return False
+    invalidate()
+    if kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
+        return False
+    _set(context, kb_id, status="purged")
+    return True
+
+
+def remove_now(
+    context: ServiceContext,
+    kb_id: str,
+    confirm: str | None,
+    remove_source: Callable[[str], Any],
+) -> dict[str, Any]:
+    """Remove a pooled knowledge base at once, skipping the grace period.
+
+    An admin's override of ``purge_grace_hours``: it needs ``security.manage``
+    whoever owns the knowledge base, and ``confirm`` naming it again, because
+    nothing brings it back. The sources go the way the beat's purge removes
+    them (local, or a queued ``delete_source`` task on a fleet); if one cannot
+    be removed now, the row is left ``purge_scheduled`` and due, so the next
+    beat finishes it.
+    """
+
+    row = _require_pooled(context, kb_id)
+    require_permission("security.manage")
+    if (confirm or "").strip() != kb_id:
+        raise RemovalConfirmationRequired(kb_id)
+    moment = _now()
+    _set(
+        context,
+        kb_id,
+        status="purge_scheduled",
+        purge_after=_iso(moment),
+        archived_at=row.get("archived_at") or _iso(moment),
+    )
+    _pause_sources(context, kb_id, paused=True)
+    from pheasant.services import audit, kb_scope
+
+    sources = kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id)
+    audit.record(
+        context.state,
+        "knowledge_base.removed_now",
+        "knowledge_base",
+        kb_id,
+        knowledge_base=kb_id,
+        details={
+            "sources": list(sources),
+            "skipped_grace_hours": _settings(context).purge_grace_hours,
+        },
+    )
+    purged = _purge(context, kb_id, remove_source)
+    return {
+        "id": kb_id,
+        "name": row.get("display_name") or kb_id,
+        "lifecycle": "purged" if purged else "purge_scheduled",
+        "removed_sources": list(sources),
+        "finished": purged,
+    }
+
+
 def beat(
     context: ServiceContext,
     remove_source: Callable[[str], Any],
@@ -576,19 +652,8 @@ def beat(
         due = _parse(row["purge_after"])
         if due is None or due > moment:
             continue
-        from pheasant.services import kb_scope
-
-        for name in kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
-            try:
-                remove_source(name)
-            except Exception:  # noqa: BLE001 - the next beat tries what is left
-                logger.warning("Purging %s: removing %s failed", kb_id, name, exc_info=True)
-                break
-        else:
-            invalidate()
-            if not kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
-                _set(context, kb_id, status="purged")
-                done["purged"].append(kb_id)
+        if _purge(context, kb_id, remove_source):
+            done["purged"].append(kb_id)
     if done["archived"] or done["purged"]:
         logger.info("Knowledge base lifecycle: %s", done)
     return done

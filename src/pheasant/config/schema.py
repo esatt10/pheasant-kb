@@ -22,6 +22,7 @@ from pheasant.config.assistant_decisions import AssistantDecisionsSettings
 from pheasant.config.assistant_voice import AssistantVoiceSettings
 from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.config.connections import ConnectionSettings
+from pheasant.config.content_guard import ContentGuardSettings
 from pheasant.config.exclusions import (
     DEFAULT_EXCLUDES as DEFAULT_EXCLUDES,
 )
@@ -1124,6 +1125,7 @@ class SecuritySettings(ModelMixin):
     read_only_sources: bool = True
     deny_path_traversal: bool = True
     default_exclude_secrets: bool = True
+    content_guard: ContentGuardSettings = field(default_factory=ContentGuardSettings)
 
 
 @dataclass

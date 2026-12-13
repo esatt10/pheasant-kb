@@ -52,7 +52,7 @@ export interface GtmCompanyRow {
 /** One catalog company's standing (`describe_gtm_collection`'s `companies`). */
 export interface GtmCatalogCompanyStatus {
   company_id: string;
-  status: "published" | "waiting" | "collecting" | "failed";
+  status: "published" | "waiting" | "collecting" | "failed" | "stopped";
   published: boolean;
   publication_pending?: boolean;
   checked_at: number | null;
@@ -324,4 +324,68 @@ export interface GtmTelemetry {
   }[];
   collections: { source: string; last_status: string | null; last_indexed_at: string | null; state: string }[];
   metrics: Record<string, { series: string; value: number }[]>;
+}
+
+/** Web searches one company's research made (`acquisition.web_search` on its run). */
+export interface GtmWebSearches {
+  searches?: number;
+  results?: number;
+  failures?: number;
+  last_query?: string;
+  last_at?: number;
+  unavailable?: string;
+}
+
+/** One company being researched, or one that finished this pass. */
+export interface GtmResearchCompany {
+  company_id: string;
+  stage: string;
+  stage_label: string;
+  step?: string;
+  started_at: number;
+  updated_at: number;
+  elapsed_seconds: number;
+  page_attempts: number;
+  pages_read: number;
+  web_searches?: GtmWebSearches | null;
+  last_url?: string | null;
+  last_read_at?: number | null;
+  runner: string;
+  waiting_until?: number;
+  outcome?: "published" | "unchanged" | "failed" | "stopped" | "interrupted";
+  ended_at?: number;
+  error?: string;
+}
+
+/** What a catalog's research is doing now (`get_gtm_catalog_activity`). */
+export interface GtmCatalogActivity {
+  knowledge_base: string;
+  source_name: string;
+  state: "running" | "stopping" | "waiting" | "idle";
+  running: boolean;
+  pass: {
+    started_at: number | null;
+    ended_at: number | null;
+    elapsed_seconds: number | null;
+    runner: string | null;
+    stopped: boolean;
+    stop_requested_at: number | null;
+  } | null;
+  counts: {
+    total: number;
+    done: number;
+    running: number;
+    waiting: number;
+    published?: number;
+    unchanged?: number;
+    failed?: number;
+    stopped?: number;
+    interrupted?: number;
+  };
+  companies: GtmResearchCompany[];
+  finished: GtmResearchCompany[];
+  waiting_companies: string[];
+  web_searches: { searches: number; results: number; failures: number };
+  last_activity: { company_id: string; text: string; at: number } | null;
+  read_at: number;
 }

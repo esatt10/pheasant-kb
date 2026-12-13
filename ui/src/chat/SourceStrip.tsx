@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Citation } from "../api/types";
+import type { OpenFile } from "../state/browserNavigation";
 
 const SOURCE_PREVIEW_COUNT = 3;
 
@@ -24,6 +25,22 @@ export function sectionLabel(headingPath: string | undefined): string | undefine
 export function openable(citation: Citation): boolean {
   // A live result is not a file here; its link opens it where it lives.
   return Boolean(citation.relative_path && citation.source_id && citation.origin !== "live");
+}
+
+/**
+ * Where a citation opens in the viewer. A page web research kept names the
+ * document its sync is writing and no chunk, so it is opened at its cited
+ * text and waits the seconds the sync takes.
+ */
+export function citedFile(citation: Citation): OpenFile {
+  const web = citation.type === "web_page";
+  return {
+    source: citation.source_id as string,
+    path: citation.relative_path as string,
+    chunkId: citation.chunk_id ?? null,
+    passage: citation.chunk_id ? null : citation.snippet || null,
+    awaitIndex: web,
+  };
 }
 
 /** A page web research read, linked where it lives: only http(s), never a script URL. */

@@ -52,6 +52,9 @@ def admitted(documents: list[Document], captures: dict) -> dict[str, dict]:
             "size_bytes": original["size_bytes"] if html else len(content),
             "text": text,
             **({"html_sha256": original["sha256"]} if html else {}),
+            # Not part of the revision: what a page is trusted as changes how
+            # it is read (``native_description.secondary_pages``), not its text.
+            **({"standing": doc.standing} if doc.standing else {}),
         }
     return pages
 

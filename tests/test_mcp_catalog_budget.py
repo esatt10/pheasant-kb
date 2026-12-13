@@ -57,7 +57,15 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised core to 142,000 on 2026-12-13 for offboarding: one offboarding tool
 #: (an action: list, disable, enable, sessions) adds 786 bytes. Measured then:
 #: core 141,542.
-OWNER_CEILINGS = {"core": 142_000, "harness": 22_000, "gtm": 20_000}
+#: Raised harness to 22,200 on 2026-12-13: harness_start_run takes source_names,
+#: as POST /harness/runs does, so an agent on /mcp can start a run that reads
+#: indexed sources (142 bytes on top of 21,967). Measured then: harness 22,109.
+#: Raised core to 144,500 on 2026-12-13 for the sensitive content guard, which
+#: Evan asked to reach from MCP: four tools (set_guard_policy, which reads when
+#: given no changes, list_sensitive_findings, resolve_finding,
+#: scan_for_sensitive_content; 2,486 bytes after folding a read tool and an
+#: erase tool into them). Measured then: core 144,293.
+OWNER_CEILINGS = {"core": 144_500, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
@@ -69,12 +77,15 @@ TOOL_CEILING = 7_500
 #: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
 #: Raised to 58,700 on 2026-12-12 for live sources' live option on the agent
 #: URL's search and answer tools. Measured 2026-12-13 with web research too
-#: (ask_knowledge_base's argument text trimmed to fit): 58,612.
-AGENT_CEILING = 58_700
+#: (ask_knowledge_base's argument text trimmed to fit): 58,612. Raised to
+#: 66,000 on 2026-12-13: the agent URL gained the per-knowledge-base tools an
+#: agent works with (watches, saved artifacts, quality; 7,123 bytes).
+AGENT_CEILING = 66_000
 #: Raised to 46,500 on 2026-12-12: ask_knowledge_base's `web` argument (180
 #: bytes) is the per-answer web switch. Measured then: 46,160, and 46,378
-#: with live sources' live option on 2026-12-13.
-AGENT_CORE_CEILING = 46_500
+#: with live sources' live option on 2026-12-13. Raised to 53,800 the same
+#: day for the agent URL's watch, artifact and quality tools: measured 53,519.
+AGENT_CORE_CEILING = 53_800
 
 
 class _Facade:

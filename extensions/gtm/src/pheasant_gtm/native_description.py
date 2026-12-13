@@ -444,9 +444,31 @@ def _ask(context, request) -> dict | None:
 
 
 def _researched(request):
-    """``request`` asked with deep research's retrieval (:data:`RESEARCH_OPTIONS`)."""
+    """``request`` asked with deep research's retrieval (:data:`RESEARCH_OPTIONS`),
+    the company's secondary pages back in what it may read."""
 
-    return replace(request, options={**(request.options or {}), **RESEARCH_OPTIONS})
+    return replace(
+        request, options={**(request.options or {}), **RESEARCH_OPTIONS}, exclude_documents=None
+    )
+
+
+def secondary_pages(pages: dict, indexed: dict[str, str], prefix: str) -> list[str] | None:
+    """The indexed secondary pages (credible web pages off the company's site,
+    ``credibility.SECONDARY``) a field's first ask leaves out, so it is answered
+    from the company's own pages and known references first; a re-ask reads
+    them. ``None`` when there are none, or nothing else would be left."""
+
+    from pheasant.services.scope import MAX_EXCLUDE_NAMES
+    from pheasant_gtm.credibility import SECONDARY
+    from pheasant_gtm.web_archive import page_file
+
+    held = [key for key in sorted(pages) if key in indexed]
+    secondary = [key for key in held if pages[key].get("standing") in SECONDARY]
+    if not secondary or len(secondary) == len(held):
+        return None
+    return [f"{prefix}/{page_file(key, pages[key]['url'])}" for key in secondary][
+        :MAX_EXCLUDE_NAMES
+    ]
 
 
 def _standing(payload: dict, claims: list) -> tuple:
@@ -670,6 +692,7 @@ def describe(
             answers[spec.key] = trace
     todo = [spec for spec in wanted if spec.key not in answers]
     research = Budget(RESEARCH_FIELDS)
+    secondary = secondary_pages(pages, indexed, prefix)
     outcomes = {row["url"]: row for row in report.get("source_outcomes", [])}
     context = ServiceContext(config=config, state=state, searcher=searcher)
     embedded = seed_vectors(state, searcher, [template(spec).search for spec in todo])
@@ -683,6 +706,7 @@ def describe(
             knowledge_base=config.knowledge_base_id,
             source_name=source,
             path_prefix=prefix,
+            exclude_documents=secondary,
             depth="short",
             intent="knowledge",
             visual="none",

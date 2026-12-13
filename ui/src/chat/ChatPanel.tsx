@@ -1,4 +1,5 @@
 import { recordUI } from "../telemetry";
+import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,7 +39,8 @@ import {
 import { ConflictCard, ReceiptPopover, ReuseNote } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
-import { SourceStrip, openable } from "./SourceStrip";
+import { SourceStrip, citedFile, openable } from "./SourceStrip";
+import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { useLiveSources } from "../sources/LiveSources";
 import { verificationLabel } from "../util/verification";
@@ -596,7 +598,9 @@ export function ChatPanel({
               className="pill pill--accent scope-pill"
               title={`Questions are answered only from ${pathScope.source}/${pathScope.path}`}
             >
-              only {pathScope.kind === "file" ? "from" : "in"} {pathScope.source}/{pathScope.path}
+              <span className="scope-pill__label">
+                only {pathScope.kind === "file" ? "from" : "in"} {sourceLabel(pathScope.source)}/{pathScope.path}
+              </span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -612,7 +616,9 @@ export function ChatPanel({
               className="pill pill--accent scope-pill"
               title={`Answered from every selected source: ${scopedSources.join(", ")}`}
             >
-              scoped to {scopedSources.length} sources: {scopedSources.join(", ")}
+              <span className="scope-pill__label">
+                scoped to {scopedSources.length} sources: {scopedSources.map((name) => sourceLabel(name)).join(", ")}
+              </span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -625,7 +631,7 @@ export function ChatPanel({
             </span>
           ) : sourceFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceFilter}`}>
-              scoped to {sourceFilter}
+              <span className="scope-pill__label">scoped to {sourceLabel(sourceFilter)}</span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -639,7 +645,7 @@ export function ChatPanel({
           ) : null}
           {sourceTypeFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceTypeFilter} sources`}>
-              only {sourceTypeFilter}
+              <span className="scope-pill__label">only {sourceTypeFilter}</span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -653,7 +659,9 @@ export function ChatPanel({
           ) : null}
           {omitted.length ? (
             <span className="pill scope-pill" title={`Left out of every answer:\n${omitted.join("\n")}`}>
-              omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
+              <span className="scope-pill__label">
+                omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
+              </span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -988,8 +996,7 @@ function AnswerTurn({
     answer.inventory?.page && answer.inventory.page.total > 0 && !browsed
       ? listingText(answer.answer)
       : null;
-  const openFile = (file: { source: string; path: string; chunkId?: string | null }) =>
-    dispatch({ type: "open-file", file });
+  const openFile = (file: OpenFile) => dispatch({ type: "open-file", file });
   /**
    * Selecting a citation aims the graph at it and, while the source browser
    * is open, opens the cited document there at the passage — which the
@@ -998,11 +1005,7 @@ function AnswerTurn({
   const selectCitation = (citation: Citation | undefined) => {
     onCitationClick(citation?.node_id);
     if (citation && state.browser.open && openable(citation)) {
-      openFile({
-        source: citation.source_id as string,
-        path: citation.relative_path as string,
-        chunkId: citation.chunk_id ?? null,
-      });
+      openFile(citedFile(citation));
     }
   };
   const onCite = (index: number) => selectCitation(byIndex.get(index));
@@ -1057,11 +1060,7 @@ function AnswerTurn({
           onSelect={selectCitation}
           onVisualize={(citation) => draw.mutate([citation])}
           onOpen={(citation) =>
-            openFile({
-              source: citation.source_id as string,
-              path: citation.relative_path as string,
-              chunkId: citation.chunk_id ?? null,
-            })
+            openFile(citedFile(citation))
           }
         />
       ) : null}

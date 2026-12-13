@@ -165,7 +165,7 @@ def test_the_screenshot_script_drives_the_evaluation_page() -> None:
     an empty state and the picture proves nothing."""
 
     script = SCREENSHOT_SCRIPT.read_text(encoding="utf-8")
-    assert '"evaluation": "Quality"' in script
+    assert '"evaluation": "Retrieval quality"' in script
     assert "/evaluation/evidence" in script, "no proof is recorded, so every tile would be empty"
     assert "evaluation.run(" in script, "no batch is run, so there would be no report to show"
     # And it asserts the drill-down works rather than photographing whatever

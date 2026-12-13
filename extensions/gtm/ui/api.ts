@@ -1,5 +1,6 @@
 import { request, qs } from "@pheasant/ui/api/client";
 import type {
+  GtmCatalogActivity,
   GtmCatalogQuery,
   GtmIndustry,
   GtmPlaybook,
@@ -33,6 +34,13 @@ export const gtmApi = {
   /** Each catalog company's standing, failed ones with their reason. */
   readGtmCollection: (source: string) =>
     request<GtmCollectionStatus>(`/gtm/collections/${encodeURIComponent(source)}`),
+  /** What the catalog's research is doing now: who, which stage, how far along. */
+  readGtmActivity: (source: string) =>
+    request<GtmCatalogActivity>(`/gtm/catalogs/${encodeURIComponent(source)}/activity`),
+  /** Skip the companies waiting and end the running ones at their next step. */
+  stopGtmResearch: (source: string) =>
+    request<{ stopping: string[]; skipped: string[]; activity: GtmCatalogActivity }>(
+      `/gtm/catalogs/${encodeURIComponent(source)}/stop`, { method: "POST" }),
   queryGtmCatalog: (source: string, criteria: GtmCatalogQuery) =>
     request<{ companies: GtmCompanyRow[]; has_more: boolean }>(`/gtm/catalogs/${encodeURIComponent(source)}/query`, {
       method: "POST", body: JSON.stringify(criteria),

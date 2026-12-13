@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { api, type SettingScope } from "../api/client";
 import type { WebResearchMode, WebResearchSettings } from "../api/types";
 
 const MODE_LABEL: Record<WebResearchMode, string> = {
@@ -14,13 +14,23 @@ const MODE_LABEL: Record<WebResearchMode, string> = {
  * MCP `configure_web_research`, `PUT /research/settings` and the chat's
  * `@web on|off`; one person's question can still say `@web` or `@noweb`, or
  * pick in the composer, for that answer alone.
+ *
+ * `scope` picks whose setting this is: the workspace default (`knowledgeBase:
+ * null`) or one pooled knowledge base's own, chosen on the Admin page.
  */
-export function WebResearchPanel() {
+export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
   const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: ["web-research"], queryFn: api.webResearch });
+  const key = ["web-research", scope?.knowledgeBase ?? null];
+  const settings = useQuery({ queryKey: key, queryFn: () => api.webResearch(scope) });
   const change = useMutation({
-    mutationFn: (body: Partial<WebResearchSettings["settings"]>) => api.configureWebResearch(body),
-    onSuccess: (data) => queryClient.setQueryData(["web-research"], data),
+    mutationFn: (body: Partial<WebResearchSettings["settings"]>) => api.configureWebResearch(body, scope),
+    onSuccess: (data) => {
+      queryClient.setQueryData(key, data);
+      // Another knowledge base may inherit what changed, and the scope bar
+      // names what this one sets for itself.
+      void queryClient.invalidateQueries({ queryKey: ["web-research"] });
+      void queryClient.invalidateQueries({ queryKey: ["setting-scopes"] });
+    },
   });
 
   if (settings.isLoading) return <p className="muted small">Loading…</p>;

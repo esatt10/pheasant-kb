@@ -39,3 +39,9 @@ services:
     depends_on:
       searxng:
         condition: service_healthy
+
+  # GTM research searches from wherever it runs, and a catalog's research runs
+  # on the indexer (docs/how-to/gtm-research.md#web-search).
+  indexer:
+    environment:
+      PHEASANT_WEB_SEARCH_URL: ${PHEASANT_WEB_SEARCH_URL:-http://searxng:8080}

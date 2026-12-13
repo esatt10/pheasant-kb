@@ -66,6 +66,13 @@ def _kb(services: Any, knowledge_base: str | None) -> None:
     services.knowledge_base(knowledge_base)
 
 
+def _pooled(services: Any, knowledge_base: str | None = None) -> str:
+    """The pooled knowledge base a call runs in, or "" for the configured one."""
+
+    kb_id = services.knowledge_base(knowledge_base)
+    return "" if kb_id == services.config.knowledge_base_id else kb_id
+
+
 # -- registry ------------------------------------------------------------------
 
 
@@ -271,6 +278,7 @@ def start_run(
             actor=actor(),
             client_key=request.client_key,
             tenant=request.request.tenant,
+            knowledge_base=_pooled(services, knowledge_base) or None,
         )
     if background:
         runner.ensure_runner(coordinator.harness, coordinator.llm)
@@ -299,6 +307,7 @@ def list_runs(
         actor=None if is_operator() else who,
         limit=limit,
         activity_for=who if for_activity else None,
+        knowledge_base=_pooled(services, knowledge_base),
     )
     return {
         "runs": [

@@ -1746,6 +1746,17 @@ def main(argv: list[str] | None = None) -> int:
         "(default: every tool, as /mcp)"
     )
     mcp_p.add_argument("--profile", default=None, help=profile_help)
+    kb_help = "serve one knowledge base, as /k/<kb>/mcp (stdio)"
+    workspace_help = (
+        "serve every knowledge base you can see, or a selection `a,b`, as /mcp/workspace "
+        "(stdio): searches span them, other calls name one"
+    )
+
+    def endpoint_arguments(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--knowledge-base", default=None, help=kb_help)
+        parser.add_argument("--workspace", nargs="?", const="", default=None, help=workspace_help)
+
+    endpoint_arguments(mcp_p)
     client_p = sub.add_parser("client-config")
     client_sub = client_p.add_subparsers(dest="client")
     vscode_p = client_sub.add_parser("vscode")
@@ -1754,6 +1765,7 @@ def main(argv: list[str] | None = None) -> int:
     vscode_p.add_argument("--container-name", default="pheasant")
     vscode_p.add_argument("--image")
     vscode_p.add_argument("--profile", default=None, help=profile_help)
+    endpoint_arguments(vscode_p)
     vscode_p.add_argument("--output", "-o")
     for agent_name in ("claude-code", "cursor"):
         agent_p = client_sub.add_parser(
@@ -1767,6 +1779,7 @@ def main(argv: list[str] | None = None) -> int:
         agent_p.add_argument("--container-name", default="pheasant")
         agent_p.add_argument("--image")
         agent_p.add_argument("--profile", default=None, help=profile_help)
+        endpoint_arguments(agent_p)
         agent_p.add_argument("--output", "-o")
     compose_env_p = sub.add_parser("compose-env")
     compose_env_p.add_argument("config", nargs="?", default="pheasant.yaml")
@@ -2898,10 +2911,13 @@ def main(argv: list[str] | None = None) -> int:
         from pheasant.mcp_server.server import run_mcp_server
 
         cfg = load_config(Path(args.config))
-        if args.profile:
-            run_mcp_server(cfg, args.transport, profile=args.profile)
-        else:
-            run_mcp_server(cfg, args.transport)
+        from pheasant.mcp_server.kb_endpoints import stdio_selection
+
+        pinned = {"profile": args.profile} if args.profile else {}
+        selection = stdio_selection(args.knowledge_base, args.workspace, cfg)
+        if selection is not None:
+            pinned["knowledge_bases"] = selection
+        run_mcp_server(cfg, args.transport, **pinned)
         return 0
     if args.command == "client-config":
         from pheasant.mcp_client.vscode import (
@@ -2924,6 +2940,8 @@ def main(argv: list[str] | None = None) -> int:
                 container_name=args.container_name,
                 image=args.image,
                 profile=args.profile,
+                knowledge_base=args.knowledge_base,
+                workspace=args.workspace,
             )
             rendered = render_agent_mcp_json(payload)
             if args.output:
@@ -2947,7 +2965,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.mode == "docker-exec"
             else docker_run_stdio_config(args.server_name, args.image)
         )
-        with_profile(payload["servers"][args.server_name], args.profile)
+        with_profile(
+            payload["servers"][args.server_name], args.profile, args.knowledge_base, args.workspace
+        )
         rendered = render_vscode_mcp_json(payload)
         if args.output:
             output_path = Path(args.output)

@@ -28,7 +28,6 @@ import re
 import threading
 import time
 from dataclasses import asdict, fields
-from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -72,17 +71,12 @@ def invalidate() -> None:
 # ---------------------------------------------------------------- settings
 
 
-def _overlay(context: ServiceContext) -> tuple[dict[str, Any], dict[str, Any]]:
-    rows = context.state.rows(
-        "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
-        (context.config.knowledge_base_id, SECTION),
-    )
-    if not rows:
-        return {}, {}
-    row = dict(rows[0])
-    data = json.loads(row.get("data_json") or "{}")
-    meta = {"updated_at": row.get("updated_at"), "updated_by": row.get("updated_by")}
-    return {k: v for k, v in data.items() if k in _SETTING_TYPES}, meta
+def _overlay(
+    context: ServiceContext, knowledge_base: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from pheasant.services import setting_scopes
+
+    return setting_scopes.read(context, SECTION, _SETTING_TYPES, knowledge_base)
 
 
 def _defaults(context: ServiceContext) -> dict[str, Any]:
@@ -90,28 +84,29 @@ def _defaults(context: ServiceContext) -> dict[str, Any]:
     return asdict(getattr(search, "live", None) or LiveSearchSettings())
 
 
-def settings(context: ServiceContext) -> LiveSearchSettings:
+def settings(context: ServiceContext, knowledge_base: str | None = None) -> LiveSearchSettings:
     """The switch and limits in force: the config's, with the region's changes
     on top. Read at most every ``SOURCES_TTL_SECONDS`` per process, because a
     search asks; a change made here is seen at once (`invalidate`)."""
 
-    key = ("settings", id(context.state))
+    kb_id = context.knowledge_base(knowledge_base)
+    key = ("settings", id(context.state), kb_id)
     now = time.monotonic()
     with _CACHE_LOCK:
         cached = _CACHE.get(key)
         if cached and now - cached[0] < SOURCES_TTL_SECONDS:
             return cached[1]
-    overlay, _meta = _overlay(context)
+    overlay, _meta = _overlay(context, kb_id)
     current = LiveSearchSettings(**{**_defaults(context), **overlay})
     with _CACHE_LOCK:
         _CACHE[key] = (now, current)
     return current
 
 
-def describe_settings(context: ServiceContext) -> dict[str, Any]:
-    overlay, meta = _overlay(context)
+def describe_settings(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
+    overlay, meta = _overlay(context, knowledge_base)
     return {
-        "settings": asdict(settings(context)),
+        "settings": asdict(settings(context, knowledge_base)),
         "defaults": _defaults(context),
         "changed": sorted(overlay),
         **meta,
@@ -144,10 +139,21 @@ def _coerce(name: str, value: Any) -> Any:
     return number
 
 
-def update_settings(context: ServiceContext, changes: dict[str, Any], actor: str | None) -> dict:
-    """Turn live search on or off, or change its limits, for every replica."""
+def update_settings(
+    context: ServiceContext,
+    changes: dict[str, Any],
+    actor: str | None,
+    knowledge_base: str | None = None,
+) -> dict:
+    """Turn live search on or off, or change its limits, for every replica.
+
+    ``enabled`` and ``default`` may differ per knowledge base; the limits are
+    the workspace's (``setting_scopes``)."""
 
     require_permission("settings.manage")
+    from pheasant.services import setting_scopes
+
+    changes, scope = setting_scopes.split_scope(changes)
     if not isinstance(changes, dict) or not changes:
         raise InvalidRequest("name at least one live search setting to change")
     unknown = sorted(set(changes) - set(_SETTING_TYPES))
@@ -156,22 +162,16 @@ def update_settings(context: ServiceContext, changes: dict[str, Any], actor: str
             f"unknown live search setting(s): {', '.join(unknown)}; "
             f"known: {', '.join(_SETTING_TYPES)}"
         )
-    overlay, _meta = _overlay(context)
-    defaults = _defaults(context)
-    for name, value in changes.items():
-        overlay[name] = _coerce(name, value)
-        if overlay[name] == defaults.get(name):
-            overlay.pop(name)
-    now = datetime.now(UTC).isoformat(timespec="seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (context.config.knowledge_base_id, SECTION, json.dumps(overlay), now, actor),
+    where = setting_scopes.target(
+        context, SECTION, _SETTING_TYPES, _defaults(context), knowledge_base, scope, changes
     )
+    coerced = {
+        name: (None if value is None else _coerce(name, value)) for name, value in changes.items()
+    }
+    overlay = setting_scopes.apply(where, coerced)
+    setting_scopes.store(context, where, SECTION, overlay, actor)
     invalidate()
-    return describe_settings(context)
+    return describe_settings(context, knowledge_base)
 
 
 # ----------------------------------------------------------------- sources

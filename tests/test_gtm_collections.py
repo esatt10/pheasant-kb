@@ -784,3 +784,27 @@ def test_a_verified_refresh_tolerates_a_few_unresolved_transient_reads():
     assert not gtm_connector.tolerable({f"https://acme.example/{n}" for n in range(17)}, run(80))
     # A small one cannot spare a page: half of two is not "a few".
     assert not gtm_connector.tolerable(one, run(2))
+
+
+def test_an_input_source_is_named_as_the_sources_list_shows_it():
+    """A pooled knowledge base's web collection is ``<kb>~<name>``, which the
+    old name pattern refused before the source was even looked up."""
+
+    from types import SimpleNamespace
+
+    from pheasant_gtm.collection_service import CollectionRequest, _input_source
+
+    from pheasant.services.errors import InvalidRequest
+
+    target = {"company": "Acme", "website": "https://acme.example"}
+    for name in ("team-a~web", "docs.example.com", "news feed"):
+        assert CollectionRequest(target=target, input_source=name).input_source == name
+    context = SimpleNamespace(config=SimpleNamespace(knowledge_base_id="main"))
+    assert _input_source(context, "main", None) is None
+    assert _input_source(context, "main", "web") == "web"
+    assert _input_source(context, "team-a", "web") == "team-a~web"
+    assert _input_source(context, "team-a", "team-a~web") == "team-a~web"
+    with pytest.raises(InvalidRequest):
+        _input_source(context, "team-a", "team-b~web")
+    with pytest.raises(InvalidRequest):
+        _input_source(context, "main", "team-b~web")

@@ -67,8 +67,9 @@ CEILINGS: dict[str, int] = {
     # knowledge bases' re-export of `services/kb_errors.py` (#190), then to
     # 834 for ask-as-you-add's `UnknownAttachment` (#191) beside them; 835 on
     # 2026-12-12 for the re-export of live sources' `services/live_errors.py`,
-    # 836 on 2026-12-13 for conflict review's `services/answer_errors.py`.
-    "services/errors.py": 836,
+    # 836 on 2026-12-13 for conflict review's `services/answer_errors.py`,
+    # 837 the same day for the content guard's `services/guard_errors.py`.
+    "services/errors.py": 837,
     # The one answer operation behind HTTP, the stream and MCP (rule 13), so
     # what every answer gets lands here. Crossed 800 with ask-as-you-add's
     # attachments and next questions; the work itself is in
@@ -76,8 +77,10 @@ CEILINGS: dict[str, int] = {
     # 830 on 2026-12-12 for live sources (keys taken off a question, the live
     # report); the work is in `services/live_sources.py`. 831 on 2026-12-13
     # for answer reuse, conflicts and receipts (the work is in
-    # `services/answer_extras.py`).
-    "services/assistant.py": 831,
+    # `services/answer_extras.py`). 833 on 2026-12-13 for the knowledge base
+    # a request names being bound for the whole answer (the work is
+    # `kb_scope.binds_request`).
+    "services/assistant.py": 833,
     # Live sources (2026-12-12) crossed 800 in four modules by a handful of
     # lines each: a `live` argument passed through, the arm's merge, the
     # per-query keys of a batch and the metrics registration. The work itself
@@ -113,7 +116,7 @@ CEILINGS: dict[str, int] = {
     "config/schema.py": 2160,  # learning policies moved to config/artifact_learning.py
     "evaluation/metrics.py": 1450,
     "evaluation/runner.py": 1500,
-    "evaluation/store.py": 950,
+    "evaluation/store.py": 955,  # + per-knowledge-base run requests (2026-12-13)
     "graph/enrichment.py": 1000,
     "ingestion/taxonomy.py": 1100,
     # Lowered from 950 when the shared snapshot store moved to `job_snapshots.py`.
@@ -163,7 +166,8 @@ CEILINGS: dict[str, int] = {
     # own modules (`persistence/access_grants.py`, `usage_ledger.py`): new
     # tables go there, not here.
     # + chunks.page_start/page_end, the pages a chunk is on (graph/provenance.py).
-    "persistence/schema.py": 1265,  # + durable_jobs.dismissed_at (a cleared job stays readable)
+    # + durable_jobs.dismissed_at; + kb_id on evaluation, watches and harness runs.
+    "persistence/schema.py": 1280,
     # The SQLite and Postgres backends are one unit: the shared interface and
     # its two implementations. Crossed 800 with the Postgres read path's
     # dropped-connection discard and pool check before a retry.
@@ -198,7 +202,9 @@ CEILINGS: dict[str, int] = {
     # Raised from 2895: the engine installs its state store as the place
     # this process reads connected accounts from (`connections/resolve.py`).
     # Raised from 2900 by the chunk rows' two page fields.
-    "sync/engine.py": 2902,
+    # Raised from 2902 by the content guard's step (`sync/content_guard_pass.py`):
+    # built once per source, one screen per document, its removals counted.
+    "sync/engine.py": 2905,
     "sync/queue.py": 1050,
     "telemetry/interactions.py": 1350,
     "tuning/runner.py": 1450,

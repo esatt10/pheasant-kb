@@ -341,8 +341,26 @@ running      [##########..............] 42%  replay — anchor/B3  (15/36 replay
 
 ![A batch in flight: a progress bar, the phase it is on, and 15 of 36 cohort/variant replays done](assets/ui/evaluation-running.png)
 
+## Per knowledge base
+
+A region's pooled knowledge bases are measured one at a time. A batch for one
+(`knowledge_base` on `POST /evaluation/run` and `start_evaluation`, or the
+knowledge base the request is bound to) draws its questions from the ledger
+rows tagged with that knowledge base, replays them against its own sources
+only, and files its runs and report under its id (`evaluation/scope.py`). The
+configured knowledge base leaves the pooled ones' questions and sources out
+once one exists; with none, nothing changes. The snapshot a batch records is
+still the region's, so a pooled knowledge base's first batch never finds a
+previous snapshot to compare against.
+
+The status says where a knowledge base stands as one `state` with a `reason`
+and a `next_step`: `off`, `collecting` (with `questions` of `needed`), `due`,
+`queued`, `running`, `interrupted`, `ready` or `failed`. A batch someone asks
+for is a row in `evaluation_requests` until its run settles, and the scheduler
+beat runs it again (at most three tries) if the replica that started it stops.
+
 Over HTTP, `GET /evaluation/status`; over MCP, `get_evaluation_status`; in the
-UI, the **Effectiveness** page polls it while a run is in flight. All four read
+UI, the **Retrieval quality** page polls it while a run is in flight. All four read
 the same row, which is what makes them work in the two cases that actually
 happen: a browser talking to an API replica that did not start the run, and a
 reader coming back after the container that *was* running it was restarted.
