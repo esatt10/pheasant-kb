@@ -88,6 +88,38 @@ def test_a_guide_names_the_sources_sections_and_questions_it_can_answer(region):
     assert len(guide["questions"]) <= source_guides.MAX_QUESTIONS
 
 
+def test_a_code_comment_or_a_rule_is_not_a_heading(region):
+    """A ``#`` line in code is a comment, and a row of dashes names nothing.
+
+    On the hosted region a repository's guide was led by ``# -----`` rules
+    from Python files, and its starter questions asked what the source says
+    about them.
+    """
+
+    workspace = region["workspace"]
+    (workspace / "tool.py").write_text(
+        "# ---------------------------------------------------------------\n"
+        "# Freeze the release train\n"
+        "def freeze():\n    return True\n",
+        encoding="utf-8",
+    )
+    (workspace / "notes.md").write_text(
+        "# Notes on rollout\n\n## ==========\n\n## Canary hosts\n\n"
+        "Canary hosts take the release first.\n",
+        encoding="utf-8",
+    )
+    region["config"].sources[0].include = ["**/*.md", "**/*.py"]
+    region["tools"].engine.sync_source("docs", "incremental")
+    region["tools"].services.state.execute("DELETE FROM source_guides")
+    guide = _overview(region)["guide"]
+
+    headings = {entry["heading"] for entry in guide["headings"]}
+    assert "Canary hosts" in headings
+    assert "Freeze the release train" not in headings
+    assert not any(set(h) <= set("-=#_* ") for h in headings), headings
+    assert not any("---" in q or "===" in q for q in guide["questions"])
+
+
 def test_a_question_no_scoped_search_can_answer_is_dropped(region, monkeypatch):
     real = retrieval.search
 

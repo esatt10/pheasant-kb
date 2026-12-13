@@ -42,6 +42,12 @@ MAX_CANDIDATES = 12
 #: Chunks read for headings: a guide describes a source, it does not census it.
 MAX_CHUNKS_READ = 5000
 _MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+#: Files whose ``#`` lines are headings. In code and config a ``#`` line is a
+#: comment, and a repository's guide was led by ``# ------`` rules and
+#: commented-out code until only prose files were read for them.
+_HEADING_SUFFIXES = (".md", ".markdown", ".mdx", ".txt", ".ipynb")
+#: A heading names something: a rule or a row of punctuation does not.
+_WORDS = re.compile(r"[^\W\d_]{2}")
 #: Headings that name a document's furniture rather than its subject.
 _FURNITURE = frozenset(
     {
@@ -99,8 +105,9 @@ def _headings(context: ServiceContext, source_name: str, admitted: set[str] | No
     """
 
     rows = context.state.rows(
-        "SELECT artifact_id, heading_path, text FROM chunks WHERE source_id = ? "
-        "ORDER BY artifact_id, chunk_index LIMIT ?",
+        "SELECT c.artifact_id, c.heading_path, c.text, a.relative_path FROM chunks c "
+        "JOIN artifacts a ON a.id = c.artifact_id WHERE c.source_id = ? "
+        "ORDER BY c.artifact_id, c.chunk_index LIMIT ?",
         (source_name, MAX_CHUNKS_READ),
     )
     documents: dict[str, set[str]] = {}
@@ -109,10 +116,15 @@ def _headings(context: ServiceContext, source_name: str, admitted: set[str] | No
         if admitted is not None and artifact not in admitted:
             continue
         found = [str(row["heading_path"] or "").split(PATH_SEPARATOR)[-1]]
-        found.extend(match.group(1) for match in _MARKDOWN_HEADING.finditer(str(row["text"])))
+        if str(row["relative_path"] or "").lower().endswith(_HEADING_SUFFIXES):
+            found.extend(match.group(1) for match in _MARKDOWN_HEADING.finditer(str(row["text"])))
         for raw in found:
             heading = raw.strip().strip("#").strip()
-            if 2 < len(heading) <= 80 and heading.lower() not in _FURNITURE:
+            if (
+                2 < len(heading) <= 80
+                and _WORDS.search(heading)
+                and heading.lower() not in _FURNITURE
+            ):
                 documents.setdefault(heading, set()).add(artifact)
     ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
     return [{"heading": h, "documents": len(d)} for h, d in ranked[:MAX_CANDIDATES]]
