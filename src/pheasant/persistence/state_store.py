@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
 from pheasant.persistence.gap_store import REQUIRED_COLUMNS as GAP_REQUIRED_COLUMNS
@@ -305,6 +306,7 @@ class StateStore:
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
+                **ANSWER_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }

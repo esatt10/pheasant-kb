@@ -689,6 +689,8 @@ def describe(
             save=False,
             artifacts="exclude",
             channel="gtm",
+            # A re-ask wants a new reading, never the last one (`answer_reuse`).
+            reuse="off",
             model=chosen.writer,
             decision_model=chosen.decision,
             options={
@@ -871,6 +873,8 @@ def classify(
         save=False,
         artifacts="exclude",
         channel="gtm",
+        # A re-ask wants a new reading, never the last one (`answer_reuse`).
+        reuse="off",
         model=chosen.writer,
         decision_model=chosen.decision,
         options={

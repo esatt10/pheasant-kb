@@ -1,0 +1,7 @@
+.wp-page .card,
+.wp-admin .card { margin-bottom: 1rem; }
+.wp-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.wp-kinds { border: 0; padding: 0; margin: 0 0 0.75rem; display: grid; gap: 0.35rem; }
+.wp-check { display: flex; align-items: center; gap: 0.4rem; }
+.wp-quiet { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+.wp-recent { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.4rem; }

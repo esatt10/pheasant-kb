@@ -35,6 +35,7 @@ import {
   useStarterQuestions,
   type PendingAttachment,
 } from "./AskAsYouAdd";
+import { ConflictCard, ReceiptPopover, ReuseNote } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, openable } from "./SourceStrip";
@@ -1072,6 +1073,8 @@ function AnswerTurn({
           onUpdated={onUpdated}
         />
       ) : null}
+      {answer.conflicts?.pairs?.length ? <ConflictCard pairs={answer.conflicts.pairs} onCite={onCite} /> : null}
+      <ReuseNote answer={answer} onAsk={onAsk} />
       <NextQuestions suggestions={answer.suggestions} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">
@@ -1107,6 +1110,7 @@ function AnswerTurn({
         </p>
       ) : null}
       {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
+      <ReceiptPopover receipt={answer.receipt} />
       {answer.route?.intent !== "unwatch" && answer.question && (answer.mode === "llm" || watchedAlready) ? (
         <p className="msg__hint">
           <button

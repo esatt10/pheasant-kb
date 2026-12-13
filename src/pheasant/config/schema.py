@@ -16,6 +16,7 @@ from pheasant.config.artifact_learning import (
 from pheasant.config.artifact_learning import (
     MemorySynthesisSettings as MemorySynthesisSettings,
 )
+from pheasant.config.assistant_answers import AssistantConflictSettings, AssistantReuseSettings
 from pheasant.config.assistant_decisions import AssistantDecisionsSettings
 from pheasant.config.assistant_voice import AssistantVoiceSettings
 from pheasant.config.assistant_web import AssistantWebSettings
@@ -1042,6 +1043,9 @@ class AssistantSettings(ModelMixin):
     voice: AssistantVoiceSettings = field(default_factory=lambda: AssistantVoiceSettings())
     # Web research when the knowledge base cannot answer (off by default).
     web: AssistantWebSettings = field(default_factory=lambda: AssistantWebSettings())
+    # Whether cited sources disagree, and serving a repeat again (both off).
+    conflicts: AssistantConflictSettings = field(default_factory=AssistantConflictSettings)
+    reuse: AssistantReuseSettings = field(default_factory=AssistantReuseSettings)
 
     def __post_init__(self) -> None:
         if self.reasoning_effort is not None and self.reasoning_effort not in {"none", "low"}:

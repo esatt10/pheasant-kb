@@ -95,11 +95,13 @@ _SETTINGS = (
     "/models/routing",
     "/region/controls",
     "/research/settings",
+    "/assistant/reuse/settings",
     "/search/embeddings",
     "/sync/pipelines/defaults",
     "/sync/pipelines/*",
     "/tuning/pinned",
     "/live-sources/settings",
+    "/workplace/settings",
 )
 
 RULES: tuple[Rule, ...] = (
@@ -147,6 +149,7 @@ RULES: tuple[Rule, ...] = (
             "/assistant",
             "/auth",
             "/config",
+            "/conflicts",
             "/connections",
             "/documents",
             "/evaluation",
@@ -182,6 +185,7 @@ RULES: tuple[Rule, ...] = (
             # Extensions register their own families.
             "/harness",
             "/gtm",
+            "/workplace",
         )
         for rule in (
             _r(READS, family, "read"),

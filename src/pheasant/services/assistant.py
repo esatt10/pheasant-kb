@@ -146,6 +146,8 @@ class AnswerRequest:
     live: str | None = None
     #: ``off`` / ``fallback`` / ``always``, or ``None`` for the region's web research.
     web: str | None = None
+    #: ``off`` asks anew; ``auto``/``None`` lets a repeat be served (`answer_reuse`).
+    reuse: str | None = None
 
 
 def admit(context: ServiceContext, request: AnswerRequest) -> None:
@@ -241,7 +243,7 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import artifacts, chat_commands, kb_scope
+    from pheasant.services import answer_extras, artifacts, chat_commands, kb_scope
 
     source_name, source_names, exclude_sources = artifacts.scope(
         request.artifacts, request.source_name, request.source_names, None, state=context.state
@@ -275,6 +277,7 @@ def answer(
             activate(budget),
             answer_spend.scope(research_spend),
             collect_query_embedding_metrics() as embedding_metrics,
+            metering.tally() as cost,
         ):
             from pheasant.services import model_routing
 
@@ -298,7 +301,10 @@ def answer(
             asked, source_name, source_names, live = live_sources.for_answer(
                 context, kb_id, request, asked, source_name, source_names, exclude_sources
             )
-            payload = answer_question(
+            scope = (source_name, source_names, exclude_sources)
+            probe = answer_extras.begin(context, request, kb_id, asked, scope, live, selected_model)
+            asked = probe.asked
+            payload = probe.hit or answer_question(
                 asked,
                 search=context.searcher,
                 knowledge_base=context.knowledge_base(request.knowledge_base),
@@ -350,6 +356,9 @@ def answer(
             web_research.augment(
                 context, request, payload, config, answer_env, credential, on_step, routed
             )
+            answer_extras.after(  # do the cited sources disagree (`services/conflicts.py`)
+                context, request, probe, payload, config, answer_env, credential, routed, on_step
+            )
             payload["suggestions"] = source_guides.next_questions(
                 context,
                 context.knowledge_base(request.knowledge_base),
@@ -387,6 +396,7 @@ def answer(
             payload["admission_ms"] = admission_ms
             payload["runtime_timings"] = budget.timings()
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
+            answer_extras.finish(context, kb_id, probe, payload, cost)  # receipt; keep it
             # Its models, route and steps onto the ledger row: the usage drill-down.
             usage_traces.annotate_answer(request, payload)
             answered = True

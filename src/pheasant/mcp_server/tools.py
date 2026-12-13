@@ -22,6 +22,7 @@ from pheasant.ingestion.pipeline import utc_now
 from pheasant.job_snapshots import FAILED_SYNC_STATUSES, sync_job_status
 from pheasant.jobs import JobRegistry
 from pheasant.mcp_server.access_tools import AccessTools
+from pheasant.mcp_server.answer_tools import AnswerTools
 from pheasant.mcp_server.archive_tools import ArchiveTools
 from pheasant.mcp_server.assistant_tools import AssistantTools
 from pheasant.mcp_server.connection_tools import ConnectionTools
@@ -103,6 +104,7 @@ class PheasantTools(
     AccessTools,
     ModelTools,
     WebResearchTools,
+    AnswerTools,
     FleetTools,
     JobTools,
     GapTools,

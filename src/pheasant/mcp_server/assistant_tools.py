@@ -99,6 +99,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         attachments: list[str] | None = None,
         live: str | None = None,
         web: str | bool | None = None,
+        reuse: str | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -152,6 +153,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 attachments=attachments,
                 live=live,
                 web=web,
+                reuse=reuse,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -312,12 +314,12 @@ def register_assistant_tools(
         attachments: list[str] | None = None,
         live: str | None = None,
         web: str | bool | None = None,
+        reuse: str | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
-        Runs the configured agent workflow over pheasant's own search. Use
-        this for a synthesized, cited answer; use search_context when you
-        want the raw passages to reason over yourself.
+        Use this for a synthesized, cited answer; search_context returns the
+        raw passages to reason over yourself.
 
         A question about the knowledge base itself ("list all sources", "how
         many PDFs are in notes", "sync status") is answered directly from the
@@ -390,14 +392,15 @@ def register_assistant_tools(
 
         web: off, fallback or always also reads the web (unset: the region's).
 
-        session names the conversation (a stable opaque string): recorded,
-        never enforced or verified, like principal; the region can keep one
-        refined memory per session.
+        session names the conversation (opaque; recorded, never verified).
 
         attachments: your submit_documents receipt ids, read now (no
         wait_for_sync); while "confirmation" is "pending", ask again later.
 
         live: live sources as on search_context; a leading @<key> asks one.
+
+        reuse: "off" asks anew; unset may serve an unchanged repeat ("reuse").
+        "receipt": time, calls, tokens.
         """
 
         return tools.ask_knowledge_base(
@@ -431,6 +434,7 @@ def register_assistant_tools(
             attachments=attachments,
             live=live,
             web=web,
+            reuse=reuse,
         )
 
     @mcp.tool(meta=app_meta())

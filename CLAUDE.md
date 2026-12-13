@@ -73,7 +73,8 @@ pheasant-kb/
 │                                a workspace: attach files, work in a repository,
 │                                branch and folder through a connection under an
 │                                operator's action policy, keep the result as an
-│                                artifact or one commit + PR)
+│                                artifact or one commit + PR;
+│                                workplace: @pheasant in Slack and Teams)
 ├── scripts/                   ← release_version.py, sync_version.py
 ├── src/pheasant/
 │   ├── cli.py                 ← setup/start/serve/worker/sync/scan/queue/
@@ -281,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 281 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 284 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1822,6 +1823,33 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   (`watches.removing()` around it, `notify_removal`): archive, retention and
   lost access pause, the rest end, restore resumes, and the actor is not told.
   `@unwatch` asks no model and runs no search. `tests/test_watched_questions.py`.
+- **An answer says when its sources disagree, and a repeat over unchanged
+  evidence is not asked again** (`assistant/conflicts.py`,
+  `services/conflicts.py`, `services/answer_reuse.py`, `services/answer_extras.py`;
+  tables in `persistence/answer_tables.py`; `/conflicts*`,
+  `/assistant/reuse*`, MCP `conflicts` / `configure_answer_reuse`, Admin →
+  Answers). `assistant.conflicts: on` judges each pair of cited documents no
+  earlier answer judged (`evidence_stances`, keyed by both chunks, whose ids carry their hashes) in
+  one structured call and queues a disagreement with both sides and dates;
+  `prefer` / `archive` / `dismiss` decide it. `assistant.reuse: auto` keeps
+  each answer under the watch fingerprint of what its question finds, per
+  person and scope, and serves it with no model call while that is unchanged;
+  web, live, attachments, follow-ups and `explain` are always fresh, and GTM
+  and the watch re-check pass `reuse: "off"`. Every answer carries a
+  `receipt` (seconds, calls, tokens, cached share, operator cost). Both off
+  on the standalone table, so its payloads are byte-identical.
+  `tests/test_evidence_conflicts.py`, `tests/test_answer_reuse.py`.
+- **Slack and Teams are an extension with public webhooks**
+  (`extensions/workplace/`; `Extension.public_paths`). A public path skips
+  the API token and the suspension check at the front door, so the handler
+  verifies the platform's signature, answers only a person who linked their
+  chat account (a one-use code claimed while signed in; identity kind
+  `workplace_link`) *as that person*, and checks suspension itself. Channels
+  are bound to sources (`unbound_channels: refuse` by default), `save` keeps a
+  thread as a document through `services.ingestion.submit`, and watch and gap
+  notices are delivered as messages from per-feed cursors, each notice sent
+  once per platform (`claim_notice`). Surfaces `slack` / `teams` in usage.
+  `tests/test_workplace.py`.
 - **A file can be asked about before it is indexed** (`services/attachments.py`,
   `services/source_guides.py`, table `source_guides`; `POST
   /assistant/attachments`, `/assistant/attachments/confirm`, `GET

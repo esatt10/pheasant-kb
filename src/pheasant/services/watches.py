@@ -142,6 +142,8 @@ def _answer(context: ServiceContext, question: str, principal: str | None, sourc
                 save=False,
                 visual="none",
                 channel="internal",
+                # Re-asked because the evidence moved; never served a kept answer.
+                reuse="off",
             ),
         )
 

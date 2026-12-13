@@ -66,15 +66,18 @@ CEILINGS: dict[str, int] = {
     # Raised to 821 when knowledge gaps' two refusals (#188) met the pooled
     # knowledge bases' re-export of `services/kb_errors.py` (#190), then to
     # 834 for ask-as-you-add's `UnknownAttachment` (#191) beside them; 835 on
-    # 2026-12-12 for the re-export of live sources' `services/live_errors.py`.
-    "services/errors.py": 835,
+    # 2026-12-12 for the re-export of live sources' `services/live_errors.py`,
+    # 836 on 2026-12-13 for conflict review's `services/answer_errors.py`.
+    "services/errors.py": 836,
     # The one answer operation behind HTTP, the stream and MCP (rule 13), so
     # what every answer gets lands here. Crossed 800 with ask-as-you-add's
     # attachments and next questions; the work itself is in
     # `services/attachments.py` and `services/source_guides.py`. Raised to
     # 830 on 2026-12-12 for live sources (keys taken off a question, the live
-    # report); the work is in `services/live_sources.py`.
-    "services/assistant.py": 830,
+    # report); the work is in `services/live_sources.py`. 831 on 2026-12-13
+    # for answer reuse, conflicts and receipts (the work is in
+    # `services/answer_extras.py`).
+    "services/assistant.py": 831,
     # Live sources (2026-12-12) crossed 800 in four modules by a handful of
     # lines each: a `live` argument passed through, the arm's merge, the
     # per-query keys of a batch and the metrics registration. The work itself

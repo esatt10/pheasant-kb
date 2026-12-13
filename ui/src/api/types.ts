@@ -799,7 +799,76 @@ export interface Artifact extends ArtifactSummary {
   };
 }
 
+/** One side of a disagreement: the cited passage and when its document changed. */
+export interface ConflictSide {
+  index?: number | null;
+  document?: string | null;
+  source?: string | null;
+  path?: string | null;
+  title?: string | null;
+  quote?: string | null;
+  modified_at?: string | null;
+  indexed_at?: string | null;
+}
+
+/** Two cited documents that disagree (`services.conflicts`). */
+export interface EvidenceConflict {
+  id: string;
+  type: "conflicting" | "opinions" | "outdated" | "misinformation" | string;
+  label: string;
+  probability: number;
+  claim?: string | null;
+  a: ConflictSide;
+  b: ConflictSide;
+  /** Which side changed more recently, when both dates are known. */
+  newer?: "a" | "b" | null;
+  status: "open" | "resolved";
+  judged_at?: string;
+  model?: string | null;
+  resolution?: { action: string; side?: string | null; note?: string | null; by?: string | null; at?: string | null } | null;
+}
+
+/** `GET /conflicts`. */
+export interface ConflictPage {
+  knowledge_base: string;
+  status: string;
+  total: number;
+  offset: number;
+  limit: number;
+  conflicts: EvidenceConflict[];
+  next_offset: number | null;
+}
+
+/** What one answer took (`services.answer_extras.receipt`); cost for operators only. */
+export interface AnswerReceipt {
+  seconds: number;
+  model_calls: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  cached_share: number | null;
+  output_tokens: number;
+  reused: boolean;
+  steps: { name?: string; seconds: number; model?: string | null; calls: number }[];
+  cost?: { usd: number; priced_calls: number; unpriced_models: string[] };
+}
+
+/** `GET`/`PUT /assistant/reuse/settings`. */
+export interface AnswerReuseSettings {
+  mode: "off" | "auto";
+  ttl_seconds: number;
+  modes: ("off" | "auto")[];
+  changed: string[];
+  updated_at?: string | null;
+  updated_by?: string | null;
+  stored: number;
+}
+
 export interface ChatAnswer {
+  /** Disagreements among the cited sources (on when `assistant.conflicts.mode`). */
+  conflicts?: { mode: string; checked: number; judged: number; reused: number; pairs: EvidenceConflict[]; skipped?: string };
+  /** Whether this answer was served from a kept one (`answer_reuse`). */
+  reuse?: { hit: boolean; age_seconds?: number; reused_answer_id?: string; sources?: number; kept_as?: string };
+  receipt?: AnswerReceipt;
   /** Documents the asker may not read that would have been searched (a count, never names). */
   withheld?: number;
   /** A watched answer to this question that someone vouched for. */

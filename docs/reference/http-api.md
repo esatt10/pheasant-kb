@@ -258,6 +258,51 @@ The same service backs the MCP tools `list_gaps`, `describe_gap`,
 
 See [Knowledge gaps](../how-to/knowledge-gaps.md).
 
+## Sources that disagree and answer reuse
+
+With `assistant.conflicts.mode: on` (pheasant-kb's default; off standalone)
+each answer asks one structured model call whether the pairs of documents it
+cites disagree, and only for pairs no earlier answer judged while both passages
+are unchanged. A disagreement adds `conflicts` to the answer (the claim, a
+quote and date from each side, the stance) and one note under it. With
+`assistant.reuse.mode: auto` a repeated question by the same person, in the
+same scope, whose search finds the same documents at the same versions is
+served its kept answer with no model call (`reuse.hit`); follow-ups, live
+sources, web research, attachments and `explain` are always answered fresh.
+Every answer carries `receipt`: `seconds`, `model_calls`, `input_tokens`,
+`cached_input_tokens`, `cached_share`, `output_tokens`, `reused`, the `steps`,
+and for an operator `cost`. Send `reuse: "off"` on `POST /assistant/chat` to
+skip reuse for one question.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/conflicts` | The disagreement queue: `status` (`open` default, `resolved`, `all`), `source_name`, `path_prefix`, `limit`, `offset`. Each row has both sides with their documents, quotes and dates, the stance, how many answers met it and when. MCP `conflicts`. |
+| POST | `/conflicts/{conflict_id}/resolve` | Body `action`: `prefer` (with `side` `a` or `b`, ranked first for that claim), `archive` (removes that side's document, as `POST /documents/archive`) or `dismiss` (not a disagreement), and an optional `note`. Needs `artifacts.manage`. MCP `conflicts` with `conflict_id`. |
+| GET / PUT | `/assistant/reuse/settings` | Answer reuse in force (`mode`, `ttl_seconds`) and how many answers are kept; PUT changes it for every replica (`settings.manage`). MCP `configure_answer_reuse`. |
+| DELETE | `/assistant/reuse` | Forget every kept answer of this knowledge base (`settings.manage`). |
+
+## Slack and Teams (the `workplace` extension)
+
+Installed with `pip install ./extensions/workplace` and on when the
+extension is enabled; see `extensions/workplace/README.md` for creating the
+Slack app and the Teams bot. The two webhooks are public paths (an extension's
+`public_paths`): each verifies its platform's signature itself, answers only a
+person who linked their Slack or Teams account to their pheasant identity, as
+that person, and refuses while the region is suspended. Everything else needs
+the API token or a sign-in like any route.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/workplace/slack/events` | Slack's Events API: `@pheasant <question>` in a thread or a direct message is answered in the thread with numbered citations; `@pheasant save` keeps the thread as a document. Signed with `PHEASANT_SLACK_SIGNING_SECRET`; a retry of one event is answered once. |
+| POST | `/workplace/teams/messages` | The Bot Framework messaging endpoint, verified against Microsoft's signing keys and `PHEASANT_TEAMS_APP_ID`. Same commands as Slack. |
+| GET | `/workplace/status` | App credentials present (never their values), the URLs to give each platform, bindings and links (`settings.manage`). |
+| GET / PUT | `/workplace/settings` | `public_url`, `unbound_channels` (`refuse` or `allow`), `direct_messages`, `save_source` (`settings.manage` to change). |
+| GET / PUT / DELETE | `/workplace/bindings` | Which sources `@pheasant` answers from in a channel, and where its saved threads go. PUT and DELETE need `settings.manage`; MCP `bind_workplace_channel` / `unbind_workplace_channel` / `list_workplace_bindings`. |
+| GET / DELETE | `/workplace/links` | Linked accounts: your own, or every one for `settings.manage`. DELETE unlinks one. |
+| GET | `/workplace/links/code` | What a link code names (the bot sends one privately to a person it does not know yet) (platform, workspace, user), before it is claimed. |
+| POST | `/workplace/links/claim` | Link that Slack or Teams account to the signed-in caller. A code works once, for 10 minutes. |
+| GET / PUT | `/workplace/delivery` | Which of your notices (`watch_change`, `watch_notice`, `gap_assigned`) are sent to a linked account, with quiet hours, and the recent sends. MCP `set_notice_delivery`. |
+
 ## Knowledge effectiveness (evaluation plane)
 
 Off by default (`evaluation.enabled`). Everything these write lands in the

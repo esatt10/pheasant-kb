@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pheasant-workplace"
+version = "1.0.0"
+description = "Pheasant in Slack and Microsoft Teams: cited answers, saved threads, notices"
+requires-python = ">=3.11"
+dependencies = ["pheasant-kb>=2.0,<3"]
+
+[project.entry-points."pheasant.extensions"]
+workplace = "pheasant_workplace.plugin:extension"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pheasant_workplace"]

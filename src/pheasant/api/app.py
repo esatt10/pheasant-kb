@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from pheasant.api.access_routes import register_access_routes
 from pheasant.api.activity_routes import register_activity_routes
+from pheasant.api.answer_routes import register_answer_routes
 from pheasant.api.archive_routes import register_archive_routes
 from pheasant.api.artifact_routes import register_artifact_routes
 from pheasant.api.assistant_routes import register_assistant_routes
@@ -1186,10 +1187,11 @@ def create_app(
         # rebuilds its guide, so the next questions an answer offers are fresh.
         if role_policy.role in (Role.API, Role.ALL):
             try:
-                from pheasant.services import source_guides, watch_recheck
+                from pheasant.services import answer_reuse, source_guides, watch_recheck
 
                 feed = watch_recheck.runner(services, watches=config.artifacts.watches_enabled)
                 source_guides.register(feed, services)
+                answer_reuse.register(feed, services)  # a changed source drops kept answers
                 watch_thread = threading.Thread(
                     target=feed.run, args=(watch_stop,), name="pheasant-watches", daemon=True
                 )
@@ -1547,7 +1549,11 @@ def create_app(
 
     register_telemetry_routes(app, config)
     if identity_service.enforcing:
-        auth_public_paths = frozenset(config.security.api_auth.public_paths or ())
+        from pheasant.extensions import extension_public_paths
+
+        auth_public_paths = (
+            frozenset(config.security.api_auth.public_paths or ()) | extension_public_paths()
+        )
 
         def is_public_ui_request(request: Request) -> bool:
             """Let a browser load the shell that collects the API token.
@@ -5140,6 +5146,7 @@ def create_app(
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
     register_web_research_routes(app, services=services)
+    register_answer_routes(app, services=services)
     register_watch_routes(app, services=services)
     register_team_routes(
         app,

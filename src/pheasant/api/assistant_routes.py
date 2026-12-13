@@ -96,6 +96,8 @@ class ChatRequest(BaseModel):
     # Web research for this answer: off / fallback / always (or true/false);
     # unset follows the region (`services/web_research.py`).
     web: str | bool | None = None
+    # ``off`` asks anew; unset may serve an unchanged repeat (`services/answer_reuse.py`).
+    reuse: str | None = None
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -129,6 +131,7 @@ class ChatRequest(BaseModel):
             model_routing=self.model_routing,
             attachments=self.attachments,
             web=self.web,
+            reuse=self.reuse,
         )
 
 

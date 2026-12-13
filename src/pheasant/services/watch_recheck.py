@@ -52,9 +52,17 @@ def _sources_of(citations: list[dict[str, Any]] | None) -> list[str]:
 
 
 def evidence(
-    context: ServiceContext, question: str, principal: str | None, sources: list[str]
+    context: ServiceContext,
+    question: str,
+    principal: str | None,
+    sources: list[str],
+    scope: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """The documents the question's search returns now, with each one's sha256."""
+    """The documents the question's search returns now, with each one's sha256.
+
+    ``scope`` adds search criteria (a folder, excluded documents, groups):
+    answer reuse fingerprints the scope the answer was asked in.
+    """
 
     from pheasant.services import retrieval
 
@@ -66,6 +74,7 @@ def evidence(
             principal=None if principal == ANONYMOUS else principal,
             artifacts="exclude",
             source_names=list(sources) or None,
+            **(scope or {}),
         ),
     )
     hits = found.get("results") or []

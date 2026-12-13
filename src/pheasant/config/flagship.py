@@ -274,6 +274,10 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
             }
         },
         "latency": {"max_concurrent_answers": 16},
+        # Cited sources are checked for disagreement, and a repeat that finds
+        # exactly the same evidence is served its kept answer (`answer_reuse`).
+        "conflicts": {"mode": "on"},
+        "reuse": {"mode": "auto"},
         "retrieval": {
             "max_rounds": 2,
             "per_query_results": 10,

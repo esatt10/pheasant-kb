@@ -27,6 +27,10 @@ PERSONAL_KEY = "personal_key"  # a key a signed-in user minted
 MCP_OAUTH = "mcp_oauth"  # a token issued to an MCP client after a sign-in
 SERVICE_TOKEN = "service_token"  # a per-boundary internal token
 MANAGED_IDENTITY = "managed_identity"  # an internal call proven by an identity
+#: A person writing in a chat platform (Slack, Teams) whose account they linked
+#: to their pheasant identity while signed in; the platform's signature proves
+#: the message, the link proves who sent it.
+WORKPLACE_LINK = "workplace_link"
 
 #: The principal the shared token resolves to. It names a credential, not a
 #: person, which is the honest answer: anyone holding it is this principal.
@@ -53,7 +57,7 @@ class Identity:
     def is_person(self) -> bool:
         """Signed in as somebody, rather than holding a shared credential."""
 
-        return self.method in {ENTRA_TOKEN, ENTRA_SSO, PERSONAL_KEY, MCP_OAUTH}
+        return self.method in {ENTRA_TOKEN, ENTRA_SSO, PERSONAL_KEY, MCP_OAUTH, WORKPLACE_LINK}
 
     def as_dict(self) -> dict[str, object]:
         from pheasant.security.authorization import permissions

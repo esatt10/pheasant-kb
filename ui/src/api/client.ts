@@ -92,6 +92,9 @@ import type {
   ArtifactSettings,
   ArtifactSettingsView,
   WebResearchSettings,
+  AnswerReuseSettings,
+  ConflictPage,
+  EvidenceConflict,
   ArtifactSummary,
   ConfigSection,
   ConfigSectionResult,
@@ -1187,6 +1190,15 @@ export const api = {
   webResearch: () => request<WebResearchSettings>("/research/settings"),
   configureWebResearch: (changes: Partial<WebResearchSettings["settings"]>) =>
     request<WebResearchSettings>("/research/settings", { method: "PUT", body: JSON.stringify(changes) }),
+  /** Disagreements answers found among cited sources (`GET /conflicts`). */
+  conflicts: (params: { status?: "open" | "resolved" | "all"; limit?: number; offset?: number } = {}) =>
+    request<ConflictPage>(`/conflicts${qs(params)}`),
+  resolveConflict: (id: string, body: { action: "prefer" | "archive" | "dismiss"; side?: "a" | "b"; note?: string }) =>
+    request<EvidenceConflict>(`/conflicts/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify(body) }),
+  answerReuse: () => request<AnswerReuseSettings>("/assistant/reuse/settings"),
+  configureAnswerReuse: (changes: Partial<Pick<AnswerReuseSettings, "mode" | "ttl_seconds">>) =>
+    request<AnswerReuseSettings>("/assistant/reuse/settings", { method: "PUT", body: JSON.stringify(changes) }),
+  clearAnswerReuse: () => request<{ knowledge_base: string; cleared: number }>("/assistant/reuse", { method: "DELETE" }),
   configureArtifacts: (changes: Partial<ArtifactSettings>) =>
     request<ArtifactSettingsView>("/artifacts/settings", { method: "PUT", body: JSON.stringify(changes) }),
   /** Delete, archive or restore several artifacts at once, by id. */

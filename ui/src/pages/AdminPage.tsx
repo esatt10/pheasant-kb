@@ -1,5 +1,6 @@
 import { Suspense, useState } from "react";
 import { AccessPanel } from "../admin/AccessPanel";
+import { AnswersPanel } from "../admin/AnswersPanel";
 import { AuditPanel } from "../admin/AuditPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
@@ -26,6 +27,8 @@ const TABS: { id: Tab; label: string; permission: string }[] = [
   // Whether answers search the web, and keep what they cite: a Contributor's
   // setting, like the rest of `settings.manage`.
   { id: "web", label: "Web research", permission: "settings.manage" },
+  // Answer reuse and the sources answers found disagreeing: the same tier.
+  { id: "answers", label: "Answers", permission: "settings.manage" },
   { id: "fleet", label: "Knowledge bases", permission: "security.manage" },
   // Who did what: the append-only trail of grants, removals and changes.
   { id: "audit", label: "Audit", permission: "security.manage" },
@@ -82,6 +85,7 @@ export function AdminPage() {
       {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
       {current.id === "controls" ? <ControlsPanel /> : null}
       {current.id === "web" ? <WebResearchPanel /> : null}
+      {current.id === "answers" ? <AnswersPanel /> : null}
       {current.id === "audit" ? <AuditPanel /> : null}
       {current.id === "fleet" ? (
         <>

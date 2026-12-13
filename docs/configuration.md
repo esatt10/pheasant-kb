@@ -142,6 +142,8 @@ standalone is selected:
 | `assistant.workflow_options.agentic.compose_options.context_budget_chars` | `400000` | unset |
 | `assistant.workflow_options.agentic.compose_options.max_output_tokens` | `24000` | unset |
 | `assistant.latency.max_concurrent_answers` | `16` | `0` |
+| `assistant.conflicts.mode` | `on` | `off` |
+| `assistant.reuse.mode` | `auto` | `off` |
 | `assistant.retrieval.max_rounds` | `2` | `3` |
 | `assistant.retrieval.per_query_results` | `10` | `8` |
 | `assistant.retrieval.max_context_passages` | `16` | `12` |
@@ -2444,6 +2446,42 @@ them in the knowledge base. Nothing runs at indexing time.
 Pages are read only from public addresses (every redirect checked again),
 robots.txt is honoured, and a page that fails is skipped rather than failing
 the answer. See [web research](how-to/web-research.md).
+
+### `assistant.conflicts` — say when cited sources disagree
+
+Off in the standalone table, on in pheasant-kb's. When on, each answer asks
+one structured model call whether the pairs of documents it cites disagree
+(`assistant/conflicts.py`), over only the pairs no earlier answer judged while
+both passages are unchanged, so a repeated question makes no call. A pair judged
+`conflicting`, `outdated` or `misinformation` at `threshold` or above adds a
+`conflicts` block and one note to the answer and joins the queue
+(`GET /conflicts`, MCP `conflicts`, Admin → Answers). With no model the check
+is skipped and the answer's step says so; the indexer never judges.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `mode` | `off` \| `on` | `off` | pheasant-kb: `on`. |
+| `max_pairs` | int | `6` | Pairs of cited documents judged per answer (1-15). |
+| `threshold` | float | `0.6` | Probability at or above which a disagreement is shown. |
+| `passage_chars` | int | `1200` | Characters of each passage the judge reads (200-8000). |
+| `max_output_tokens` | int | `1200` | The judge's reply cap; `LLM.complete` adds room to think. |
+
+### `assistant.reuse` — answer a repeated question again only when its evidence moved
+
+Off in the standalone table, `auto` in pheasant-kb's. Under `auto` each answer
+is kept with the fingerprint of the evidence its question finds (the watched
+questions' fingerprint), and the same question by the same person in the same
+scope is served that answer with no model call while its search finds the same
+documents at the same versions. A sync that changes those documents removes it.
+Follow-ups, live sources, web research, attachments, `explain` and
+`reuse: "off"` on a question are always answered fresh. An Admin changes
+`mode` and `ttl_seconds` at runtime (`PUT /assistant/reuse/settings`, MCP
+`configure_answer_reuse`). Every answer, reused or not, carries a `receipt`.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `mode` | `off` \| `auto` | `off` | pheasant-kb: `auto`. |
+| `ttl_seconds` | int | `86400` | The longest a kept answer is served (60 to 30 days). |
 
 ## `sources` (per-source configuration)
 
