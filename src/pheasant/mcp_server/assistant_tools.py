@@ -97,6 +97,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         decision_model: str | None = None,
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
+        live: str | None = None,
         web: str | bool | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
@@ -149,6 +150,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 decision_model=decision_model,
                 model_routing=model_routing,
                 attachments=attachments,
+                live=live,
                 web=web,
             ),
             # A progress sink, for a caller that follows the answer as a job
@@ -308,6 +310,7 @@ def register_assistant_tools(
         decision_model: str | None = None,
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
+        live: str | None = None,
         web: str | bool | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
@@ -365,13 +368,11 @@ def register_assistant_tools(
         variables). Unset reads it off the question; starting the question
         with @compose says the same as intent="compose".
 
-        source_names keeps every retrieval inside several sources at once;
-        one name means what source_name means.
+        source_names keeps retrieval inside several sources (one is source_name).
 
-        artifacts says whether saved artifacts (composed answers and saved
-        reports, the "artifacts" source) take part, like memory does for memory
-        records: "include" (default), "exclude" (leave them out) or "only"
-        (search only them). true/false read as include/exclude.
+        artifacts: whether saved artifacts (composed answers, reports) take
+        part: "include" (default), "exclude" or "only"; true/false read as
+        include/exclude.
 
         save keeps a composed answer as an artifact (true), or not (false);
         unset follows the region's auto_save. It is filed under session.
@@ -395,6 +396,8 @@ def register_assistant_tools(
 
         attachments: your submit_documents receipt ids, read now (no
         wait_for_sync); while "confirmation" is "pending", ask again later.
+
+        live: live sources as on search_context; a leading @<key> asks one.
         """
 
         return tools.ask_knowledge_base(
@@ -426,6 +429,7 @@ def register_assistant_tools(
             decision_model=decision_model,
             model_routing=model_routing,
             attachments=attachments,
+            live=live,
             web=web,
         )
 

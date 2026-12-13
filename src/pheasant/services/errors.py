@@ -832,3 +832,4 @@ def database_exception_types() -> tuple[type[BaseException], ...]:
 
 
 from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)
+from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)

@@ -50,6 +50,8 @@ class ChatRequest(BaseModel):
     artifact_policy: dict | str | None = None
     # Saved artifacts as evidence: "include" (default), "exclude", "only".
     artifacts: str | bool | None = None
+    # Live sources as evidence: "include", "exclude", "only" (unset: the default).
+    live: str | None = None
     # Earlier turns of this conversation, oldest first: [{question, answer}].
     # The region keeps no chat state; continuity is what the caller sends.
     history: list[dict[str, Any]] = []
@@ -109,6 +111,7 @@ class ChatRequest(BaseModel):
             options=self.options,
             memory=self.artifact_policy,
             artifacts=self.artifacts,
+            live=self.live,
             history=list(self.history or []),
             depth=self.depth,
             visual=self.visual,

@@ -164,6 +164,24 @@ KEYWORDS: tuple[Keyword, ...] = (
         group="Where to look",
     ),
     Keyword(
+        "live",
+        "live",
+        "include",
+        "Ask the live sources too (another system searched now, like Linear), even where "
+        "the region leaves them out by default. Each live source also has its own @key.",
+        "@live open incidents about the login page",
+        group="Where to look",
+    ),
+    Keyword(
+        "nolive",
+        "live",
+        "exclude",
+        "Leave the live sources out: answer from what is indexed here only.",
+        "@nolive how is the login page deployed",
+        ("local",),
+        group="Where to look",
+    ),
+    Keyword(
         "dir",
         "scope",
         "directory",
@@ -669,6 +687,18 @@ def keyword_catalog(settings: object) -> list[dict[str, object]]:
         if (row["kind"] != "inventory" or inventory_on)
         and (row["keyword"] == f"@{INVENTORY_KEYWORD}" or first_words)
     ]
+
+
+def known(name: str) -> bool:
+    """Whether ``@name`` is a keyword (a live source's @key must not be one)."""
+
+    word = (name or "").lower()
+    return (
+        word == INVENTORY_KEYWORD
+        or word in _BY_NAME
+        or _shape(word) is not None
+        or _extension_keyword(word) is not None
+    )
 
 
 def _shape(name: str) -> Keyword | None:

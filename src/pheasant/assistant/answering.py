@@ -241,6 +241,7 @@ def answer_question(
     intent: str | None = None,
     exclude_sources: list[str] | None = None,
     attachments: Any = None,
+    live: Any = None,
 ) -> dict:
     """Answer ``question`` from the knowledge base, with citations and facts.
 
@@ -351,6 +352,7 @@ def answer_question(
         path_prefix=path_prefix,
         exclusion=scope.exclusion if scope is not None else None,
         attachments=attachments,  # files read now (`services.attachments`)
+        live=live,  # live sources asked beside the index (`services.live_sources`)
     )
 
     name = resolve_workflow_name(

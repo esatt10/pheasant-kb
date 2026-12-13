@@ -145,7 +145,7 @@ def source(
     settings = _settings(row)
     synced = last_sync(context.state, source_name)
     health = synced["health"] if synced else None
-    return {
+    answer = {
         "knowledge_base": kb_id,
         "source": {
             "name": source_name,
@@ -176,6 +176,11 @@ def source(
         # when it changes (`services/source_guides.py`); never indexed.
         "guide": source_guides.guide(context, source_name, kb_id, principal, principal_groups),
     }
+    if row.get("type") == "live":  # its @key, mode, kept items and calls
+        from pheasant.services import live_sources
+
+        answer["live"] = live_sources.describe_block(context, kb_id, source_name)
+    return answer
 
 
 def _source_links(
