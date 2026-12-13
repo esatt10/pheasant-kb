@@ -256,3 +256,31 @@ def test_kept_pages_join_one_web_collection(loaded_config, monkeypatch: pytest.M
         "https://alpha.example.org/notes",
         "https://beta.example.org/blog",
     ]
+
+
+def test_a_scoped_question_reads_the_web_only_when_it_asks_to(loaded_config, web) -> None:
+    """The region's mode is a default for open questions, never for a folder scope."""
+
+    client, _tools = _surfaces(loaded_config)
+    client.put("/research/settings", json={"mode": "always"})
+    searches = len(web["search"].queries)
+    folder = client.post(
+        "/assistant/chat", json={"question": "When?", "path_prefix": "docs/"}
+    ).json()["web"]
+    assert folder["ran"] is False and folder["decided_by"] == "region"
+    assert "scoped to docs/" in folder["reason"]
+    one_source = client.post(
+        "/assistant/chat", json={"question": "When?", "source_names": ["notes"]}
+    ).json()["web"]
+    assert one_source["ran"] is False and "scoped to notes" in one_source["reason"]
+    assert len(web["search"].queries) == searches, "a scoped question searched the web"
+
+    asked = client.post(
+        "/assistant/chat", json={"question": "When?", "path_prefix": "docs/", "web": "always"}
+    ).json()["web"]
+    assert asked["ran"] and asked["decided_by"] == "request"
+    keyword = client.post(
+        "/assistant/chat", json={"question": "@web When?", "path_prefix": "docs/"}
+    ).json()["web"]
+    assert keyword["ran"] and keyword["decided_by"] == "keyword"
+    assert web_research.scoped(object()) is None

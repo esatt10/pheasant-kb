@@ -273,6 +273,33 @@ WEB_RULE = (
 )
 
 
+def scoped(request: Any) -> str | None:
+    """What the question was narrowed to, in words, or ``None`` when it is open.
+
+    A folder or file (``path_prefix``, ``@current``, ``@dir``), chosen sources
+    or source types. Leaving documents out (``exclude_documents``) narrows
+    nothing to a place, so it is not a scope here.
+    """
+
+    from pheasant.assistant import keywords as first_words
+
+    path = str(getattr(request, "path_prefix", None) or "").strip()
+    source = str(getattr(request, "source_name", None) or "").strip()
+    if path:
+        return f"{source}/{path}" if source else path
+    if first_words.read(getattr(request, "question", "") or "").scope:
+        return "the open document or folder"
+    names = [str(n) for n in getattr(request, "source_names", None) or () if str(n).strip()]
+    if source and source not in names:
+        names.insert(0, source)
+    if names:
+        return names[0] if len(names) == 1 else f"{len(names)} sources"
+    types = [str(t) for t in getattr(request, "source_types", None) or () if str(t).strip()]
+    if types:
+        return ", ".join(types) + " sources"
+    return None
+
+
 def should_run(mode: str, payload: dict[str, Any]) -> tuple[bool, str]:
     """Whether web research runs for this answer, and why (or why not)."""
 
@@ -343,6 +370,18 @@ def augment(
     }
     payload["web"] = block
     run, why = should_run(mode, payload)
+    narrowed = scoped(request) if run and decided_by == "region" else None
+    if narrowed:
+        # A scope is the person saying where the answer comes from. The
+        # region's mode is a default for open questions; only this question's
+        # own word (`web`, `@web`) brings the web into a scoped one.
+        run, why = (
+            False,
+            (
+                f"the question is scoped to {narrowed}; web research joins a scoped "
+                "question only when it is turned on for it"
+            ),
+        )
     block["reason"] = why
     if not run:
         return block
