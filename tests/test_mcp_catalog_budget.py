@@ -57,7 +57,10 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised core to 142,000 on 2026-12-13 for offboarding: one offboarding tool
 #: (an action: list, disable, enable, sessions) adds 786 bytes. Measured then:
 #: core 141,542.
-OWNER_CEILINGS = {"core": 142_000, "harness": 22_000, "gtm": 20_000}
+#: Raised harness to 22,200 on 2026-12-13: harness_start_run takes source_names,
+#: as POST /harness/runs does, so an agent on /mcp can start a run that reads
+#: indexed sources (142 bytes on top of 21,967). Measured then: harness 22,109.
+OWNER_CEILINGS = {"core": 142_000, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

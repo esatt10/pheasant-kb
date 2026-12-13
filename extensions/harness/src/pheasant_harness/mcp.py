@@ -102,18 +102,16 @@ def register_harness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         knowledge_base: str,
         request: RunRequest,
         client_key: str,
-        source_names: list[str] | None = None,
+        source_names: tuple[str, ...] = (),
     ) -> dict:
         """Start a durable, verified run (answer, summarize, build_content, code_change). The same
         client_key with the same request returns the same run; with a different
         request it is refused.
-        A run reads only its inputs: registration ids in request.inputs, and the indexed
-        sources named in source_names (each registered for you as pheasant://<source> if it
-        is not yet). With neither, discovery can point at places but nothing can be cited.
+        source_names: indexed sources to read, beside request.inputs.
         Follow it with harness_run_events (after_seq) or harness_run_status."""
         return service.start_run(
             services,
-            StartRequest(request=request, client_key=client_key, source_names=source_names or []),
+            StartRequest(request=request, client_key=client_key, source_names=list(source_names)),
             knowledge_base,
         )
 
