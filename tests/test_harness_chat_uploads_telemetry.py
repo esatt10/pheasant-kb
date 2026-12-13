@@ -717,6 +717,92 @@ def test_what_a_run_spends_is_recorded_by_the_meter_and_shown_to_the_operator(re
     assert "cost_micros" not in json.dumps(hidden)
 
 
+def test_what_a_run_spends_counts_against_its_spend_cap(region, monkeypatch):
+    """The meter's cost of a run is its ``spend_usd``: shown to the operator,
+    hidden from an Admin a customer granted, and a run past its cap explores
+    no further. It used to read 0.0 for ever, so no cap could stop a run."""
+    from pheasant_harness import budget
+    from pheasant_harness.coordinator import Coordinator
+
+    from pheasant.telemetry import spend
+    from pheasant.telemetry.usage import METER
+
+    METER.bind(region.harness.state, region.config.knowledge_base_id)
+    monkeypatch.setattr(spend.GUARD, "call_micros", lambda *_args: 250_000)  # 0.25 a call
+    advance, execute = Coordinator._advance, Coordinator._execute_attempt
+    explored: list[str] = []
+
+    def planning(self, run, fence):
+        METER.model_call("chat", "planner-model", 100, 10)
+        return advance(self, run, fence)
+
+    def attempt(self, run, step_id, action, args, cancelled):
+        METER.model_call("chat", "step-model", 100, 10)
+        if action not in budget.FINISHING:
+            explored.append(action)
+        return execute(self, run, step_id, action, args, cancelled)
+
+    monkeypatch.setattr(Coordinator, "_advance", planning)
+    monkeypatch.setattr(Coordinator, "_execute_attempt", attempt)
+    reg = region.register("pheasant://notes")
+    try:
+        status = region.run(
+            workload="answer",
+            question="Who approves a rollback?",
+            inputs=[reg],
+            identifiers=["approves every rollback"],
+            discovery="off",
+            budget={"spend_usd": 0.3},
+        )
+    finally:
+        METER.unbind()
+    run_id = status["run_id"]
+    recorded = telemetry.run_costs(region.harness, [run_id])[run_id]["run"]["cost_micros"]
+    spent = status["budget"]["spent"]["spend_usd"]
+    assert spent == pytest.approx(recorded / 1_000_000) and spent > 0.3
+    assert status["budget"]["remaining"]["spend_usd"] < 0
+    # Past the cap after its first exploring step, the run tried no other.
+    assert len(explored) <= 1
+    assert budget.admit(
+        status["budget"]["limits"], budget.usage(region.harness.state, run_id), "read"
+    ) == (False, "budget:spend_usd")
+    assert budget.admit(
+        status["budget"]["limits"], budget.usage(region.harness.state, run_id), "verify"
+    )[0]
+    # An Admin a customer granted sees the cap, not what was spent against it.
+    token = bind_identity(
+        Identity(
+            "ada@contoso.com",
+            "entra_sso",
+            subject="b" * 8,
+            roles=("Admin",),
+            tenant_id="11111111-2222-3333-4444-555555555555",
+        )
+    )
+    region.config.security.entra.delegated_access = True
+    try:
+        hidden = region.coordinator().status(run_id)["budget"]
+    finally:
+        reset_identity(token)
+        region.config.security.entra.delegated_access = False
+    assert hidden["spent"]["spend_usd"] is None and hidden["remaining"]["spend_usd"] is None
+    assert hidden["limits"]["spend_usd"] == pytest.approx(0.3)
+
+
+def test_the_live_tick_counts_before_it_is_recorded(region):
+    """A tick's cost is written when the tick ends, so a budget read inside it
+    adds what the tick has spent so far."""
+    from types import SimpleNamespace
+
+    from pheasant_harness import budget
+
+    before = budget.usage(region.harness.state, "run_x")["spent"]["spend_usd"]
+    with budget.counting("run_x", SimpleNamespace(micros=400_000)):
+        inside = budget.usage(region.harness.state, "run_x")["spent"]["spend_usd"]
+        other = budget.usage(region.harness.state, "run_y")["spent"]["spend_usd"]
+    assert before == 0 and inside == pytest.approx(0.4) and other == 0
+
+
 def test_the_harness_summarises_itself_for_the_telemetry_tab(region):
     _finished_run(region)
     telemetry.emit_pending(region.harness)
