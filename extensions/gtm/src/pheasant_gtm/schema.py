@@ -105,4 +105,31 @@ CREATE TABLE IF NOT EXISTS gtm_catalog_costs (
 )""",
     ),
     ("ALTER TABLE gtm_catalog_companies ADD COLUMN IF NOT EXISTS removed_at DOUBLE PRECISION",),
+    # What catalog research is doing now (`catalog_activity`): each company's
+    # latest research, the pass it belongs to, and a stop asked for.
+    (
+        """
+CREATE TABLE IF NOT EXISTS gtm_catalog_activity (
+  source_id TEXT NOT NULL,
+  company_id TEXT NOT NULL,
+  started_at DOUBLE PRECISION NOT NULL,
+  updated_at DOUBLE PRECISION NOT NULL,
+  ended_at DOUBLE PRECISION,
+  outcome TEXT,
+  runner TEXT NOT NULL,
+  activity_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (source_id, company_id)
+)""",
+        """
+CREATE TABLE IF NOT EXISTS gtm_catalog_passes (
+  source_id TEXT PRIMARY KEY,
+  started_at DOUBLE PRECISION NOT NULL,
+  updated_at DOUBLE PRECISION NOT NULL,
+  ended_at DOUBLE PRECISION,
+  stop_requested_at DOUBLE PRECISION,
+  stop_requested_by TEXT,
+  runner TEXT NOT NULL,
+  planned_json TEXT NOT NULL DEFAULT '[]'
+)""",
+    ),
 )

@@ -176,6 +176,18 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
+    def get_gtm_catalog_activity(knowledge_base: str, source_name: str) -> dict:
+        """Whether a catalog's research is running, its progress and each company's stage."""
+        return gtm_catalog.activity(tools.services, source_name, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
+    def stop_gtm_catalog_research(knowledge_base: str, source_name: str) -> dict:
+        """Stop a catalog's research; stopped companies resume on a later refresh."""
+        return gtm_catalog.stop(tools.services, source_name, knowledge_base)
+
+    @mcp.tool()
+    @anticipated
     def remove_gtm_company(knowledge_base: str, source_name: str, company_id: str) -> dict:
         """Remove a company from its catalog and queue removal of its indexed documents."""
         return gtm_catalog.remove(tools.services, source_name, company_id, knowledge_base)
@@ -272,13 +284,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def gtm_telemetry(knowledge_base: str, window_hours: float = 168) -> dict:
-        """GTM research for an operator (Admin only): research runs by phase, paused and
-        busy runs, issues by stage, page requests, documents and quarantines, model calls
-        and tokens, each catalog's companies (published, failed, in progress, requested,
-        due), single-company collections, recent runs and the pheasant_gtm_* metrics.
-        ``cost`` is what GTM's model calls cost, priced by the region's meter exactly as
-        get_usage prices them (the gtm channel: runs, catalog refreshes and descriptions),
-        with the research runs' share and each recent run's ``cost``; money is an operator
-        admin's (``cost_visible``). Spans are pheasant.gtm.step / .refresh / .describe.
-        Same operation as GET /gtm/telemetry."""
+        """GTM telemetry for an operator (Admin only): runs, issues, page requests, model
+        calls, catalogs and ``cost`` (money only when ``cost_visible``). Same as GET
+        /gtm/telemetry."""
         return gtm_telemetry_service.describe(tools.services, window_hours, knowledge_base)

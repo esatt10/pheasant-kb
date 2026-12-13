@@ -344,6 +344,8 @@ def refresh(kind: str):
                     outcome = "ok"
                     return result
                 except Exception as exc:
+                    if type(exc).__name__ == "ResearchStopped":
+                        outcome = "stopped"  # someone stopped it; not a failure
                     _set(active, {"pheasant.gtm.error_class": type(exc).__name__})
                     raise
                 finally:

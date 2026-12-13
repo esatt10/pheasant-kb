@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -176,6 +177,9 @@ def record(run: dict, searcher: Any, query: dict, results: int | None, error: st
         held["last_error"] = error[:300]
     else:
         held["results"] += results
+    # What the GTM page shows as the run's latest search (`catalog_activity`).
+    held["last_query"] = str(query.get("query") or "")[:200]
+    held["last_at"] = time.time()
     query["provider"] = held["provider"]
     query["results"] = results or 0
 

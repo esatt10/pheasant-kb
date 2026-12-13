@@ -97,6 +97,16 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
     def query_catalog(source_name: str, criteria: gtm_catalog.CatalogQuery) -> dict:
         return gtm_catalog.query(services, source_name, criteria)
 
+    @app.get("/gtm/catalogs/{source_name}/activity")
+    def catalog_activity(source_name: str) -> dict:
+        """Whether the catalog's research is running and how far along it is."""
+        return gtm_catalog.activity(services, source_name)
+
+    @app.post("/gtm/catalogs/{source_name}/stop")
+    def stop_catalog_research(source_name: str) -> dict:
+        """Stop the catalog's research; a later refresh resumes it."""
+        return gtm_catalog.stop(services, source_name)
+
     @app.get("/gtm/catalogs/{source_name}/companies/{company_id}")
     def catalog_company(source_name: str, company_id: str, field: str | None = None) -> dict:
         return gtm_catalog.company(services, source_name, company_id, field=field)

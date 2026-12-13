@@ -20,6 +20,8 @@ HTTP = {
     ("GET", "/gtm/runs/{run_id}/review"): "knowledge.use",
     ("POST", "/gtm/collections"): "sources.manage",
     ("POST", "/gtm/catalogs/{source_name}/query"): "knowledge.use",
+    ("GET", "/gtm/catalogs/{source_name}/activity"): "knowledge.use",
+    ("POST", "/gtm/catalogs/{source_name}/stop"): "sources.manage",
     ("POST", "/gtm/catalogs/{source_name}/companies/{company_id}/sync"): "sources.manage",
     ("PUT", "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}"): (
         "sources.manage"
@@ -48,6 +50,8 @@ MCP = {
     "list_gtm_technologies": "knowledge.use",
     "get_gtm_company": "knowledge.use",
     "remove_gtm_company": "sources.manage",
+    "get_gtm_catalog_activity": "knowledge.use",
+    "stop_gtm_catalog_research": "sources.manage",
     "sync_gtm_company": "sources.manage",
     "describe_gtm_collection": "knowledge.use",
     "sync_gtm_collection": "sources.manage",

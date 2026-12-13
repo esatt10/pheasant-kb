@@ -80,6 +80,7 @@ export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failur
 
 function researchProgress(row: GtmCatalogCompanyStatus): string | null {
   if (row.status === "collecting") return "Collecting and verifying publisher pages…";
+  if (row.status === "stopped") return "Stopped; its research resumes when you refresh it";
   if (row.publication_pending) return "Research is ready for indexing…";
   if (row.refresh_requested) return "Research requested. Waiting for a researcher…";
   return null;
