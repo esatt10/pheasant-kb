@@ -19,6 +19,7 @@ from pheasant.persistence.lexical_index import (
 from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_COLUMNS
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
+from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -304,6 +305,7 @@ class StateStore:
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
+                **TEAM_REQUIRED_COLUMNS,
                 "knowledge_base_lifecycle": "updated_by",
             }
             schema_present = all(

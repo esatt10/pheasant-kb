@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -2002,26 +2001,15 @@ class PheasantTools(
         created_at: str,
         details: dict | None = None,
     ) -> None:
-        digest = hashlib.sha256(
-            json.dumps(
-                {
-                    "source_id": source_id,
-                    "action": action,
-                    "created_at": created_at,
-                    "details": details or {},
-                },
-                sort_keys=True,
-                default=str,
-            ).encode("utf-8")
-        ).hexdigest()[:16]
-        ordinal = len(self.state.list_source_audit_events(source_id, limit=10000))
-        self.state.append_source_audit_event(
-            f"audit:{digest}:{ordinal}",
+        from pheasant.services.audit import source_event
+
+        source_event(
+            self.state,
             source_id,
             action,
-            actor,
-            transport,
-            client_id,
-            created_at,
             details,
+            actor=actor,
+            transport=transport,
+            client_id=client_id,
+            created_at=created_at,
         )

@@ -86,6 +86,10 @@ class SourceRegistry:
             source.model_dump(mode="json"),
             clear_removal=revive,
         )
+        if revive:
+            from pheasant.registry import source_owners
+
+            source_owners.claim(self.state, source.name)
         invalidate()
 
     def install(self, source_payload: dict) -> SourceConfig:

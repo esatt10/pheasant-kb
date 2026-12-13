@@ -84,8 +84,17 @@ def normalize_acl(connector_type: str, raw: dict[str, Any] | None) -> dict[str, 
             # about who may read it, so fall through to the region default
             # rather than inventing an owner.
             return None
-    elif connector_type == "gdrive":
-        allow.extend(f"user:{owner}" for owner in raw.get("owners") or [])
+    elif connector_type in {"gdrive", "sharepoint"}:
+        # Team ready: answers follow the source's own sharing. Drive's
+        # ``permissions`` and SharePoint's (shaped alike by the connector) name
+        # people, groups, a whole domain, or anyone with the link.
+        allow.extend(f"user:{str(owner).lower()}" for owner in raw.get("owners") or [])
+        for grant in raw.get("permissions") or []:
+            principal = sharing_principal(grant)
+            if principal == "public":
+                public = True
+            elif principal:
+                allow.append(principal)
     else:
         # Unknown connector: trust explicitly-shaped canonical docs only.
         allow = [str(p) for p in raw.get("allow") or []]
@@ -93,6 +102,48 @@ def normalize_acl(connector_type: str, raw: dict[str, Any] | None) -> dict[str, 
     if not allow and not public:
         return None
     return {"allow": sorted(set(allow)), "public": public}
+
+
+#: Who an organization-wide sharing link reaches: every signed-in caller. A
+#: region serves one organization's people (and the guests it granted), so a
+#: link "anyone in the organization" may open is one any of them may cite.
+ORGANIZATION = "group:organization"
+
+
+def sharing_principal(grant: dict[str, Any]) -> str | None:
+    """One sharing entry as a principal: ``user:``, ``group:``, ``domain:``,
+    ``public`` for anyone with the link, or None when it names nobody."""
+
+    kind = str(grant.get("type") or "").lower()
+    email = str(grant.get("emailAddress") or grant.get("email") or "").strip().lower()
+    ident = str(grant.get("id") or "").strip()
+    if kind == "anyone":
+        return "public"
+    if kind == "organization":
+        return ORGANIZATION
+    if kind == "domain":
+        domain = str(grant.get("domain") or "").strip().lower()
+        return f"domain:{domain}" if domain else None
+    if kind in {"user", "group"}:
+        name = email or ident.lower()
+        return f"{kind}:{name}" if name else None
+    if kind == "sitegroup":
+        # A SharePoint group: its members are SharePoint's, not the IdP's, so
+        # it is kept by name and reported as unresolved until a group sync
+        # carries it.
+        name = str(grant.get("name") or ident).strip()
+        return f"group:sharepoint:{name.lower()}" if name else None
+    return None
+
+
+def domain_of(principal: str) -> str | None:
+    """``domain:example.com`` for ``user:pat@example.com``, else None."""
+
+    bare = principal.split(":", 1)[-1]
+    if "@" not in bare:
+        return None
+    domain = bare.rsplit("@", 1)[1].strip().lower()
+    return f"domain:{domain}" if domain else None
 
 
 def expand_principal(
@@ -112,6 +163,11 @@ def expand_principal(
     mapped = (config_groups or {}).get(principal) or (config_groups or {}).get(bare) or []
     for group in mapped:
         identities.add(group if group.startswith("group:") else f"group:{group}")
+    # A document shared with a whole domain, or by an organization-wide link,
+    # is readable by these; nothing stored before sharing was read names them.
+    if domain := domain_of(principal):
+        identities.add(domain)
+    identities.add(ORGANIZATION)
     return identities
 
 

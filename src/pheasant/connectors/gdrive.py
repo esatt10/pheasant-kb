@@ -37,7 +37,7 @@ DEFAULT_TOKEN_ENV = "GDRIVE_TOKEN"
 PAGE_SIZE = 100
 LIST_FIELDS = (
     "nextPageToken,files(id,name,mimeType,modifiedTime,md5Checksum,shared,"
-    "owners(emailAddress),webViewLink)"
+    "owners(emailAddress),permissions(type,emailAddress,domain,role,deleted),webViewLink)"
 )
 EXPORTABLE = {"application/vnd.google-apps.document": "text/plain"}
 TEXT_MIMES = {"text/plain", "text/markdown", "text/csv", "text/html", "application/json"}
@@ -151,6 +151,18 @@ class GDriveConnector(SourceConnector):
                                 if o.get("emailAddress")
                             ],
                             "shared": bool(file.get("shared")),
+                            # Who it is shared with (Team ready): answers
+                            # follow this under `security.acl_enforced`. Drive
+                            # returns it only to a caller who may see sharing.
+                            "permissions": [
+                                {
+                                    key: str(grant[key])
+                                    for key in ("type", "emailAddress", "domain", "role")
+                                    if grant.get(key)
+                                }
+                                for grant in file.get("permissions") or []
+                                if not grant.get("deleted")
+                            ],
                         },
                     },
                 )

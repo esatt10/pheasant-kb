@@ -154,6 +154,50 @@ def paged(token: str, url: str) -> Iterator[dict[str, Any]]:
         next_url = page.get("@odata.nextLink")
 
 
+def item_permissions(token: str, drive_id: str, item_id: str) -> list[dict[str, Any]]:
+    """Who a drive item is shared with, as sharing entries (``security/acl.py``).
+
+    Each Graph permission becomes one entry per identity it grants:
+    ``{"type": "user"|"group"|"sitegroup"|"anyone"|"organization", ...}``. An
+    owner reads as a user. Inherited permissions are included, because Graph
+    returns them on the item.
+    """
+
+    entries: list[dict[str, Any]] = []
+    for permission in paged(token, f"{GRAPH}/drives/{drive_id}/items/{item_id}/permissions"):
+        scope = str((permission.get("link") or {}).get("scope") or "").lower()
+        if scope == "anonymous":
+            entries.append({"type": "anyone"})
+            continue
+        if scope == "organization":
+            entries.append({"type": "organization"})
+            continue
+        granted = [permission.get("grantedToV2") or {}]
+        granted.extend(permission.get("grantedToIdentitiesV2") or [])
+        for identity in granted:
+            for key, kind in (
+                ("user", "user"),
+                ("siteUser", "user"),
+                ("group", "group"),
+                ("siteGroup", "sitegroup"),
+            ):
+                who = identity.get(key)
+                if not isinstance(who, dict):
+                    continue
+                entry = {"type": kind}
+                if who.get("email"):
+                    entry["emailAddress"] = str(who["email"])
+                elif kind == "user" and "@" in str(who.get("loginName") or ""):
+                    entry["emailAddress"] = str(who["loginName"]).rsplit("|", 1)[-1]
+                if who.get("id"):
+                    entry["id"] = str(who["id"])
+                if kind == "sitegroup":
+                    entry["name"] = str(who.get("displayName") or who.get("loginName") or "")
+                entries.append(entry)
+                break
+    return entries
+
+
 def drive_item(token: str, drive_id: str, item_id: str) -> dict[str, Any]:
     return request("GET", f"{GRAPH}/drives/{drive_id}/items/{item_id}?$select={ITEM_SELECT}", token)
 

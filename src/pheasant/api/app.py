@@ -1618,28 +1618,9 @@ def create_app(
         return f"/{head}" if head else "/"
 
     def audit(source_id: str | None, action: str, details: dict | None = None) -> None:
-        created_at = utc_now()
-        ordinal = len(state.list_source_audit_events(source_id, limit=10000))
-        import hashlib
-        import json
+        from pheasant.services.audit import source_event
 
-        digest = hashlib.sha256(
-            json.dumps(
-                {"source_id": source_id, "action": action, "created_at": created_at},
-                sort_keys=True,
-                default=str,
-            ).encode("utf-8")
-        ).hexdigest()[:16]
-        state.append_source_audit_event(
-            f"audit:{digest}:{ordinal}",
-            source_id,
-            action,
-            "ui",
-            "http",
-            None,
-            created_at,
-            details,
-        )
+        source_event(state, source_id, action, details, actor="ui", transport="http")
 
     def _loaded_generation() -> dict[str, object]:
         """Which graph this process is answering from. No I/O.

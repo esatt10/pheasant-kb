@@ -47,7 +47,7 @@ from pheasant.services.errors import (  # kb_errors, re-exported there
 logger = logging.getLogger(__name__)
 
 KINDS = ("long", "short")
-VISIBILITIES = ("everyone", "owner")
+VISIBILITIES = ("everyone", "owner", "members")
 TEMPLATES = ("empty", "copy")
 
 
@@ -120,7 +120,7 @@ def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     if kb_id == context.config.knowledge_base_id:
         raise ConfiguredKnowledgeBase(kb_id)
     row = _row(context, kb_id)
-    if row is None or row["status"] == "purged" or not kb_scope.visible(row):
+    if row is None or row["status"] == "purged" or not kb_scope.visible(row, context.state):
         raise UnknownKnowledgeBase(kb_id)
     return row
 
@@ -157,6 +157,17 @@ def _set(context: ServiceContext, kb_id: str, **values: Any) -> None:
         (*values.values(), kb_id),
     )
     invalidate()
+    from pheasant.services import audit
+
+    changed = {k: v for k, v in values.items() if k not in {"updated_at", "updated_by"}}
+    audit.record(
+        context.state,
+        "knowledge_base.changed",
+        "knowledge_base",
+        kb_id,
+        knowledge_base=kb_id,
+        details=changed,
+    )
 
 
 def _expiry(context: ServiceContext, ttl_days: int | None, start: datetime) -> str | None:
@@ -255,6 +266,16 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
             ),
         )
         added.extend(str(source.get("name")) for source in result.get("sources", []))
+    from pheasant.services import audit
+
+    audit.record(
+        context.state,
+        "knowledge_base.created",
+        "knowledge_base",
+        kb_id,
+        knowledge_base=kb_id,
+        details={"visibility": request.visibility},
+    )
     described = describe(context, kb_id)
     described["sources_added"] = added
     return described
@@ -391,7 +412,7 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
         if not is_configured:
             if row.get("lifecycle") is None or row["lifecycle"] == "purged":
                 continue
-            if not kb_scope.visible(row):
+            if not kb_scope.visible(row, context.state):
                 continue
             if not include_archived and row["lifecycle"] != "active":
                 continue
