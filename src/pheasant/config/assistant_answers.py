@@ -27,7 +27,7 @@ class AssistantConflictSettings(ModelMixin):
     verdict while both passages are unchanged), so a repeated question makes no
     call. A pair judged ``conflicting``, ``outdated`` or ``misinformation`` at
     ``threshold`` or above adds a ``conflicts`` block and one note to the
-    answer; ``GET /conflicts`` and MCP ``list_conflicts`` are the queue.
+    answer; ``GET /conflicts`` and MCP ``conflicts`` are the queue.
 
     ``off`` (the standalone default) adds nothing to any payload. With no model
     connected the check is skipped and says so; the indexer never judges.

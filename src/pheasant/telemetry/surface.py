@@ -23,6 +23,8 @@ Now one table, read everywhere:
 ``harness`` the agentic runtime's own work
 ``gtm``     the GTM extension's own work
 ``indexing`` syncs, embedding, evaluation and tuning batches
+``slack``   a question asked in Slack (the workplace extension)
+``teams``   a question asked in Microsoft Teams (the workplace extension)
 ========== ==========================================================
 
 A value nobody declared is never coerced silently: it is recorded as the
@@ -54,6 +56,8 @@ class Surface(StrEnum):
     GTM = "gtm"
     INDEXING = "indexing"
     WATCHES = "watches"
+    SLACK = "slack"
+    TEAMS = "teams"
 
 
 SURFACES: tuple[str, ...] = tuple(surface.value for surface in Surface)
@@ -77,6 +81,8 @@ LABELS: dict[str, str] = {
     "gtm": "GTM extension",
     "indexing": "Indexing",
     "watches": "Watched questions",
+    "slack": "Slack",
+    "teams": "Microsoft Teams",
     UNATTRIBUTED: "Unattributed",
 }
 

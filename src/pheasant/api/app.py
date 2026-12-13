@@ -1548,7 +1548,11 @@ def create_app(
 
     register_telemetry_routes(app, config)
     if identity_service.enforcing:
-        auth_public_paths = frozenset(config.security.api_auth.public_paths or ())
+        from pheasant.extensions import extension_public_paths
+
+        auth_public_paths = (
+            frozenset(config.security.api_auth.public_paths or ()) | extension_public_paths()
+        )
 
         def is_public_ui_request(request: Request) -> bool:
             """Let a browser load the shell that collects the API token.

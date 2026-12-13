@@ -62,7 +62,7 @@ jobs:
 
       - name: Install project and test dependencies
         run: |
-          python -m pip install -e ".[${{ matrix.extras }}]" -e ./extensions/gtm -e ./extensions/harness \
+          python -m pip install -e ".[${{ matrix.extras }}]" -e ./extensions/gtm -e ./extensions/harness -e ./extensions/workplace \
             pytest-xdist==3.8.0 execnet==2.1.1
 
       - name: Check lint, formatting and version alignment
@@ -149,8 +149,8 @@ jobs:
           npm test
           # The optional extensions' browser code is type-checked and bundled too,
           # into a throwaway directory so the default bundle stays extension-free.
-          PHEASANT_BUILD_EXTENSIONS=gtm,harness npx tsc -b
-          PHEASANT_BUILD_EXTENSIONS=gtm,harness npx vite build --outDir "$RUNNER_TEMP/ui-extensions"
+          PHEASANT_BUILD_EXTENSIONS=gtm,harness,workplace npx tsc -b
+          PHEASANT_BUILD_EXTENSIONS=gtm,harness,workplace npx vite build --outDir "$RUNNER_TEMP/ui-extensions"
 
       - name: Start PostgreSQL
         uses: ./.github/actions/pheasant-postgres

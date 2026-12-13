@@ -176,6 +176,11 @@ class Extension:
     #: Receives context, knowledge base and an unqualified entry id (or None
     #: for all finished entries visible to the caller). Returns the count.
     clear_activity: Callable[[Any, str | None, str | None], int] | None = None
+    #: Routes that prove their caller themselves (a chat platform's signed
+    #: webhook), under ``/<id>/``. The front door asks no bearer token for them,
+    #: so their handlers run with no identity bound and must verify the request
+    #: and bind one (a linked person) before calling any service.
+    public_paths: tuple[str, ...] = ()
 
 
 @cache
@@ -211,6 +216,12 @@ def installed_extensions() -> tuple[Extension, ...]:
                     f"MCP profile {profile!r} of {extension.id} names tools it does not "
                     f"declare: {foreign}"
                 )
+        declared = {path for _method, path in extension.http_permissions}
+        if any(
+            not path.startswith(f"/{extension.id}/") or path not in declared
+            for path in extension.public_paths
+        ):
+            raise RuntimeError(f"Invalid public route declared by extension {extension.id}")
         if any(not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", skill.name) for skill in extension.skills):
             raise RuntimeError(f"Invalid skill name declared by extension {extension.id}")
         _unique((skill.name for skill in extension.skills), f"skill of {extension.id}")
@@ -266,6 +277,14 @@ def extension_chat_commands() -> dict[str, tuple[str, ChatCommand]]:
 @cache
 def extension_ui_routes() -> frozenset[str]:
     return frozenset(path for extension in installed_extensions() for path in extension.ui_routes)
+
+
+@cache
+def extension_public_paths() -> frozenset[str]:
+    """Extension routes that verify their own caller (``Extension.public_paths``)."""
+    return frozenset(
+        path for extension in installed_extensions() for path in extension.public_paths
+    )
 
 
 @cache
