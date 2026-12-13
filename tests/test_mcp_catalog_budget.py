@@ -41,7 +41,12 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised core to 134,000 on 2026-12-12 for web research: configure_web_research
 #: (the region's switch, which Evan asked to reach from MCP) and ask_knowledge_base's
 #: `web` argument add 950 bytes. Measured then: core 133,666.
-OWNER_CEILINGS = {"core": 134_000, "harness": 22_000, "gtm": 20_000}
+#: Raised core to 136,000 on 2026-12-13 when live sources (#193) met web research on
+#: main: one live_sources tool (1,333 bytes) and a live option on search_context,
+#: search_context_batch and ask_knowledge_base, on top of 133,666, less 146
+#: bytes trimmed from ask_knowledge_base's argument text. Measured then:
+#: core 135,217.
+OWNER_CEILINGS = {"core": 136_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
@@ -51,9 +56,13 @@ TOOL_CEILING = 7_500
 #: tools join the agent URL (attach files, wait, resume, approve, cancel,
 #: outputs; 3,136 bytes) so an agent can follow and answer a run without the
 #: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
-AGENT_CEILING = 58_500
+#: Raised to 58,700 on 2026-12-12 for live sources' live option on the agent
+#: URL's search and answer tools. Measured 2026-12-13 with web research too
+#: (ask_knowledge_base's argument text trimmed to fit): 58,612.
+AGENT_CEILING = 58_700
 #: Raised to 46,500 on 2026-12-12: ask_knowledge_base's `web` argument (180
-#: bytes) is the per-answer web switch. Measured then: 46,160.
+#: bytes) is the per-answer web switch. Measured then: 46,160, and 46,378
+#: with live sources' live option on 2026-12-13.
 AGENT_CORE_CEILING = 46_500
 
 

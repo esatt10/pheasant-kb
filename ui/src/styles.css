@@ -7239,3 +7239,13 @@ select.text-input {
 .attachment-status { color: var(--muted); }
 .next-questions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
 .suggestion--small { font-size: 0.85em; padding: calc(4px * var(--sp)) calc(10px * var(--sp)); }
+
+/* The live-source switches: a press target is at least 24px each way
+   (WCAG 2.2 target size, checked at phone width by ci-render.mjs). */
+.live-toggle input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

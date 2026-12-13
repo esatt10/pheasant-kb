@@ -59,6 +59,10 @@ class SearchCriteria(BaseModel):
     # Saved artifacts (the "artifacts" source): "include" (default),
     # "exclude" or "only"; true/false read as include/exclude.
     artifacts: str | bool | None = None
+    # Live sources (`docs/how-to/live-sources.md`): "include" asks them now
+    # beside the index, "exclude" leaves them out, "only" asks nothing else.
+    # Unset takes the region's default. A leading @<key> in the query scopes it.
+    live: str | None = None
     # Pin this search to a sealed snapshot. The region verifies it still
     # stands there and refuses with SNAPSHOT_DRIFTED if it does not — it holds
     # one version of its corpus, so the guarantee is that two runs naming one
@@ -94,6 +98,7 @@ class SearchCriteria(BaseModel):
             principal_groups=self.principal_groups,
             memory=self.artifact_policy,
             artifacts=self.artifacts,
+            live=self.live,
             exclude_sources=self.exclude_sources,
             source_names=self.source_names,
             node_types=self.node_types,

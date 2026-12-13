@@ -16,6 +16,7 @@ from pheasant.artifacts.policy import (
     resolve,
     utc_now_iso,
 )
+from pheasant.federation.hits import dedupe
 from pheasant.graph.simple import SimpleMultiDiGraph
 from pheasant.search import fusion
 from pheasant.search.criteria import (
@@ -162,6 +163,7 @@ class HybridSearch:
         exclude: Any = None,
         exclude_sources: list[str] | None = None,
         source_names: list[str] | None = None,
+        live: Any = None,
     ) -> dict:
         """Run one query across the arms and fuse them.
 
@@ -195,7 +197,9 @@ class HybridSearch:
 
         ``path_prefix`` narrows to one file or folder like ``section`` does, and
         ``exclude`` (a ``criteria.Exclusion``) leaves named documents out (see
-        ``criteria.path_scope_sql`` and ``criteria.scope_hits``).
+        ``criteria.path_scope_sql`` and ``criteria.scope_hits``). ``live`` (a
+        ``federation.arm.LiveQuery``) adds a fourth arm that asks live sources
+        now; ``None`` is the unchanged search (``docs/how-to/live-sources.md``).
         """
         principal, principal_groups = scoped_principal(principal, principal_groups)
         mode = mode if mode in VALID_MODES else "hybrid"
@@ -346,6 +350,8 @@ class HybridSearch:
                 overfetch=ranking.filter_overfetch,
             )
 
+        if live is not None:  # a fourth arm; `only` runs it alone
+            jobs = {**(jobs if live.local else {}), "live": lambda: live.run(query, max_results)}
         failed_arms: list[str] = []
         if len(jobs) == 1:
             # A single explicitly-requested arm (mode="text"/"graph"/"vector")
@@ -392,6 +398,7 @@ class HybridSearch:
         text_results = collected.get("text", [])
         graph_results = collected.get("graph", [])
         vector_results = collected.get("vector", [])
+        live_results, live_report = collected.get("live") or ([], [])
         from pheasant.persistence.visibility import admit
 
         # Tombstones are effective at acknowledgment, before physical cleanup.
@@ -536,6 +543,7 @@ class HybridSearch:
             max_results,
             ranking,
             collect=stages,
+            live=dedupe(live_results, text_results + vector_results) if live_results else None,
         )
         if memory_index:
             annotate_memory(results, memory_index, policy)
@@ -567,6 +575,8 @@ class HybridSearch:
                 "returned": len(results),
             },
         }
+        if live is not None:  # what each live source was asked and answered
+            payload["counts"]["live"], payload["live"] = len(live_results), live_report
         if failed_arms:
             payload["arm_failures"] = sorted(failed_arms)
         # Reported only when the region has memory, so a corpus without it
@@ -700,6 +710,7 @@ def _merge_rrf(
     max_results: int,
     ranking: RankingParameters = DEFAULT_RANKING,
     collect: dict[str, Any] | None = None,
+    live: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The query path's entry point onto :func:`pheasant.search.fusion.fuse`.
 
@@ -722,7 +733,7 @@ def _merge_rrf(
         ("text", text_results),
         ("vector", vector_results),
         ("graph", graph_results),
-    )
+    ) + ((("live", live),) if live else ())
     candidates = {
         arm: [
             fusion.Candidate(
@@ -735,7 +746,9 @@ def _merge_rrf(
         for arm, results in arms
     }
     by_arm = dict(arms)
-    merged = fusion.fuse(candidates, max_results=max_results, ranking=ranking)
+    merged = fusion.fuse(
+        candidates, max_results=max_results, ranking=ranking, arms=tuple(dict(arms))
+    )
 
     def record(item: Fused) -> dict[str, Any]:
         """The original dict the merge kept for this key."""

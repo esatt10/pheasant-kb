@@ -30,6 +30,7 @@ from pheasant.mcp_server.fleet_tools import FleetTools
 from pheasant.mcp_server.gap_tools import GapTools
 from pheasant.mcp_server.inventory_tools import InventoryTools
 from pheasant.mcp_server.job_tools import JobTools
+from pheasant.mcp_server.live_source_tools import LiveSourceTools
 from pheasant.mcp_server.model_tools import ModelTools
 from pheasant.mcp_server.readiness_tools import ReadinessTools
 from pheasant.mcp_server.source_url_tools import SourceUrlTools
@@ -95,6 +96,7 @@ class PheasantTools(
     ArchiveTools,
     WatchTools,
     SourceUrlTools,
+    LiveSourceTools,
     SyncControlTools,
     ConnectionTools,
     AccessTools,
@@ -807,6 +809,7 @@ class PheasantTools(
         exclude_documents: list[str] | None = None,
         source_names: list[str] | None = None,
         artifacts: Any = None,
+        live: str | None = None,
     ) -> dict:
         """Retrieve passages for a query.
 
@@ -888,6 +891,7 @@ class PheasantTools(
                 exclude_source_types=exclude_source_types,
                 source_names=source_names,
                 artifacts=artifacts,
+                live=live,
                 snapshot_id=snapshot_id,
                 as_of=as_of,
                 expand=expand,

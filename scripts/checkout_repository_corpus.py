@@ -31,6 +31,7 @@ def _checkout(repository: dict[str, Any], root: Path) -> dict[str, str]:
             "1",
             "--filter=blob:none",
             "--sparse",
+            "--no-checkout",
             "--no-tags",
             url,
             str(target),
@@ -70,19 +71,12 @@ def _checkout(repository: dict[str, Any], root: Path) -> dict[str, str]:
             ],
             check=True,
         )
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "core.longpaths=true",
-                "-C",
-                str(target),
-                "checkout",
-                "--detach",
-                "FETCH_HEAD",
-            ],
-            check=True,
-        )
+    # Populate the sparse worktree once, after fetching the pinned revision.
+    checkout = ["checkout", "--detach", "FETCH_HEAD"] if ref else ["reset", "--hard", "HEAD"]
+    subprocess.run(
+        ["git", "-c", "core.longpaths=true", "-C", str(target), *checkout],
+        check=True,
+    )
     commit = subprocess.run(
         ["git", "-C", str(target), "rev-parse", "HEAD"],
         check=True,

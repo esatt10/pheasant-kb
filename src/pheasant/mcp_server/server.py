@@ -18,6 +18,7 @@ from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
+from pheasant.mcp_server.live_source_tools import register_live_source_tools
 from pheasant.mcp_server.model_tools import register_model_tools
 from pheasant.mcp_server.readiness_tools import register_readiness_tools
 from pheasant.mcp_server.region_tools import register_region_tools
@@ -307,6 +308,7 @@ def create_mcp_server(
         exclude_documents: list[str] | None = None,
         source_names: list[str] | None = None,
         artifacts: str | bool | None = None,
+        live: str | None = None,
     ) -> dict:
         """Search indexed context and return compact results with provenance.
 
@@ -373,6 +375,7 @@ def create_mcp_server(
         from a record carry a "memory" block naming the record and its scope.
         artifacts does the same for saved artifacts (the "artifacts" source):
         "include" (default), "exclude" or "only"; true/false mean include/exclude.
+        live does the same for live sources; a leading @<key> asks one.
 
         snapshot_id pins this search to a sealed snapshot: answered from that
         state or refused with SNAPSHOT_DRIFTED naming the sections that moved,
@@ -407,6 +410,7 @@ def create_mcp_server(
             exclude_documents=exclude_documents,
             source_names=source_names,
             artifacts=artifacts,
+            live=live,
         )
 
     @mcp.tool()
@@ -433,6 +437,7 @@ def create_mcp_server(
         expand: dict | int | bool | None = None,
         source_names: list[str] | None = None,
         artifacts: str | bool | None = None,
+        live: str | None = None,
     ) -> dict:
         """Search for many queries in one call and return one merged context.
 
@@ -475,6 +480,7 @@ def create_mcp_server(
             expand=expand,
             source_names=source_names,
             artifacts=artifacts,
+            live=live,
         )
 
     @mcp.tool()
@@ -867,6 +873,7 @@ def create_mcp_server(
     register_archive_tools(mcp, tools, anticipated)
     register_watch_tools(mcp, tools, anticipated)
     register_source_url_tools(mcp, tools, anticipated)
+    register_live_source_tools(mcp, tools, anticipated)
     register_connection_tools(mcp, tools, anticipated)
     register_sync_control_tools(mcp, tools, anticipated)
     register_sync_pipeline_tools(mcp, tools, anticipated)

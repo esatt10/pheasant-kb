@@ -5,6 +5,14 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 
 HTTP_PERMISSIONS = {
     ("DELETE", "/access/grants/{grant_id}"): "settings.manage",
+    ("GET", "/live-sources"): "knowledge.use",
+    ("GET", "/live-sources/settings"): "knowledge.use",
+    ("GET", "/live-sources/{name}"): "knowledge.use",
+    ("POST", "/live-sources"): "sources.manage",
+    ("POST", "/live-sources/{name}/forget"): "sources.manage",
+    ("POST", "/live-sources/{name}/keep"): "sources.manage",
+    ("POST", "/live-sources/{name}/test"): "knowledge.use",
+    ("PUT", "/live-sources/settings"): "settings.manage",
     ("DELETE", "/access/organizations/{tenant_id}"): "security.manage",
     ("DELETE", "/activity/extensions"): "knowledge.use",
     ("DELETE", "/artifacts/{artifact_id}"): "artifacts.manage",
@@ -274,6 +282,8 @@ MCP_PERMISSIONS = {
     "disable_source": "sources.manage",
     "disconnect_organization": "security.manage",
     "edit_source_urls": "sources.manage",
+    # Each changing action asks again inside services.live_sources.
+    "live_sources": "knowledge.use",
     "evaluation_taxonomy_resource": "knowledge.use",
     "explain_node": "knowledge.use",
     "explain_retrieval_measures": "knowledge.use",

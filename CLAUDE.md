@@ -127,6 +127,8 @@ pheasant-kb/
 │   │                            worker_transport, grpc, pdf_split (one
 │   │                            long PDF's pages read by the fleet)
 │   ├── connectors/            ← first-party SDK plugins: gdrive
+│   ├── federation/            ← live sources: the client, read policy, the
+│   │                            fourth arm, telemetry, the call audit, keep
 │   ├── connections/           ← accounts connected while the region runs:
 │   │                            vault (AES-GCM rows, the key kept elsewhere),
 │   │                            providers (what can be connected, and each
@@ -279,7 +281,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 279 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 280 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1409,6 +1411,27 @@ guard.
   for that reason; the *contract* is not, because a 404 there is
   indistinguishable from an old build that has none.
   `docs/stress-test-readiness.md`.
+
+**Live sources are a fourth arm, asked at question time** (`federation/`,
+`services/live_sources.py`, `config/live_sources.py`, tables `live_calls`,
+`live_kept_items`; `/live-sources*`, MCP `live_sources` (one tool, an `action`), the
+Sources page's Live sources and the chat's **use live sources**). A source of
+type `live` is an MCP server or a `{query}` HTTP endpoint; `search.hybrid` fuses
+its hits by the same RRF (`origin: "live"`, `stored: false`). Registration
+probes the server and makes an `@key` from the name (a keyword or another
+source's key is `LIVE_KEY_TAKEN`); a leading `@key` scopes a search or answer
+on every surface and overrides `live: "exclude"` and a folder scope.
+`live` (`include` / `exclude` / `only`) and `search.live.enabled` (runtime, in
+`region_settings`, `LIVE_SOURCES_OFF` when named while off) are the switches;
+`plan` returns `None` and adds no key when no live source exists, so every
+payload is byte-identical then. A write tool is never called
+(`federation/policy.py`, by name and `destructiveHint`). Each call is a
+`pheasant.live.call` span, `pheasant_live_calls_total{source,outcome}` /
+`_call_seconds`, and a `live_calls` row with its trace and span ids, written by
+a background buffer off the request path. A kept result is a row the
+`LiveConnector` lists (`empty_listing_is_true`, so forgetting the last one
+empties the source, `sync/vanished.py`). `tests/test_live_sources.py` drives a
+real in-process MCP server (`federation.client.register_in_process`).
 
 ### Answering: length, conversations, visuals, figures
 

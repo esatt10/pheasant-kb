@@ -65,13 +65,24 @@ CEILINGS: dict[str, int] = {
     # Crossed 800 with `DEEP_RESEARCH_BUSY`; new refusals are short classes.
     # Raised to 821 when knowledge gaps' two refusals (#188) met the pooled
     # knowledge bases' re-export of `services/kb_errors.py` (#190), then to
-    # 834 for ask-as-you-add's `UnknownAttachment` (#191) beside them.
-    "services/errors.py": 834,
+    # 834 for ask-as-you-add's `UnknownAttachment` (#191) beside them; 835 on
+    # 2026-12-12 for the re-export of live sources' `services/live_errors.py`.
+    "services/errors.py": 835,
     # The one answer operation behind HTTP, the stream and MCP (rule 13), so
     # what every answer gets lands here. Crossed 800 with ask-as-you-add's
     # attachments and next questions; the work itself is in
-    # `services/attachments.py` and `services/source_guides.py`.
-    "services/assistant.py": 815,
+    # `services/attachments.py` and `services/source_guides.py`. Raised to
+    # 830 on 2026-12-12 for live sources (keys taken off a question, the live
+    # report); the work is in `services/live_sources.py`.
+    "services/assistant.py": 830,
+    # Live sources (2026-12-12) crossed 800 in four modules by a handful of
+    # lines each: a `live` argument passed through, the arm's merge, the
+    # per-query keys of a batch and the metrics registration. The work itself
+    # is in `federation/` and `services/live_sources.py`.
+    "assistant/answering.py": 805,
+    "search/hybrid.py": 815,
+    "services/retrieval.py": 850,
+    "telemetry/metrics.py": 805,
     # Raised to 3206 for `backup`/`restore` refusing a Postgres region (whose
     # data is not under /state) with the refusal text `persistence/backup.py`
     # owns, instead of writing an archive that holds none of it.
