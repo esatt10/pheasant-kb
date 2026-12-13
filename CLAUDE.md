@@ -1990,6 +1990,27 @@ operator provisions, the users decide.
   `group:<name>`, admitted through the caller's groups.
   `tests/test_offboarding.py`.
 
+- **A sensitive content guard sits on the one path into the index**
+  (`security/content_guard.py`, `sync/content_guard_pass.py`,
+  `services/content_guard.py`, tables in `persistence/guard_tables.py`;
+  `/guard/*`, MCP `set_guard_policy` / `list_sensitive_findings` /
+  `resolve_finding` / `scan_for_sensitive_content`, Admin -> Content guard;
+  `docs/how-to/content-guard.md`). It runs in `SyncEngine._sync_source`
+  after parse and before chunks, vectors and graph, so every door is
+  covered and an unchanged file (skipped by sha256) is never rescanned.
+  Secrets and identifiers are masked as `[masked:<detector>]` and can never
+  be `allow`; contact and personal details are allowed and recorded; custom
+  patterns hold. A finding stores a salted hash, never the value. A
+  connector may declare `content_guard_exception = "business_contact"`
+  (GTM does): company emails (not free-mail) and phones are kept there,
+  recorded with the exception, and secrets are still masked. Policy is a
+  per-KB setting scope (`content_guard`); every change is audited, a
+  weakening twice. A masked document's file is never served (`read_document`
+  gives the masked chunks, raw refused, exports masked). Off on the
+  standalone table, on in pheasant-kb. Patterns open with the character
+  they must start with and check the preceding one by lookbehind, which is
+  2-9x faster than a leading lookbehind and matches the same text (~7 MB/s).
+  `tests/test_content_guard.py`.
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;
   `/access*`, MCP `list_access` / `grant_access` / `revoke_access` /

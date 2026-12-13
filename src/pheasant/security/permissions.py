@@ -261,6 +261,14 @@ HTTP_PERMISSIONS = {
     ("GET", "/verifications"): "knowledge.use",
     ("GET", "/audit"): "security.manage",
     ("GET", "/audit/export"): "security.manage",
+    # The sensitive content guard. Reading the policy is anyone's; findings,
+    # changes and scans are an Admin's. Erasing through resolve also needs
+    # sources.manage, which the service checks.
+    ("GET", "/guard/policy"): "knowledge.use",
+    ("PUT", "/guard/policy"): "settings.manage",
+    ("GET", "/guard/findings"): "settings.manage",
+    ("POST", "/guard/findings/resolve"): "settings.manage",
+    ("POST", "/guard/scan"): "settings.manage",
 }
 
 MCP_PERMISSIONS = {
@@ -372,6 +380,10 @@ MCP_PERMISSIONS = {
     # The service checks artifacts.manage before it resolves one.
     "conflicts": "knowledge.use",
     "configure_answer_reuse": "settings.manage",
+    "set_guard_policy": "settings.manage",
+    "list_sensitive_findings": "settings.manage",
+    "resolve_finding": "settings.manage",
+    "scan_for_sensitive_content": "settings.manage",
     "describe_gap": "knowledge.use",
     "mark_unanswered": "knowledge.use",
     "update_gap": "artifacts.manage",

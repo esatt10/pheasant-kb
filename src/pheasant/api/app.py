@@ -28,6 +28,7 @@ from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
 from pheasant.api.gap_routes import register_gap_routes
+from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
 from pheasant.api.inventory_routes import register_inventory_routes
 from pheasant.api.job_routes import register_job_routes
@@ -5164,6 +5165,7 @@ def create_app(
     register_web_research_routes(app, services=services)
     register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
+    register_guard_routes(app, services=services)
     register_watch_routes(app, services=services)
     register_team_routes(
         app,

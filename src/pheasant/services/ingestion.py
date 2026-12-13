@@ -54,6 +54,7 @@ from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import (
     ContaminationRefused,
+    ContentGuardBlocked,
     InvalidRequest,
     LandingServiceUnavailable,
     LandingZoneUnwritable,
@@ -126,6 +127,41 @@ def decode_submission_content(text: str, content_encoding: str = "utf-8") -> byt
         raise InvalidRequest("Invalid base64 document content") from exc
 
 
+def _blocking_scanner(context: ServiceContext, kb_id: str) -> Any:
+    """The content guard's scanner when this knowledge base blocks anything, else ``None``.
+
+    A submission is refused at the door only for ``block``; ``mask`` and
+    ``hold`` are applied by the sync that indexes it, like every other source.
+    Text is checked here as submitted; a binary document (a PDF) is checked by
+    that sync after extraction, where a block keeps it out of the index.
+    """
+
+    from pheasant.security import content_guard
+
+    try:
+        from pheasant.persistence import guard_tables
+        from pheasant.services.content_guard import policy_for
+
+        policy = policy_for(context, kb_id)
+        if not policy.enabled or not any(
+            policy.action(c) == "block" for c in content_guard.CATEGORIES
+        ):
+            return None
+        return content_guard.Scanner(policy, salt=guard_tables.salt(context.state))
+    except Exception:  # noqa: BLE001 - a store without the tables: the sync still applies it
+        return None
+
+
+def _check_guard(scanner: Any, relative: str, content: bytes) -> None:
+    if b"\x00" in content[:4096]:
+        return  # binary: checked after extraction, by the sync
+    text = content.decode("utf-8", errors="ignore")
+    outcome, findings = scanner.check_text(text)
+    if outcome == "block":
+        blocked = [f.detector for f in findings if f.action == "block"]
+        raise ContentGuardBlocked(relative, blocked)
+
+
 def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any]:
     """Persist a batch, receipt every item, and report per-item disposition.
 
@@ -157,6 +193,7 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
     # read must not reach anyone else). Last in the detail so metadata a
     # caller sent cannot claim another person.
     submitter = _submitter()
+    blocker = _blocking_scanner(context, kb_id)
 
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
@@ -167,6 +204,8 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
             relative = _placement(item.relative_path, existing)
             check_denylist(relative, denylist)
             _check_size(relative, item.content, max_bytes)
+            if blocker is not None:
+                _check_guard(blocker, relative, item.content)
         except InvalidRequest as exc:
             receipt = receipt_ledger.record(
                 context.state,

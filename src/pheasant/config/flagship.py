@@ -231,6 +231,7 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "allow_workspace_roots": ["/workspace", "/memory", "/state", "/exports", "/data"],
         "allow_user_selected_source_paths": False,
         "acl_enforced": True,
+        "content_guard": {"enabled": True},
     },
     "memory": {
         "default_policy": "prefer",

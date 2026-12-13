@@ -139,6 +139,11 @@ def effective_target(state, settings: dict, seeds: list[str]) -> Request:
 
 class GTMConnector(SourceConnector):
     connector_type = SOURCE_TYPE
+    # The sensitive content guard keeps a company's business contact details
+    # (its own email addresses, phone numbers, offices, named business
+    # contacts) where it would otherwise flag or hold them: they are what a
+    # GTM catalog exists to find. Secrets and identifiers are never excepted.
+    content_guard_exception = "business_contact"
     complete_listing = True
 
     @property

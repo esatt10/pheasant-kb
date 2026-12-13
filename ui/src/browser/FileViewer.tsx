@@ -287,6 +287,14 @@ function LoadedViewer({
               no page snapshot
             </span>
           ) : null}
+          {data.content_origin === "masked" ? (
+            <span
+              className="pill pill--warn"
+              title="The content guard masked sensitive values in this document when it was indexed. This is the text the index holds; the original is not served."
+            >
+              values masked by the content guard
+            </span>
+          ) : null}
           {data.content_origin === "extracted" && text ? (
             <span className="pill" title="The text extracted from this file when it was indexed">
               extracted text
