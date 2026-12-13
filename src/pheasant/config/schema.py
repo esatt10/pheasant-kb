@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from dataclasses import fields as dataclass_fields
 from enum import StrEnum
@@ -32,7 +33,12 @@ from pheasant.config.exclusions import (
 )
 from pheasant.config.flagship import with_table_defaults
 from pheasant.config.fleet import FleetSettings
-from pheasant.config.identity import ApiAuthSettings, EntraSettings, ServiceIdentitySettings
+from pheasant.config.identity import (
+    ApiAuthSettings,
+    EntraSettings,
+    IdPSettings,
+    ServiceIdentitySettings,
+)
 from pheasant.config.knowledge_bases import KnowledgeBaseSettings
 from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
 from pheasant.config.model import ModelMixin
@@ -235,6 +241,9 @@ def _coerce_scalar_fields(dc: type, raw: dict[str, Any]) -> None:
 @dataclass
 class PheasantSettings(ModelMixin):
     name: str = "local-pheasant"
+    #: The configured knowledge base's label; ``name`` stays its id. Its slug
+    #: names it wherever a knowledge base is named (docs/how-to/knowledge-bases.md).
+    display_name: str | None = None
     description: str = "Lightweight MCP knowledge graph and retrieval server"
     environment: str = "local"
     log_level: str = "INFO"
@@ -1084,27 +1093,6 @@ class AssistantLatencySettings(ModelMixin):
             raise ValueError("assistant.latency.max_concurrent_answers cannot be negative")
         if self.admission_wait_seconds < 0:
             raise ValueError("assistant.latency.admission_wait_seconds cannot be negative")
-
-
-@dataclass
-class IdPSettings(ModelMixin):
-    """External identity-provider group sync (Step 32.4).
-
-    Disabled by default — the 32.2 config-mapped ``security.groups`` stays
-    the deterministic core. When enabled, the region pulls a SCIM 2.0
-    ``/Groups`` listing every ``sync_interval_minutes`` (scheduler beat, or
-    ``POST /security/idp/sync``) into SQLite; the bearer token is read from
-    the environment variable named by ``api_key_env`` and never stored.
-    ``staleness_max_minutes`` is the SLA: a mapping older than this grants
-    nothing (fail closed) until the next successful sync.
-    """
-
-    enabled: bool = False
-    provider: str = "scim"
-    base_url: str = ""
-    api_key_env: str = "IDP_TOKEN"
-    sync_interval_minutes: int = 60
-    staleness_max_minutes: int = 1440
 
 
 @dataclass
@@ -2137,6 +2125,18 @@ class PheasantConfig(ModelMixin):
     @property
     def knowledge_base_id(self) -> str:
         return self.pheasant.name
+
+    @property
+    def knowledge_base_name(self) -> str:
+        """The configured knowledge base's label: ``display_name``, else its id."""
+        return (self.pheasant.display_name or "").strip() or self.pheasant.name
+
+    @property
+    def knowledge_base_alias(self) -> str | None:
+        """The slug of ``display_name`` when it differs from the id, else None."""
+        label = (self.pheasant.display_name or "").strip().lower()
+        alias = re.sub(r"[^a-z0-9]+", "-", label).strip("-")[:48].strip("-")
+        return alias if alias and alias != self.pheasant.name else None
 
     @property
     def state_path(self) -> Path:

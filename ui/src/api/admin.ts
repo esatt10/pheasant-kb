@@ -43,6 +43,41 @@ export interface AccessList {
   home_tenant_id: string;
 }
 
+/** How long a person's session lasts (`GET /access/sessions`). */
+export interface SessionPolicy {
+  /** Hours from sign-in; 0 is no limit. */
+  session_hours: number;
+  /** Minutes without a request before a session ends; 0 is no limit. */
+  session_idle_minutes: number;
+  /** The configuration's limits; an Admin can only shorten them. */
+  ceiling: { session_hours: number; session_idle_minutes: number };
+  /** How often accounts are checked in Entra; 0 is never. */
+  account_check_minutes: number;
+  /** Whether the directory sync disables people it no longer lists. */
+  directory_sync: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+/** A person whose access is withdrawn (`GET /access/disabled`). */
+export interface DisabledPerson {
+  id: string;
+  key: string;
+  email: string | null;
+  subject: string | null;
+  display_name: string | null;
+  disabled_by: string | null;
+  /** `directory` when the identity provider said so, `admin` when a person did. */
+  source: "directory" | "admin";
+  disabled_at: string | null;
+}
+
+export interface DisabledList {
+  people: DisabledPerson[];
+  count: number;
+  sessions: SessionPolicy;
+}
+
 export interface UsageTotals {
   questions: number;
   searches: number;

@@ -60,11 +60,58 @@ class EntraSettings(ModelMixin):
     #: otherwise the secret in ``client_secret_env`` is sent.
     federated_identity_client_id: str = ""
     client_secret_env: str = "PHEASANT_ENTRA_CLIENT_SECRET"
-    #: Lifetimes of what the region issues.
-    session_hours: int = 12
+    #: Lifetimes of what the region issues. A browser session ends
+    #: ``session_hours`` after sign-in however busy it is, and sooner once it
+    #: has gone unused for ``session_idle_minutes`` (0 turns the idle limit
+    #: off). An Admin can shorten both at runtime (Admin -> Access, Sessions);
+    #: the operator's values here are the ceiling.
+    session_hours: int = 8
+    session_idle_minutes: int = 60
     personal_key_max_days: int = 365
     oauth_access_minutes: int = 60
     oauth_refresh_days: int = 30
+    #: Ask Microsoft Graph every this many minutes whether each person with a
+    #: live session or key still has an enabled account in the home tenant,
+    #: and revoke the access of anyone disabled or deleted there. 0 is off.
+    #: The region's managed identity needs Graph's ``User.Read.All``.
+    account_check_minutes: int = 0
+
+    def __post_init__(self) -> None:
+        if self.session_hours < 1:
+            raise ValueError("security.entra.session_hours must be at least 1")
+        if self.session_idle_minutes and self.session_idle_minutes < 10:
+            # A session's last use is recorded at most every five minutes, so
+            # a shorter idle limit would end sessions that are in use.
+            raise ValueError("security.entra.session_idle_minutes must be 0 or at least 10")
+        if self.account_check_minutes < 0:
+            raise ValueError("security.entra.account_check_minutes cannot be negative")
+
+
+@dataclass
+class IdPSettings(ModelMixin):
+    """External identity-provider group sync (Step 32.4).
+
+    Disabled by default — the 32.2 config-mapped ``security.groups`` stays
+    the deterministic core. When enabled, the region pulls a SCIM 2.0
+    ``/Groups`` listing every ``sync_interval_minutes`` (scheduler beat, or
+    ``POST /security/idp/sync``); the bearer token is read from the
+    environment variable named by ``api_key_env`` and never stored.
+    ``staleness_max_minutes`` is the SLA: a mapping older than this grants
+    nothing (fail closed) until the next successful sync.
+
+    The same sync reads SCIM ``/Users`` when ``disable_inactive_users`` is on:
+    a person the provider marks ``active: false`` loses access to this region
+    (sessions, keys and OAuth tokens revoked, and no new sign-in admitted)
+    until the provider marks them active again (``security/offboarding.py``).
+    """
+
+    enabled: bool = False
+    provider: str = "scim"
+    base_url: str = ""
+    api_key_env: str = "IDP_TOKEN"
+    sync_interval_minutes: int = 60
+    staleness_max_minutes: int = 1440
+    disable_inactive_users: bool = True
 
 
 @dataclass

@@ -327,6 +327,12 @@ class SchedulerService:
                     from pheasant.security.idp import run_idp_maintenance
 
                     idp = run_idp_maintenance(self.engine.config, self.engine.state)
+                    # Offboarding: people whose Entra account was disabled or
+                    # deleted lose access here (off unless
+                    # security.entra.account_check_minutes; never raises).
+                    from pheasant.security.offboarding import run_account_check
+
+                    run_account_check(self.engine.config, self.engine.state)
             except Exception:
                 logger.exception("Scheduled incremental sync failed")
                 continue

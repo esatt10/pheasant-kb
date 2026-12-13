@@ -65,40 +65,22 @@ def record(
 ) -> str | None:
     """Append one event. Returns its id, or ``None`` when the row was refused."""
 
+    from pheasant.persistence import audit_rows
     from pheasant.telemetry.usage import current_channel
 
     identity = current_identity()
     who = actor or (identity.principal if identity is not None else None) or "local"
-    method = identity.method if identity is not None else "local"
-    created = _now()
-    event_id = f"{created}-{uuid.uuid4().hex[:12]}"
-    try:
-        state.execute(
-            "INSERT INTO audit_events(id, created_at, actor, auth_method, via, action, "
-            "entity_type, entity_id, knowledge_base, details_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (
-                event_id,
-                created,
-                who,
-                method,
-                current_channel(),
-                action,
-                entity_type,
-                entity_id,
-                knowledge_base,
-                json.dumps(details or {}, sort_keys=True, default=str),
-            ),
-        )
-    except Exception:  # noqa: BLE001 -- the change already happened; say so loudly
-        logger.warning(
-            "audit event %s on %s %s was not recorded",
-            action,
-            entity_type,
-            entity_id,
-            exc_info=True,
-        )
-        return None
-    return event_id
+    return audit_rows.append(
+        state,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        knowledge_base=knowledge_base,
+        details=details,
+        actor=who,
+        method=identity.method if identity is not None else "local",
+        via=current_channel(),
+    )
 
 
 def _where(filters: dict[str, Any]) -> tuple[str, list[Any]]:

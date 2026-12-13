@@ -4,6 +4,7 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("DELETE", "/access/disabled/{person}"): "security.manage",
     ("DELETE", "/access/grants/{grant_id}"): "settings.manage",
     ("GET", "/live-sources"): "knowledge.use",
     ("GET", "/live-sources/settings"): "knowledge.use",
@@ -12,6 +13,7 @@ HTTP_PERMISSIONS = {
     ("POST", "/live-sources/{name}/forget"): "sources.manage",
     ("POST", "/live-sources/{name}/keep"): "sources.manage",
     ("POST", "/live-sources/{name}/test"): "knowledge.use",
+    ("PUT", "/access/sessions"): "security.manage",
     ("PUT", "/live-sources/settings"): "settings.manage",
     ("DELETE", "/access/organizations/{tenant_id}"): "security.manage",
     ("DELETE", "/activity/extensions"): "knowledge.use",
@@ -30,6 +32,8 @@ HTTP_PERMISSIONS = {
     ("DELETE", "/tuning/experiments/{experiment_id}"): "tuning.manage",
     ("DELETE", "/watches/{watch_id}"): "knowledge.use",
     ("GET", "/access"): "settings.manage",
+    ("GET", "/access/disabled"): "security.manage",
+    ("GET", "/access/sessions"): "security.manage",
     ("GET", "/activity"): "knowledge.use",
     ("GET", "/activity/stream"): "knowledge.use",
     ("GET", "/artifacts"): "knowledge.use",
@@ -175,6 +179,7 @@ HTTP_PERMISSIONS = {
     ("PATCH", "/fleet/requests/{request_id}"): "security.manage",
     ("PATCH", "/sync/pipelines/{source_name}"): "sources.manage",
     ("PATCH", "/tuning/pinned"): "tuning.manage",
+    ("POST", "/access/disabled"): "security.manage",
     ("POST", "/access/grants"): "settings.manage",
     ("POST", "/access/organizations"): "security.manage",
     ("POST", "/artifacts"): "artifacts.manage",
@@ -383,6 +388,7 @@ MCP_PERMISSIONS = {
     "list_usage_sessions": "security.manage",
     "media_resource": "knowledge.use",
     "node_resource": "knowledge.use",
+    "offboarding": "security.manage",
     "pin_retrieval_parameters": "tuning.manage",
     "preview_retrieval": "knowledge.use",
     "promote_artifact_candidate": "artifacts.manage",

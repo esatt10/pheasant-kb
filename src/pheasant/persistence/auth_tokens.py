@@ -183,6 +183,57 @@ def revoke_family(state: Any, family: str) -> None:
             revoke(state, row["id"])
 
 
+def revoke_person(state: Any, *, principals: tuple[str, ...] = (), subject: str = "") -> int:
+    """Revoke every live credential a person holds; the count revoked.
+
+    Sessions, personal keys and OAuth tokens alike, matched by sign-in name
+    (any of ``principals``, compared lowercased) or by object id. Used when a
+    person's access is withdrawn (``security/offboarding.py``): what they
+    already hold must stop working, not only what they would sign in for next.
+    """
+
+    names = sorted({str(name).strip().lower() for name in principals if str(name).strip()})
+    clauses, params = [], [_iso(_now())]
+    if names:
+        clauses.append(f"LOWER(principal) IN ({','.join('?' for _ in names)})")
+        params.extend(names)
+    if subject:
+        clauses.append("subject=?")
+        params.append(subject)
+    if not clauses:
+        return 0
+    revoked = state.execute_returning(
+        "UPDATE auth_tokens SET revoked_at=? WHERE revoked_at IS NULL "
+        f"AND ({' OR '.join(clauses)}) RETURNING id",
+        tuple(params),
+    )
+    return len(revoked or [])
+
+
+def live_people(state: Any) -> list[dict[str, Any]]:
+    """Each person holding an unexpired, unrevoked credential.
+
+    ``principal``, ``subject`` and the ``tenant_id`` the credential was issued
+    for, one entry per distinct triple.
+    """
+
+    rows = state.rows(
+        "SELECT principal, subject, data_json FROM auth_tokens WHERE revoked_at IS NULL "
+        "AND kind IN ('session','personal','oauth_refresh') "
+        "AND (expires_at IS NULL OR expires_at > ?)",
+        (_iso(_now()),),
+    )
+    people: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for row in rows:
+        try:
+            tenant = str(json.loads(row["data_json"] or "{}").get("tenant_id") or "")
+        except ValueError:
+            tenant = ""
+        key = (str(row["principal"] or ""), str(row["subject"] or ""), tenant)
+        people[key] = {"principal": key[0], "subject": key[1], "tenant_id": key[2]}
+    return [people[key] for key in sorted(people)]
+
+
 def list_for(state: Any, principal: str, *, kind: str) -> list[dict[str, Any]]:
     """A principal's credentials of one kind, newest first, without secrets."""
 

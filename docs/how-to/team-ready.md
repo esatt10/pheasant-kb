@@ -30,8 +30,10 @@ against recorded shapes, not a live tenant.
 
 A pooled knowledge base ([knowledge bases](knowledge-bases.md)) can be a team
 space: set its visibility to `members` (Admin → Knowledge bases → Members, or
-`PATCH /knowledge-bases/{kb}`) and add people by email
-(`/knowledge-bases/{kb}/members`, MCP `manage_knowledge_base`). Only its
+`PATCH /knowledge-bases/{kb}`) and add people by email, or a whole group as
+`group:<name>` (`/knowledge-bases/{kb}/members`, MCP `manage_knowledge_base`):
+a group's people are members while the identity provider's group sync or
+`security.groups` says they are in it. Only its
 members, its owner and the region's Admins can open it. Membership decides who
 opens the space; sharing still decides which documents each member sees.
 
@@ -77,6 +79,14 @@ with `services.audit.record` and reads its own slice with `action_prefix`.
 
 Viewing an answer as another person, streaming audit events to an OTLP
 collector, a readiness probe that proves no withheld document leaks, and roles
-inside a team space (everyone in it is a member). Offboarding extras (groups as
-members, a disabled account revoking at once, short sessions) were left out on
-purpose and can be added if wanted.
+inside a team space (everyone in it is a member).
+
+## Offboarding
+
+A disabled account loses access at once: an Admin disables a person (Admin ->
+Access -> Disabled people, `POST /access/disabled`, MCP `offboarding`), the
+identity provider marks them inactive (SCIM `active: false`), or their Entra
+account is disabled or deleted (`security.entra.account_check_minutes`). Every
+session, key and MCP token they hold is revoked. Sessions last 8 hours and end
+after 60 idle minutes by default, and an Admin can shorten both. See
+[Offboarding](../security.md#offboarding).

@@ -117,10 +117,14 @@ def _row(context: ServiceContext, kb_id: str) -> dict[str, Any] | None:
 def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     from pheasant.services import kb_scope
 
-    if kb_id == context.config.knowledge_base_id:
+    if kb_id in (context.config.knowledge_base_id, context.config.knowledge_base_alias):
         raise ConfiguredKnowledgeBase(kb_id)
     row = _row(context, kb_id)
-    if row is None or row["status"] == "purged" or not kb_scope.visible(row, context.state):
+    if (
+        row is None
+        or row["status"] == "purged"
+        or not kb_scope.visible(row, context.state, context.config)
+    ):
         raise UnknownKnowledgeBase(kb_id)
     return row
 
@@ -197,7 +201,8 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
         raise InvalidRequest(f"visibility is one of {', '.join(VISIBILITIES)}")
     if request.template not in TEMPLATES:
         raise InvalidRequest(f"template is one of {', '.join(TEMPLATES)}")
-    if kb_id == context.config.knowledge_base_id or context.state.rows(
+    configured = (context.config.knowledge_base_id, context.config.knowledge_base_alias)
+    if kb_id in configured or context.state.rows(
         "SELECT 1 FROM knowledge_bases WHERE id=?", (kb_id,)
     ):
         raise KnowledgeBaseExists(kb_id)
@@ -409,10 +414,12 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
     for raw in rows:
         row = dict(raw)
         is_configured = row["id"] == configured
+        if is_configured:
+            row["name"] = context.config.knowledge_base_name
         if not is_configured:
             if row.get("lifecycle") is None or row["lifecycle"] == "purged":
                 continue
-            if not kb_scope.visible(row, context.state):
+            if not kb_scope.visible(row, context.state, context.config):
                 continue
             if not include_archived and row["lifecycle"] != "active":
                 continue
@@ -420,7 +427,13 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
     if not any(entry["id"] == configured for entry in listed):
         # Its row is written by the first sync; a region that has not synced
         # still serves (and searches) its configured knowledge base.
-        listed.append(_shape({"id": configured}, counts.get(configured, {}), True))
+        listed.append(
+            _shape(
+                {"id": configured, "name": context.config.knowledge_base_name},
+                counts.get(configured, {}),
+                True,
+            )
+        )
     listed.sort(key=lambda entry: (entry["kind"] != "configured", entry["name"].lower()))
     return listed
 
