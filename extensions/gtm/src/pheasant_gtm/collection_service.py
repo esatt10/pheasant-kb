@@ -27,6 +27,10 @@ from pheasant_gtm.sources import url
 SourceName = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$")]
 CompanyId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
 Segment = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)]
+# A web collection already registered, named as the sources list shows it: a
+# pooled knowledge base's carry ``<kb>~``, and older ones may hold dots or
+# spaces, so the check is that it exists (``_input_source``), not its spelling.
+InputSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 
 
 # The catalog a registration that names no source files its company in: one
@@ -51,7 +55,7 @@ class CollectionRequest(Model):
     company_id: CompanyId | None = None
     segment: Segment | None = None
     target: Request
-    input_source: SourceName | None = None
+    input_source: InputSource | None = None
     sync_now: bool = True
     refresh_interval_seconds: int | None = Field(default=None, ge=900, le=604800)
 
@@ -90,7 +94,10 @@ def register(
         if target["website"]:
             target["website"] = url(target["website"])
         seeds = list(dict.fromkeys(url(seed) for seed in request.target.urls))
-        settings = {"target": target, "input_source": request.input_source}
+        settings = {
+            "target": target,
+            "input_source": _input_source(context, kb_id, request.input_source),
+        }
         resolved = effective_target(context.state, settings, seeds)
         # Exercise the same identity and URL rules without fetching anything.
         from pheasant_gtm.workflow import initialize
@@ -179,6 +186,20 @@ def register(
             else {}
         ),
     }
+
+
+def _input_source(context: ServiceContext, kb_id: str, name: str | None) -> str | None:
+    """The input web collection's stored name, refused when it is another knowledge base's."""
+
+    from pheasant.registry.kb_names import owner_of, qualify
+
+    if not name:
+        return None
+    configured = context.config.knowledge_base_id
+    if owner_of(name, configured) not in {configured, kb_id}:
+        raise InvalidRequest("GTM input source must be a web collection in this knowledge base")
+    # A bare name in a pooled knowledge base is that knowledge base's source.
+    return qualify(kb_id, name, configured)
 
 
 def _source(context: ServiceContext, name: str, knowledge_base: str | None) -> tuple[str, dict]:

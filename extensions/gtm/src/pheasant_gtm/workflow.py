@@ -47,6 +47,8 @@ from pheasant_gtm.catalog import (
     ordered_fields,
     words,
 )
+from pheasant_gtm.credibility import CITABLE, standing
+from pheasant_gtm.credibility import profiles as credibility_profiles
 from pheasant_gtm.evidence import (
     candidate,
     crm_preview,
@@ -941,7 +943,20 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
                 doc.attributed, doc.origin = True, host(run["website"])
                 return
             return
-    # Independent pages need entity corroboration beyond a short name mention.
+    # Independent pages need entity corroboration beyond a short name mention,
+    # and a host the company is described from: a page off a site nobody vouches
+    # for stays a lead (credibility.py), however well it names the company.
+    doc.origin = host(doc.url)
+    doc.standing = standing(
+        doc.url,
+        run["website"],
+        role=role,
+        acquisition=doc.acquisition,
+        profiles=_profiles(run),
+    )
+    if doc.standing not in CITABLE:
+        doc.attributed = False
+        return
     sample = doc.title + " " + doc.text[:4000]
     matched = subject(sample, name, allow_first_person=False)
     corroborated = host(run["website"]) in sample.lower() or any(
@@ -957,7 +972,15 @@ def _attribution(run: dict, doc: Document, role: str) -> None:
         and name
         and len(name_key(name).split()) >= 2
     )
-    doc.origin = host(doc.url)
+
+
+def _profiles(run: dict) -> list[str]:
+    """The company's own profile links, as its home page names them."""
+
+    official = run["documents"].get(run["website"])
+    if not official or not official.get("attributed"):
+        return []
+    return credibility_profiles(site_identity(Document(**official), run["company"]))
 
 
 def _put(run: dict, doc: Document) -> None:
