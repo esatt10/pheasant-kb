@@ -165,6 +165,7 @@ def archive_documents(context: ServiceContext, request: ArchiveRequest) -> dict[
     ):
         for name, paths in by_source.items():
             artifacts.forget_removed(context, name, paths)
+    _audit(context, kb_id, "documents.archived", by_source)
     return {
         "knowledge_base": kb_id,
         "status": _overall(sources.values(), "removed"),
@@ -214,6 +215,7 @@ def reinstate_documents(context: ServiceContext, request: ArchiveRequest) -> dic
     for source_name, paths in by_source.items():
         archive.remove(context.state, source_name, paths)
     sources = {name: _indexing(context).start_sync(name) for name in sorted(by_source)}
+    _audit(context, kb_id, "documents.reinstated", by_source)
     return {
         "knowledge_base": kb_id,
         "status": _overall(sources.values(), "reinstated"),
@@ -432,6 +434,20 @@ def _overall(results: Any, done: str) -> str:
     if statuses <= {"removed", "synced", "syncing"}:
         return done
     return "queued" if statuses & {"removal_queued", "queued"} else "pending"
+
+
+def _audit(context: ServiceContext, kb_id: str, action: str, by_source: dict) -> None:
+    from pheasant.services import audit
+
+    for source_name, paths in by_source.items():
+        audit.record(
+            context.state,
+            action,
+            "source",
+            source_name,
+            knowledge_base=kb_id,
+            details={"documents": paths[:MAX_LISTED], "total": len(paths)},
+        )
 
 
 def _now() -> str:

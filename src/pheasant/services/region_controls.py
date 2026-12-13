@@ -293,6 +293,16 @@ def update(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
                 saved.pop(key, None)
         saved["suspended"] = value
     spend.write_controls(context.config, context.state, saved, actor)
+    from pheasant.services import audit
+
+    audit.record(
+        context.state,
+        "region.controls_changed",
+        "region",
+        context.config.knowledge_base_id,
+        knowledge_base=context.config.knowledge_base_id,
+        details={"changes": sorted(changes), "suspended": bool(saved.get("suspended"))},
+    )
     logger.warning(
         "region controls changed: by=%s suspended=%s limit=%s deep_limit=%s deep_cap=%s "
         "answer_cap=%s",

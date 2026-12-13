@@ -170,4 +170,14 @@ def update(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
         actor,
     )
     logger.warning("model prices changed: by=%s models=%s", actor, sorted(prices))
+    from pheasant.services import audit
+
+    audit.record(
+        context.state,
+        "models.prices_changed",
+        "model",
+        ",".join(sorted(prices)),
+        knowledge_base=config.knowledge_base_id,
+        details={"changes": [h for h in history if h["at"] == stamp]},
+    )
     return describe(context)
