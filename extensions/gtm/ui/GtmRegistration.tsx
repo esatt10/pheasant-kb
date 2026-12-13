@@ -48,7 +48,9 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const [website, setWebsite] = useState(String(gtmTarget.website ?? ""));
   const [fallbackUrls, setFallbackUrls] = useState(lines(gtmAcquisition.identity_fallback_urls));
   const [inputSource, setInputSource] = useState(String(gtmSettings.input_source ?? ""));
-  const [discover, setDiscover] = useState(Boolean(gtmTarget.search ?? false));
+  // Web search is on for a new company, as the request's own default is; an
+  // edit keeps what it has.
+  const [discover, setDiscover] = useState(Boolean(gtmTarget.search ?? !editing));
   // Public registries and DNS records are on for a new company; an edit keeps what it has.
   const [registries, setRegistries] = useState(editing ? Boolean(gtmAcquisition.registries) : true);
   const [dnsSignals, setDnsSignals] = useState(editing ? Boolean(gtmTarget.dns_signals) : true);
@@ -246,7 +248,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
             </label>
             <label className="checkbox">
               <input type="checkbox" checked={discover} onChange={(e) => setDiscover(e.target.checked)} />
-              Discover additional sources with Brave Search
+              Discover additional sources with web search
             </label>
             <GtmEnrichmentControls value={enrichment} onChange={setEnrichment} />
             <label className="checkbox">
