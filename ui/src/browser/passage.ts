@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 
+export { focusFromPassage } from "./passageFocus";
+
 /**
  * Finding a cited passage in a *rendered* document.
  *
@@ -133,36 +135,6 @@ export function locatePassage(haystack: string, passage: string): [number, numbe
  * answer leaned on). Lines when one of the passage's lines is found whole,
  * else only the excerpt, which the rendered views still highlight.
  */
-export function focusFromPassage(
-  text: string,
-  passage: string | null | undefined,
-): {
-  chunk_id: string;
-  start_line: number | null;
-  end_line: number | null;
-  heading_path: null;
-  excerpt: string;
-} | null {
-  const wanted = passage?.trim();
-  if (!wanted) return null;
-  const parts = wanted
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const probe = parts.find((line) => line.length >= 20) ?? parts[0];
-  const lines = text.split("\n");
-  const at = probe ? lines.findIndex((line) => line.includes(probe)) : -1;
-  if (at < 0) return { chunk_id: "", start_line: null, end_line: null, heading_path: null, excerpt: wanted };
-  const first = Math.max(0, at - parts.indexOf(probe));
-  return {
-    chunk_id: "",
-    start_line: first + 1,
-    end_line: Math.min(lines.length, first + parts.length),
-    heading_path: null,
-    excerpt: wanted,
-  };
-}
-
 export function passageText(
   text: string,
   focus: { start_line?: number | null; end_line?: number | null; excerpt?: string } | null,
