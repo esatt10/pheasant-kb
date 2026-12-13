@@ -1,0 +1,41 @@
+# Optional free web search for web research, for the root pheasant-kb stack:
+#
+#   docker compose -f compose.yaml -f deploy/compose/docker-compose.web-search.yml up -d
+#
+# SearXNG is a free, open-source metasearch service (no account, no key) that
+# asks public search engines on pheasant's behalf. It runs unmodified from its
+# upstream image on the stack's own network, with no port published, and the
+# api reaches it at http://searxng:8080. Web research stays off until an Admin
+# turns it on (`@web on`, PUT /research/settings, MCP configure_web_research).
+#
+# SearXNG is licensed GNU AGPL-3.0 and runs as its own service: pheasant calls
+# it over HTTP and links none of its code. Set SEARXNG_SECRET in .env (any long
+# random string, e.g. `openssl rand -hex 32`). Paths are relative to the first
+# file (-f compose.yaml).
+
+services:
+  searxng:
+    image: ${PHEASANT_SEARXNG_IMAGE:-docker.io/searxng/searxng:2026.12.12-24d2ed53d@sha256:2c7656ab9a5f6d50783c9345174d126c070de859ac784045b603b90db7effcd0}
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env to a long random string}
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./deploy/compose/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${PHEASANT_SEARXNG_MEMORY:-512m}
+    cpus: ${PHEASANT_SEARXNG_CPUS:-1.0}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://127.0.0.1:8080/healthz' >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
+  api:
+    environment:
+      PHEASANT_WEB_SEARCH_URL: ${PHEASANT_WEB_SEARCH_URL:-http://searxng:8080}
+    depends_on:
+      searxng:
+        condition: service_healthy

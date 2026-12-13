@@ -1,0 +1,20 @@
+# SearXNG for pheasant's web research (deploy/compose/docker-compose.web-search.yml).
+# Everything not set here is SearXNG's own default (use_default_settings).
+use_default_settings: true
+
+general:
+  instance_name: "pheasant web search"
+
+server:
+  # Only the region reaches it, on the stack's own network, and no port is
+  # published. The secret comes from SEARXNG_SECRET, never from this file.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+search:
+  safe_search: 2
+  # pheasant reads /search?format=json; SearXNG answers HTML only by default.
+  formats:
+    - html
+    - json

@@ -13,6 +13,8 @@ from pheasant.config.model import ModelMixin
 
 #: When an answer may look on the web (``services.web_research``).
 MODES = ("off", "fallback", "always")
+#: Search services ``pheasant.web.search.FACTORIES`` can build.
+PROVIDERS = ("searxng",)
 
 
 @dataclass
@@ -29,11 +31,14 @@ class AssistantWebSettings(ModelMixin):
     ``fallback``  only when the knowledge base's answer cited nothing.
     ``always``    every answer also reads the web.
 
-    A search needs a provider key: ``api_key_env`` (``BRAVE_SEARCH_API_KEY``,
-    the variable GTM already reads) in the environment or a connected
-    ``brave_search`` account. With none, nothing is fetched and the answer
-    says why (``WEB_SEARCH_NOT_CONNECTED``), so the offline suite and a
-    standalone region stay network-free by construction.
+    A search needs a search service. ``provider: searxng`` (the default and
+    the only one) is a free, open-source metasearch instance the operator runs,
+    with no account or key: its URL is ``search_url`` or the variable
+    ``search_url_env`` names (``PHEASANT_WEB_SEARCH_URL``), and
+    ``deploy/compose/docker-compose.web-search.yml`` starts one beside the
+    stack. With none, nothing is fetched and the answer says why
+    (``WEB_SEARCH_NOT_CONNECTED``), so the offline suite and a standalone
+    region stay network-free by construction.
 
     The queries are the question's own words, nothing else from the region.
     Pages are read only from public addresses, with robots.txt honoured for
@@ -43,8 +48,10 @@ class AssistantWebSettings(ModelMixin):
     """
 
     mode: str = "off"
-    provider: str = "brave"
-    api_key_env: str = "BRAVE_SEARCH_API_KEY"
+    provider: str = "searxng"
+    #: The SearXNG instance (``http://searxng:8080``); empty reads ``search_url_env``.
+    search_url: str = ""
+    search_url_env: str = "PHEASANT_WEB_SEARCH_URL"
     #: Search results asked for; the reader takes the first public ones.
     results_per_search: int = 6
     #: Pages read per answer, at most.
@@ -62,8 +69,14 @@ class AssistantWebSettings(ModelMixin):
     def __post_init__(self) -> None:
         if self.mode not in MODES:
             raise ValueError(f"assistant.web.mode must be one of {', '.join(MODES)}")
-        if self.provider not in {"brave"}:
-            raise ValueError("assistant.web.provider must be 'brave'")
+        if self.provider == "brave":
+            raise ValueError(
+                "assistant.web.provider 'brave' was removed: web research uses a free "
+                "search service now. Set provider: searxng and search_url (or "
+                "PHEASANT_WEB_SEARCH_URL); see docs/how-to/web-research.md"
+            )
+        if self.provider not in PROVIDERS:
+            raise ValueError(f"assistant.web.provider must be one of {', '.join(PROVIDERS)}")
         if not 1 <= int(self.results_per_search) <= 20:
             raise ValueError("assistant.web.results_per_search must be between 1 and 20")
         if not 1 <= int(self.max_pages) <= 10:

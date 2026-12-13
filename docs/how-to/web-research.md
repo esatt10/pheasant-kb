@@ -6,15 +6,44 @@ pages the answer actually cites, and only those, are kept as a source, so the
 next question finds them without searching again.
 
 It is **off by default**. Nothing changes until somebody turns it on and a
-search key is connected.
+search service is connected.
+
+## Connect a search service
+
+Web research searches with [SearXNG](https://docs.searxng.org/), a free,
+open-source metasearch service: no account, no key and no per-query price. It
+asks public search engines on pheasant's behalf and returns their results as
+JSON. On the pheasant-kb stack, add the overlay that runs one beside the api:
+
+```bash
+echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
+docker compose -f compose.yaml -f deploy/compose/docker-compose.web-search.yml up -d
+```
+
+It runs SearXNG's unmodified upstream image on the stack's own network with no
+port published, enables its JSON answers (`deploy/compose/searxng/settings.yml`)
+and points the api at it with `PHEASANT_WEB_SEARCH_URL=http://searxng:8080`.
+Elsewhere, set `PHEASANT_WEB_SEARCH_URL` (or `assistant.web.search_url`) on the
+api tier to any SearXNG instance you run whose `search.formats` includes
+`json`. Public instances usually refuse JSON and rate-limit automated
+clients, so run your own.
+
+Why not Bing or Google: Microsoft retired the Bing Search APIs on
+11 August 2025, and Google's Custom Search JSON API is closed to new customers
+(existing ones have until 1 January 2027). Providers sit behind one interface
+(`pheasant.web.search.FACTORIES`), so a paid engine can be added later without
+changing anything else. SearXNG is licensed GNU AGPL-3.0; pheasant calls it
+over HTTP and links none of its code.
+
+The results are only as good as the engines SearXNG reaches: an engine that
+rate-limits the region's address is skipped for a while, and SearXNG answers
+with the others.
 
 ## Turn it on
 
-Web research needs a [Brave Search](https://brave.com/search/api/) key: set
-`BRAVE_SEARCH_API_KEY` on the api tier, or connect a `brave_search` account
-under Admin → Connections. Then choose the region's default, from any of the
-three surfaces (each is the same operation, `services.web_research.update`,
-and needs `settings.manage`: a Contributor or an Admin):
+Choose the region's default, from any of the three surfaces (each is the same
+operation, `services.web_research.update`, and needs `settings.manage`: a
+Contributor or an Admin):
 
 | Surface | Off | When the sources fall short | Every answer |
 |---|---|---|---|
@@ -24,7 +53,7 @@ and needs `settings.manage`: a Contributor or an Admin):
 | UI | Admin → Web research | | |
 
 `@web on` keeps `always` if it was already set. `@web status`, MCP `configure_web_research()` with no change and
-`GET /research/settings` say what is in force and whether a key is connected.
+`GET /research/settings` say what is in force and whether a search service is connected.
 `keep: false` (Admin → Web research, or the same calls) stops keeping pages
 while still searching.
 
@@ -54,7 +83,7 @@ A question can override the default, whoever asks it (`knowledge.use`):
 5. With `keep` on, the pages the answer cites are added to the `web-research`
    web collection (one source, grown over time) and synced like any other.
 
-A failure anywhere (no key, a search error, nothing readable, a model error)
+A failure anywhere (no search service, a search error, nothing readable, a model error)
 leaves the knowledge base's answer as it was, with a step saying why.
 
 Configuration keys are in

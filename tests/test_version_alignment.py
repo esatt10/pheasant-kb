@@ -216,7 +216,20 @@ def test_the_container_ci_job_installs_the_cli_it_runs() -> None:
     steps = workflow["jobs"]["container-build"]["steps"]
     scripts = [str(step.get("run", "")) for step in steps]
 
-    runs_cli = next(i for i, run in enumerate(scripts) if "python -m pheasant" in run)
+    def on_the_runner(run: str) -> bool:
+        # A command inside `docker run <image> ...` uses the image's own
+        # install; only one started on the runner itself needs the package.
+        return any(
+            "python -m pheasant" in line and "docker run" not in line for line in run.splitlines()
+        )
+
+    runner_steps = [i for i, run in enumerate(scripts) if on_the_runner(run)]
+    assert any("docker run" in run and "python -m pheasant" in run for run in scripts), (
+        "the container job no longer runs the CLI in the image it built"
+    )
+    if not runner_steps:
+        return
+    runs_cli = min(runner_steps)
     installs = [i for i, run in enumerate(scripts) if re.search(r"pip install\b.*\s\.", run)]
     assert installs, "the container job never installs the package"
     assert min(installs) < runs_cli, "the package is installed after the step that needs it"

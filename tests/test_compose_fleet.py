@@ -40,6 +40,7 @@ def test_compose_manifests_live_under_the_deployment_directory() -> None:
         "docker-compose.gtm-render.yml",
         "docker-compose.harness.yml",
         "docker-compose.scale.yml",
+        "docker-compose.web-search.yml",
     }
 
 
@@ -59,6 +60,27 @@ def test_the_gtm_renderer_holds_only_its_token_on_a_network_of_its_own() -> None
         assert overlay["services"][tier]["environment"]["PHEASANT_GTM_RENDERER_URL"] == (
             "http://gtm-renderer:8780"
         )
+
+
+def test_the_web_search_overlay_runs_searxng_beside_the_api_and_nothing_more() -> None:
+    """Web research's search service: pinned, hardened, its secret its own."""
+
+    overlay = yaml.safe_load(
+        (COMPOSE_CONFIG / "docker-compose.web-search.yml").read_text(encoding="utf-8")
+    )
+    services = overlay["services"]
+    assert set(services) == {"searxng", "api"}
+    searxng = services["searxng"]
+    assert "@sha256:" in searxng["image"]
+    assert searxng["cap_drop"] == ["ALL"]
+    assert set(searxng["environment"]) == {"SEARXNG_SECRET", "SEARXNG_BASE_URL"}
+    assert services["api"]["environment"]["PHEASANT_WEB_SEARCH_URL"].endswith(
+        "http://searxng:8080}"
+    )
+    settings = yaml.safe_load(
+        (COMPOSE_CONFIG / "searxng" / "settings.yml").read_text(encoding="utf-8")
+    )
+    assert "json" in settings["search"]["formats"]
 
 
 def test_the_compose_fleet_has_the_high_throughput_topology() -> None:

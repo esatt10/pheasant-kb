@@ -1,27 +1,44 @@
 """A web search provider: the question's words in, result URLs out.
 
-One provider today, Brave's Search API, the one the GTM extension already
-reads with ``BRAVE_SEARCH_API_KEY``, so a region that has the key for GTM has
-it for research too. The key is read through ``connections.resolve.secret``:
-the environment variable first, then a connected ``brave_search`` account.
+Providers sit behind one small interface (:class:`SearchProvider`: a ``name``
+and ``search(query, count)``) and are chosen by ``assistant.web.provider``
+through :data:`FACTORIES`, so another engine is one factory more and no caller
+changes.
 
-What leaves the region is the query and the key. The query is the question as
-asked (``services.web_research`` sends nothing else from the knowledge base),
-and results are parsed as data: a URL longer than 2,048 characters, one that is
-not http(s), or a body that is not the documented JSON is dropped, never
-followed.
+The default, and today the only one, is **SearXNG**: a free, open-source
+metasearch service that needs no account and no key, run by the operator
+(``deploy/compose/docker-compose.web-search.yml`` starts one beside the stack)
+and reached at ``assistant.web.search_url`` or the variable
+``search_url_env`` names (``PHEASANT_WEB_SEARCH_URL``). Its JSON answer
+(``/search?format=json``) must be enabled in its ``settings.yml``, which the
+shipped overlay does. Microsoft retired the Bing Search APIs on 11 August 2025
+and Google's Custom Search JSON API is closed to new customers, so neither is
+offered; a paid engine that comes later is a factory here.
+
+What leaves the region is the query and nothing else. The query is the
+question as asked (``services.web_research`` sends nothing else from the
+knowledge base), and results are parsed as data: a URL longer than 2,048
+characters, one that is not http(s), or a body that is not the documented JSON
+is dropped, never followed. The pages behind the results are read by
+``web.reader``, public addresses only. The search endpoint itself is the
+deployment's own setting, never a runtime one and never anything read, which
+is why it may be an address on the region's private network.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
-from urllib.parse import urlencode, urlsplit
+from typing import Any, Protocol
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
-from pheasant.web import Getter, default_getter
+from pheasant.web import Getter
 
-BRAVE_ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
+#: Bytes of a search answer read, at most.
+MAX_ANSWER_BYTES = 2 * 1024 * 1024
 
 
 class SearchUnavailable(RuntimeError):
@@ -38,35 +55,61 @@ class SearchHit:
         return {"url": self.url, "title": self.title, "snippet": self.snippet}
 
 
-class BraveSearch:
-    """Brave's web search API (``X-Subscription-Token``)."""
+class SearchProvider(Protocol):
+    """What web research needs of an engine."""
 
-    name = "brave"
+    name: str
 
-    def __init__(self, key: str, *, getter: Getter | None = None, timeout: float = 10.0) -> None:
-        self._key = key
-        self._get = getter or default_getter()
+    def search(self, query: str, count: int = 6) -> list[SearchHit]: ...
+
+
+class SearxngSearch:
+    """A SearXNG instance's JSON search (``GET /search?format=json``)."""
+
+    name = "searxng"
+
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        getter: Getter | None = None,
+        timeout: float = 10.0,
+        user_agent: str = "PheasantResearch/1.0",
+    ) -> None:
+        self._endpoint = endpoint
+        self._get = getter or endpoint_getter
         self._timeout = timeout
+        self._user_agent = user_agent
 
     def search(self, query: str, count: int = 6) -> list[SearchHit]:
-        params = {"q": query[:400], "count": str(max(1, min(20, count))), "safesearch": "strict"}
-        url = f"{BRAVE_ENDPOINT}?{urlencode(params)}"
-        headers = {"X-Subscription-Token": self._key, "Accept": "application/json"}
+        params = {
+            "q": query[:400],
+            "format": "json",
+            "safesearch": "2",
+            "categories": "general",
+        }
+        url = f"{self._endpoint}?{urlencode(params)}"
+        headers = {"Accept": "application/json", "User-Agent": self._user_agent}
         try:
             status, _, body = self._get(url, headers, self._timeout)
         except (OSError, ValueError) as exc:
             raise SearchUnavailable(f"web search unreachable ({exc})") from exc
+        if status == 403:
+            raise SearchUnavailable(
+                "web search answered HTTP 403: the SearXNG instance must allow "
+                "format=json (search.formats in its settings.yml)"
+            )
         if status != 200:
             raise SearchUnavailable(f"web search answered HTTP {status}")
-        return parse_brave(body, count)
+        return parse_searxng(body, count)
 
 
-def parse_brave(body: bytes | str, count: int = 20) -> list[SearchHit]:
-    """``web.results[]`` as hits; anything else is :class:`SearchUnavailable`."""
+def parse_searxng(body: bytes | str, count: int = 20) -> list[SearchHit]:
+    """``results[]`` as hits; anything else is :class:`SearchUnavailable`."""
 
     try:
         text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
-        results = json.loads(text).get("web", {}).get("results", [])
+        results = json.loads(text).get("results", [])
     except (ValueError, TypeError, AttributeError, RecursionError) as exc:
         raise SearchUnavailable("web search returned no usable results") from exc
     hits: list[SearchHit] = []
@@ -81,9 +124,7 @@ def parse_brave(body: bytes | str, count: int = 20) -> list[SearchHit]:
             continue
         seen.add(url)
         hits.append(
-            SearchHit(
-                url=url, title=_text(item.get("title")), snippet=_text(item.get("description"))
-            )
+            SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
         )
         if len(hits) >= count:
             break
@@ -91,21 +132,84 @@ def parse_brave(body: bytes | str, count: int = 20) -> list[SearchHit]:
 
 
 def _text(value: Any, limit: int = 400) -> str:
-    """Plain text of a result field (Brave marks matches up with ``<strong>``)."""
-
-    import re
+    """Plain text of a result field (engines mark matches up with tags)."""
 
     words = " ".join(re.sub(r"<[^>]+>", "", str(value or "")).split())
     return words[:limit]
 
 
-def provider_for(settings: Any, *, getter: Getter | None = None) -> BraveSearch | None:
-    """The configured provider, or ``None`` when no key reaches this process."""
+def search_endpoint(settings: Any) -> str | None:
+    """The configured instance's ``/search`` URL, or ``None`` when none is set.
 
-    from pheasant.connections.resolve import secret
+    ``search_url`` in the config wins over the variable ``search_url_env``
+    names. A base (``http://searxng:8080``) gets ``/search``; anything that is
+    not an http(s) URL with a host is no endpoint.
+    """
 
-    key = secret(str(getattr(settings, "api_key_env", "") or "BRAVE_SEARCH_API_KEY"))
-    if not key:
+    raw = str(getattr(settings, "search_url", "") or "").strip()
+    if not raw:
+        variable = str(getattr(settings, "search_url_env", "") or "")
+        raw = os.environ.get(variable, "").strip() if variable else ""
+    if not raw:
         return None
-    timeout = float(getattr(settings, "request_timeout_seconds", 10.0) or 10.0)
-    return BraveSearch(key, getter=getter, timeout=timeout)
+    parts = urlsplit(raw)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return None
+    path = parts.path.rstrip("/")
+    if not path.endswith("/search"):
+        path = f"{path}/search"
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+
+def endpoint_getter(url: str, headers: dict, timeout: float) -> tuple[int, dict, bytes]:
+    """One GET to the configured search endpoint: no redirects, bounded.
+
+    Not ``web_discovery._get``, which refuses private addresses: the endpoint
+    is the operator's own service, often on the region's private network. A
+    redirect is answered as its status, never followed, so the endpoint cannot
+    send the query anywhere the operator did not name.
+    """
+
+    import urllib.error
+    import urllib.request
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect)
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            body = response.read(MAX_ANSWER_BYTES + 1)
+            if len(body) > MAX_ANSWER_BYTES:
+                raise ValueError("web search answer is too large")
+            return response.status, dict(response.headers), body
+    except urllib.error.HTTPError as exc:
+        return exc.code, dict(exc.headers or {}), b""
+
+
+def _searxng(settings: Any, getter: Getter | None) -> SearchProvider | None:
+    endpoint = search_endpoint(settings)
+    if endpoint is None:
+        return None
+    return SearxngSearch(
+        endpoint,
+        getter=getter,
+        timeout=float(getattr(settings, "request_timeout_seconds", 10.0) or 10.0),
+        user_agent=str(getattr(settings, "user_agent", "") or "PheasantResearch/1.0"),
+    )
+
+
+#: ``assistant.web.provider`` -> a factory returning the provider, or ``None``
+#: when it is not connected in this process.
+FACTORIES: dict[str, Callable[[Any, Getter | None], SearchProvider | None]] = {
+    "searxng": _searxng,
+}
+
+
+def provider_for(settings: Any, *, getter: Getter | None = None) -> SearchProvider | None:
+    """The configured provider, or ``None`` when it is not connected here."""
+
+    factory = FACTORIES.get(str(getattr(settings, "provider", "") or "searxng"))
+    return factory(settings, getter) if factory is not None else None

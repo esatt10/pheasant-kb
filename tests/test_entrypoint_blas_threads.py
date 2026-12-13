@@ -39,7 +39,12 @@ def _threads(root: Path) -> str | None:
 
 
 def _cores() -> int:
-    return int(subprocess.run(["nproc"], capture_output=True, text=True).stdout.strip() or 1)
+    # GNU nproc honours OMP_NUM_THREADS, which CI sets for the suite; the
+    # function under test runs without it, so count cores the same way.
+    out = subprocess.run(
+        ["nproc"], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True
+    ).stdout
+    return int(out.strip() or 1)
 
 
 @pytest.mark.parametrize(

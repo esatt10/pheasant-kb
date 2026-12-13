@@ -18,7 +18,13 @@ from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.services import web_research
 from pheasant.services.errors import InvalidRequest
 from pheasant.web.reader import PageReader, PageRefused
-from pheasant.web.search import BraveSearch, SearchUnavailable, parse_brave, provider_for
+from pheasant.web.search import (
+    SearchUnavailable,
+    SearxngSearch,
+    parse_searxng,
+    provider_for,
+    search_endpoint,
+)
 
 ARTICLE = (
     b"<html><head><title>Release notes &amp; changes</title></head><body><main>"
@@ -153,61 +159,102 @@ def test_the_kept_text_is_cut_at_page_chars() -> None:
 # --------------------------------------------------------------------- search
 
 
-def test_brave_results_are_parsed_as_data() -> None:
+def test_searxng_results_are_parsed_as_data() -> None:
     body = json.dumps(
         {
-            "web": {
-                "results": [
-                    {
-                        "url": "https://a.example.org/x",
-                        "title": "<strong>A</strong>",
-                        "description": "one",
-                    },
-                    {"url": "https://a.example.org/x", "title": "duplicate"},
-                    {"url": "javascript:alert(1)", "title": "not a page"},
-                    {"url": "https://b.example.org/" + "y" * 3000},
-                    "not an object",
-                    {"url": "https://c.example.org/z", "title": "C"},
-                ]
-            }
+            "query": "anything",
+            "results": [
+                {"url": "https://a.example.org/x", "title": "<b>A</b>", "content": "one"},
+                {"url": "https://a.example.org/x", "title": "duplicate"},
+                {"url": "javascript:alert(1)", "title": "not a page"},
+                {"url": "https://b.example.org/" + "y" * 3000},
+                "not an object",
+                {"url": "https://c.example.org/z", "title": "C"},
+            ],
         }
     )
-    hits = parse_brave(body)
+    hits = parse_searxng(body)
     assert [h.url for h in hits] == ["https://a.example.org/x", "https://c.example.org/z"]
     assert hits[0].title == "A" and hits[0].snippet == "one"
+    assert [h.url for h in parse_searxng(body, 1)] == ["https://a.example.org/x"]
     with pytest.raises(SearchUnavailable):
-        parse_brave(b"<html>rate limited</html>")
+        parse_searxng(b"<html>too many requests</html>")
 
 
-def test_brave_sends_only_the_query_and_the_key() -> None:
+def test_searxng_is_sent_the_query_and_nothing_else() -> None:
     seen: list[tuple[str, dict]] = []
 
     def getter(url: str, headers: dict, timeout: float):
         seen.append((url, headers))
-        return (
-            200,
-            {},
-            json.dumps({"web": {"results": [{"url": "https://e.example.org/"}]}}).encode(),
-        )
+        return 200, {}, json.dumps({"results": [{"url": "https://e.example.org/"}]}).encode()
 
-    hits = BraveSearch("k-123", getter=getter).search("what changed in 4.2", 3)
-    assert [h.url for h in hits] == ["https://e.example.org/"]
+    search = SearxngSearch("http://searxng:8080/search", getter=getter)
+    assert search.name == "searxng"
+    assert [h.url for h in search.search("what changed in 4.2", 3)] == ["https://e.example.org/"]
     url, headers = seen[0]
-    assert url.startswith("https://api.search.brave.com/res/v1/web/search?q=what+changed+in+4.2")
-    assert "count=3" in url and headers["X-Subscription-Token"] == "k-123"
+    assert url.startswith("http://searxng:8080/search?q=what+changed+in+4.2&format=json")
+    assert not any("key" in name.lower() or "token" in name.lower() for name in headers)
+    assert "Authorization" not in headers and "Cookie" not in headers
 
-    def refusing(url: str, headers: dict, timeout: float):
-        return 429, {}, b""
+    def refusing(status: int):
+        return lambda url, headers, timeout: (status, {}, b"")
 
     with pytest.raises(SearchUnavailable, match="429"):
-        BraveSearch("k", getter=refusing).search("q")
+        SearxngSearch("http://s/search", getter=refusing(429)).search("q")
+    with pytest.raises(SearchUnavailable, match="format=json"):
+        SearxngSearch("http://s/search", getter=refusing(403)).search("q")
 
 
-def test_no_key_means_no_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
+def test_no_search_service_means_no_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PHEASANT_WEB_SEARCH_URL", raising=False)
+    assert AssistantWebSettings().provider == "searxng"
     assert provider_for(AssistantWebSettings()) is None
-    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "k")
-    assert isinstance(provider_for(AssistantWebSettings()), BraveSearch)
+    monkeypatch.setenv("PHEASANT_WEB_SEARCH_URL", "http://searxng:8080")
+    assert isinstance(provider_for(AssistantWebSettings()), SearxngSearch)
+    assert search_endpoint(AssistantWebSettings()) == "http://searxng:8080/search"
+    configured = AssistantWebSettings(search_url="https://search.example.org/searx/search/")
+    assert search_endpoint(configured) == "https://search.example.org/searx/search"
+    assert search_endpoint(AssistantWebSettings(search_url="file:///etc/passwd")) is None
+    assert search_endpoint(AssistantWebSettings(search_url="searxng:8080")) is None
+
+
+def test_brave_is_refused_with_the_way_forward() -> None:
+    with pytest.raises(ValueError, match="searxng"):
+        AssistantWebSettings(provider="brave")
+    with pytest.raises(ValueError, match="must be one of"):
+        AssistantWebSettings(provider="bing")
+
+
+def test_the_endpoint_getter_follows_no_redirect() -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from pheasant.web.search import endpoint_getter
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path.startswith("/search"):
+                self.send_response(302)
+                self.send_header("Location", "http://example.invalid/elsewhere")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"results": []}')
+
+        def log_message(self, *args) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}"
+        assert endpoint_getter(f"{base}/search?q=x", {}, 5.0)[0] == 302
+        assert endpoint_getter(f"{base}/ok", {}, 5.0)[0] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_the_standalone_default_is_off() -> None:
@@ -245,7 +292,7 @@ def test_the_switch_says_what_is_now_in_force() -> None:
         "on",
     )
     assert text.startswith("Web research is now on: the web is read when the knowledge base cannot")
-    assert "BRAVE_SEARCH_API_KEY" in text and "web-research source" in text
+    assert "PHEASANT_WEB_SEARCH_URL" in text and "web-research source" in text
     assert render({"settings": {"mode": "off"}}, "status").startswith("Web research is off")
 
 
