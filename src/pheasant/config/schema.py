@@ -22,6 +22,7 @@ from pheasant.config.assistant_decisions import AssistantDecisionsSettings
 from pheasant.config.assistant_voice import AssistantVoiceSettings
 from pheasant.config.assistant_web import AssistantWebSettings
 from pheasant.config.connections import ConnectionSettings
+from pheasant.config.content_guard import ContentGuardSettings
 from pheasant.config.exclusions import (
     DEFAULT_EXCLUDES as DEFAULT_EXCLUDES,
 )
@@ -1093,31 +1094,6 @@ class AssistantLatencySettings(ModelMixin):
             raise ValueError("assistant.latency.max_concurrent_answers cannot be negative")
         if self.admission_wait_seconds < 0:
             raise ValueError("assistant.latency.admission_wait_seconds cannot be negative")
-
-
-@dataclass
-class ContentGuardSettings(ModelMixin):
-    """The sensitive content guard (``security/content_guard.py``).
-
-    Off on the standalone table, so its payloads stay byte-identical; on in
-    pheasant-kb. ``actions`` maps a category (secrets, identifiers, contact,
-    personal, custom) to mask, hold, block or allow; an Admin overrides any
-    of it at runtime, per knowledge base (``region_settings`` section
-    ``content_guard``).
-    """
-
-    enabled: bool = False
-    actions: dict[str, str] = field(default_factory=dict)
-    custom_patterns: list[str] = field(default_factory=list)
-    #: Whether a connector declaring the business-contact exception (GTM's
-    #: company research) keeps company emails and phone numbers.
-    business_contact_exception: bool = True
-
-    def __post_init__(self) -> None:
-        from pheasant.security.content_guard import validate_actions, validate_patterns
-
-        self.actions = validate_actions(self.actions or {})
-        self.custom_patterns = validate_patterns(self.custom_patterns or [])
 
 
 @dataclass

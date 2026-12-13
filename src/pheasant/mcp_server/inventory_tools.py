@@ -388,9 +388,8 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         sync could not read it and the index holds nothing for it: error),
         stale (its last read failed, so the text served is older: warning),
         script_shell (its server sent only a JavaScript shell), no_text and
-        little_text (it extracted no text, or almost none), and sensitive (the
-        content guard masked values in it, holds it out of the index: error,
-        or found values it keeps; never the values). Errors come first.
+        little_text (it extracted no text, or almost none), sensitive (the
+        content guard masked or held values). Errors come first.
         Filter by source_name, severity ("warning" or "error") or one code;
         "totals" counts every file by state and by code. A URL removed with
         edit_source_urls or a document archived is no longer listed. One

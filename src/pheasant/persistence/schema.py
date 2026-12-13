@@ -1134,8 +1134,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 
 # DDL kept beside the module that owns the table; core in every other sense.
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
-CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA
-CORE_SCHEMA += GUARD_SCHEMA
+CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

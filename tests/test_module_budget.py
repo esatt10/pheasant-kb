@@ -67,8 +67,9 @@ CEILINGS: dict[str, int] = {
     # knowledge bases' re-export of `services/kb_errors.py` (#190), then to
     # 834 for ask-as-you-add's `UnknownAttachment` (#191) beside them; 835 on
     # 2026-12-12 for the re-export of live sources' `services/live_errors.py`,
-    # 836 on 2026-12-13 for conflict review's `services/answer_errors.py`.
-    "services/errors.py": 836,
+    # 836 on 2026-12-13 for conflict review's `services/answer_errors.py`,
+    # 837 the same day for the content guard's `services/guard_errors.py`.
+    "services/errors.py": 837,
     # The one answer operation behind HTTP, the stream and MCP (rule 13), so
     # what every answer gets lands here. Crossed 800 with ask-as-you-add's
     # attachments and next questions; the work itself is in
@@ -201,7 +202,9 @@ CEILINGS: dict[str, int] = {
     # Raised from 2895: the engine installs its state store as the place
     # this process reads connected accounts from (`connections/resolve.py`).
     # Raised from 2900 by the chunk rows' two page fields.
-    "sync/engine.py": 2902,
+    # Raised from 2902 by the content guard's step (`sync/content_guard_pass.py`):
+    # built once per source, one screen per document, its removals counted.
+    "sync/engine.py": 2905,
     "sync/queue.py": 1050,
     "telemetry/interactions.py": 1350,
     "tuning/runner.py": 1450,

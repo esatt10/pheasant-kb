@@ -50,8 +50,7 @@ from pheasant.ingestion.content_types import (
     MEMORY_ARTIFACT_TYPE,
 )
 from pheasant.ingestion.media import is_fetched_page
-from pheasant.persistence import guard_tables
-from pheasant.services import ServiceContext, kb_scope, raw_bytes
+from pheasant.services import ServiceContext, content_guard, kb_scope, raw_bytes
 from pheasant.services import quality as quality_service
 from pheasant.services.errors import DocumentNotFound, InvalidRequest
 from pheasant.services.inventory import ARTIFACT_SCOPE, extension_of, reader
@@ -306,7 +305,7 @@ def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, An
     truncated = bool(content and len(content) > MAX_CONTENT_CHARS)
     if truncated and content is not None:
         content = content[:MAX_CONTENT_CHARS]
-    raw_type = RAW_TYPES.get(PurePosixPath(relative).suffix.lower())
+    raw_type = RAW_TYPES.get(PurePosixPath(relative).suffix.lower()) if origin != "masked" else None
     return {
         "knowledge_base": kb_id,
         "document": {
@@ -329,17 +328,11 @@ def read_document(context: ServiceContext, request: ReadRequest) -> dict[str, An
         "truncated": truncated,
         "outline": _outline(context, artifact_id),
         "focus": _focus(context, artifact_id, request.chunk_id),
-        "raw": {
-            "available": bool(raw_type) and origin != "masked" and _raw_available(row),
-            "mime_type": raw_type,
-        },
+        "raw": {"available": bool(raw_type) and _raw_available(row), "mime_type": raw_type},
         # A fetched web page: its URL, and whether the HTML the parser read is
         # held here to be shown beside the text (`web_pages.page_snapshot`).
         "page": (
-            {
-                "url": str(row["path"]),
-                "available": origin != "masked" and snapshot_path(context, row) is not None,
-            }
+            {"url": str(row["path"]), "available": snapshot_path(context, row) is not None}
             if fetched
             else None
         ),
@@ -356,21 +349,11 @@ def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None,
     fetched = is_fetched_page(row["path"], relative, row["mime_type"])
     content: str | None = None
     origin: str | None = None
-    if guard_masked(context, artifact_id):
-        # Indexed with values masked by the content guard: its file still
-        # holds them, so a reader gets the text the index holds, as search does.
+    if (masked := content_guard.guard_masked(context, artifact_id)) or fetched:
+        # No file (a fetched page), or one holding values the content guard
+        # masked: the text the index holds is what a reader gets, not a fallback.
         content = _chunk_text(context, artifact_id)
-        if viewer == "notebook":
-            viewer, language = "code", "python"
-        if fetched and viewer == "html":
-            viewer, language = "text", None
-        return content, "masked" if content else None, viewer, language
-    if fetched:
-        # There is no file: what the index holds is the text extracted from
-        # the page, which is exactly what a reader comparing it to the page
-        # wants, and not a fallback.
-        content = _chunk_text(context, artifact_id)
-        origin = "extracted" if content else None
+        origin = ("masked" if masked else "extracted") if content else None
     elif viewer not in EXTRACTED_VIEWERS:
         content = _indexed_text(row)
         origin = "file" if content is not None else None
@@ -381,26 +364,19 @@ def _content(context: ServiceContext, row: Any) -> tuple[str | None, str | None,
         # that was indexed.
         content = _spreadsheet_text(row)
         origin = "file" if content is not None else None
-    if content is None and not fetched:
+    if content is None and not (fetched or masked):
         content = _chunk_text(context, artifact_id)
         # For a binary format the extracted text *is* its text; for a text
         # file it means the file was not readable here, or changed.
         origin = ("extracted" if viewer in EXTRACTED_VIEWERS else "chunks") if content else None
-        if viewer == "notebook":
-            # Chunks hold a notebook's cells as text, not its JSON.
-            viewer, language = "code", "python"
+    if viewer == "notebook" and origin != "file" and not fetched:
+        # Chunks hold a notebook's cells as text, not its JSON.
+        viewer, language = "code", "python"
     if fetched and viewer == "html":
         # Extracted text drawn as markup would be a preview of nothing; the
         # page itself is `page`.
         viewer, language = "text", None
     return content, origin, viewer, language
-
-
-def guard_masked(context: ServiceContext, artifact_id: str) -> bool:
-    """Whether the content guard masked values in this document when it was
-    indexed, so its original bytes must not be served (`security/content_guard.py`)."""
-
-    return artifact_id in guard_tables.masked_artifacts(context.state, [artifact_id])
 
 
 def raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any]:
@@ -420,11 +396,7 @@ def raw_document(context: ServiceContext, request: ReadRequest) -> dict[str, Any
     mime = RAW_TYPES.get(PurePosixPath(relative).suffix.lower())
     if mime is None:
         raise InvalidRequest(f"{relative} is read as text; use read_document")
-    if guard_masked(context, str(row["id"])):
-        raise DocumentNotFound(
-            f"{relative} (its original holds values the content guard masks; "
-            "read_document gives the indexed text)"
-        )
+    content_guard.refuse_masked(context, row, "its original")
     original = _original(row) if _raw_available(row) else None
     content: bytes | None = None
     if original is not None and original.member is not None:

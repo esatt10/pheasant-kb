@@ -630,11 +630,33 @@ def masked_artifacts(context: ServiceContext, artifact_ids: Any) -> set[str]:
     return guard_tables.masked_artifacts(context.state, artifact_ids)
 
 
+def guard_masked(context: ServiceContext, artifact_id: str) -> bool:
+    """Whether the guard masked values in this document when it was indexed, so
+    its original bytes (file, page snapshot) must not be served."""
+
+    try:
+        return artifact_id in guard_tables.masked_artifacts(context.state, [artifact_id])
+    except Exception:  # noqa: BLE001 - a store without the guard's tables masked nothing
+        return False
+
+
+def refuse_masked(context: ServiceContext, row: Any, what: str) -> None:
+    """Refuse to serve a masked document's original bytes."""
+
+    if guard_masked(context, str(row["id"])):
+        raise DocumentNotFound(
+            f"{row['relative_path']} ({what} holds values the content guard masks; "
+            "read_document gives the indexed text)"
+        )
+
+
 __all__ = [
+    "guard_masked",
     "describe_policy",
     "list_findings",
     "masked_artifacts",
     "policy_for",
+    "refuse_masked",
     "resolve",
     "scan_indexed",
     "update_policy",

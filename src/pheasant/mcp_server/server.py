@@ -9,6 +9,7 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.extensions import installed_extensions
 from pheasant.graph.exporter import node_link
 from pheasant.mcp_server.access_tools import register_access_tools
+from pheasant.mcp_server.answer_tools import register_answer_tools
 from pheasant.mcp_server.archive_tools import register_archive_tools
 from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
@@ -16,6 +17,7 @@ from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
 from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
+from pheasant.mcp_server.guard_tools import register_guard_tools
 from pheasant.mcp_server.inventory_tools import register_inventory_tools
 from pheasant.mcp_server.job_tools import register_job_tools
 from pheasant.mcp_server.live_source_tools import register_live_source_tools
@@ -29,6 +31,7 @@ from pheasant.mcp_server.sync_pipeline_tools import register_sync_pipeline_tools
 from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
+from pheasant.mcp_server.web_research_tools import register_web_research_tools
 from pheasant.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -883,14 +886,8 @@ def create_mcp_server(
     register_region_tools(mcp, tools, anticipated)
     register_access_tools(mcp, tools, anticipated)
     register_model_tools(mcp, tools, anticipated)
-    from pheasant.mcp_server.web_research_tools import register_web_research_tools
-
     register_web_research_tools(mcp, tools, anticipated)
-    from pheasant.mcp_server.answer_tools import register_answer_tools
-
     register_answer_tools(mcp, tools, anticipated)
-    from pheasant.mcp_server.guard_tools import register_guard_tools
-
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)

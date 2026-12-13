@@ -490,28 +490,6 @@ class ContaminationRefused(InvalidRequest):
         self.pattern = pattern
 
 
-class ContentGuardBlocked(InvalidRequest):
-    """A submission whose text the content guard's policy blocks.
-
-    Its own code, like ``CORPUS_DENYLISTED``, because a caller has to tell a
-    document that must not enter this knowledge base as it stands (remove the
-    sensitive value, or ask an Admin to change the policy) from a malformed
-    request. The message names what was found, never the value.
-    """
-
-    status = 403
-    code = "CONTENT_GUARD_BLOCKED"
-
-    def __init__(self, relative: str, detectors: list[str]) -> None:
-        super().__init__(
-            f"Refused: {relative} holds sensitive content this knowledge base blocks "
-            f"({', '.join(sorted(set(detectors))) or 'policy'}). Remove it and submit again, "
-            "or ask an Admin to change the content guard policy."
-        )
-        self.relative_path = relative
-        self.detectors = sorted(set(detectors))
-
-
 class AmbiguousDocument(InvalidRequest):
     """A name that matches several documents, given to an operation that changes one.
 
@@ -854,5 +832,6 @@ def database_exception_types() -> tuple[type[BaseException], ...]:
 
 
 from pheasant.services.answer_errors import *  # noqa: E402,F401,F403 (conflicts)
+from pheasant.services.guard_errors import *  # noqa: E402,F401,F403 (content guard)
 from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)
 from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)

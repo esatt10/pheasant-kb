@@ -52,10 +52,14 @@ class GuardPass:
     exception_findings: int = 0
     kept: set[str] = field(default_factory=set)
     held_ids: set[str] = field(default_factory=set)
+    #: Whether the last document screened may have its stored bytes served.
+    keep_media: bool = True
+    #: Index entries taken out because a document is now held.
+    removed: int = 0
 
     @classmethod
-    def for_source(cls, engine: Any, source: Any, connector: Any) -> GuardPass | None:
-        """The guard for this source's sync, or ``None`` when it is off."""
+    def for_source(cls, engine: Any, source: Any, connector: Any) -> GuardPass | Off:
+        """The guard for this source's sync, or :class:`Off` when it is off."""
 
         config = engine.config
         configured = config.knowledge_base_id
@@ -63,11 +67,11 @@ class GuardPass:
         if not base.enabled and not _has_row(engine.state, configured):
             # Off in config and never switched on at runtime: one cheap read,
             # and nothing else this sync differs by.
-            return None
+            return Off()
         kb_id = owner_of(source.name, configured)
         policy = content_guard.resolve(engine.state, configured, kb_id, base)
         if not policy.enabled:
-            return None
+            return Off()
         exception = getattr(connector, "content_guard_exception", None)
         try:
             salt = guard_tables.salt(engine.state)
@@ -75,7 +79,7 @@ class GuardPass:
             decisions = guard_tables.decisions(engine.state, kb_id, source.name)
         except Exception:  # noqa: BLE001 - a store without the tables: guard off, said so
             logger.warning("%s: content guard tables unavailable; guard skipped", source.name)
-            return None
+            return Off()
         return cls(
             engine,
             source.name,
@@ -84,6 +88,17 @@ class GuardPass:
             flagged,
             decisions,
         )
+
+    def screen(self, parsed: Any, artifacts: dict[str, Any]) -> Any:
+        """The document to commit (masked when anything was), or ``None`` when
+        it is held out of the index (its earlier version is taken out too).
+        ``keep_media`` then says whether its stored bytes may be served."""
+
+        decision = self.check(parsed)
+        self.keep_media = decision.keep_media
+        if decision.parsed is None:
+            self.removed += self.keep_out(parsed, artifacts)
+        return decision.parsed
 
     def check(self, parsed: Any) -> Decision:
         verdict = self.scanner.inspect(parsed)
@@ -147,7 +162,14 @@ class GuardPass:
             artifacts.pop(parsed.relative_path, None)
         return len(vanished)
 
-    def finish(self, artifacts: dict[str, Any]) -> dict[str, Any]:
+    def finish(self, artifacts: dict[str, Any], details: dict[str, Any]) -> int:
+        """Drop findings of documents no longer indexed or held, add the sync's
+        details, and return how many index entries held documents took out."""
+
+        details.update(self.summary(artifacts))
+        return self.removed
+
+    def summary(self, artifacts: dict[str, Any]) -> dict[str, Any]:
         """Drop findings of documents no longer indexed or held; the sync's details."""
 
         present = {
@@ -178,6 +200,18 @@ class GuardPass:
                 "findings": self.exception_findings,
             }
         return details
+
+
+class Off:
+    """The guard when it is off: every document passes untouched."""
+
+    keep_media = True
+
+    def screen(self, parsed: Any, artifacts: dict[str, Any]) -> Any:
+        return parsed
+
+    def finish(self, artifacts: dict[str, Any], details: dict[str, Any]) -> int:
+        return 0
 
 
 def _has_row(state: Any, kb_id: str) -> bool:

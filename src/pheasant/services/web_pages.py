@@ -37,10 +37,9 @@ def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
     relative = str(row["relative_path"] or "")
     if not is_fetched_page(row["path"], relative, row["mime_type"]):
         raise InvalidRequest(f"{relative} is not a fetched web page")
-    from pheasant.services.source_browser import guard_masked
+    from pheasant.services.content_guard import refuse_masked
 
-    if guard_masked(context, str(row["id"])):
-        raise DocumentNotFound(f"{relative} (its page holds values the content guard masks)")
+    refuse_masked(context, row, "its page")
     stored = snapshot_path(context, row)
     if stored is None:
         raise DocumentNotFound(f"{relative} (no snapshot of the page is held here)")
@@ -53,7 +52,13 @@ def page_snapshot(context: ServiceContext, request: Any) -> dict[str, Any]:
 
 
 def snapshot_path(context: ServiceContext, row: Any) -> Path | None:
-    """Where ``row``'s page snapshot is stored, or ``None`` when none is held here."""
+    """Where ``row``'s page snapshot is stored, or ``None`` when none is held here
+    (or when the content guard masked values in its text: the page still holds them)."""
+
+    from pheasant.services.content_guard import guard_masked
+
+    if guard_masked(context, str(row["id"])):
+        return None
 
     store = media_store_for_config(context.config)
     stored = store.path_for(str(row["sha256"] or ""), PAGE_SUFFIX)
