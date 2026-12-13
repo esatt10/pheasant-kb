@@ -39,6 +39,7 @@ import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, openable } from "./SourceStrip";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
+import { useLiveSources } from "../sources/LiveSources";
 
 export type { ChatTurn } from "../state/session";
 
@@ -199,6 +200,11 @@ export function ChatPanel({
   // Whether saved artifacts (composed answers and reports) may be evidence;
   // the `artifacts` field search and answers take on every surface.
   const [useArtifacts, setUseArtifacts] = useState(true);
+  // Whether live sources (other systems asked now, like Linear) may answer;
+  // the `live` field every surface takes. Shown only once one is registered.
+  const [useLive, setUseLive] = useState(true);
+  const liveSources = useLiveSources();
+  const hasLive = Boolean(liveSources.data?.enabled && liveSources.data.sources.length);
   // Web research for the next answers: `auto` follows the region's default
   // (Admin → Web research, `@web on|off`); the rest is the `web` field MCP and
   // HTTP take, so the three surfaces mean the same thing.
@@ -312,6 +318,7 @@ export function ChatPanel({
           artifact_policy: null,
           conversation_id: state.conversationId,
           artifacts: useArtifacts ? null : "exclude",
+          live: hasLive && !useLive ? "exclude" : null,
           web: webMode === "auto" ? null : webMode,
           history,
           depth: answerDepth,
@@ -741,6 +748,12 @@ export function ChatPanel({
               />
               use artifacts
             </label>
+            {hasLive ? (
+              <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
+                <input type="checkbox" checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
+                use live sources
+              </label>
+            ) : null}
             <label
               className="composer__memory"
               title="Search the web when the sources fall short: the region's default, only when the knowledge base is thin, every answer, or never"

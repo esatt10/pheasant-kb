@@ -26,6 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
 DSN_VARIABLE = "PHEASANT_TEST_POSTGRES_DSN"
+PYTEST_COMMAND = re.compile(r"(?:^|\s)pytest(?=\s|$)")
+NARROWED_PYTEST_COMMAND = re.compile(rf"{PYTEST_COMMAND.pattern}[^\n|&]*\s(-k\s|tests/)")
 
 #: Images that are a Postgres server, for a job that runs one as a service.
 POSTGRES_IMAGE = re.compile(r"postgres")
@@ -136,7 +138,7 @@ def test_every_job_that_runs_pytest_runs_postgres() -> None:
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (_workflow(path.name).get("jobs") or {}).items():
             commands = " ".join(str(step.get("run") or "") for step in job.get("steps") or [])
-            if "pytest" not in commands:
+            if not PYTEST_COMMAND.search(commands):
                 continue
             if not (_runs_postgres(job) and _sets_the_dsn(job)):
                 missing.append(f"{path.name}:{name}")
@@ -184,8 +186,8 @@ def test_the_quality_job_runs_the_whole_suite_rather_than_a_curated_list() -> No
 
     job = _quality_job()
     commands = " ".join(str(step.get("run") or "") for step in job.get("steps") or [])
-    assert "pytest" in commands
-    narrowed = re.search(r"pytest[^\n|&]*\s(-k\s|tests/)", commands)
+    assert PYTEST_COMMAND.search(commands)
+    narrowed = NARROWED_PYTEST_COMMAND.search(commands)
     assert not narrowed, f"python-quality narrows the suite ({narrowed.group(0).strip()!r})"
     trigger = _pull_request_trigger(_workflow("ci.yml"))
     assert trigger is not None and not trigger.get("paths") and not trigger.get("paths-ignore")
@@ -255,7 +257,7 @@ def _runs_whole_suite(leg: dict[str, Any]) -> dict[str, Any] | None:
 
     for step in leg.get("steps") or []:
         command = str(step.get("run") or "")
-        if "pytest" in command and not re.search(r"pytest[^\n|&]*\s(-k\s|tests/)", command):
+        if PYTEST_COMMAND.search(command) and not NARROWED_PYTEST_COMMAND.search(command):
             return step
     return None
 
@@ -351,6 +353,6 @@ def test_every_job_that_runs_pytest_runs_a_jetstream_broker() -> None:
         for name, job in (_workflow(path.name).get("jobs") or {}).items():
             steps = job.get("steps") or []
             commands = " ".join(str(step.get("run") or "") for step in steps)
-            if "pytest" in commands and "nats:2.10-alpine -js" not in commands:
+            if PYTEST_COMMAND.search(commands) and "nats:2.10-alpine -js" not in commands:
                 missing.append(f"{path.name}:{name}")
     assert not missing, f"these jobs run pytest with no JetStream broker: {missing}"

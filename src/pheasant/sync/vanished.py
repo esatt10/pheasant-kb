@@ -24,7 +24,10 @@ one batch per sync, under the writer mutex:
 One refusal: an **empty** listing over a non-empty manifest removes nothing.
 A source that suddenly lists nothing is far more often a mount that went away
 than a tree somebody emptied, and the cost of guessing wrong is the whole
-index. A ``full`` sync is the explicit way to say "it really is empty".
+index. A ``full`` sync is the explicit way to say "it really is empty". A
+connector whose listing is read from the state store rather than a mount (the
+live connector's kept items) sets ``empty_listing_is_true``, because for it an
+empty listing can only mean nothing is kept.
 """
 
 from __future__ import annotations
@@ -57,7 +60,7 @@ def prune_vanished(
     gone = sorted(path for path in artifacts if path not in listed)
     if not gone:
         return 0
-    if not listed:
+    if not listed and not getattr(connector, "empty_listing_is_true", False):
         logger.warning(
             "source %s listed nothing while %d file(s) are indexed; removing none. "
             "If the source really is empty, run a full sync.",

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
 import type { Citation } from "../api/types";
 
 const SOURCE_PREVIEW_COUNT = 3;
@@ -20,7 +22,8 @@ export function sectionLabel(headingPath: string | undefined): string | undefine
 
 /** A citation the viewer can open: a document, not a remembered assertion. */
 export function openable(citation: Citation): boolean {
-  return Boolean(citation.relative_path && citation.source_id);
+  // A live result is not a file here; its link opens it where it lives.
+  return Boolean(citation.relative_path && citation.source_id && citation.origin !== "live");
 }
 
 /** A page web research read, linked where it lives: only http(s), never a script URL. */
@@ -103,6 +106,11 @@ export function SourceStrip({
                 just added
               </span>
             ) : null}
+            {citation.origin === "live" ? (
+              <span className="source-chip__memory" title="Read from a live source just now, not stored here">
+                live
+              </span>
+            ) : null}
             {citation.type === "web_page" ? (
               <span className="source-chip__memory" title={`read ${citation.read_at ?? "just now"}`}>
                 web
@@ -110,6 +118,7 @@ export function SourceStrip({
             ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
           </button>
+          {citation.origin === "live" ? <LiveActions citation={citation} /> : null}
           {web ? (
             <a
               className="source-chip__visualize"
@@ -158,5 +167,43 @@ export function SourceStrip({
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** A live result's link, and Keep: read it whole and index it here. */
+function LiveActions({ citation }: { citation: Citation }) {
+  const queryClient = useQueryClient();
+  const keep = useMutation({
+    mutationFn: () => api.keepLiveItem(String(citation.source_id), String(citation.item_id)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["live-sources"] }),
+  });
+  return (
+    <>
+      {citation.url ? (
+        <a
+          className="source-chip__visualize"
+          href={citation.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          title="Open it where it lives"
+          aria-label={`Open source ${citation.index} in its own system`}
+        >
+          ↗
+        </a>
+      ) : null}
+      {citation.item_id && citation.source_id ? (
+        <button
+          type="button"
+          className="source-chip__visualize"
+          data-permission="sources.manage"
+          disabled={keep.isPending || keep.isSuccess}
+          onClick={() => keep.mutate()}
+          title={keep.error ? (keep.error as Error).message : "Keep a copy here, so it is indexed and searched like a document"}
+          aria-label={`Keep source ${citation.index}`}
+        >
+          {keep.isSuccess ? "kept" : keep.isPending ? "…" : keep.isError ? "not kept" : "keep"}
+        </button>
+      ) : null}
+    </>
   );
 }

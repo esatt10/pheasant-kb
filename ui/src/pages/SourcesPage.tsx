@@ -11,6 +11,7 @@ import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
 import { TaxonomyOutline } from "../sources/TaxonomyOutline";
 import { QuickAdd } from "../components/QuickAdd";
+import { LiveSourcesPanel } from "../sources/LiveSources";
 import { ConnectionsPanel } from "../sources/Connections";
 import { SourceStatus } from "../components/SourceStatus";
 import { useSession } from "../state/session";
@@ -336,6 +337,8 @@ export function SourcesPage() {
       </p>
 
       <ConnectionsPanel />
+
+      <LiveSourcesPanel />
 
       {quickAdd ? (
         <QuickAdd

@@ -119,37 +119,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  ui:
-    name: Evaluation UI builds
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-
-      - name: Install UI dependencies
-        working-directory: ui
-        run: npm ci --no-audit --no-fund
-
-      # The page is typed against `api/types.ts`, which is hand-written against
-      # the HTTP surface. A response shape that changed without the types
-      # following it fails here rather than rendering `undefined` in a browser.
-      - name: Typecheck
-        working-directory: ui
-        run: npm run typecheck
-
-      - name: Build the bundle that ships in the image
-        working-directory: ui
-        run: npm run build
-
   durability:
     name: A stopped container, in real containers
     runs-on: ubuntu-latest

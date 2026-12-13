@@ -104,6 +104,8 @@ def test_pyproject_declares_only_the_kept_first_party_connectors() -> None:
     assert eps == {
         "gdrive": "pheasant.connectors.gdrive:GDriveConnector",
         "sharepoint": "pheasant.connectors.sharepoint:SharePointConnector",
+        # Live sources list what a person kept from a live answer.
+        "live": "pheasant.federation.connector:LiveConnector",
     }
 
 

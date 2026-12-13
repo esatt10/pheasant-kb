@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 # ``pheasant`` is taken on PyPI by an unrelated project; the import root and the
 # console script are still ``pheasant``.
 name = "pheasant-kb"
-version = "2.4.4"
+version = "2.4.5"
 description = "Docker-first MCP knowledge graph indexer and agentic retrieval layer"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -130,6 +130,7 @@ dev = [
 [project.entry-points."pheasant.connectors"]
 gdrive = "pheasant.connectors.gdrive:GDriveConnector"
 sharepoint = "pheasant.connectors.sharepoint:SharePointConnector"
+live = "pheasant.federation.connector:LiveConnector"
 
 [project.scripts]
 pheasant = "pheasant.cli:app"
