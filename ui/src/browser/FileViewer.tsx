@@ -13,7 +13,7 @@ import { ProseView, SlidesView } from "./views/ProseViews";
 import { fileIcon, formatBytes } from "./fileIcons";
 import { OmitToggle } from "./OmitToggle";
 import { RemoveButton } from "./RemoveButton";
-import { passageText, usePassageHighlight } from "./passage";
+import { focusFromPassage, passageText, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
 
 /** The two ways most formats can be shown: as they render, or as their text. */
@@ -66,6 +66,8 @@ export function FileViewer({
   path,
   chunkId,
   anchor,
+  passage,
+  awaitIndex,
   onClose,
   onOpenPath,
   onBrowse,
@@ -76,6 +78,8 @@ export function FileViewer({
   path: string;
   chunkId?: string | null;
   anchor?: string | null;
+  passage?: string | null;
+  awaitIndex?: boolean;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
@@ -85,9 +89,19 @@ export function FileViewer({
   const content = useQuery({
     queryKey: ["document-content", source, path, chunkId ?? null],
     queryFn: () => api.documentContent({ source, path, chunkId }),
+    // A page an answer just kept is indexed seconds later: wait for it
+    // (about a minute) rather than say it cannot be opened.
+    retry: (failures) => Boolean(awaitIndex) && failures < 30,
+    retryDelay: 2000,
   });
 
-  if (content.isLoading) return <ViewerLoading label={`Opening ${path}…`} />;
+  if (content.isLoading) {
+    return (
+      <ViewerLoading
+        label={awaitIndex && content.failureCount > 0 ? "Indexing this page, it opens in a moment…" : `Opening ${path}…`}
+      />
+    );
+  }
   if (content.isError || !content.data) {
     return (
       <div className="viewer viewer--empty">
@@ -103,6 +117,7 @@ export function FileViewer({
       key={`${source}/${path}/${chunkId ?? ""}`}
       data={content.data}
       anchor={anchor ?? null}
+      hint={chunkId ? null : (passage ?? null)}
       onClose={onClose}
       onOpenPath={onOpenPath}
       onBrowse={onBrowse}
@@ -115,6 +130,7 @@ export function FileViewer({
 function LoadedViewer({
   data,
   anchor,
+  hint,
   onClose,
   onOpenPath,
   onBrowse,
@@ -123,6 +139,7 @@ function LoadedViewer({
 }: {
   data: DocumentContent;
   anchor: string | null;
+  hint: string | null;
   onClose: () => void;
   onOpenPath: (path: string, anchor?: string) => void;
   onBrowse: (folder: string) => void;
@@ -147,7 +164,7 @@ function LoadedViewer({
   // Opened at a cited passage, a page starts on its text, where the cited
   // lines are banded; a frame cannot show them.
   const [mode, setMode] = useState<Mode>(
-    (renderable || mediaOnly) && !(page && data.focus) ? "rendered" : "source",
+    (renderable || mediaOnly) && !(page && (data.focus || hint)) ? "rendered" : "source",
   );
   const [wrap, setWrap] = useState(viewer === "text" || viewer === "document");
   const [find, setFind] = useState("");
@@ -157,7 +174,8 @@ function LoadedViewer({
   const [jump, setJump] = useState<{ item: OutlineItem; nonce: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [focusCleared, setFocusCleared] = useState(false);
-  const focus = focusCleared ? null : data.focus;
+  const cited = useMemo(() => data.focus ?? focusFromPassage(text, hint), [data.focus, text, hint]);
+  const focus = focusCleared ? null : cited;
   // The cited passage itself — its whole line span, not the 400-character
   // excerpt — so a rendered view can highlight what was cited.
   const passage = useMemo(() => passageText(text, focus), [text, focus]);

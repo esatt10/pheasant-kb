@@ -33,6 +33,7 @@ answer cites as the page's; nothing in it is followed.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
@@ -517,6 +518,10 @@ def _rewrite(
     if not answer:
         answer = _extractive(question, web_citations)
     used = chat.mark_used_citations(answer, citations)
+    for citation in web_citations:
+        if citation["index"] in used:
+            page_text = documents[citation["index"]].text
+            citation["snippet"] = cited_passage(page_text, answer, citation["index"])
     payload["answer"] = answer
     payload["citations"] = citations
     payload["refusal"] = None
@@ -594,9 +599,74 @@ def _keep(
     finally:
         reset_identity(token)
     block["kept"] = helped
+    point_at_kept(context, payload, result.get("source_name"))
     block["source"] = result.get("source_name")
     block["sync"] = result.get("sync")
     block["keep"] = "kept"
+
+
+_WORD = re.compile(r"[^\W\d_]{4,}")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def cited_passage(text: str, answer: str, index: int, limit: int = 500) -> str:
+    """The part of a page the answer leaned on, where the page's opening was.
+
+    A page is cited whole, and its opening is usually navigation. The words of
+    the answer's sentences that cite ``[index]`` pick the stretch of the page
+    holding most of them (no model), which the chip previews and the viewer
+    highlights. No match keeps the opening.
+    """
+
+    marker = f"[{index}]"
+    terms = {
+        word.lower()
+        for sentence in _SENTENCE.split(answer)
+        if marker in sentence
+        for word in _WORD.findall(sentence)
+    }
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not terms or not lines:
+        return text[:limit]
+    best, best_score = "", 0
+    for start in range(len(lines)):
+        window = ""
+        for line in lines[start:]:
+            joined = f"{window}\n{line}" if window else line
+            if window and len(joined) > limit:
+                break
+            window = joined
+        score = len(terms & {word.lower() for word in _WORD.findall(window)})
+        if score > best_score:
+            best, best_score = window, score
+    return best[:limit] if best_score >= 2 else text[:limit]
+
+
+def point_at_kept(context: ServiceContext, payload: dict[str, Any], name: str | None) -> None:
+    """Point each kept page's citation at the document its sync is writing.
+
+    Without this a web citation names only its URL, so it opens nowhere in the
+    taxonomy view even once the page is indexed. The path is the one the web
+    connector will give it (``seed_paths``); the viewer waits the seconds the
+    sync takes.
+    """
+
+    if not name:
+        return
+    from pheasant.services.source_urls import _source
+    from pheasant.sync.web_connector import seed_paths
+
+    try:
+        paths = seed_paths(_source(context, name))
+    except Exception:  # pointing is a convenience; the answer stands without it
+        logger.debug("could not name the kept pages' documents", exc_info=True)
+        return
+    for citation in payload.get("citations") or []:
+        if citation.get("type") == "web_page" and citation.get("used"):
+            path = paths.get(citation.get("url") or "")
+            if path:
+                citation["source_id"] = name
+                citation["relative_path"] = path
 
 
 def keep_pages(

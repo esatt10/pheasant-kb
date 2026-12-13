@@ -704,3 +704,30 @@ def test_an_indexer_adopts_a_page_added_on_another_replica(tmp_path: Path, docs_
     engine.state.set_source_enabled("web", False, "disabled")
     SourceRegistry(engine.config, engine.state).adopt("web")
     assert next(s for s in engine.config.sources if s.name == "web").enabled is False
+
+
+def test_a_kept_page_s_document_is_named_before_it_is_fetched(tmp_path: Path, site: str) -> None:
+    """``seed_paths`` gives every listed URL the path ``list_items`` will index it
+    under, so web research can point a citation at a page its sync is writing."""
+
+    from pheasant.sync.web_connector import seed_paths
+
+    other = site.replace("127.0.0.1", "localhost")
+    urls = [
+        f"{site}/",
+        f"{site}/guide/start",
+        f"{site}/report.pdf",
+        f"{site}/a?page=1",
+        f"{site}/a?page=2",
+        f"{site}/guide/start",
+        "file:///etc/passwd",
+        f"{other}/",
+    ]
+    source = _web_source(urls)
+    engine = SyncEngine(_config(tmp_path, source))
+    connector = WebCollectionConnector(engine.config.effective_source(source), engine.state)
+    listed = {item.uri: item.relative_path for item in connector.list_items()}
+
+    assert seed_paths(source) == listed
+    assert listed[f"{site}/a?page=1"] != listed[f"{site}/a?page=2"]
+    assert "file:///etc/passwd" not in listed

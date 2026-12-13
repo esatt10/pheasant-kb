@@ -39,7 +39,8 @@ import {
 import { ConflictCard, ReceiptPopover, ReuseNote } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
-import { SourceStrip, openable } from "./SourceStrip";
+import { SourceStrip, citedFile, openable } from "./SourceStrip";
+import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { useLiveSources } from "../sources/LiveSources";
 import { verificationLabel } from "../util/verification";
@@ -995,8 +996,7 @@ function AnswerTurn({
     answer.inventory?.page && answer.inventory.page.total > 0 && !browsed
       ? listingText(answer.answer)
       : null;
-  const openFile = (file: { source: string; path: string; chunkId?: string | null }) =>
-    dispatch({ type: "open-file", file });
+  const openFile = (file: OpenFile) => dispatch({ type: "open-file", file });
   /**
    * Selecting a citation aims the graph at it and, while the source browser
    * is open, opens the cited document there at the passage — which the
@@ -1005,11 +1005,7 @@ function AnswerTurn({
   const selectCitation = (citation: Citation | undefined) => {
     onCitationClick(citation?.node_id);
     if (citation && state.browser.open && openable(citation)) {
-      openFile({
-        source: citation.source_id as string,
-        path: citation.relative_path as string,
-        chunkId: citation.chunk_id ?? null,
-      });
+      openFile(citedFile(citation));
     }
   };
   const onCite = (index: number) => selectCitation(byIndex.get(index));
@@ -1064,11 +1060,7 @@ function AnswerTurn({
           onSelect={selectCitation}
           onVisualize={(citation) => draw.mutate([citation])}
           onOpen={(citation) =>
-            openFile({
-              source: citation.source_id as string,
-              path: citation.relative_path as string,
-              chunkId: citation.chunk_id ?? null,
-            })
+            openFile(citedFile(citation))
           }
         />
       ) : null}

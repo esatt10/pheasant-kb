@@ -10,6 +10,7 @@ nothing reaches the network.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -284,3 +285,49 @@ def test_a_scoped_question_reads_the_web_only_when_it_asks_to(loaded_config, web
     ).json()["web"]
     assert keyword["ran"] and keyword["decided_by"] == "keyword"
     assert web_research.scoped(object()) is None
+
+
+def test_a_kept_page_is_cited_where_it_is_indexed_at_the_part_it_was_cited_for(
+    loaded_config, web, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kept page's citation names its source and document, so it opens in the
+    taxonomy view, and its snippet is the stretch the answer leaned on."""
+
+    from pheasant.security import url_policy
+    from pheasant.sync.web_connector import seed_paths
+
+    monkeypatch.setattr(url_policy, "require_public_urls", lambda urls: list(urls))  # no DNS
+    # Kept for real, with no sync behind it: nothing reaches the network.
+    monkeypatch.setattr(
+        web_research,
+        "keep_pages",
+        lambda context, urls, kb=None: _real_keep_pages(replace(context, indexing=None), urls, kb),
+    )
+    nav = "Home\nProducts\nPricing\nCareers\nContact\n" * 30
+    monkeypatch.setitem(
+        PAGES,
+        "https://beta.example.org/blog",
+        nav + "Version 4.2 ships on Tuesday the 9th.\n" + nav,
+    )
+    client, _tools = _surfaces(loaded_config)
+    answer = client.post(
+        "/assistant/chat", json={"question": "When does 4.2 ship?", "web": "fallback"}
+    ).json()
+
+    cited = [c for c in answer["citations"] if c["type"] == "web_page" and c["used"]]
+    assert [c["url"] for c in cited] == ["https://beta.example.org/blog"]
+    source = next(s for s in client.app.state.config.sources if s.name == answer["web"]["source"])
+    assert cited[0]["source_id"] == source.name
+    assert cited[0]["relative_path"] == seed_paths(source)["https://beta.example.org/blog"]
+    assert "ships on Tuesday the 9th" in cited[0]["snippet"], cited[0]["snippet"]
+    uncited = [c for c in answer["citations"] if c["type"] == "web_page" and not c["used"]]
+    assert all(c["source_id"] is None and c["relative_path"] == c["url"] for c in uncited)
+
+
+_real_keep_pages = web_research.keep_pages
+
+
+def test_the_cited_passage_falls_back_to_the_opening() -> None:
+    text = "Opening line.\nSomething else entirely.\n"
+    assert web_research.cited_passage(text, "No marker here.", 3) == text[:500]
+    assert web_research.cited_passage(text, "Unrelated words only [3].", 3) == text[:500]
