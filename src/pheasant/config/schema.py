@@ -236,11 +236,8 @@ def _coerce_scalar_fields(dc: type, raw: dict[str, Any]) -> None:
 @dataclass
 class PheasantSettings(ModelMixin):
     name: str = "local-pheasant"
-    #: What people see the configured knowledge base called, when that is not
-    #: ``name``. ``name`` is the knowledge base's id, which every stored row
-    #: is keyed by, so renaming it orphans the index; this changes only the
-    #: label, and its slug is accepted wherever a knowledge base is named
-    #: (``/k/<slug>/``, the header, a tool's ``knowledge_base``).
+    #: The configured knowledge base's label; ``name`` stays its id. Its slug
+    #: names it wherever a knowledge base is named (docs/how-to/knowledge-bases.md).
     display_name: str | None = None
     description: str = "Lightweight MCP knowledge graph and retrieval server"
     environment: str = "local"
@@ -2148,13 +2145,11 @@ class PheasantConfig(ModelMixin):
     @property
     def knowledge_base_name(self) -> str:
         """The configured knowledge base's label: ``display_name``, else its id."""
-
         return (self.pheasant.display_name or "").strip() or self.pheasant.name
 
     @property
     def knowledge_base_alias(self) -> str | None:
         """The slug of ``display_name`` when it differs from the id, else None."""
-
         label = (self.pheasant.display_name or "").strip().lower()
         alias = re.sub(r"[^a-z0-9]+", "-", label).strip("-")[:48].strip("-")
         return alias if alias and alias != self.pheasant.name else None
