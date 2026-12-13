@@ -232,6 +232,13 @@ class SourceRegistry:
                 source["repository"] = evidence
             source["checkpoint"] = summarized_checkpoint(source["checkpoint"])
             sources.append(source)
+        if sources:
+            from pheasant.registry import source_owners
+
+            # Who answers for each source, in one statement (Team ready).
+            owned = source_owners.owners(self.state, [str(s["name"]) for s in sources])
+            for source in sources:
+                source["owner"] = owned.get(str(source["name"]))
         return sources
 
 

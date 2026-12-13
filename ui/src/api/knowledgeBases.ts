@@ -14,7 +14,7 @@ export interface KnowledgeBaseEntry {
   kind: "configured" | "short" | "long";
   /** `active`, `archived` (read-only) or `purge_scheduled` (removal pending). */
   lifecycle: "active" | "archived" | "purge_scheduled" | "purged";
-  visibility: "everyone" | "owner";
+  visibility: "everyone" | "owner" | "members";
   owner: string | null;
   expires_at: string | null;
   purge_after: string | null;
@@ -78,7 +78,7 @@ export interface NewKnowledgeBase {
   description?: string;
   /** Days until it is archived: omitted takes the region's default, 0 never. */
   ttl_days?: number | null;
-  visibility?: "everyone" | "owner";
+  visibility?: "everyone" | "owner" | "members";
   template?: "empty" | "copy";
   copy_from?: string;
   /** Anything the Add box takes: a folder, a URL, a repository. */
@@ -96,7 +96,7 @@ export const knowledgeBases = {
   overview: () => request<KnowledgeBaseOverview>("/knowledge-bases/overview", unbound),
   create: (body: NewKnowledgeBase) =>
     request<KnowledgeBaseEntry>("/knowledge-bases", { method: "POST", ...json(body) }),
-  update: (id: string, body: { description?: string; ttl_days?: number; pinned?: boolean }) =>
+  update: (id: string, body: { description?: string; ttl_days?: number; pinned?: boolean; visibility?: "everyone" | "owner" | "members" }) =>
     request<KnowledgeBaseEntry>(path(id), { method: "PATCH", ...json(body) }),
   archive: (id: string) => request<KnowledgeBaseEntry>(`${path(id)}/archive`, { method: "POST", ...unbound }),
   restore: (id: string) => request<KnowledgeBaseEntry>(`${path(id)}/restore`, { method: "POST", ...unbound }),

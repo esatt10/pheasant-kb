@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
+import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
 import {
   expiresIn,
   knowledgeBases,
@@ -142,7 +142,9 @@ function Storage({ storage }: { storage?: KnowledgeBaseEntry["storage"] }) {
 function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct: (action: Action) => void }) {
   const configured = kb.kind === "configured";
   const active = (getActiveKnowledgeBase() || null) === (configured ? null : kb.id);
+  const [team, setTeam] = useState(false);
   return (
+    <>
     <tr className={kb.lifecycle === "active" ? undefined : "row--disabled"}>
       <td>
         {kb.name}
@@ -152,6 +154,7 @@ function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct
           {kb.id}
           {kb.owner ? ` · ${kb.owner}` : ""}
           {kb.visibility === "owner" ? " · owner only" : ""}
+          {kb.visibility === "members" ? " · members only" : ""}
           {kb.copied_from ? ` · copied from ${kb.copied_from}` : ""}
         </div>
       </td>
@@ -177,6 +180,9 @@ function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct
             ) : null}
             {kb.lifecycle === "active" ? (
               <>
+                <button className="btn btn--small" type="button" aria-expanded={team} onClick={() => setTeam(!team)}>
+                  Members
+                </button>
                 <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct(kb.pinned ? "unpin" : "pin")}>
                   {kb.pinned ? "Unpin" : "Pin"}
                 </button>
@@ -212,6 +218,88 @@ function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct
         )}
       </td>
     </tr>
+    {team ? (
+      <tr>
+        <td colSpan={7}>
+          <Members kb={kb} />
+        </td>
+      </tr>
+    ) : null}
+    </>
+  );
+}
+
+/**
+ * A team space: who is in a pooled knowledge base (`GET
+ * /knowledge-bases/{kb}/members`). With visibility "members" only they, its
+ * owner and the region's Admins can open it; sharing in Drive or SharePoint
+ * still decides which documents each of them sees.
+ */
+function Members({ kb }: { kb: KnowledgeBaseEntry }) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const members = useQuery({ queryKey: ["knowledge-bases", kb.id, "members"], queryFn: () => api.knowledgeBaseMembers(kb.id) });
+  const settle = { onSuccess: () => queryClient.invalidateQueries({ queryKey: ["knowledge-bases"] }) };
+  const add = useMutation({ mutationFn: (member: string) => api.addKnowledgeBaseMember(kb.id, member), ...settle });
+  const remove = useMutation({ mutationFn: (member: string) => api.removeKnowledgeBaseMember(kb.id, member), ...settle });
+  const visibility = useMutation({
+    mutationFn: (value: "everyone" | "owner" | "members") => knowledgeBases.update(kb.id, { visibility: value }),
+    ...settle,
+  });
+  const error = add.error ?? remove.error ?? visibility.error ?? members.error;
+  return (
+    <div className="team-members">
+      <label className="team-members__row">
+        <span className="muted small">Who can open it</span>
+        <select
+          className="text-input text-input--small"
+          value={kb.visibility}
+          disabled={visibility.isPending}
+          onChange={(event) => visibility.mutate(event.target.value as "everyone" | "owner" | "members")}
+        >
+          <option value="everyone">Everyone in the region</option>
+          <option value="members">Its members</option>
+          <option value="owner">Only its owner</option>
+        </select>
+      </label>
+      {error ? <div className="banner banner--error">{(error as Error).message}</div> : null}
+      {(members.data?.members ?? []).map((member) => (
+        <div key={member.member} className="team-members__row">
+          <span>{member.display_name}</span>
+          {member.owner ? <span className="pill admin-pill">owner</span> : null}
+          {member.added_by ? <span className="muted small">added by {member.added_by}</span> : null}
+          {member.owner ? null : (
+            <button
+              className="btn btn--small btn--ghost"
+              type="button"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(member.member)}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      ))}
+      <form
+        className="team-members__row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (email.trim()) add.mutate(email.trim(), { onSuccess: () => setEmail("") });
+        }}
+      >
+        <input
+          className="text-input text-input--small"
+          type="email"
+          placeholder="name@company.com"
+          aria-label="Add a member"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <button className="btn btn--small" type="submit" disabled={add.isPending}>
+          Add member
+        </button>
+      </form>
+    </div>
   );
 }
 

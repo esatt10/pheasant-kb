@@ -175,6 +175,10 @@ def test_a_source_owner_is_set_shown_and_audited(context) -> None:
     assert event["details"]["owner"] == "ana@example.com"
     with pytest.raises(InvalidRequest):
         team.set_owner(context, "drive", "not an email")
+    from pheasant.registry.source_registry import SourceRegistry
+
+    listed = SourceRegistry(context.config, context.state).list_sources()
+    assert [s["owner"] for s in listed if s["name"] == "drive"] == ["ana@example.com"]
 
 
 def _as(principal: str, role: str):
