@@ -492,8 +492,8 @@ class RemoteGraph:
     def remote_cytoscape(self) -> dict[str, Any]:
         return dict(self.client.query("cytoscape"))
 
-    def remote_diagnostics(self, top: int = 20) -> dict[str, Any]:
-        return dict(self.client.query("diagnostics", top=top))
+    def remote_diagnostics(self, top: int = 20, **scope: Any) -> dict[str, Any]:
+        return dict(self.client.query("diagnostics", top=top, **scope))
 
     def remote_path(self, source: str, target: str, max_depth: int = 8) -> dict[str, Any]:
         return dict(self.client.query("path", source=source, target=target, max_depth=max_depth))

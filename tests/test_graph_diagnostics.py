@@ -155,3 +155,119 @@ def test_path_route_404s_an_unknown_node(loaded_config, config_path: Path) -> No
     kb = loaded_config.knowledge_base_id
     assert client.get("/graph/path", params={"source": kb, "target": "nope"}).status_code == 404
     assert client.get("/graph/path", params={"source": "nope", "target": kb}).status_code == 404
+
+
+# ------------------------------------------------------------ one knowledge base's view
+
+
+def _pooled_graph() -> SimpleMultiDiGraph:
+    """Two sources of one region: the configured ``docs`` and a pooled ``kb~notes``."""
+
+    graph = SimpleMultiDiGraph()
+    for node, source in (
+        ("docs-a", "docs"),
+        ("docs-b", "docs"),
+        ("notes-a", "kb~notes"),
+        ("notes-b", "kb~notes"),
+        ("notes-lonely", "kb~notes"),
+        ("entity", None),
+    ):
+        graph.add_node(node, id=node, type="artifact", label=node, source_id=source)
+    graph.add_edge("docs-a", "docs-b", type="references", source_id="docs")
+    graph.add_edge("notes-a", "notes-b", type="references", source_id="kb~notes")
+    graph.add_edge("notes-a", "entity", type="mentions", source_id="kb~notes")
+    graph.add_edge("docs-a", "entity", type="mentions", source_id="docs")
+    return graph
+
+
+def test_a_scope_admits_its_own_sources_and_the_configured_one_keeps_shared_nodes() -> None:
+    from pheasant.services.graph_views import GraphScope
+
+    pooled = GraphScope(include=frozenset({"kb~notes"}), knowledge_base="kb")
+    configured = GraphScope(exclude=frozenset({"kb~notes"}))
+    assert pooled.admits("kb~notes") and not pooled.admits("docs") and not pooled.admits(None)
+    assert configured.admits("docs") and configured.admits(None)
+    assert not configured.admits("kb~notes")
+    assert GraphScope().whole and GraphScope().wire() == {}
+    assert GraphScope.from_wire(pooled.wire()).include == pooled.include
+    assert GraphScope.from_wire(configured.wire()).exclude == configured.exclude
+
+
+def test_diagnostics_count_only_what_the_scope_can_see() -> None:
+    from pheasant.services.graph_views import GraphScope, diagnostics
+
+    graph = _pooled_graph()
+    whole = diagnostics(graph, GraphScope())
+    pooled = diagnostics(graph, GraphScope(include=frozenset({"kb~notes"}), knowledge_base="kb"))
+    configured = diagnostics(graph, GraphScope(exclude=frozenset({"kb~notes"})))
+
+    assert (whole["total_nodes"], whole["total_links"]) == (6, 4)
+    assert "scope" not in whole
+    assert (pooled["total_nodes"], pooled["total_links"]) == (3, 2)
+    assert pooled["orphan_sample"] == ["notes-lonely"]
+    assert {hub["node_id"] for hub in pooled["hubs"]} <= {"notes-a", "notes-b"}
+    assert pooled["scope"]["knowledge_base"] == "kb"
+    assert (configured["total_nodes"], configured["total_links"]) == (3, 2)
+    assert "notes-a" not in {hub["node_id"] for hub in configured["hubs"]}
+
+
+def test_a_summary_is_kept_per_generation() -> None:
+    from pheasant.services.graph_views import GraphScope, diagnostics
+
+    graph = _pooled_graph()
+    first = diagnostics(graph, GraphScope(), generation="g1")
+    graph.add_node("late", id="late", type="artifact", label="late", source_id="docs")
+    assert diagnostics(graph, GraphScope(), generation="g1") == first
+    assert diagnostics(graph, GraphScope(), generation="g2")["total_nodes"] == 7
+
+
+def test_the_walks_drop_what_the_scope_cannot_see() -> None:
+    from pheasant.services.graph_views import (
+        GraphScope,
+        scope_neighbors,
+        scope_node_link,
+        scope_path,
+        scope_slice,
+    )
+
+    pooled = GraphScope(include=frozenset({"kb~notes"}), knowledge_base="kb")
+    graph = _pooled_graph()
+    payload = scope_node_link(graph.to_node_link(), pooled)
+    assert {n["id"] for n in payload["nodes"]} == {"notes-a", "notes-b", "notes-lonely"}
+    assert [(link["source"], link["target"]) for link in payload["links"]] == [
+        ("notes-a", "notes-b")
+    ]
+
+    sliced = {
+        "node_id": "notes-a",
+        "nodes": [
+            {"id": n, "source_id": s} for n, s in (("notes-a", "kb~notes"), ("docs-a", "docs"))
+        ],
+        "links": [{"source": "notes-a", "target": "docs-a", "source_id": "docs"}],
+        "depths": {"notes-a": 0, "docs-a": 1},
+    }
+    kept = scope_slice(sliced, pooled)
+    assert [n["id"] for n in kept["nodes"]] == ["notes-a"] and kept["links"] == []
+    assert scope_slice(dict(sliced, node_id="docs-a"), pooled)["nodes"] == []
+
+    neighbours = {
+        "node_id": "notes-a",
+        "neighbors": [
+            {"node_id": "entity", "path": ["notes-a", "entity"], "node": {"source_id": None}},
+            {"node_id": "docs-a", "path": ["notes-a", "entity", "docs-a"], "node": {}},
+            {
+                "node_id": "notes-b",
+                "path": ["notes-a", "notes-b"],
+                "node": {"source_id": "kb~notes"},
+            },
+        ],
+    }
+    start = {"source_id": "kb~notes"}
+    assert [n["node_id"] for n in scope_neighbors(neighbours, pooled, start)["neighbors"]] == [
+        "notes-b"
+    ]
+    assert scope_neighbors(neighbours, pooled, {"source_id": "docs"})["neighbors"] == []
+
+    path = {"found": True, "hops": 2, "path": [{"source_id": "kb~notes"}, {"source_id": None}]}
+    assert scope_path(path, pooled)["found"] is False
+    assert scope_path(path, GraphScope(exclude=frozenset({"kb~notes"})))["found"] is False

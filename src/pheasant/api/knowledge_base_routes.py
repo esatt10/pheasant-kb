@@ -50,8 +50,12 @@ _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 #: Paths whose next segment is a source name.
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")
-#: Whole-region surfaces a pooled knowledge base is refused rather than answered unscoped.
-_UNSCOPED = re.compile(r"^/(?:api/)?(?:graph|taxonomy)(?:/|$)")
+#: Whole-graph exports a pooled knowledge base is refused rather than answered
+#: unscoped. The other graph views are scoped to its sources
+#: (``services/graph_views.py``).
+_UNSCOPED = re.compile(r"^/(?:api/)?graph/export(?:/|$)")
+#: The heading outline, answered for a pooled knowledge base one source at a time.
+_TAXONOMY = re.compile(r"^/(?:api/)?taxonomy/?$")
 #: Paths under ``/sources/`` that are not a source name.
 _SOURCE_WORDS = {"upload", "quick-add", "types", "defaults"}
 #: Calls between a region's own tiers. They carry a tier's token, not a
@@ -233,17 +237,17 @@ class KnowledgeBaseBinding:
             row = kb_scope.lifecycle_row(self.services.state, kb_id)
             if row is None or row.get("status") == "purged":
                 return _refusal(UnknownKnowledgeBase(kb_id))
-            if _UNSCOPED.match(path):
+        query = scope.get("query_string") or b""
+        parsed = parse_qs(query.decode("latin-1")) if query else {}
+        if kb_id != configured:
+            if _UNSCOPED.match(path) or (_TAXONOMY.match(path) and not parsed.get("source")):
                 return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
         names: list[str] = []
         found = _SOURCE_PATHS.match(path)
         if found and found.group(1) not in _SOURCE_WORDS:
             names.append(found.group(1))
-        query = scope.get("query_string") or b""
-        if query:
-            parsed = parse_qs(query.decode("latin-1"))
-            for key in _SOURCE_QUERY:
-                names.extend(parsed.get(key) or [])
+        for key in _SOURCE_QUERY:
+            names.extend(parsed.get(key) or [])
         for name in names:
             name = unquote(name)
             if name and owner_of(name, configured) != kb_id:

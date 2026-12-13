@@ -267,12 +267,30 @@ def test_an_unknown_knowledge_base_is_refused_alike(region: dict[str, Any]) -> N
     assert str(refused.value) == over_http.json()["detail"]
 
 
-def test_the_whole_graph_views_answer_for_the_configured_knowledge_base_only(
+def test_the_graph_views_show_each_knowledge_base_its_own_sources(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
-    response = region["client"].get("/graph", headers={HEADER: KB})
-    assert response.status_code == 409
-    assert response.json()["code"] == "KNOWLEDGE_BASE_SCOPE_UNSUPPORTED"
+    client = region["client"]
+    pooled = client.get("/graph", headers={HEADER: KB})
+    assert pooled.status_code == 200, pooled.text
+    assert {n.get("source_id") for n in pooled.json()["nodes"]} <= {POOLED_SOURCE}
+    assert pooled.json()["scope"]["knowledge_base"] == KB
+    configured = client.get("/graph").json()
+    assert POOLED_SOURCE not in {n.get("source_id") for n in configured["nodes"]}
+
+    summary = client.get("/graph/diagnostics", headers={HEADER: KB})
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["scope"]["sources"] == [POOLED_SOURCE]
+
+    # What is still the whole region's: the exports, and every source's outline.
+    for path in ("/graph/export/node-link-json", "/taxonomy"):
+        refused = client.get(path, headers={HEADER: KB})
+        assert refused.status_code == 409
+        assert refused.json()["code"] == "KNOWLEDGE_BASE_SCOPE_UNSUPPORTED"
+    one = client.get("/taxonomy", params={"source": POOLED_SOURCE}, headers={HEADER: KB})
+    assert one.status_code == 200, one.text
+    other = client.get("/taxonomy", params={"source": "docs"}, headers={HEADER: KB})
+    assert other.status_code == 404
 
 
 def test_the_configured_knowledge_base_has_no_lifecycle(region: dict[str, Any]) -> None:

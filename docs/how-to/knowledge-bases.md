@@ -64,10 +64,14 @@ sources. The configured knowledge base never sees pooled sources. A source
 name from another knowledge base is refused as `UNKNOWN_SOURCE` (404), and an
 unknown or removed knowledge base as `UNKNOWN_KNOWLEDGE_BASE` (404).
 
-The graph surfaces (`/graph` and everything under it, `/taxonomy`) are not
-scoped yet, so over HTTP they are refused inside a pooled knowledge base with
-`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409) rather than showing every knowledge
-base's graph.
+The graph views (`/graph`, its neighbours, slices, paths and diagnostics)
+show a pooled knowledge base the nodes and edges of its own sources, and the
+configured one everything else; a shared entity with no source of its own
+shows in the configured view only. The summary on the Graph page is kept per
+published graph and knowledge base, so an unchanged graph is summarized once.
+The whole-graph exports (`/graph/export/*`) and a `/taxonomy` that names no
+source are still refused inside a pooled knowledge base with
+`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409); name one of its sources.
 
 ## Lifetime
 

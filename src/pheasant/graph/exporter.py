@@ -10,6 +10,8 @@ def node_link(
     node_types: set[str] | None = None,
     exclude_node_types: set[str] | None = None,
     source_id: str | None = None,
+    source_ids: list[str] | None = None,
+    exclude_source_ids: list[str] | None = None,
 ) -> dict:
     """Node-link JSON, optionally bounded and filtered.
 
@@ -18,6 +20,10 @@ def node_link(
     than a budget's worth of nodes that then mostly get dropped.
     ``total_nodes``/``total_links`` always report the unfiltered graph, so
     the caller can tell "filtered out" from "truncated away".
+
+    ``source_ids`` keeps only those sources' nodes (a pooled knowledge base's)
+    and ``exclude_source_ids`` leaves those out (the configured one's view);
+    both are sent to a graph service only when given.
     """
     remote = getattr(graph, "remote_node_link", None)
     if callable(remote):
@@ -27,9 +33,15 @@ def node_link(
             node_types=sorted(node_types) if node_types else None,
             exclude_node_types=sorted(exclude_node_types) if exclude_node_types else None,
             source_id=source_id,
+            **({"source_ids": list(source_ids)} if source_ids is not None else {}),
+            **({"exclude_source_ids": list(exclude_source_ids)} if exclude_source_ids else {}),
         )
 
-    filtering = bool(node_types or exclude_node_types or source_id)
+    included = set(source_ids) if source_ids is not None else None
+    excluded = set(exclude_source_ids or [])
+    filtering = bool(
+        node_types or exclude_node_types or source_id or included is not None or excluded
+    )
 
     def keep(node: dict) -> bool:
         if node_types and node.get("type") not in node_types:
@@ -37,6 +49,10 @@ def node_link(
         if exclude_node_types and node.get("type") in exclude_node_types:
             return False
         if source_id and node.get("source_id") not in (source_id, None):
+            return False
+        if included is not None and node.get("source_id") not in included:
+            return False
+        if excluded and node.get("source_id") in excluded:
             return False
         return True
 

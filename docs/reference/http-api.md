@@ -101,8 +101,10 @@ Every route answers for the knowledge base a request names: a `/k/<kb>/`
 prefix on the path (`/k/q3-launch/search`) or the `X-Pheasant-Knowledge-Base`
 header, else the configured one. An unknown or removed knowledge base is
 `404 UNKNOWN_KNOWLEDGE_BASE`, another knowledge base's source `404
-UNKNOWN_SOURCE`, and `/graph…` and `/taxonomy` inside a pooled one `409
-KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`. See
+UNKNOWN_SOURCE`. Inside a pooled one the graph views (`/graph`,
+`/graph/neighbors`, `/graph/slice`, `/graph/path`, `/graph/diagnostics`) show
+its own sources only, and `/graph/export/*` and a `/taxonomy` that names no
+source are `409 KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`. See
 [Knowledge bases on one region](../how-to/knowledge-bases.md).
 
 

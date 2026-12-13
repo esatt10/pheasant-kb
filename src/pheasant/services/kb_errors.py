@@ -72,9 +72,10 @@ class ConfiguredKnowledgeBase(ServiceError):
 class KnowledgeBaseScopeUnsupported(ServiceError):
     """A whole-graph surface asked about a pooled knowledge base.
 
-    The standalone graph walks (``/graph/*``, ``/taxonomy``) read the shared
-    graph, whose entity and reference nodes are not owned by one knowledge
-    base, so they answer for the configured one only.
+    The graph views (``/graph``, its neighbours, slices, paths and
+    diagnostics) are scoped to a pooled knowledge base's sources. The whole
+    graph exports and an outline of every source are not, so they answer for
+    the configured knowledge base only.
     """
 
     status = 409
@@ -82,8 +83,9 @@ class KnowledgeBaseScopeUnsupported(ServiceError):
 
     def __init__(self, kb_id: str) -> None:
         super().__init__(
-            f"The graph views answer for this region's configured knowledge base only, "
-            f"not {kb_id!r}: use search, answers, documents or the taxonomy of a source"
+            f"Whole-graph exports and the outline of every source answer for this "
+            f"region's configured knowledge base only, not {kb_id!r}: use the graph "
+            f"views, or the taxonomy of one of its sources"
         )
 
 

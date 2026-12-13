@@ -95,12 +95,13 @@ from pheasant.security.service_auth import (
     inbound_configured,
     inbound_method,
 )
-from pheasant.services import ServiceContext, ServiceError, live_sources
+from pheasant.services import ServiceContext, ServiceError, graph_views, kb_scope, live_sources
 from pheasant.services import assistant as assistant_service
 from pheasant.services import graph as graph_service
 from pheasant.services import retrieval as retrieval_service
 from pheasant.services.archive import Indexing
 from pheasant.services.identity import IdentityService
+from pheasant.services.kb_errors import KnowledgeBaseScopeUnsupported
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.fingerprint import EMBEDDING_SCOPE, embedding_fingerprint
 from pheasant.sync.remote_worker import ResultCache
@@ -3969,13 +3970,18 @@ def create_app(
             items = {t.strip() for t in (value or "").split(",") if t.strip()}
             return items or None
 
-        return node_link(
-            serving_graph,
-            node_limit=limit,
-            link_limit=link_limit,
-            node_types=_set(types),
-            exclude_node_types=_set(exclude_types),
-            source_id=source,
+        scope = _graph_scope()
+        return graph_views.scope_node_link(
+            node_link(
+                serving_graph,
+                node_limit=limit,
+                link_limit=link_limit,
+                node_types=_set(types),
+                exclude_node_types=_set(exclude_types),
+                source_id=source,
+                **scope.wire(),
+            ),
+            scope,
         )
 
     @app.get("/graph/export/node-link-json")
@@ -3996,7 +4002,7 @@ def create_app(
         max_nodes: int | None = None,
     ) -> dict:
         types = [t for t in edge_types.split(",") if t] if edge_types else None
-        return graph_neighbors(
+        payload = graph_neighbors(
             serving_graph,
             node_id,
             depth,
@@ -4005,6 +4011,10 @@ def create_app(
             exclude_edge_types=_edge_type_set(exclude_edge_types),
             exclude_node_types=_edge_type_set(exclude_types),
         )
+        scope = _graph_scope()
+        if scope.whole:
+            return payload
+        return graph_views.scope_neighbors(payload, scope, serving_graph.nodes.get(node_id))
 
     @app.get("/graph/slice")
     def graph_slice_route(
@@ -4024,78 +4034,49 @@ def create_app(
         """
 
         types = [t for t in edge_types.split(",") if t] if edge_types else None
-        return graph_slice(
-            serving_graph,
-            node_id,
-            depth,
-            types,
-            limit,
-            exclude_edge_types=_edge_type_set(exclude_edge_types),
-            exclude_node_types=_edge_type_set(exclude_types),
+        return graph_views.scope_slice(
+            graph_slice(
+                serving_graph,
+                node_id,
+                depth,
+                types,
+                limit,
+                exclude_edge_types=_edge_type_set(exclude_edge_types),
+                exclude_node_types=_edge_type_set(exclude_types),
+            ),
+            _graph_scope(),
         )
+
+    def _graph_scope() -> graph_views.GraphScope:
+        return graph_views.scope_for(state, config.knowledge_base_id, kb_scope.requested())
 
     @app.get("/graph/diagnostics")
     def graph_diagnostics(top: int = 20) -> dict:
         """Structural health of the graph, for the full-screen workspace.
 
-        Answers the questions a picture cannot: which nodes are hubs, how much
-        of the graph is disconnected, which edge types actually carry weight,
-        and how the sources compare. One pinned read of the graph — this walks
-        it, so it must not be on a hot path the UI polls.
+        Which nodes are hubs, how much is disconnected, which edge types carry
+        weight -- for the knowledge base the request names, kept per published
+        generation (`services/graph_views.py`), so an unchanged graph is
+        summarized once rather than walked on every visit.
         """
-        graph_obj = serving_graph
-        remote = getattr(graph_obj, "remote_diagnostics", None)
-        if callable(remote):
-            return remote(top=top)
-        # `iter_edges`/`node_map` hand back the live mappings instead of
-        # copying 850k edges per call; both require holding `reading()` for
-        # the whole walk, which is exactly what this block does.
-        with graph_obj.reading():
-            node_types = graph_obj.type_counts()
-            total_nodes = graph_obj.number_of_nodes()
-            total_links = graph_obj.number_of_edges()
-            nodes = graph_obj.node_map()
-            degree: dict[str, int] = {}
-            edge_types: dict[str, int] = {}
-            for (source_id, target_id), edge_map in graph_obj.iter_edges():
-                count = len(edge_map)
-                degree[source_id] = degree.get(source_id, 0) + count
-                degree[target_id] = degree.get(target_id, 0) + count
-                for data in edge_map.values():
-                    kind = str(data.get("type") or "unknown")
-                    edge_types[kind] = edge_types.get(kind, 0) + 1
-            hubs = sorted(degree.items(), key=lambda item: (-item[1], item[0]))[: max(1, top)]
-            # An orphan is a node no edge touches. On a healthy index this is
-            # near zero; a large number means enrichment did not run, or a
-            # source indexed content that nothing links to.
-            #
-            # `iter_nodes`, not the `nodes` map above: that one answers `get`
-            # and nothing else on a store-backed graph, because iterating it
-            # would be a full scan disguised as a dict walk. `nodes` stays for
-            # the hub lookups below, which are the point-reads it exists for.
-            orphans = [node_id for node_id, _ in graph_obj.iter_nodes() if node_id not in degree]
-            hub_rows = [
-                {
-                    "node_id": node_id,
-                    "degree": count,
-                    "label": (nodes.get(node_id) or {}).get("label"),
-                    "type": (nodes.get(node_id) or {}).get("type"),
-                }
-                for node_id, count in hubs
-            ]
-        return {
-            "total_nodes": total_nodes,
-            "total_links": total_links,
-            "node_types": node_types,
-            "edge_types": dict(sorted(edge_types.items(), key=lambda kv: -kv[1])),
-            "orphan_count": len(orphans),
-            "orphan_sample": orphans[:20],
-            "density": round(total_links / total_nodes, 3) if total_nodes else 0.0,
-            "hubs": hub_rows,
-        }
+        scope = _graph_scope()
+        result = graph_views.diagnostics(
+            serving_graph, scope, top, graph_views.generation_of(serving_graph, engine)
+        )
+        if not scope.whole and "scope" not in result:
+            # A graph service from before scoping answered for the whole graph.
+            raise KnowledgeBaseScopeUnsupported(scope.knowledge_base or "")
+        return result
 
     @app.get("/graph/path")
     def graph_path(source: str, target: str, max_depth: int = 8) -> dict:
+        scope = _graph_scope()
+        for end in (source, target) if not scope.whole else ():
+            if not scope.admits((serving_graph.nodes.get(end) or {}).get("source_id")):
+                raise HTTPException(status_code=404, detail=f"Unknown node: {end}")
+        return graph_views.scope_path(_graph_path(source, target, max_depth), scope)
+
+    def _graph_path(source: str, target: str, max_depth: int = 8) -> dict:
         """Shortest path between two nodes, as a navigable chain.
 
         "How are these two things related?" is the question a graph is
@@ -4245,11 +4226,18 @@ def create_app(
                 node_types=set(parameters.get("node_types") or []) or None,
                 exclude_node_types=set(parameters.get("exclude_node_types") or []) or None,
                 source_id=parameters.get("source_id"),
+                source_ids=parameters.get("source_ids"),
+                exclude_source_ids=parameters.get("exclude_source_ids"),
             )
         elif operation == "cytoscape":
             result = cytoscape(graph_obj)
         elif operation == "diagnostics":
-            result = graph_diagnostics(int(parameters.get("top") or 20))
+            result = graph_views.diagnostics(
+                graph_obj,
+                graph_views.GraphScope.from_wire(parameters),
+                int(parameters.get("top") or 20),
+                graph_views.generation_of(graph_obj, engine),
+            )
         elif operation == "taxonomy":
             result = taxonomy(
                 source=parameters.get("source"),

@@ -2098,9 +2098,12 @@ operator provisions, the users decide.
   bound by `api/knowledge_base_routes.KnowledgeBaseBinding`), then the
   configured one. `kb_scope.scope` adds the knowledge base's sources to
   retrieval criteria; the configured knowledge base excludes pooled sources
-  and is byte-identical while none exists. `/graph*` and `/taxonomy` are
-  refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`) until they are
-  scoped. Short-lived ones expire to `archived` and a removal purges after
+  and is byte-identical while none exists. The graph views are scoped by
+  `services/graph_views.GraphScope` (a pooled one sees its own sources, the
+  configured one the rest and the sourceless shared nodes), and
+  `/graph/diagnostics` is aggregate SQL on a row graph, kept per published
+  generation and scope; `/graph/export/*` and a `/taxonomy` naming no source
+  are refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`). Short-lived ones expire to `archived` and a removal purges after
   `purge_grace_hours`, both on the scheduler beat through the region's own
   source removal. Isolation is query scope, not row-level security, so the
   knowledge bases of one region are one trust domain.
