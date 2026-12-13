@@ -34,6 +34,7 @@ from pheasant.mcp_server.model_tools import ModelTools
 from pheasant.mcp_server.readiness_tools import ReadinessTools
 from pheasant.mcp_server.source_url_tools import SourceUrlTools
 from pheasant.mcp_server.sync_control_tools import SyncControlTools
+from pheasant.mcp_server.team_tools import TeamTools
 from pheasant.mcp_server.watch_tools import WatchTools
 from pheasant.mcp_server.web_research_tools import WebResearchTools
 from pheasant.persistence.paths import StatePaths
@@ -94,6 +95,7 @@ class PheasantTools(
     InventoryTools,
     ArchiveTools,
     WatchTools,
+    TeamTools,
     SourceUrlTools,
     LiveSourceTools,
     SyncControlTools,

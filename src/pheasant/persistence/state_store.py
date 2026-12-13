@@ -398,6 +398,8 @@ class StateStore:
                 ON CONFLICT(key) DO UPDATE SET value=excluded.value""",
                 (synced_at,),
             )
+        # Per-process caches of a principal's groups key on this (security/idp.py).
+        self.idp_generation = getattr(self, "idp_generation", 0) + 1
         return changed
 
     def idp_groups_for(self, principals: set[str]) -> set[str]:

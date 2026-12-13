@@ -43,6 +43,7 @@ from pheasant.api.source_url_routes import register_source_url_routes
 from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
 from pheasant.api.sync_wait_routes import register_sync_wait_routes
+from pheasant.api.team_routes import register_team_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
 from pheasant.api.watch_routes import register_watch_routes
 from pheasant.api.web_research_routes import register_web_research_routes
@@ -5140,6 +5141,11 @@ def create_app(
     register_artifact_routes(app, services=services)
     register_web_research_routes(app, services=services)
     register_watch_routes(app, services=services)
+    register_team_routes(
+        app,
+        services=services,
+        start_sync=lambda name: _sync_started(*_start_background_sync(name, "incremental")),
+    )
     register_knowledge_base_routes(app, services=services, remove_source=remove_source)
 
     # Mounted *before* the UI so the SPA catch-all cannot swallow /mcp.

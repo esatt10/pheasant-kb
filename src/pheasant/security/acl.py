@@ -160,6 +160,9 @@ def expand_principal(
     identities = {principal}
     identities.update(groups or [])
     bare = principal.split(":", 1)[-1]
+    if ":" not in principal and "@" in principal:
+        # A signed-in person is their sign-in name; sharing names them user:<email>.
+        identities.add(f"user:{principal.lower()}")
     mapped = (config_groups or {}).get(principal) or (config_groups or {}).get(bare) or []
     for group in mapped:
         identities.add(group if group.startswith("group:") else f"group:{group}")
