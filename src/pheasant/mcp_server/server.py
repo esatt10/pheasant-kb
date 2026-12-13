@@ -89,7 +89,8 @@ def create_mcp_server(
             "saying to retry the call is temporary; retry it. How-to guides are "
             "skill:// resources (pheasant-ingest, pheasant-retrieval, pheasant-compose). "
             "/mcp/agent and /mcp/<extension> serve a subset of the tools; /mcp serves "
-            "them all."
+            "them all. /k/<knowledge base>/mcp serves one knowledge base and "
+            "/mcp/workspace every one you can see (?kb=a,b for a selection)."
         ),
         # An unversioned SDK 2.x server reports an empty `serverInfo.version`
         # (1.x reported the SDK's own version, which was never pheasant's).
@@ -897,6 +898,7 @@ def create_mcp_server(
             extension.register_mcp(mcp, tools, anticipated)
 
     from pheasant.mcp_server.authorization import list_only_callable_tools
+    from pheasant.mcp_server.kb_endpoints import serve_endpoints
     from pheasant.mcp_server.profiles import serve_profiles
     from pheasant.mcp_server.schema_titles import list_without_generated_titles
     from pheasant.mcp_server.skills import register_skills
@@ -905,6 +907,7 @@ def create_mcp_server(
     list_only_callable_tools(mcp)
     list_without_generated_titles(mcp)
     mcp.pheasant_profiles = serve_profiles(mcp, default=profile)
+    serve_endpoints(mcp, config)  # /k/<kb>/mcp and /mcp/workspace (kb_endpoints.py)
     return mcp
 
 
@@ -1243,11 +1246,13 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
             streamable_http_path="/",
             **_streamable_http_options(config),
         )
+        from pheasant.mcp_server.kb_endpoints import mount_workspace
         from pheasant.mcp_server.profiles import mount_profiles
 
         # `/mcp/agent`, `/mcp/<extension id>`: the same handler and session
         # manager as `/mcp/`, with a profile in force (profiles.py).
         mount_profiles(app, mcp.pheasant_profiles)
+        mount_workspace(app, mcp.pheasant_profiles, config)
         return app
     except Exception:  # pragma: no cover - depends on the installed mcp version
         logger.warning("MCP streamable-http app unavailable; /mcp not mounted", exc_info=True)

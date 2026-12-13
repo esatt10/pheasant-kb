@@ -2106,7 +2106,12 @@ operator provisions, the users decide.
   are refused for a pooled one (`KNOWLEDGE_BASE_SCOPE_UNSUPPORTED`). Short-lived ones expire to `archived` and a removal purges after
   `purge_grace_hours`, both on the scheduler beat through the region's own
   source removal. Isolation is query scope, not row-level security, so the
-  knowledge bases of one region are one trust domain.
+  knowledge bases of one region are one trust domain. MCP has a URL per
+  scope (`mcp_server/kb_endpoints.py`): `/k/<kb>/mcp` fills `knowledge_base`
+  in and refuses another (`KNOWLEDGE_BASE_NOT_SERVED_HERE`), `/mcp/workspace`
+  (`?kb=a,b` for a selection) makes a tool that acts on one name it
+  (`KNOWLEDGE_BASE_REQUIRED`), and `initialize`'s instructions say which;
+  `/mcp` is unchanged. `tests/test_mcp_profiles.py`.
   `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,

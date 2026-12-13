@@ -97,6 +97,7 @@ def connection_info(
     origin: str,
     config_path: str,
     tools: list[dict[str, Any]],
+    knowledge_base: str | None = None,
 ) -> dict[str, Any]:
     from pheasant.mcp_client.agents import agent_mcp_config, render_agent_mcp_json
 
@@ -136,6 +137,19 @@ def connection_info(
             }
             for profile in mcp_profiles().values()
         ],
+        # One knowledge base, the workspace, or a selection of knowledge bases
+        # (`mcp_server/kb_endpoints.py`). The UI asks under `/k/<kb>/`, so the
+        # first is the knowledge base it is looking at.
+        "knowledge_base_urls": (
+            {
+                "knowledge_base": knowledge_base,
+                "this_knowledge_base": f"{base}/k/{knowledge_base}/mcp",
+                "workspace": f"{http_url}/workspace",
+                "selection": f"{http_url}/workspace?kb=<knowledge base>,<knowledge base>",
+            }
+            if http_url and knowledge_base
+            else None
+        ),
         "mode": "remote" if remote and http_url else "local",
         "server_name": name,
         "streamable_http_url": http_url,

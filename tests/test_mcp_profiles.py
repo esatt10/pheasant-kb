@@ -24,9 +24,10 @@ from pheasant.api.app import create_app  # noqa: E402
 from pheasant.config.schema import PheasantConfig  # noqa: E402
 from pheasant.extensions import Extension, Skill  # noqa: E402
 from pheasant.mcp_client.agents import agent_mcp_config  # noqa: E402
-from pheasant.mcp_server import profiles, skills  # noqa: E402
+from pheasant.mcp_server import kb_endpoints, profiles, server, skills  # noqa: E402
 from pheasant.security.authorization import ROLE_PERMISSIONS  # noqa: E402
 from pheasant.security.permissions import MCP_PERMISSIONS  # noqa: E402
+from pheasant.services import kb_scope  # noqa: E402
 from tests.test_mcp_catalog_budget import build, listed  # noqa: E402
 
 ROOT = Path(__file__).parents[1]
@@ -347,6 +348,117 @@ def test_mcp_info_lists_the_profile_urls(region):
         e.id for e in extensions.installed_extensions() if e.register_mcp
     }
     assert info["streamable_http_url"].endswith("/mcp"), "the full URL is still the one advertised"
+
+
+# -- one knowledge base, a selection, or the workspace -------------------------------
+
+
+class _Recorder:
+    """A facade that remembers each call and the knowledge base it ran in."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict, str | None]] = []
+
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            self.calls.append((name, kwargs, kb_scope.requested()))
+            return {"ok": True}
+
+        return call
+
+
+def _endpoint_server(monkeypatch):
+    facade = _Recorder()
+    monkeypatch.setattr(server, "create_mcp_tools", lambda config, vector=None: facade)
+    return server.create_mcp_server(PheasantConfig()), facade
+
+
+def _schemas(mcp) -> dict[str, dict]:
+    return {tool.name: tool.input_schema for tool in listed(mcp)}
+
+
+def test_workspace_is_a_reserved_profile_name():
+    assert kb_endpoints.WORKSPACE in profiles.RESERVED
+
+
+def test_the_region_url_still_needs_knowledge_base_where_it_did(monkeypatch):
+    mcp, _ = _endpoint_server(monkeypatch)
+    schemas = _schemas(mcp)
+    assert "knowledge_base" in schemas["register_source"].get("required", [])
+    assert kb_endpoints.current() is None
+
+
+def test_a_knowledge_base_url_fills_in_its_knowledge_base(monkeypatch):
+    mcp, facade = _endpoint_server(monkeypatch)
+    base = mcp.instructions
+
+    async def run():
+        with kb_scope.bound("team-a"):
+            schemas = {tool.name: tool.input_schema for tool in await mcp.list_tools()}
+            assert "knowledge_base" not in schemas["register_source"].get("required", [])
+            assert mcp.instructions.startswith("This URL serves the knowledge base 'team-a'")
+            assert mcp.instructions.endswith(base)
+            await mcp.call_tool("list_sources", {})
+            with pytest.raises(Exception, match="serves 'team-a', not 'other'"):
+                await mcp.call_tool("list_sources", {"knowledge_base": "other"})
+
+    asyncio.run(run())
+    name, kwargs, bound = facade.calls[-1]
+    assert name == "list_sources" and "team-a" in (kwargs.get("knowledge_base"), bound)
+    assert mcp.instructions == base, "outside an endpoint the instructions are the region's"
+
+
+def test_the_workspace_url_makes_a_call_name_its_knowledge_base(monkeypatch):
+    mcp, facade = _endpoint_server(monkeypatch)
+
+    async def run():
+        with kb_endpoints.serving_workspace(()):
+            assert mcp.instructions.startswith("This URL serves the workspace")
+            with pytest.raises(Exception, match="acts on one knowledge base"):
+                await mcp.call_tool("list_sources", {})
+            await mcp.call_tool("list_sources", {"knowledge_base": "x"})
+            assert facade.calls[-1][0] == "list_sources"
+            await mcp.call_tool("get_job", {"job_id": "j"})
+            assert facade.calls[-1][0] == "get_job", "a tool with no knowledge base passes"
+        with kb_endpoints.serving_workspace(("a", "b")):
+            with pytest.raises(Exception, match="serves 'a', 'b', not 'c'"):
+                await mcp.call_tool("list_sources", {"knowledge_base": "c"})
+        with kb_endpoints.serving_workspace(("a",)):
+            await mcp.call_tool("list_sources", {})
+
+    asyncio.run(run())
+    assert "a" in (facade.calls[-1][1].get("knowledge_base"), facade.calls[-1][2])
+
+
+def test_a_selection_is_read_from_the_query():
+    config = PheasantConfig()
+    assert kb_endpoints.selection_from(b"kb=a,b&kb=b&kb=c", config) == ("a", "b", "c")
+    assert kb_endpoints.selection_from(b"", config) == ()
+
+
+def test_a_knowledge_base_url_serves_the_configured_knowledge_base_over_http(region):
+    status, body = rpc(region, "/k/kb/mcp/", "tools/list")
+    assert status == 200, body
+    tools = {tool["name"]: tool for tool in body["result"]["tools"]}
+    assert "knowledge_base" not in tools["register_source"]["inputSchema"].get("required", [])
+    assert set(tools) == names(region, "/mcp/"), "the same tools, one knowledge base"
+
+
+def test_the_workspace_url_refuses_a_call_that_names_no_knowledge_base(region):
+    for path in ("/mcp/workspace", "/mcp/workspace/"):
+        status, body = rpc(region, path, "tools/call", {"name": "list_sources", "arguments": {}})
+        assert status == 200, body
+        assert body["result"]["isError"] is True
+        assert "acts on one knowledge base" in json.dumps(body)
+    assert names(region, "/mcp/workspace/agent") == names(region, "/mcp/agent")
+
+
+def test_mcp_info_lists_the_knowledge_base_urls(region):
+    info = region.get("/mcp/info", headers={"Authorization": "Bearer admin-test-token"}).json()
+    urls = info["knowledge_base_urls"]
+    assert urls["knowledge_base"] == "kb"
+    assert urls["this_knowledge_base"].endswith("/k/kb/mcp")
+    assert urls["workspace"].endswith("/mcp/workspace")
 
 
 # -- client config ------------------------------------------------------------------

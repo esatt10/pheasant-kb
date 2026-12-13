@@ -5080,6 +5080,7 @@ def create_app(
             origin=request_origin(request.headers, request.url.scheme, request.url.netloc),
             config_path=str(app.state.config_path),
             tools=_mcp_tool_summaries(),
+            knowledge_base=kb_scope.requested() or config.knowledge_base_id,
         )
 
     # ------------------------------------------------------------------

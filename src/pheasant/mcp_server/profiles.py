@@ -89,8 +89,9 @@ EXTENSION_CORE_TOOLS: tuple[str, ...] = (
 )
 
 #: Path segments under ``/mcp`` an extension id must not take: core's own
-#: profiles, the ``/mcp/info`` route, and the names kept for later profiles.
-RESERVED = frozenset({AGENT, "admin", "info", "full", "all"})
+#: profiles, the ``/mcp/info`` route, ``/mcp/workspace`` (``kb_endpoints.py``),
+#: and the names kept for later profiles.
+RESERVED = frozenset({AGENT, "admin", "info", "full", "all", "workspace"})
 
 _ACTIVE: ContextVar[str | None] = ContextVar("pheasant_mcp_profile", default=None)
 

@@ -73,6 +73,22 @@ The whole-graph exports (`/graph/export/*`) and a `/taxonomy` that names no
 source are still refused inside a pooled knowledge base with
 `KNOWLEDGE_BASE_SCOPE_UNSUPPORTED` (409); name one of its sources.
 
+### An MCP URL per knowledge base
+
+An agent connects to the knowledge bases it should act on, by URL:
+
+| URL | Serves | `knowledge_base` on a tool |
+|---|---|---|
+| `/mcp` | the region, as always | optional, the configured one by default |
+| `/k/<kb>/mcp` | one knowledge base | optional and filled in; naming another is `KNOWLEDGE_BASE_NOT_SERVED_HERE` (403) |
+| `/mcp/workspace` | every knowledge base you can see | required on a tool that acts on one (`KNOWLEDGE_BASE_REQUIRED`, 422) |
+| `/mcp/workspace?kb=a,b` | a selection | required, and only `a` or `b`; a selection of one behaves as that knowledge base's URL |
+
+The instructions an agent receives on `initialize` say which of these it
+connected to. Profiles compose with each (`/k/<kb>/mcp/agent`,
+`/mcp/workspace/agent`), and `GET /mcp/info` lists the URLs as
+`knowledge_base_urls`.
+
 ## Lifetime
 
 A knowledge base is *long-lived* (no expiry) or *short-lived* (`ttl_days`).

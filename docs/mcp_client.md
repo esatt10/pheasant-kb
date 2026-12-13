@@ -63,6 +63,14 @@ definitions, the same sign-in. An extension's own tools are at
 `--profile agent` to `pheasant client-config`. The full list is
 [Smaller tool lists: profiles](mcp_tools.md#smaller-tool-lists-profiles).
 
+## One knowledge base, a selection, or the workspace
+
+A region holding several knowledge bases serves each at its own URL:
+`/k/<kb>/mcp` acts on that knowledge base alone (tools no longer need its
+name), `/mcp/workspace` on every one you can see (a tool that acts on one
+must name it), and `/mcp/workspace?kb=a,b` on a selection. `/mcp` is
+unchanged. See [Knowledge bases](how-to/knowledge-bases.md#an-mcp-url-per-knowledge-base).
+
 ## stdio, inside the api container
 
 A client that only speaks stdio can run the server inside the api container,
