@@ -102,10 +102,15 @@ def _heading_of(raw: str) -> str | None:
     A heading names something: a rule (``# -----``) does not, and neither do a
     date line or a street address, which a web page's text yields as often as
     real sections and which sorted first among headings one document uses.
+    A heading that is itself a question ("What is in it?") leans on its own
+    document for what "it" is, and "What does X say about What is in it?"
+    asks nothing anyone could act on, so it is not offered either.
     """
 
     heading = raw.strip().strip("#").strip()
     if not 2 < len(heading) <= 80 or heading.lower() in _FURNITURE:
+        return None
+    if heading.endswith("?"):
         return None
     if not _WORDS.search(heading):
         return None
@@ -431,6 +436,10 @@ def _cited_questions(
             pair = (str(row["source_id"]), heading)
             if pair not in by_document[artifact]:
                 by_document[artifact].append(pair)
+    # A one-word heading ("Build", "Usage") is a document's furniture more
+    # often than its subject: within each document, named sections go first.
+    for artifact, headings in by_document.items():
+        by_document[artifact] = sorted(headings, key=lambda pair: " " not in pair[1])
     picked: list[dict[str, str]] = []
     depth = 0
     while len(picked) < limit and any(depth < len(h) for h in by_document.values()):

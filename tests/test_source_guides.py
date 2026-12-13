@@ -283,3 +283,41 @@ def test_under_access_rules_next_questions_come_from_the_cited_documents(region)
     assert any("Freeze windows" in q or "Rollback" in q for q in questions), questions
     assert services.state.rows("SELECT 1 FROM source_guides") == []
     assert source_guides.next_questions(services, kb, asked, []) == []
+
+
+def test_a_question_heading_is_not_offered_and_named_sections_come_before_one_word_ones(
+    region,
+):
+    """On pheasant-kb an answer offered "What does pheasant-kb say about What is in it?".
+
+    A heading that is a question leans on its document for its subject, and a
+    one-word heading ("Build") read as the least useful of the three offered.
+    """
+
+    assert source_guides._heading_of("What is in it?") is None
+    assert source_guides._heading_of("Build") == "Build"
+
+    (region["workspace"] / "image.md").write_text(
+        "# Image\n\n## Build\n\nThe image builds from the official base.\n\n"
+        "## What is in it?\n\nPostgreSQL and the BM25 extension.\n\n"
+        "## Upgrade from the old image\n\nDump the old database and restore it.\n",
+        encoding="utf-8",
+    )
+    services = region["tools"].services
+    region["tools"].engine.sync_source("docs", "incremental")
+    found = retrieval.search(
+        services, retrieval.SearchRequest(query="official base BM25 extension", max_results=5)
+    )["results"]
+    region["config"].security.acl_enforced = True
+    services.state.execute("DELETE FROM source_guides")
+
+    questions = [
+        entry["question"]
+        for entry in source_guides.next_questions(
+            services, region["config"].knowledge_base_id, "How is the image built?", found
+        )
+    ]
+
+    assert questions, found
+    assert not any("What is in it" in q for q in questions), questions
+    assert questions[0] == "What does docs say about Upgrade from the old image?", questions
