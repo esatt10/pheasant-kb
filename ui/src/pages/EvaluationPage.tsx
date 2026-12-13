@@ -84,7 +84,8 @@ export function EvaluationPage() {
     queryFn: () => api.evaluationStatus(),
     // Polls only while a batch is in flight. A page that polls forever is a
     // page that keeps a laptop fan on for a report nobody is watching change.
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1500 : false),
+    refetchInterval: (query) =>
+      query.state.data?.status === "running" ? 1500 : query.state.data?.state === "queued" ? 5000 : false,
     retry: false,
   });
 
@@ -157,29 +158,21 @@ export function EvaluationPage() {
     return <div className="page"><p className="muted">Loading…</p></div>;
   }
 
-  if (live && live.enabled === false && !finished) {
+  if (live && live.enabled === false && !finished && !report.data) {
     return (
       <div className="page eval-page">
         <header className="page__header">
-          <h1>Knowledge effectiveness</h1>
+          <h1>Retrieval quality</h1>
         </header>
-        <PreviewNotice feature="Knowledge effectiveness" />
+        <PreviewNotice feature="Retrieval quality" />
+        <QualityState status={live} onRun={() => start.mutate()} running={start.isPending} />
         <section className="section eval-section">
-          <h2 className="section__title">Evaluation is switched off</h2>
-          <p>
-            A batch replays recorded queries against a corpus-only baseline and the artifact
-            system, then reports what changed with the evidence and the denominator attached.
-            It is read-only: nothing it writes is ever indexed or retrievable as knowledge.
-          </p>
           <p className="muted small">
-            Turn it on with <code>evaluation.enabled</code> in Settings. It needs the
-            interaction ledger (<code>observability.interactions.enabled</code>) to have
-            recorded queries worth replaying — without it every demonstrated metric reports
-            “not enough evidence” rather than a number.
+            A batch replays the questions people asked in this knowledge base against a
+            corpus-only baseline and the artifact system, then reports what changed with the
+            evidence and the denominator attached. It is read-only: nothing it writes is ever
+            indexed or retrievable as knowledge.
           </p>
-          <button data-permission="evaluation.manage" className="btn" onClick={() => start.mutate()} disabled={start.isPending}>
-            Run one anyway
-          </button>
         </section>
       </div>
     );
@@ -188,7 +181,7 @@ export function EvaluationPage() {
   return (
     <div className="page eval-page">
       <header className="page__header">
-        <h1>Knowledge effectiveness</h1>
+        <h1>Retrieval quality</h1>
         <div className="page__actions">
           {finished && (
             <button data-permission="evaluation.manage" className="btn" onClick={() => removeRun.mutate()} disabled={removeRun.isPending}
@@ -205,8 +198,11 @@ export function EvaluationPage() {
           </button>
         </div>
       </header>
-      <PreviewNotice feature="Knowledge effectiveness" />
+      <PreviewNotice feature="Retrieval quality" />
 
+      {!data || live?.state !== "ready" ? (
+        <QualityState status={live} onRun={() => start.mutate()} running={start.isPending} />
+      ) : null}
       <RunProgress status={live} />
       {removeRun.error ? <p role="alert">{String(removeRun.error)}</p> : null}
 
@@ -397,13 +393,6 @@ export function EvaluationPage() {
             </ul>
           </section>
         </>
-      ) : report.isError ? (
-        <section className="section eval-section">
-          <h2 className="section__title">No report yet</h2>
-          <p className="muted">
-            Nothing has been evaluated for this knowledge base. Run a batch to produce one.
-          </p>
-        </section>
       ) : null}
     </div>
   );
@@ -446,6 +435,55 @@ function GeneralizationCell({
  * finished. A resumed attempt says so, because "attempt 2" is the difference
  * between a slow run and a run that has already been killed once.
  */
+const STATE_TITLES: Record<string, string> = {
+  off: "Evaluation is switched off",
+  collecting: "Collecting questions",
+  due: "Ready for a batch",
+  queued: "A batch is waiting to start",
+  running: "A batch is running",
+  interrupted: "The last batch was interrupted",
+  ready: "Report ready",
+  failed: "The last batch failed",
+};
+
+/**
+ * Where retrieval quality stands in this knowledge base, why, and what moves
+ * it on. Every state the server can report has a next step, so the page never
+ * shows an empty "no report" with nothing to do about it.
+ */
+function QualityState({
+  status,
+  onRun,
+  running,
+}: {
+  status: EvaluationStatus | undefined;
+  onRun: () => void;
+  running: boolean;
+}) {
+  if (!status?.state) {
+    return null;
+  }
+  const title = STATE_TITLES[status.state] ?? status.state;
+  const canRun = status.state !== "running" && status.state !== "queued";
+  const counted =
+    typeof status.questions === "number" && typeof status.needed === "number"
+      ? `${status.questions} of ${status.needed} questions recorded`
+      : null;
+  return (
+    <section className="section eval-section" aria-live="polite">
+      <h2 className="section__title">{title}</h2>
+      {status.reason ? <p>{status.reason}</p> : null}
+      {status.next_step ? <p className="muted small">{status.next_step}</p> : null}
+      {counted && status.state !== "ready" ? <p className="muted small">{counted}</p> : null}
+      {canRun && status.state !== "ready" ? (
+        <button data-permission="evaluation.manage" className="btn" onClick={onRun} disabled={running}>
+          {status.state === "off" ? "Run one anyway" : "Run a batch now"}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
 function RunProgress({ status }: { status: EvaluationStatus | undefined }) {
   if (!status || status.status === "none") {
     return (

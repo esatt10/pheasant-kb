@@ -199,13 +199,7 @@ def sources_of(state: Any, kb_id: str, configured: str) -> list[str]:
     """Names of the sources ``kb_id`` owns, removed ones excluded."""
 
     def load() -> list[str]:
-        rows = state.rows(
-            "SELECT s.name FROM sources s WHERE s.knowledge_base_id=? "
-            "AND NOT EXISTS (SELECT 1 FROM removed_sources r WHERE r.source_id=s.id) "
-            "ORDER BY s.name",
-            (kb_id,),
-        )
-        return [str(row["name"]) for row in rows if owner_of(str(row["name"]), configured) == kb_id]
+        return kb_names.owned_source_names(state, kb_id, configured)
 
     return _cached(state, f"sources:{kb_id}", load)
 
@@ -214,15 +208,7 @@ def foreign_sources(state: Any, configured: str) -> list[str]:
     """Every source a pooled knowledge base owns: what the configured one leaves out."""
 
     def load() -> list[str]:
-        # Keyed off the lifecycle table, not "any other id": a region whose
-        # ``pheasant.name`` was renamed keeps its old sources under the old id,
-        # and those are still the configured knowledge base's.
-        rows = state.rows(
-            "SELECT s.name FROM sources s JOIN knowledge_base_lifecycle l "
-            "ON l.kb_id=s.knowledge_base_id WHERE s.knowledge_base_id<>? ORDER BY s.name",
-            (configured,),
-        )
-        return [str(row["name"]) for row in rows]
+        return kb_names.pooled_source_names(state, configured)
 
     return _cached(state, "foreign", load)
 

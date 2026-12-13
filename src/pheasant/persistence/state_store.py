@@ -279,6 +279,7 @@ class StateStore:
                 # skip the DDL and leave every progress write failing.
                 "evaluation_runs": "heartbeat_at",
                 "evaluation_replays": "id",
+                "evaluation_requests": "last_error",
                 # A table added after the marker: absent, it must force the DDL.
                 "archived_documents": "acl",
                 "sync_runs": "cancel_reason",

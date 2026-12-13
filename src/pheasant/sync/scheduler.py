@@ -187,7 +187,12 @@ class SchedulerService:
 
         config = self.engine.config
         settings = getattr(config, "evaluation", None)
-        if settings is None or not settings.enabled:
+        if settings is None:
+            return
+        # A batch someone asked for is owed whether or not the automatic plane
+        # is on: the request is the ask, as a hand-started run always was.
+        self._evaluation_requests(settings)
+        if not settings.enabled:
             return
         # Reclamation runs whenever evaluation is on at all, even when the
         # automatic trigger is off: a batch someone started by hand from the UI
@@ -253,6 +258,66 @@ class SchedulerService:
                 )
         except Exception:  # noqa: BLE001 - measurement must never break the beat
             logger.debug("Evaluation upkeep failed", exc_info=True)
+
+    def _evaluation_requests(self, settings: Any) -> None:
+        """Finish the batches someone asked for whose run did not settle.
+
+        The api starts a requested batch at once, on a thread of the replica
+        that answered; that replica can stop or be replaced mid-batch. The
+        request row outlives it, so the beat reclaims the run it left
+        ``running`` and runs the request again, at most
+        ``store.REQUEST_ATTEMPT_LIMIT`` times. A request younger than the
+        stale window is left alone, because its own thread is still on it.
+        """
+
+        try:
+            from pheasant.evaluation import runner as evaluation_runner
+            from pheasant.evaluation import store as evaluation_store
+            from pheasant.evaluation.contracts import utc_now
+
+            state = self.engine.state
+            pending = evaluation_store.pending_requests(state)
+        except Exception:  # noqa: BLE001 - upkeep must never break the beat
+            logger.debug("Evaluation requests could not be read", exc_info=True)
+            return
+        if not pending:
+            return
+        window = getattr(settings, "run_stale_seconds", None)
+        stale = max(
+            float(window or evaluation_store.RUN_STALE_SECONDS),
+            float(evaluation_store.MINIMUM_RUN_STALE_SECONDS),
+        )
+        cutoff = _iso_seconds_ago(stale)
+        for request in pending:
+            kb_id = str(request["kb_id"])
+            try:
+                evaluation_runner.reclaim_interrupted_runs(
+                    state, kb_id, stale_after_seconds=settings.run_stale_seconds
+                )
+                if evaluation_store.active_run(state, kb_id) is not None:
+                    continue
+                if str(request.get("requested_at") or "") > cutoff:
+                    continue
+                evaluation_store.note_attempt(state, kb_id)
+                outcome = evaluation_runner.run_evaluation(
+                    self.engine,
+                    mode=str(request.get("mode") or "current_state"),
+                    effective_as_of=request.get("as_of"),
+                    force=True,
+                    knowledge_base=kb_id,
+                )
+                logger.info(
+                    "Requested evaluation for %s finished (%s) at %s",
+                    kb_id,
+                    outcome.status,
+                    utc_now(),
+                )
+            except Exception as exc:  # noqa: BLE001 - one request must not stop the rest
+                logger.warning("Requested evaluation for %s failed: %s", kb_id, exc)
+                try:
+                    evaluation_store.note_attempt(state, kb_id, str(exc), count=False)
+                except Exception:  # noqa: BLE001
+                    logger.debug("Could not record the failed attempt", exc_info=True)
 
     def _scheduled_sync(self) -> list[Any]:
         """One beat's ``sync_all``, as a job over the pipelines that run by themselves."""
@@ -361,3 +426,12 @@ class SchedulerService:
             # own interval, and a no-op unless the region has materially
             # changed. See `_evaluation_upkeep`.
             self._evaluation_upkeep()
+
+
+def _iso_seconds_ago(seconds: float) -> str:
+    """An instant ``seconds`` ago, spelled as the evaluation plane spells one."""
+
+    from datetime import UTC, datetime, timedelta
+
+    then = datetime.now(UTC) - timedelta(seconds=float(seconds))
+    return then.isoformat(timespec="seconds").replace("+00:00", "Z")

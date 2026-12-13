@@ -963,7 +963,7 @@ def main() -> int:
                     "notebook": "Ask",
                     "command-bar": "Ask",
                     "records": "Artifacts",
-                    "evaluation": "Quality",
+                    "evaluation": "Retrieval quality",
                     "tuning": "Tuning",
                     "sources": "Sources",
                     "activity": "Activity",

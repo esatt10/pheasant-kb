@@ -50,6 +50,7 @@ from pheasant.evaluation.contracts import (
     query_id as make_query_id,
 )
 from pheasant.evaluation.proof import partition_token
+from pheasant.evaluation.scope import ledger_clause
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +82,9 @@ def _ledger_queries(
     session from defining an anchor.
     """
 
-    clauses = ["kb_id=?", "query_text IS NOT NULL", "query_text <> ''", "result_count >= ?"]
-    params: list[Any] = [kb_id, int(min_results)]
+    clauses, params = ledger_clause(kb_id)
+    clauses = [*clauses, "query_text IS NOT NULL", "query_text <> ''", "result_count >= ?"]
+    params = [*params, int(min_results)]
     if since:
         clauses.append("started_at >= ?")
         params.append(since)

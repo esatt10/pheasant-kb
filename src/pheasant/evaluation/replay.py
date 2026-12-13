@@ -222,8 +222,15 @@ class ReplayEngine:
         mode: str = "hybrid",
         shadow: list[dict[str, Any]] | None = None,
         explain: bool = False,
+        source_names: list[str] | None = None,
+        exclude_sources: list[str] | None = None,
     ):
         self.searcher = searcher
+        # The knowledge base's own source scope (``evaluation/scope.py``):
+        # a pooled one replays against its sources only, and the configured
+        # one leaves the pooled ones' out, exactly as a live search would.
+        self.source_names = list(source_names) if source_names else None
+        self.scope_excludes = list(exclude_sources or [])
         self.kb_id = kb_id
         self.graph = graph
         self.security = security
@@ -250,6 +257,14 @@ class ReplayEngine:
                 for source in self.artifact_sources
                 if state.rows("SELECT 1 FROM artifacts WHERE source_id=? LIMIT 1", (source,))
             ]
+
+    def _excluded(self, variant: Variant) -> list[str] | None:
+        """Sources a replay leaves out: the scope's, and artifacts when memory is off."""
+
+        own = self.artifact_sources if variant.memory_results == "off" else None
+        if not self.scope_excludes:
+            return own
+        return list(dict.fromkeys([*self.scope_excludes, *(own or [])]))
 
     def _policy(self, variant: Variant, query: EvaluatedQuery) -> dict[str, Any]:
         """The memory policy for one (variant, query) pair.
@@ -288,7 +303,8 @@ class ReplayEngine:
                 security=self.security,
                 principal=expectation.get("principal"),
                 memory=self._policy(variant, query),
-                exclude_sources=self.artifact_sources if variant.memory_results == "off" else None,
+                exclude_sources=self._excluded(variant),
+                source_names=self.source_names,
                 steering_kinds=variant.steering_kinds,
                 explain=self.explain,
                 extra_steering_records=(

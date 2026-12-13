@@ -308,6 +308,7 @@ class EvaluationRunRequest(BaseModel):
     mode: str = "current_state"
     as_of: str | None = None
     force: bool = False
+    knowledge_base: str | None = None
 
 
 class TuningRunRequest(BaseModel):
@@ -2900,6 +2901,7 @@ def create_app(
         """
 
         import pheasant.evaluation as evaluation
+        from pheasant.services import retrieval_quality
 
         if not config.evaluation.enabled and not req.force:
             raise HTTPException(
@@ -2909,6 +2911,11 @@ def create_app(
                     "force=true for a one-off run."
                 ),
             )
+        # The request row is what lets the scheduler finish this batch if the
+        # replica running it stops (`services/retrieval_quality.start`).
+        kb_id = retrieval_quality.start(
+            services, req.knowledge_base, mode=req.mode, as_of=req.as_of, force=bool(req.force)
+        )
         job = app.state.jobs.create(
             "evaluation", f"evaluation ({req.mode})", targets=["evaluation"]
         )
@@ -2920,6 +2927,7 @@ def create_app(
                     mode=req.mode,
                     effective_as_of=req.as_of,
                     force=bool(req.force),
+                    knowledge_base=kb_id,
                     on_progress=lambda phase, detail: app.state.jobs.progress(
                         job.id, phase=phase, detail=detail or phase, source="evaluation"
                     ),
@@ -2944,10 +2952,10 @@ def create_app(
         threading.Thread(
             target=background_target(target), name="pheasant-evaluation", daemon=True
         ).start()
-        return {"job_id": job.id, "status": "running", "mode": req.mode}
+        return {"job_id": job.id, "status": "running", "mode": req.mode, "knowledge_base": kb_id}
 
     @app.get("/evaluation/report")
-    def evaluation_report(run: str | None = None) -> dict:
+    def evaluation_report(run: str | None = None, knowledge_base: str | None = None) -> dict:
         """The most recent report, or a named one."""
 
         import pheasant.evaluation as evaluation
@@ -2956,7 +2964,7 @@ def create_app(
         report = (
             evaluation_store.load_report(state, run)
             if run
-            else evaluation.latest_report(state, config.knowledge_base_id)
+            else evaluation.latest_report(state, services.knowledge_base(knowledge_base))
         )
         if report is None:
             raise HTTPException(
@@ -2970,12 +2978,14 @@ def create_app(
         return report
 
     @app.get("/evaluation/runs")
-    def evaluation_runs(limit: int = 20) -> dict:
+    def evaluation_runs(limit: int = 20, knowledge_base: str | None = None) -> dict:
         from pheasant.evaluation import store as evaluation_store
 
         return {
             "runs": evaluation_store.list_runs(
-                state, config.knowledge_base_id, limit=max(1, min(int(limit), 200))
+                state,
+                services.knowledge_base(knowledge_base),
+                limit=max(1, min(int(limit), 200)),
             )
         }
 
@@ -3401,7 +3411,7 @@ def create_app(
         return {"pruned": experiment_id, "removed": removed}
 
     @app.get("/evaluation/status")
-    def evaluation_status(run: str | None = None) -> dict:
+    def evaluation_status(run: str | None = None, knowledge_base: str | None = None) -> dict:
         """What a batch is doing right now — read from `/state`, not a process.
 
         This is the endpoint a progress bar polls, and the reason it reads the
@@ -3414,16 +3424,15 @@ def create_app(
         finished and how far it got — never a spinner nobody will ever stop.
         """
 
-        import pheasant.evaluation as evaluation
+        from pheasant.services import retrieval_quality
 
-        payload = evaluation.progress(state, config.knowledge_base_id, run)
-        payload["enabled"] = bool(config.evaluation.enabled)
-        payload["promotion_enabled"] = bool(config.evaluation.promotion.enabled)
-        payload["auto_trigger"] = bool(config.evaluation.on_material_snapshot)
-        return payload
+        # Also where the knowledge base stands (`state`, `reason`, `next_step`,
+        # `questions` of `needed`), so the page says what to do rather than
+        # showing an error for a batch that has not happened yet.
+        return retrieval_quality.status(services, knowledge_base, run)
 
     @app.get("/evaluation/cohorts")
-    def evaluation_cohorts(limit: int = 20) -> dict:
+    def evaluation_cohorts(limit: int = 20, knowledge_base: str | None = None) -> dict:
         """The query sets the last runs used, and what each one is for.
 
         Served because a reader looking at a number needs to know which
@@ -3435,7 +3444,7 @@ def create_app(
         from pheasant.evaluation import store as evaluation_store
 
         cohorts = evaluation_store.list_cohorts(
-            state, config.knowledge_base_id, limit=max(1, min(int(limit), 100))
+            state, services.knowledge_base(knowledge_base), limit=max(1, min(int(limit), 100))
         )
         return {
             "cohorts": [
@@ -3460,6 +3469,7 @@ def create_app(
         cohort: str | None = None,
         variant: str | None = None,
         limit: int = 200,
+        knowledge_base: str | None = None,
     ) -> dict:
         """Per-query rows behind an aggregate: the audit trail, on demand.
 
@@ -3473,7 +3483,7 @@ def create_app(
 
         resolved = run
         if not resolved:
-            latest = evaluation.latest_run(state, config.knowledge_base_id)
+            latest = evaluation.latest_run(state, services.knowledge_base(knowledge_base))
             resolved = str(latest["run_id"]) if latest else None
         if not resolved:
             raise HTTPException(status_code=404, detail="No evaluation run has completed yet")
@@ -3495,6 +3505,7 @@ def create_app(
         cohort: str = "anchor",
         variant: str = "B5",
         limit: int = 50,
+        knowledge_base: str | None = None,
     ) -> dict:
         """One metric's history across snapshots, oldest first.
 
@@ -3511,7 +3522,7 @@ def create_app(
             "variant": variant,
             "points": evaluation.trend(
                 state,
-                config.knowledge_base_id,
+                services.knowledge_base(knowledge_base),
                 metric,
                 cohort_name=cohort,
                 variant_id=variant,

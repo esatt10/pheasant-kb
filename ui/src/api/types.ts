@@ -1478,7 +1478,37 @@ export interface EvaluationStatus {
   enabled?: boolean;
   promotion_enabled?: boolean;
   auto_trigger?: boolean;
+  /** The knowledge base this status describes. */
+  knowledge_base?: string;
+  /**
+   * One word for where retrieval quality stands in this knowledge base, with
+   * `reason` saying why and `next_step` what moves it on.
+   */
+  state?: RetrievalQualityState;
+  reason?: string;
+  next_step?: string;
+  /** Questions recorded for this knowledge base, and how many a batch needs. */
+  questions?: number;
+  needed?: number;
+  /** A run asked for and not finished yet; the beat finishes it. */
+  request?: {
+    requested_at?: string;
+    requested_by?: string | null;
+    mode?: string;
+    attempts?: number;
+    last_error?: string | null;
+  } | null;
 }
+
+export type RetrievalQualityState =
+  | "off"
+  | "collecting"
+  | "due"
+  | "queued"
+  | "running"
+  | "interrupted"
+  | "ready"
+  | "failed";
 
 export interface EvaluationHealthEntry {
   /**

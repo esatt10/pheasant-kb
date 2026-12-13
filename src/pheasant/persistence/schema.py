@@ -782,6 +782,20 @@ CREATE INDEX IF NOT EXISTS idx_evaluation_runs_time
 -- migration with "no such column". It is created in `StateStore.migrate`,
 -- after the ALTER — exactly where `idx_memory_records_canon_key` is, and for
 -- exactly the same reason.
+-- A batch someone asked for, one row per knowledge base, until a run for it
+-- settles. The api starts the run at once; the scheduler beat finishes any
+-- request whose run did not, so a replica that stops mid-batch loses nothing
+-- but time. `attempts` caps a batch that always fails.
+CREATE TABLE IF NOT EXISTS evaluation_requests (
+  kb_id TEXT PRIMARY KEY,
+  requested_at TEXT NOT NULL,
+  requested_by TEXT,
+  mode TEXT NOT NULL DEFAULT 'current_state',
+  as_of TEXT,
+  forced INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT
+);
 -- One replayed (cohort, variant) pair, checkpointed as it completes.
 --
 -- This is what makes a batch **resumable** rather than merely idempotent. A

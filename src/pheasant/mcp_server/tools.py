@@ -995,14 +995,14 @@ class PheasantTools(
         the part an agent can act on without parsing a document.
         """
 
-        self._require_knowledge_base(knowledge_base)
+        kb_id = self.services.knowledge_base(knowledge_base)
         import pheasant.evaluation as evaluation
         from pheasant.evaluation import store as evaluation_store
 
         report = (
             evaluation_store.load_report(self.state, run_id)
             if run_id
-            else evaluation.latest_report(self.state, self.config.knowledge_base_id)
+            else evaluation.latest_report(self.state, kb_id)
         )
         if report is None:
             raise ValueError(
@@ -1042,10 +1042,11 @@ class PheasantTools(
         """
         require_permission("evaluation.manage")
 
-        self._require_knowledge_base(knowledge_base)
+        kb_id = self.services.knowledge_base(knowledge_base)
         import threading
 
         import pheasant.evaluation as evaluation
+        from pheasant.services import retrieval_quality
 
         if not self.config.evaluation.enabled and not force:
             raise ValueError(
@@ -1053,10 +1054,11 @@ class PheasantTools(
                 "`evaluation.enabled` in pheasant.yaml, or pass force=true for a "
                 "one-off run."
             )
-        in_flight = evaluation.progress(self.state, self.config.knowledge_base_id)
+        in_flight = evaluation.progress(self.state, kb_id)
         if in_flight.get("status") == "running":
             return {"status": "already-running", **in_flight}
 
+        retrieval_quality.start(self.services, kb_id, mode=mode, as_of=as_of, force=bool(force))
         job = self.jobs.create("evaluation", f"evaluation ({mode})", targets=["evaluation"])
 
         def _run() -> None:
@@ -1066,6 +1068,7 @@ class PheasantTools(
                     mode=mode,
                     effective_as_of=as_of,
                     force=bool(force),
+                    knowledge_base=kb_id,
                     on_progress=lambda phase, detail: self.jobs.progress(
                         job.id, phase=phase, detail=detail or phase, source="evaluation"
                     ),
@@ -1082,7 +1085,7 @@ class PheasantTools(
         threading.Thread(
             target=background_target(target), name="pheasant-mcp-evaluation", daemon=True
         ).start()
-        return {"status": "started", "job_id": job.id, "mode": mode}
+        return {"status": "started", "job_id": job.id, "mode": mode, "knowledge_base": kb_id}
 
     def get_evaluation_status(self, knowledge_base: str, run_id: str | None = None) -> dict:
         """How far a batch has got, and whether anything is running at all.
@@ -1098,12 +1101,12 @@ class PheasantTools(
         pretending to still be working.
         """
 
-        self._require_knowledge_base(knowledge_base)
-        import pheasant.evaluation as evaluation
+        from pheasant.services import retrieval_quality
 
-        payload = evaluation.progress(self.state, self.config.knowledge_base_id, run_id)
-        payload["enabled"] = bool(self.config.evaluation.enabled)
-        return payload
+        # The same answer as `GET /evaluation/status`: progress, plus where the
+        # knowledge base stands (`state`, `reason`, `next_step`, `questions`
+        # of `needed`).
+        return retrieval_quality.status(self.services, knowledge_base, run_id)
 
     # ---- the tuning plane ------------------------------------------------
 
