@@ -34,6 +34,7 @@ from pheasant_gtm import (
     runbook,
     telemetry,
     web_archive,
+    web_search,
     workflow,
 )
 from pheasant_gtm.catalog import MAX_RESEARCH_LIMIT, Request, ordered_fields
@@ -143,6 +144,16 @@ class GTMConnector(SourceConnector):
     @property
     def catalog(self) -> bool:
         return bool((self.source.extension_settings or {}).get("catalog"))
+
+    def _web_search(self):
+        """The region's web search for this source's knowledge base, or why none."""
+        from pheasant.registry.kb_names import owner_of
+
+        config = getattr(self, "region_config", None)
+        configured = getattr(config, "knowledge_base_id", None) or ""
+        return web_search.for_knowledge_base(
+            config, getattr(self, "state", None), owner_of(self.source.name, configured) or None
+        )
 
     def _target(self) -> Request:
         settings = self.source.extension_settings
@@ -774,6 +785,7 @@ class GTMConnector(SourceConnector):
             return result
 
         classifier = None
+        searcher = self._web_search()
         while run["phase"] != "complete":
             cancel_scope.check()
             if run["phase"] == "extract" and classifier is None:
@@ -787,6 +799,7 @@ class GTMConnector(SourceConnector):
                         scoped_reader=reader,
                         renderer=renderer if configured else None,
                         classifier=classifier,
+                        searcher=searcher,
                     )
                 except IsolationUnavailable as exc:
                     raise ConnectorUnavailable(str(exc)) from exc

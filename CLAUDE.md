@@ -829,6 +829,14 @@ walking the NAICS tree a level at a time over the Census definitions,
 Wikidata, Wikipedia and EDGAR are documents the answer weighs rather than
 an override; GTM's answers share the api's answer slots through
 `PHEASANT_GTM_ANSWER_SLOTS` (4). `tests/test_gtm_native_descriptions.py`, `tests/test_sync_idempotency.py`.
+GTM's searches (name discovery, news, careers, filings, regulators, deep-mode
+gaps) go through the region's web research search service
+(`pheasant_gtm/web_search.py` over `pheasant.web.search`, SearXNG), gated by
+the knowledge base's web research `mode` (`off` sends nothing and the run says
+why); a result is only a lead, kept as a source when attributed. Counted on
+the run (`acquisition.web_search`) and in `pheasant_gtm_web_searches_total`;
+`BRAVE_SEARCH_API_KEY` is a fallback only where no service is connected.
+`tests/test_gtm_web_search.py`.
 
 **An extension can run beside the writer rather than inside it**
 (`Extension.background`, started by `cli._serve_app` with a

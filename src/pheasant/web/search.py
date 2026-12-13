@@ -63,6 +63,10 @@ class SearchProvider(Protocol):
     def search(self, query: str, count: int = 6) -> list[SearchHit]: ...
 
 
+#: SearXNG's ``time_range`` values, narrowest first.
+TIME_RANGES = ("day", "week", "month", "year")
+
+
 class SearxngSearch:
     """A SearXNG instance's JSON search (``GET /search?format=json``)."""
 
@@ -81,13 +85,19 @@ class SearxngSearch:
         self._timeout = timeout
         self._user_agent = user_agent
 
-    def search(self, query: str, count: int = 6) -> list[SearchHit]:
+    def search(
+        self, query: str, count: int = 6, *, time_range: str | None = None
+    ) -> list[SearchHit]:
+        """``time_range`` (one of :data:`TIME_RANGES`) asks for recent results
+        only; engines that cannot filter by date ignore it."""
         params = {
             "q": query[:400],
             "format": "json",
             "safesearch": "2",
             "categories": "general",
         }
+        if time_range in TIME_RANGES:
+            params["time_range"] = time_range
         url = f"{self._endpoint}?{urlencode(params)}"
         headers = {"Accept": "application/json", "User-Agent": self._user_agent}
         try:
