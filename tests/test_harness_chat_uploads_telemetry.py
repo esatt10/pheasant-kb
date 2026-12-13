@@ -1096,3 +1096,59 @@ def test_harness_browser_starts_a_run_and_reads_its_deliverable(region, monkeypa
                 browser.close()
     finally:
         stop(server, thread)
+
+
+def test_mcp_starts_a_run_from_indexed_sources_like_http(tmp_path, monkeypatch):
+    """MCP's harness_start_run takes source_names, as POST /harness/runs does.
+
+    Without it an agent on /mcp could start an answer run with nothing to read:
+    discovery found the documents and no step could cite them.
+    """
+
+    import asyncio
+
+    import httpx2
+    from mcp import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    r = build_region(tmp_path, monkeypatch, SOURCES + SOURCES.replace("notes", "policies"))
+    write_tree(r.workspace / "notes", NOTES)
+    write_tree(
+        r.workspace / "policies",
+        {"policy.md": "# Release policy\n\nA release needs blue cedar approval.\n"},
+    )
+    for source in ("notes", "policies"):
+        r.tools.sync_source(r.config.knowledge_base_id, source)
+    kb = r.config.knowledge_base_id
+    app = create_app(r.config)
+
+    async def scenario():
+        base = "http://localhost:8765"
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url=base
+            ) as http:
+                transport = streamable_http_client(f"{base}/mcp/", http_client=http)
+                async with Client(transport) as client:
+                    result = await client.call_tool(
+                        "harness_start_run",
+                        {
+                            "knowledge_base": kb,
+                            "client_key": "mcp-kb-sources",
+                            "source_names": ["policies"],
+                            "request": {
+                                "workload": "summarize",
+                                "question": "Summarize the release policy",
+                            },
+                        },
+                    )
+                    assert not result.is_error, result.content
+                    started = result.structured_content or json.loads(result.content[0].text)
+                    places = (await http.get("/harness/registrations")).json()["registrations"]
+                    assert [place["uri"] for place in places] == ["pheasant://policies"]
+                    return started["run_id"]
+
+    run_id = asyncio.run(scenario())
+    final = r.coordinator().drive(run_id)
+    assert final["state"] == "succeeded", final["result"]
+    assert "blue cedar approval" in r.text(final["result"]["candidates"]["primary"])
