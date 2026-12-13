@@ -10,7 +10,7 @@ from typing import Any
 from pheasant.services import ServiceContext
 from pheasant.services.artifact_binary import encode
 from pheasant.services.artifact_files import source_files
-from pheasant.services.artifact_scope import ARTIFACTS_SOURCE
+from pheasant.services.artifact_scope import ARTIFACTS_SOURCE, source_of
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +38,11 @@ def _enqueue(context: ServiceContext, record: dict, operation: str) -> None:
 
     settings = artifact_settings.current(context)
     files = source_files(record)
+    # Under the bound knowledge base: the writer projects it into that
+    # knowledge base's own artifacts source (`sync.artifact_projection`).
     artifact_outbox.enqueue(
         context.state,
-        context.config.knowledge_base_id,
+        context.knowledge_base(),
         record["payload"]["folder"],
         operation,
         {
@@ -66,16 +68,15 @@ def _defer_removal(
 ) -> None:
     from pheasant.persistence import artifact_outbox
 
+    kb_id, source = context.knowledge_base(), source_of(context)
     with context.state.conn:
-        artifact_outbox.enqueue(
-            context.state, context.config.knowledge_base_id, folder, "remove", {"names": names}
-        )
+        artifact_outbox.enqueue(context.state, kb_id, folder, "remove", {"names": names})
         context.state.conn.executemany(
             "INSERT INTO archived_documents("
             "source_id,relative_path,artifact_id,kind,archived_at,archived_by) "
             "VALUES(?,?,NULL,?,?,?) ON CONFLICT(source_id,relative_path) "
             "DO UPDATE SET kind=excluded.kind",
-            [(ARTIFACTS_SOURCE, f"{folder}/{name}", "removed", _now(), actor) for name in names],
+            [(source, f"{folder}/{name}", "removed", _now(), actor) for name in names],
         )
         if artifact_id:
             from pheasant.services import watch_notices
@@ -83,7 +84,7 @@ def _defer_removal(
             watch_notices.notify_removal(context, [artifact_id], None, watch_actor or actor)
             context.state.conn.execute(
                 "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
-                (artifact_id, context.config.knowledge_base_id),
+                (artifact_id, kb_id),
             )
 
 

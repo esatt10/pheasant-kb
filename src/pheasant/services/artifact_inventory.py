@@ -7,7 +7,7 @@ from typing import Any
 
 from pheasant.services import ServiceContext
 from pheasant.services.artifact_files import INDEX_FILE
-from pheasant.services.artifact_scope import ARTIFACTS_SOURCE
+from pheasant.services.artifact_scope import ARTIFACTS_SOURCE, source_of
 
 
 def mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> None:
@@ -28,7 +28,7 @@ def mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> None
             for row in context.state.rows(
                 "SELECT relative_path FROM artifacts "
                 f"WHERE source_id=? AND relative_path IN ({marks})",
-                (ARTIFACTS_SOURCE, *batch),
+                (source_of(context), *batch),
             )
         }
     for path, record in paths.items():
@@ -47,17 +47,22 @@ def list_artifacts(
     kind: str | None = None,
     archived: bool = False,
 ) -> dict[str, Any]:
-    """The region's artifacts without contents: newest day first, then person, then time.
+    """The bound knowledge base's artifacts without contents: newest day first,
+    then person, then time.
 
     ``owner_name``, ``conversation_id`` and ``kind`` narrow it; ``archived``
-    lists what retention (or a person) archived instead of what is live.
+    lists what retention (or a person) archived instead of what is live. What
+    was kept in one knowledge base is listed there and in no other; typed
+    records and evaluation outputs are the configured knowledge base's.
     """
 
     from pheasant.services.artifacts import COLUMNS, _record, owner, summary_of
 
     limit = max(1, min(int(limit or 50), 200))
     clauses = ["kb_id=?", "archived_at IS NOT NULL" if archived else "archived_at IS NULL"]
-    params: list[Any] = [context.config.knowledge_base_id]
+    kb_id = context.knowledge_base()
+    configured = kb_id == context.config.knowledge_base_id
+    params: list[Any] = [kb_id]
     for column, value in (("owner", owner_name), ("session_id", conversation_id), ("kind", kind)):
         if value:
             clauses.append(f"{column}=?")
@@ -80,10 +85,10 @@ def list_artifacts(
     mark_indexed(context, records)
     from pheasant.services import artifact_outputs, artifact_records
 
-    if not owner_name and not conversation_id and kind in (None, "report"):
+    if configured and not owner_name and not conversation_id and kind in (None, "report"):
         records += artifact_outputs.listing(context, archived=archived, limit=limit)
 
-    if not archived and kind in (None, "record"):
+    if configured and not archived and kind in (None, "record"):
         typed = artifact_records.list_records(context, principal)["records"]
         for item in typed:
             if owner_name and item.get("written_by") != owner_name:
@@ -105,7 +110,8 @@ def list_artifacts(
     return {
         "artifacts": [summary_of(record) for record in records],
         "limit": limit,
-        "source": ARTIFACTS_SOURCE,
+        "source": source_of(context),
+        "knowledge_base": kb_id,
         "order": ["day desc", "owner", "time desc"],
     }
 

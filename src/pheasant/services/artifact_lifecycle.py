@@ -60,7 +60,7 @@ def select(
         )
     if selection.ids and len(selection.ids) > MAX_BULK:
         raise InvalidRequest(f"at most {MAX_BULK} artifacts per call; split the ids")
-    clauses, params = ["kb_id=?"], [context.config.knowledge_base_id]
+    clauses, params = ["kb_id=?"], [context.knowledge_base()]
     if unpublished_only:
         clauses.append(
             "NOT EXISTS (SELECT 1 FROM artifact_publications p WHERE "
@@ -156,7 +156,7 @@ def archive(
         with context.state.conn:
             context.state.conn.execute(
                 "UPDATE saved_artifacts SET archived_at=?, updated_at=? WHERE id=? AND kb_id=?",
-                (now, now, record["id"], context.config.knowledge_base_id),
+                (now, now, record["id"], context.knowledge_base()),
             )
             watch_notices.notify_removal(
                 context,
@@ -164,7 +164,7 @@ def archive(
                 "archived_retention" if _system else "archived",
                 None if _system else (store.owner(principal) or watches.ANONYMOUS),
             )
-        deprecate(context.state, context.config.knowledge_base_id, record["id"])
+        deprecate(context.state, context.knowledge_base(), record["id"])
         folder = (record.get("payload") or {}).get("folder")
         if folder:
             names = [name for name, _text in store.source_files(record)]
@@ -188,9 +188,7 @@ def restore(
         store._load(context, record["id"], principal)
         from pheasant.artifacts import publications
 
-        publication = publications.status(
-            context.state, context.config.knowledge_base_id, record["id"]
-        )
+        publication = publications.status(context.state, context.knowledge_base(), record["id"])
         if publication and publication["status"] == "superseded":
             raise InvalidRequest(
                 "publish a new replacement instead of restoring superseded content"
@@ -199,27 +197,25 @@ def restore(
         pending = context.state.rows(
             "SELECT 1 AS x FROM archived_documents WHERE source_id=? AND relative_path LIKE ? "
             "LIMIT 1",
-            (store.ARTIFACTS_SOURCE, f"{folder}/%"),
+            (store.source_of(context), f"{folder}/%"),
         )
         if pending:
             waiting.append(record["id"])
             continue
         context.state.execute(
             "UPDATE saved_artifacts SET archived_at=NULL, updated_at=? WHERE id=? AND kb_id=?",
-            (_now(), record["id"], context.config.knowledge_base_id),
+            (_now(), record["id"], context.knowledge_base()),
         )
         record["archived_at"] = None
         store._publish(context, record)
         if publication and publication["status"] == "deprecated":
             content = publications.version(
                 context.state,
-                context.config.knowledge_base_id,
+                context.knowledge_base(),
                 record["id"],
                 publication["revision_id"],
             )
-            publications.publish(
-                context.state, context.config.knowledge_base_id, record["id"], content
-            )
+            publications.publish(context.state, context.knowledge_base(), record["id"], content)
         restored.append(record["id"])
     if restored:
         from pheasant.services import watch_notices, watches
@@ -236,7 +232,27 @@ def restore(
 
 
 def run_retention(context: ServiceContext, *, now: datetime | None = None) -> dict[str, Any]:
-    """One beat's retention: archive what is older than ``retention_days``."""
+    """One beat's retention, in every knowledge base, each by its own settings.
+
+    A pooled knowledge base keeps its own artifacts (``<kb>~artifacts``), so
+    its retention is its own too. The configured knowledge base's result is
+    the answer; the others' are under ``knowledge_bases``.
+    """
+
+    from pheasant.services import kb_scope
+
+    result = _retain(context, now=now)
+    others: dict[str, Any] = {}
+    for row in context.state.rows(
+        "SELECT kb_id FROM knowledge_base_lifecycle WHERE status='active' ORDER BY kb_id"
+    ):
+        with kb_scope.bound(str(row["kb_id"])):
+            others[str(row["kb_id"])] = _retain(context, now=now)
+    return {**result, "knowledge_bases": others} if others else result
+
+
+def _retain(context: ServiceContext, *, now: datetime | None = None) -> dict[str, Any]:
+    """One knowledge base's retention: archive what is older than ``retention_days``."""
 
     from pheasant.services import artifact_settings
 
@@ -257,7 +273,7 @@ def run_retention(context: ServiceContext, *, now: datetime | None = None) -> di
             for r in context.state.rows(
                 "SELECT artifact_id FROM artifact_publications "
                 "WHERE kb_id=? AND status='published'",
-                (context.config.knowledge_base_id,),
+                (context.knowledge_base(),),
             )
         }
         ids = [r["id"] for r in chosen if r["id"] not in protected][

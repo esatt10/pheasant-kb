@@ -337,7 +337,7 @@ def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> Sear
 
     state = context.state
     scope = (request.source_name, request.source_names, request.exclude_sources)
-    scope = artifacts.scope(request.artifacts, *scope, state=state)
+    scope = artifacts.scope_in(context, kb_id, request.artifacts, *scope)
     configured = context.config.knowledge_base_id
     source_name, source_names, exclude_sources = kb_scope.scope(state, kb_id, configured, *scope)
     source_name, source_names = scoped_sources(source_name, source_names)

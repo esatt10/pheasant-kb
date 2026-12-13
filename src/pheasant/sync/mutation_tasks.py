@@ -25,8 +25,12 @@ def apply(engine: Any, task: Any, on_progress: Any = None) -> Any:
         result = engine.sync_source(name, "incremental", on_progress=on_progress)
         records_ok = records_ok and result.status in synced
     if index:
-        result = engine.sync_source("artifacts", "incremental", on_progress=on_progress)
-        if result.status in synced and records_ok:
+        # Each knowledge base's own artifacts source that received files.
+        indexed_ok = True
+        for name in index:
+            result = engine.sync_source(name, "incremental", on_progress=on_progress)
+            indexed_ok = indexed_ok and result.status in synced
+        if indexed_ok and records_ok:
             acknowledge(engine, tasks)
         return result
     if record_sources:
@@ -43,7 +47,7 @@ def drain_pending(worker: Any, engine: Any, cfg: Any, stop: Any, log: Any) -> No
     from pheasant.persistence import artifact_outbox
     from pheasant.sync.queue import IndexTask
 
-    if artifact_outbox.pending(engine.state, cfg.knowledge_base_id, limit=1):
+    if artifact_outbox.pending_in_region(engine.state, cfg.knowledge_base_id, limit=1):
         result = worker.apply_index_task(
             IndexTask(
                 id="artifact-projection",
@@ -60,7 +64,7 @@ def drain_pending(worker: Any, engine: Any, cfg: Any, stop: Any, log: Any) -> No
 def pending_projection_depth(cfg: Any, state: Any) -> int:
     from pheasant.persistence import artifact_outbox
 
-    return len(artifact_outbox.pending(state, cfg.knowledge_base_id, limit=1))
+    return len(artifact_outbox.pending_in_region(state, cfg.knowledge_base_id, limit=1))
 
 
 def backlog_depth(cfg: Any, state: Any) -> int:

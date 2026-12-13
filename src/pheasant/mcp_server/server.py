@@ -1003,6 +1003,7 @@ def _anticipated_failures(surface: str) -> Any:
         operation = getattr(fn, "__name__", surface)
 
         from pheasant.mcp_server.authorization import authorized
+        from pheasant.mcp_server.kb_binding import bound_to
 
         fn = authorized(fn)
 
@@ -1010,7 +1011,8 @@ def _anticipated_failures(surface: str) -> Any:
         def wrapper(*args, **kwargs):
             def run():
                 try:
-                    return fn(*args, **kwargs)
+                    with bound_to(operation, kwargs):
+                        return fn(*args, **kwargs)
                 except (ValueError, KeyError) as exc:
                     # `str(KeyError("x"))` is `"'x'"`; the message reads
                     # better to a model without the quoting `repr` adds.

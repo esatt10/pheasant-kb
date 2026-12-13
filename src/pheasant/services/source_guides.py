@@ -473,14 +473,14 @@ def consume(context: ServiceContext, changes: list[Any]) -> int:
 
     if context.config.security.acl_enforced:
         return 0
-    from pheasant.services.artifacts import ARTIFACTS_SOURCE
+    from pheasant.services.artifacts import is_artifacts_source
 
     sources = {
         str(c.source_id)
         for c in changes
         if c.changed_content
         and c.source_id
-        and c.source_id != ARTIFACTS_SOURCE
+        and not is_artifacts_source(c.source_id)
         and not str(c.source_id).startswith("__")
     }
     configured = context.config.knowledge_base_id

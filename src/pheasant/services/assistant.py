@@ -247,13 +247,11 @@ def answer(
     budget = request_budget or create_request_budget(context, request)
     from pheasant.services import answer_extras, artifacts, chat_commands, kb_scope
 
-    source_name, source_names, exclude_sources = artifacts.scope(
-        request.artifacts, request.source_name, request.source_names, None, state=context.state
-    )
-    # Only the sources this knowledge base owns reach the answer's retriever.
-    kb_id, named = context.knowledge_base(request.knowledge_base), (source_name, source_names)
+    # Only the sources this knowledge base owns, its own saved work among them.
+    kb_id, named = context.knowledge_base(request.knowledge_base), request.source_names
+    named = artifacts.scope_in(context, kb_id, request.artifacts, request.source_name, named)
     source_name, source_names, exclude_sources = kb_scope.scope(
-        context.state, kb_id, context.config.knowledge_base_id, *named, exclude_sources
+        context.state, kb_id, context.config.knowledge_base_id, *named
     )
     from pheasant.services import models
     from pheasant.telemetry import usage as metering

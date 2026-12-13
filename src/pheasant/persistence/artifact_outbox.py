@@ -34,3 +34,21 @@ def pending(state: Any, kb: str, limit: int = 20) -> list[dict]:
             (kb, limit),
         )
     ]
+
+
+def pending_in_region(state: Any, configured: str, limit: int = 20) -> list[dict]:
+    """Pending intents of the configured knowledge base and of every pooled one.
+
+    A pooled knowledge base's artifacts are its own (``<kb>~artifacts``), and
+    the region's one writer projects them all.
+    """
+
+    return [
+        dict(r)
+        for r in state.rows(
+            "SELECT * FROM artifact_outbox WHERE kb_id=? OR kb_id IN "
+            "(SELECT kb_id FROM knowledge_base_lifecycle) "
+            "ORDER BY created_at,folder LIMIT ?",
+            (configured, limit),
+        )
+    ]

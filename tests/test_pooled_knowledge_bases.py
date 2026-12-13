@@ -549,3 +549,58 @@ def test_a_submission_can_be_synced_by_the_name_it_returns(region: dict[str, Any
         assert result["status"] == "healthy", result
         hits = tools.search_context(kb, "heron protocol", source_name=name)["results"]
         assert any("heron.md" in str(hit.get("provenance")) for hit in hits), hits
+
+
+def test_an_artifact_kept_in_a_pooled_knowledge_base_is_that_one_s(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    """Saved work lands in the knowledge base it was made in, and only there.
+
+    It landed in the configured knowledge base's `artifacts` source whatever
+    the switcher said, so a team's saved reports showed up in everyone's
+    personal knowledge base and not in the team's.
+    """
+
+    client, tools = region["client"], region["tools"]
+    saved = client.post(
+        "/artifacts",
+        headers={HEADER: KB},
+        json={
+            "title": "Mooring checklist",
+            "markdown": "# Mooring checklist\n\nThe zeppelin mooring drill has four steps.\n",
+            "sync": False,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    kept = saved.json()["id"]
+    pooled = client.get("/artifacts", headers={HEADER: KB}).json()
+    assert pooled["source"] == f"{KB}~artifacts"
+    assert kept in {row["id"] for row in pooled["artifacts"]}
+    configured = client.get("/artifacts").json()
+    assert configured["source"] == "artifacts"
+    assert kept not in {row["id"] for row in configured["artifacts"]}
+    assert tools.state.get_source(f"{KB}~artifacts"), "it landed in the pooled source"
+    assert not kb_scope.owns(
+        tools.state, region["configured"], f"{KB}~artifacts", region["configured"]
+    )
+
+
+def test_an_mcp_tool_runs_in_the_knowledge_base_it_names() -> None:
+    from pheasant.mcp_server.kb_binding import bound_to
+
+    with bound_to("list_artifacts", {"knowledge_base": KB}):
+        assert kb_scope.requested() == KB
+    assert kb_scope.requested() is None
+    # Creating or managing one names it as the subject, not as where to run.
+    with bound_to("manage_knowledge_base", {"knowledge_base": KB}):
+        assert kb_scope.requested() is None
+
+
+def test_the_artifact_scope_names_each_knowledge_base_s_own_source() -> None:
+    from pheasant.services import artifact_scope
+
+    assert artifact_scope.source_for("main", "main") == "artifacts"
+    assert artifact_scope.source_for(KB, "main") == f"{KB}~artifacts"
+    assert artifact_scope.is_artifacts_source(f"{KB}~artifacts")
+    assert artifact_scope.is_artifacts_source("artifacts")
+    assert not artifact_scope.is_artifacts_source(POOLED_SOURCE)

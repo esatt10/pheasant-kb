@@ -31,6 +31,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from pheasant.services.kb_scope import bound as kb_bound
 from pheasant.telemetry.usage import channel as usage_channel
 from pheasant.telemetry.usage import tally as usage_tally
 from pheasant_harness import budget, connections, delivery, faults, tools
@@ -124,8 +125,14 @@ class Coordinator:
         tenant: str | None = None,
         workflow_version: int = WORKFLOW_VERSION,
         parent_run: str | None = None,
+        knowledge_base: str | None = None,
     ) -> dict:
         data = request.model_dump(mode="json") if hasattr(request, "model_dump") else dict(request)
+        if knowledge_base:
+            # A run started in a pooled knowledge base is that one's: it is
+            # listed there and its searches run there. The configured one
+            # writes nothing, so its requests read as they always have.
+            data["knowledge_base"] = knowledge_base
         fingerprint = digest_value(data)
         existing = self.runs.find_by_key(actor, client_key)
         if existing is not None:
@@ -277,6 +284,7 @@ class Coordinator:
                 usage_channel("harness"),
                 usage_tally() as counted,
                 connections.caller(actor=owner, run_id=run_id, purpose="coordinator"),
+                kb_bound(self.runs.get(run_id)["request"].get("knowledge_base")),
             ):
                 for _ in range(max_rounds):
                     run = self._view(self.runs.get(run_id))
