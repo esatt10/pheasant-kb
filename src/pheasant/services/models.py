@@ -324,7 +324,7 @@ def describe(context: ServiceContext, *, env: dict[str, str] | None = None) -> d
             "model": settings.model if settings.enabled else None,
             "dimensions": settings.dimensions if settings.enabled else None,
             **(
-                embedding_selection.status(config, context.state)
+                embedding_selection.status(config, context.state, width=_stored_width(context))
                 if embeddings and settings.enabled
                 else {"state": "fixed", "ready": True}
             ),
@@ -338,6 +338,20 @@ def _may(permission: str) -> bool:
     from pheasant.security.authorization import allowed
 
     return allowed(permission)
+
+
+def _stored_width(context: ServiceContext) -> int | None:
+    """The stored vectors' width as this process reads them: its searcher's store,
+    else its indexer's (``None`` when it holds neither)."""
+
+    for vectors in (
+        getattr(context.searcher, "vector", None),
+        getattr(context.engine, "vectors", None) if context.engine is not None else None,
+    ):
+        width = embedding_selection.stored_width(vectors)
+        if width is not None:
+            return width
+    return None
 
 
 def _entry(kind: str, entries: list[Any], requested: str) -> Any:

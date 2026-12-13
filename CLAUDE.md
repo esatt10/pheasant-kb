@@ -3830,6 +3830,15 @@ they stay for the lesson, not as a description of the code.
   *selection*, not the process's config, which a replica that has not
   followed a switch yet still has pointing at the old model. Found by the
   first live check after deploying; every test region reconciles at startup.
+  "Built by the default" was itself only true until the *default* changed:
+  a slot created under `-large` and left by a new default (not a switch)
+  read as built by `-small`, a startup reconcile recorded that over the
+  3,072-wide table, and every query vector was refused for six days while
+  `GET /models` said `ready` (an empty knowledge base, so nothing else
+  noticed). A fingerprint is a claim and the table's width a fact:
+  `embedding_selection.stored_space` lets a width the configured model does
+  not produce overrule what was recorded, in `reconcile_embeddings`,
+  `ensure_space` and the status (`tests/test_model_catalog.py`).
 - **A missing field can be what is hiding a leak.** `Exclusion.admits`
   matched a hit's node id and its (source, path). A chunk or heading the
   graph arm reaches is its own node, with its file in `artifact_id` and no

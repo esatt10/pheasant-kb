@@ -705,7 +705,15 @@ class SyncEngine:
 
         current = embedding_fingerprint(self.config)
         recorded = self.state.get_fingerprint(EMBEDDING_SCOPE)
-        previous = embedding_selection.previous_space(self.config, recorded, current)
+        # The table's width overrules a fingerprint it contradicts: a store left
+        # by a change of default otherwise records the new space over old vectors.
+        previous = embedding_selection.stored_space(
+            self.config,
+            recorded,
+            current,
+            width=embedding_selection.stored_width(self.vectors),
+            expected=self.config.search.embeddings.dimensions,
+        )
         change = embedding_change(previous, current)
         report = {"change": change, "embedded": 0, "dropped": False}
 
