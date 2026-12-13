@@ -54,7 +54,10 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: one conflicts tool (an action, like live_sources), configure_answer_reuse and
 #: ask_knowledge_base's reuse argument, less what was trimmed from its text.
 #: Measured then: core 140,756.
-OWNER_CEILINGS = {"core": 141_000, "harness": 22_000, "gtm": 20_000}
+#: Raised core to 142,000 on 2026-12-13 for offboarding: one offboarding tool
+#: (an action: list, disable, enable, sessions) adds 786 bytes. Measured then:
+#: core 141,542.
+OWNER_CEILINGS = {"core": 142_000, "harness": 22_000, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 285 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 286 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1966,6 +1966,21 @@ operator provisions, the users decide.
   trigger like `usage_daily`, read at `GET /audit` / MCP `list_audit_events`
   and exported capped at 50,000 rows. An https `security.entra.tenant_id` is a
   generic OIDC issuer read by discovery. `tests/test_team_ready.py`.
+  **Offboarding** (`security/offboarding.py`, `services/offboarding.py`;
+  `/access/disabled*`, `/access/sessions`, MCP `offboarding`, Admin → Access).
+  A disabled person is an `access_grants` row of kind `disabled`: the request
+  guard refuses them before any grant, sign-in refuses them, and every
+  session, key and MCP token they held is revoked at once (re-enabling
+  brings none back; the identity cache is cleared when the disabled set
+  moves). Nobody disables themself, and only an operator admin disables a
+  pinned admin. The SCIM sync withdraws users marked `active: false`
+  (`idp.disable_inactive_users`) and restores only its own rows;
+  `entra.account_check_minutes` asks Graph for `accountEnabled` (needs
+  `User.Read.All`), and a failed read withdraws nobody. Sessions default to
+  8 hours with a 60-minute idle limit; an Admin may only shorten them
+  (`region_settings` section `session_policy`). A team space member may be
+  `group:<name>`, admitted through the caller's groups.
+  `tests/test_offboarding.py`.
 
 - **Access is granted inside the region** (`security.entra.delegated_access`;
   `services/access.py`, `persistence/access_grants.py`, table `access_grants`;

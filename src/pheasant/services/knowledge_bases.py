@@ -120,7 +120,11 @@ def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     if kb_id in (context.config.knowledge_base_id, context.config.knowledge_base_alias):
         raise ConfiguredKnowledgeBase(kb_id)
     row = _row(context, kb_id)
-    if row is None or row["status"] == "purged" or not kb_scope.visible(row, context.state):
+    if (
+        row is None
+        or row["status"] == "purged"
+        or not kb_scope.visible(row, context.state, context.config)
+    ):
         raise UnknownKnowledgeBase(kb_id)
     return row
 
@@ -415,7 +419,7 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
         if not is_configured:
             if row.get("lifecycle") is None or row["lifecycle"] == "purged":
                 continue
-            if not kb_scope.visible(row, context.state):
+            if not kb_scope.visible(row, context.state, context.config):
                 continue
             if not include_archived and row["lifecycle"] != "active":
                 continue

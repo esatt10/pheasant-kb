@@ -33,7 +33,12 @@ from pheasant.config.exclusions import (
 )
 from pheasant.config.flagship import with_table_defaults
 from pheasant.config.fleet import FleetSettings
-from pheasant.config.identity import ApiAuthSettings, EntraSettings, ServiceIdentitySettings
+from pheasant.config.identity import (
+    ApiAuthSettings,
+    EntraSettings,
+    IdPSettings,
+    ServiceIdentitySettings,
+)
 from pheasant.config.knowledge_bases import KnowledgeBaseSettings
 from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
 from pheasant.config.model import ModelMixin
@@ -1088,27 +1093,6 @@ class AssistantLatencySettings(ModelMixin):
             raise ValueError("assistant.latency.max_concurrent_answers cannot be negative")
         if self.admission_wait_seconds < 0:
             raise ValueError("assistant.latency.admission_wait_seconds cannot be negative")
-
-
-@dataclass
-class IdPSettings(ModelMixin):
-    """External identity-provider group sync (Step 32.4).
-
-    Disabled by default — the 32.2 config-mapped ``security.groups`` stays
-    the deterministic core. When enabled, the region pulls a SCIM 2.0
-    ``/Groups`` listing every ``sync_interval_minutes`` (scheduler beat, or
-    ``POST /security/idp/sync``) into SQLite; the bearer token is read from
-    the environment variable named by ``api_key_env`` and never stored.
-    ``staleness_max_minutes`` is the SLA: a mapping older than this grants
-    nothing (fail closed) until the next successful sync.
-    """
-
-    enabled: bool = False
-    provider: str = "scim"
-    base_url: str = ""
-    api_key_env: str = "IDP_TOKEN"
-    sync_interval_minutes: int = 60
-    staleness_max_minutes: int = 1440
 
 
 @dataclass

@@ -1195,6 +1195,7 @@ shard into several regions.
 | `idp.api_key_env` | string | `IDP_TOKEN` | Env var holding the bearer token; never stored in config. |
 | `idp.sync_interval_minutes` | integer | `60` | How often the scheduler beat (or `POST /security/idp/sync`) refreshes the mapping. |
 | `idp.staleness_max_minutes` | integer | `1440` | SLA: a mapping older than this **fails closed** (grants nothing) until the next successful sync. |
+| `idp.disable_inactive_users` | bool | `true` | With `idp.enabled`, the same sync pages SCIM `/Users` and withdraws the access of anyone marked `active: false` (every session, key and MCP token revoked), and restores them when they are active again. See [Offboarding](security.md#offboarding). |
 | `api_auth.token_env` | string | `PHEASANT_API_TOKEN` | Name of the env var holding a static shared bearer token; never the value. When it resolves, every route outside `public_paths` (and outside `/internal/*`, which enforces its own per-boundary tokens) needs `Authorization: Bearer <value>` or answers `401`. |
 | `api_auth.role_tokens` | map[string,string] | `{}` | Additional environment variable names mapped to `Admin`, `Contributor` or `Reader`. Values come from deployment secrets; credentials must be distinct. See [Roles](how-to/roles.md). |
 | `api_auth.behind_authenticating_proxy` | bool | `false` | "An ingress already authenticates callers." Satisfies the startup check below without a token of pheasant's own. |
@@ -1207,7 +1208,9 @@ shard into several regions.
 | `entra.public_url` | string | `""` | The externally reachable `https://host`. Required for the MCP OAuth server, whose metadata URLs are absolute. |
 | `entra.federated_identity_client_id` | string | `""` | A managed identity whose token is the client credential when redeeming a sign-in code (a federated credential on the app registration, no secret). Empty: the secret in `client_secret_env`. |
 | `entra.client_secret_env` | string | `PHEASANT_ENTRA_CLIENT_SECRET` | Env var holding the app registration's client secret, when no federated identity is used. |
-| `entra.session_hours` / `personal_key_max_days` / `oauth_access_minutes` / `oauth_refresh_days` | integer | `12` / `365` / `60` / `30` | Lifetimes of what the region issues. |
+| `entra.session_hours` / `personal_key_max_days` / `oauth_access_minutes` / `oauth_refresh_days` | integer | `8` / `365` / `60` / `30` | Lifetimes of what the region issues. A session older than `session_hours` stops working on its next use, whenever it was issued. |
+| `entra.session_idle_minutes` | integer | `60` | A browser session unused this long stops working; `0` turns the idle limit off. At least 10. An Admin can shorten both limits at runtime (Admin -> Access, `PUT /access/sessions`, MCP `offboarding`), never lengthen them. |
+| `entra.account_check_minutes` | integer | `0` | How often the scheduler beat asks Microsoft Graph whether each home-tenant person holding a live credential still has an enabled account, and withdraws the access of anyone disabled or deleted. Needs `User.Read.All` for the region's managed identity. `0` is off. |
 | `service_identity.enabled` | bool | `false` | Managed-identity tokens on the internal boundaries: a sender whose token variable is unset asks its identity for `audience`; a receiver admits a token carrying the boundary's app role (`graph.query`, `worker.prepare`, `ingestion.land`). Configured tokens keep working on both sides. |
 | `service_identity.tenant_id` / `audience` / `app_id` | string | `""` | The internal app registration: `audience` is what a sender asks for (`api://<app id>`), `app_id` the `aud` of a v2 token. |
 | `service_identity.managed_identity_client_id` | string | `""` | A user-assigned identity's client id; empty uses `AZURE_CLIENT_ID`. |

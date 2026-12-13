@@ -34,6 +34,7 @@ def _shape(row: dict[str, Any], kb_id: str, owner: str | None) -> dict[str, Any]
         "added_by": row.get("granted_by"),
         "added_at": row.get("granted_at"),
         "knowledge_base": kb_id,
+        "kind": "group" if str(row.get("email") or "").startswith("group:") else "person",
         "owner": bool(owner) and str(owner).lower() == str(row.get("email") or "").lower(),
     }
 
@@ -55,6 +56,7 @@ def list_members(context: ServiceContext, kb_id: str) -> dict[str, Any]:
                 "member": owner,
                 "display_name": owner,
                 "owner": True,
+                "kind": "person",
                 "knowledge_base": kb_id,
                 "added_by": None,
                 "added_at": None,
@@ -69,9 +71,19 @@ def list_members(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def _member_key(member: str) -> str:
-    key = (member or "").strip().lower()
-    if not key or len(key) > 320 or any(ch.isspace() for ch in key):
-        raise InvalidRequest("name a member by sign-in name or email, e.g. 'dana@example.com'")
+    """A person by sign-in name, or a group as ``group:<name>`` (its people
+    are members while the identity provider or ``security.groups`` says so)."""
+
+    key = " ".join((member or "").split()).lower()
+    if key.startswith("group:"):
+        if len(key) > 6 and len(key) <= 320:
+            return key
+        raise InvalidRequest("name a group as 'group:<name>', e.g. 'group:finance'")
+    if not key or len(key) > 320 or " " in key:
+        raise InvalidRequest(
+            "name a member by sign-in name or email ('dana@example.com'), "
+            "or a group as 'group:<name>'"
+        )
     return key
 
 

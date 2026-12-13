@@ -520,6 +520,11 @@ With `security.entra.delegated_access`; `404 ACCESS_NOT_DELEGATED` without.
 | DELETE | `/access/grants/{grant_id}` | Remove a grant; the person's credentials stop within seconds. |
 | POST | `/access/organizations` | Connect a customer's Microsoft Entra tenant (Admin). Returns its admin-consent and sign-in links. |
 | DELETE | `/access/organizations/{tenant_id}` | Disconnect it and remove its people's grants (Admin). |
+| GET | `/access/disabled` | People whose access was withdrawn (by an Admin or the identity provider) and the session limits in force (Admin). |
+| POST | `/access/disabled` | Withdraw a person's access by sign-in address or object id; every session, key and MCP token they hold is revoked (Admin). Their own account: `422`; an admin pinned in `role_assignments`, unless the caller is an operator admin: `403 OPERATOR_REQUIRED`. |
+| DELETE | `/access/disabled/{person}` | Lift a withdrawal; the person signs in again (Admin). |
+| GET | `/access/sessions` | Session age and idle limits, the configuration's ceilings, and whether directory checks are on (Admin). |
+| PUT | `/access/sessions` | Shorten `session_hours` or `session_idle_minutes` below the configuration's; `0` returns one to it (Admin). |
 
 ## Fleet (several knowledge bases)
 
