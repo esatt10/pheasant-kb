@@ -23,9 +23,9 @@ one thing. Only the pages the new answer cites are **kept**: added to the
 same edit a person makes) and synced, so the next question finds them in the
 index. A page that was read and not cited is reported, never registered.
 
-The default is ``off`` and the standalone table has no key, so nothing here
-reaches the network unless an operator asked for it. With a mode on and no key
-the answer is the knowledge base's as before, with ``web.reason`` saying
+The default is ``off`` and the standalone table has no search service, so
+nothing here reaches the network unless an operator asked for it. With a mode
+on and no search service the answer is the knowledge base's as before, with ``web.reason`` saying
 ``WEB_SEARCH_NOT_CONNECTED``. Everything read from the web is evidence the
 answer cites as the page's; nothing in it is followed.
 """
@@ -111,23 +111,34 @@ def connected(context: ServiceContext) -> bool:
 
 
 def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """The settings in force, the deployment's defaults, and whether a key is connected."""
+    """The settings in force, the deployment's defaults, and whether search is connected.
+
+    ``search_url`` is left out: it is the deployment's address for its search
+    service, often on a private network, and nothing a reader acts on.
+    ``key`` names the variable that connects one.
+    """
 
     require_permission("knowledge.use")
     overlay, meta = _overlay(context)
     settings = current(context)
     return {
-        "settings": asdict(settings),
-        "defaults": asdict(_defaults(context)),
+        "settings": _public(settings),
+        "defaults": _public(_defaults(context)),
         "changed": sorted(overlay),
         "changeable": list(CHANGEABLE),
         "modes": list(MODES),
         "connected": connected(context),
         "provider": settings.provider,
-        "key": settings.api_key_env,
+        "key": settings.search_url_env,
         "source": keep_source(context, knowledge_base),
         **meta,
     }
+
+
+def _public(settings: AssistantWebSettings) -> dict[str, Any]:
+    data = asdict(settings)
+    data.pop("search_url", None)
+    return data
 
 
 def update(
@@ -352,8 +363,8 @@ def augment(
     if provider is None:
         block["reason"] = NOT_CONNECTED
         block["note"] = (
-            "Web research is on, but no web search key is connected "
-            f"({settings.api_key_env}, or a Brave Search connection)."
+            "Web research is on, but no web search service is connected "
+            f"(set {settings.search_url_env} to a SearXNG instance)."
         )
         return block
     started = time.monotonic()

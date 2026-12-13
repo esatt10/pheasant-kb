@@ -471,7 +471,7 @@ export interface SuggestedQuestion {
   source: string;
 }
 
-/** `GET /research/settings`: the region's web research and whether a search key is connected. */
+/** `GET /research/settings`: the region's web research and whether a search service is connected (`key` names its variable). */
 export interface WebResearchSettings {
   settings: { mode: WebResearchMode; keep: boolean; max_pages: number; results_per_search: number } & Record<
     string,

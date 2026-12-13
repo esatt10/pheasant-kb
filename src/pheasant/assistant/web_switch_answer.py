@@ -71,8 +71,8 @@ def render(payload: dict[str, Any], word: str) -> str:
     lines = [f"Web research is {said}."] if word == "status" else [f"Web research is now {said}."]
     if mode != "off" and not payload.get("connected"):
         lines.append(
-            "No web search key is connected yet, so answers will say so until one is "
-            "(BRAVE_SEARCH_API_KEY, or a Brave Search connection)."
+            "No web search service is connected yet, so answers will say so until one is "
+            "(PHEASANT_WEB_SEARCH_URL, pointing at a SearXNG instance)."
         )
     if mode != "off" and settings.get("keep"):
         lines.append(f"Pages that help an answer are kept in the {payload.get('source')} source.")

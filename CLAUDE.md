@@ -264,7 +264,7 @@ pheasant-kb/
 │   │                            visual_uml (class/activity/state/use case),
 │   │                            visual_export (Mermaid / Markdown)
 │   ├── web/                   ← web research's two outside calls: search
-│   │                            (Brave) and reader (one public page, read
+│   │                            (SearXNG) and reader (one public page, read
 │   │                            carefully)
 │   ├── sandbox/               ← WASM runtime, sandboxed connector, accel/
 │   ├── deployment/            ← roles, serving durability, mounts,
@@ -1764,8 +1764,10 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   is `off` in both tables, a `region_settings` row overrides it at runtime
   (`settings.manage`), and one question overrides that. `augment` runs after
   the knowledge base's answer is finished (`fallback`: only when it cited
-  nothing): the question's own words go to Brave Search
-  (`BRAVE_SEARCH_API_KEY` or a `brave_search` connection; none is
+  nothing): the question's own words go to a search service
+  (a SearXNG instance at `PHEASANT_WEB_SEARCH_URL` or `assistant.web.search_url`,
+  free and keyless, behind `web.search.FACTORIES`; Bing's API is retired and
+  Google's closed to new customers; `docker-compose.web-search.yml` runs one; none is
   `NOT_CONNECTED` and fetches nothing, so the suite stays offline), up to
   `max_pages` public pages are read (every redirect re-checked, robots.txt
   honoured, HTML only, bounded), and the answer is rewritten with them as

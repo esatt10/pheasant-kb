@@ -209,18 +209,21 @@ def test_the_region_default_applies_and_a_keyword_overrides_it(loaded_config, we
     assert asked["decided_by"] == "keyword" and web["search"].queries[-1] == "When?"
 
 
-def test_with_no_search_key_the_answer_says_so_and_is_unchanged(
+def test_with_no_search_service_the_answer_says_so_and_is_unchanged(
     loaded_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pheasant.assistant import chat
 
     monkeypatch.setattr(chat, "answer_question", _thin)
-    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
+    monkeypatch.delenv("PHEASANT_WEB_SEARCH_URL", raising=False)
     client, _tools = _surfaces(loaded_config)
     answer = client.post("/assistant/chat", json={"question": "When?", "web": "always"}).json()
     assert answer["web"]["reason"] == web_research.NOT_CONNECTED and answer["web"]["ran"] is False
     assert answer["answer"] == _thin("When?")["answer"]
-    assert client.get("/research/settings").json()["connected"] is False
+    described = client.get("/research/settings").json()
+    assert described["connected"] is False and described["provider"] == "searxng"
+    assert described["key"] == "PHEASANT_WEB_SEARCH_URL"
+    assert "search_url" not in described["settings"] and "search_url" not in described["defaults"]
 
 
 def test_keeping_can_be_turned_off(loaded_config, web) -> None:
