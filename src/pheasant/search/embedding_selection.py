@@ -236,7 +236,7 @@ def ensure_space(engine: Any) -> dict | None:
 def _rebuild_indexer(engine: Any) -> None:
     from pheasant.search.vector_store import vector_indexer_from_config
 
-    engine.vectors = vector_indexer_from_config(engine.config, background=True)
+    engine.vectors = vector_indexer_from_config(engine.config, background=True, state=engine.state)
 
 
 def status(config: Any, state: Any) -> dict[str, Any]:

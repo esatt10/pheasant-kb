@@ -66,6 +66,7 @@ class StateStore:
         backend: StateBackend | None = None,
         lexical_index: str | None = None,
         lexical_weights: tuple[float, ...] = (8.0, 3.0, 2.0, 1.0),
+        keep_tsvector_index: bool = True,
     ):
         """Open the store.
 
@@ -89,6 +90,8 @@ class StateStore:
         if lexical_index is not None:
             lexical_index = validate_lexical_index(lexical_index, backend.dialect)
         self.lexical_index = lexical_index
+        #: ``storage.keep_tsvector_index`` (`lexical_index.reconcile_tsvector_index`).
+        self.keep_tsvector_index = bool(keep_tsvector_index)
         #: The repetition counts the BM25 index is built on, or ``None`` when
         #: this store does not rank with pg_textsearch. The search path uses
         #: the index only while the ranking in force has these same weights.
@@ -122,6 +125,7 @@ class StateStore:
             ),
             lexical_index=lexical_index,
             lexical_weights=weights,
+            keep_tsvector_index=bool(getattr(storage, "keep_tsvector_index", True)),
         )
 
     @property

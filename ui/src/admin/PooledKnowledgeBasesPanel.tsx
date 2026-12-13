@@ -46,12 +46,21 @@ export function PooledKnowledgeBasesPanel() {
         <Stat value={totals.archived} label="Archived or being removed" />
         <Stat value={compact(totals.documents)} label="Documents" />
         <Stat value={bytes(totals.bytes)} label="Indexed" />
+        {totals.storage ? (
+          <>
+            <Stat value={bytes(totals.storage.vector_resident_bytes)} label="Vectors in memory" />
+            {totals.storage.postgres_content_bytes != null ? (
+              <Stat value={bytes(totals.storage.postgres_content_bytes)} label="Database content" />
+            ) : null}
+          </>
+        ) : null}
       </div>
       <p className="muted small">
         Each shares this region's indexer, search and database, so a new one adds no compute. Up to{" "}
         {settings.max_pooled} may exist at once
         {settings.default_ttl_days ? `; new ones expire after ${settings.default_ttl_days} days unless set otherwise` : ""}
         . Removal waits {settings.purge_grace_hours} hours and can be cancelled until then.
+        {settings.pooled_limit_gb ? ` Each holds at most ${settings.pooled_limit_gb} GB of indexed content.` : ""}
       </p>
       <p>
         <button className="btn btn--primary" type="button" onClick={() => setCreating(true)}>
@@ -64,6 +73,7 @@ export function PooledKnowledgeBasesPanel() {
           <tr>
             <th>Knowledge base</th>
             <th>Documents</th>
+            <th>Storage</th>
             <th>Last synced</th>
             <th>Requests (7 d)</th>
             <th>Lifetime</th>
@@ -109,6 +119,26 @@ function Stat({ value, label }: { value: number | string; label: string }) {
   );
 }
 
+function Storage({ storage }: { storage?: KnowledgeBaseEntry["storage"] }) {
+  if (!storage) return <>—</>;
+  const db = storage.postgres_bytes.estimate;
+  return (
+    <>
+      {compact(storage.chunks)} passages
+      <div className="muted small" title="Vectors on disk and held in memory; the database share is an estimate">
+        vectors {bytes(storage.vector_bytes.disk)} · in memory {bytes(storage.vector_bytes.resident)}
+        {db != null ? ` · database ~${bytes(db)}` : ""}
+      </div>
+      {storage.reused_embeddings_30d ? (
+        <div className="muted small">{compact(storage.reused_embeddings_30d)} embeddings reused (30 d)</div>
+      ) : null}
+      {storage.limit_used != null ? (
+        <div className="muted small">{Math.round(storage.limit_used * 100)}% of its {storage.limit_gb} GB limit</div>
+      ) : null}
+    </>
+  );
+}
+
 function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct: (action: Action) => void }) {
   const configured = kb.kind === "configured";
   const active = (getActiveKnowledgeBase() || null) === (configured ? null : kb.id);
@@ -130,6 +160,9 @@ function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct
         <div className="muted small">
           {kb.source_count} source{kb.source_count === 1 ? "" : "s"} · {bytes(kb.bytes)}
         </div>
+      </td>
+      <td className="small">
+        <Storage storage={kb.storage} />
       </td>
       <td className="small">{kb.last_indexed_at ? new Date(kb.last_indexed_at).toLocaleString() : "—"}</td>
       <td>{kb.activity ? compact(kb.activity.requests_7d) : "—"}</td>

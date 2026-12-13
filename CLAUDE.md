@@ -281,7 +281,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 276 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 280 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2041,6 +2041,25 @@ operator provisions, the users decide.
   source removal. Isolation is query scope, not row-level security, so the
   knowledge bases of one region are one trust domain.
   `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
+- **A pooled knowledge base pays for what it holds, and searches only its own
+  vectors** (`search/vector_scope.py`, `search/vector_resident.py`,
+  `search/embedding_reuse.py`, `search/vector_location.py`,
+  `services/kb_storage.py`; `docs/how-to/vector-storage.md`). A scoped search
+  filters before the top-k (LanceDB `prefilter` over a bitmap index on
+  `source_id`, a per-source mask in a resident table), so a small knowledge
+  base is no longer cut from a shared top-k. `resident_dtype: int8` holds a
+  third of the bytes and re-ranks `k x resident_rescore` candidates on float32.
+  A chunk whose text is already embedded copies that vector
+  (`embeddings.reuse_vectors`, `reused_vectors` in sync details).
+  `storage.keep_tsvector_index: false` drops the GIN under pg_textsearch, and
+  long text is lz4 (derived index markers). `vector_store.uri` puts tables in
+  Blob (`deploy/terraform/azure-storage`, identity only, no keys). The
+  overview's `storage` block is per knowledge base; `knowledge_bases.pooled_limit_gb`
+  is each pooled one's own size limit. Not built: round-robin claiming between
+  knowledge bases (JetStream counts a held-back delivery as an attempt) and
+  per-pooled-kb model cost (the spend limit reads the stack's ledger).
+  `tests/test_vector_scope.py`, `tests/test_embedding_reuse.py`,
+  `tests/test_storage_savings.py`.
 - **An operator holds a kill switch and a monthly spend limit**
   (`telemetry/spend.py`, `services/region_controls.py`, `region_settings`
   section `region_controls`; `GET`/`PUT /region/controls`, MCP

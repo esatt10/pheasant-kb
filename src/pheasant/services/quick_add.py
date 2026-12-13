@@ -93,11 +93,11 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
     target_text = (request.target or "").strip()
     if not target_text:
         raise InvalidRequest("name something to add: a path, a URL, or gdrive:")
-    require_room(context)
     from pheasant.services import knowledge_bases
     from pheasant.services.kb_scope import qualify
 
     kb_id = context.knowledge_base(request.knowledge_base)
+    require_room(context, kb_id)
     knowledge_bases.require_writable(context, kb_id)
     connection = (request.connection or "").strip() or None
     if connection:

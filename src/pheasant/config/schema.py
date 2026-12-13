@@ -37,6 +37,7 @@ from pheasant.config.live_sources import LiveSearchSettings, LiveSourceSettings
 from pheasant.config.model import ModelMixin
 from pheasant.config.models import ModelsSettings
 from pheasant.config.retired import resolve_source_type
+from pheasant.config.vector_store import VectorStoreSettings  # noqa: F401 - re-exported
 from pheasant.ingestion.content_types import default_include_globs
 
 
@@ -405,6 +406,10 @@ class StorageSettings(ModelMixin):
     pool_size: int = 10
     #: Postgres lexical arm: ``pg_textsearch`` (BM25, PG 17+) or ``tsvector``.
     lexical_index: str = "pg_textsearch"
+    #: Keep the tsvector GIN index under ``pg_textsearch``. False drops it to
+    #: save its bytes and write cost; only tsvector fallbacks then scan
+    #: (`persistence.lexical_index.reconcile_tsvector_index`).
+    keep_tsvector_index: bool = True
 
 
 @dataclass
@@ -451,6 +456,9 @@ class EmbeddingsSettings(ModelMixin):
     query_timeout_seconds: float | None = None
     query_max_retries: int | None = None
     query_rate_limit_max_wait_seconds: float | None = None
+    #: A chunk whose exact text is already embedded reuses the stored vector
+    #: instead of a model call (`search.embedding_reuse`).
+    reuse_vectors: bool = True
 
     def __post_init__(self) -> None:
         if self.timeout_seconds <= 0:
@@ -466,33 +474,6 @@ class EmbeddingsSettings(ModelMixin):
             raise ValueError(
                 "search.embeddings.query_rate_limit_max_wait_seconds cannot be negative"
             )
-
-
-@dataclass
-class VectorStoreSettings(ModelMixin):
-    """Vector index backend; vectors live under ``<path>/<kb_id>/``.
-
-    ``provider`` is ``lancedb`` (default; optional ``[vector]`` extra) or
-    ``numpy`` (always available flat file). ``path`` defaults to
-    ``<state>/vectors``.
-    """
-
-    provider: str = "lancedb"
-    path: Path | None = None
-    #: Exact search from an in-memory copy, ~8x faster; per replica. vector_resident.py
-    resident: bool = False
-    #: Above this the table is not held and the disk scan answers.
-    resident_max_mb: int = 1024
-    #: none (exact) | ivf_hnsw_sq | ivf_pq: approximate, trades recall. vector_ann.py
-    ann_index: str = "none"
-    #: Rows below which no index is built (an exact scan is already ~30 ms).
-    ann_min_rows: int = 5_000
-    #: Partitions searched per query: more is slower and closer to exact.
-    ann_nprobes: int = 32
-    #: HNSW candidate list size (raised to k when k is larger).
-    ann_ef: int = 300
-    #: IVF_PQ only: re-rank k x factor candidates on full vectors.
-    ann_refine_factor: int | None = 10
 
 
 @dataclass

@@ -33,6 +33,7 @@ from pheasant.search.memory_hits import annotate_memory, prefer_memory
 from pheasant.search.observability import observe_search, should_sample, stage_digest
 from pheasant.search.ranking import DEFAULT_RANKING, RankingParameters
 from pheasant.search.text_store import SearchStore
+from pheasant.search.vector_scope import scope_kwargs as _scope_kwargs
 from pheasant.search.vector_store import VectorSearcher
 from pheasant.security.authorization import scoped_principal
 from pheasant.telemetry.interactions import annotate_current
@@ -161,6 +162,7 @@ class HybridSearch:
         path_prefix: str | None = None,
         exclude: Any = None,
         exclude_sources: list[str] | None = None,
+        source_names: list[str] | None = None,
         live: Any = None,
     ) -> dict:
         """Run one query across the arms and fuse them.
@@ -341,11 +343,10 @@ class HybridSearch:
                 query,
                 source_name=source_name,
                 max_results=fetch_n,
-                # The vector arm filters by source *inside* itself, so it needs
-                # its own headroom on top of `fetch_n`. Passed down rather than
-                # hardcoded there: one parameter governs every over-fetch, and
-                # a vector store that carried its own multiplier is exactly the
-                # divergence this consolidation removed.
+                **_scope_kwargs(source_names, exclude_sources),  # prefiltered (`vector_scope`)
+                # Its own headroom on top of `fetch_n`, passed down rather than
+                # hardcoded there: one parameter governs every over-fetch (a
+                # store with its own multiplier was the divergence removed).
                 overfetch=ranking.filter_overfetch,
             )
 

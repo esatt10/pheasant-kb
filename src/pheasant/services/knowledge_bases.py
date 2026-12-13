@@ -287,12 +287,8 @@ def _copy_sources(context: ServiceContext, kb_id: str, rows: list[dict[str, Any]
     return names
 
 
-def _counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
-    """Per knowledge base: sources, documents, bytes and the last index time, in two scans.
-
-    A source row under an id no lifecycle row names is the configured
-    knowledge base's (a renamed ``pheasant.name`` leaves its old id behind).
-    """
+def _kb_key(context: ServiceContext) -> Any:
+    """Maps a source row's ``knowledge_base_id`` to the entry it is counted under."""
 
     configured = context.config.knowledge_base_id
     pooled = {
@@ -302,6 +298,17 @@ def _counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
     def key(kb: Any) -> str:
         return str(kb) if str(kb) in pooled else configured
 
+    return key
+
+
+def _counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
+    """Per knowledge base: sources, documents, bytes and the last index time, in two scans.
+
+    A source row under an id no lifecycle row names is the configured
+    knowledge base's (a renamed ``pheasant.name`` leaves its old id behind).
+    """
+
+    key = _kb_key(context)
     out: dict[str, dict[str, Any]] = {}
 
     def slot(kb: Any) -> dict[str, Any]:
@@ -569,6 +576,9 @@ def overview(context: ServiceContext) -> dict[str, Any]:
         "documents": sum(e["documents"] for e in entries),
         "bytes": sum(e["bytes"] for e in entries),
     }
+    from pheasant.services import kb_storage
+
+    totals["storage"] = kb_storage.attach(context, entries, _kb_key(context))
     expiring = sorted(
         (e for e in entries if e.get("expires_at") and e["lifecycle"] == "active"),
         key=lambda e: e["expires_at"],
@@ -583,6 +593,7 @@ def overview(context: ServiceContext) -> dict[str, Any]:
             "default_ttl_days": int(_settings(context).default_ttl_days or 0),
             "purge_grace_hours": int(_settings(context).purge_grace_hours),
             "max_pooled": int(_settings(context).max_pooled),
+            "pooled_limit_gb": float(getattr(_settings(context), "pooled_limit_gb", 0) or 0),
         },
     }
 

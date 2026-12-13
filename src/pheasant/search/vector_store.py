@@ -75,6 +75,7 @@ from pheasant.search.embedding_client import (
 from pheasant.search.embedding_client import (
     collect_query_embedding_metrics as collect_query_embedding_metrics,
 )
+from pheasant.search.embedding_reuse import chunk_donors
 from pheasant.search.ranking import DEFAULT_FILTER_OVERFETCH
 from pheasant.search.text_store import _row_result
 from pheasant.search.vector_indexer import VectorIndexer
@@ -128,8 +129,14 @@ class VectorStore(Protocol):
         artifact_id: str | None = None,
     ) -> int: ...
 
-    def search(self, query_vec: list[float], k: int) -> list[tuple[str, float, dict[str, Any]]]:
-        """Return ``(chunk_id, cosine_similarity, payload)`` best-first."""
+    def search(
+        self, query_vec: list[float], k: int, scope: Any = None
+    ) -> list[tuple[str, float, dict[str, Any]]]:
+        """Return ``(chunk_id, cosine_similarity, payload)`` best-first.
+
+        ``scope`` (a :class:`~pheasant.search.vector_scope.VectorScope`) asks
+        for the top k *among the sources it admits*, filtered before ranking.
+        """
         ...
 
     def count(self) -> int: ...
@@ -397,7 +404,9 @@ class NumpyVectorStore:
             self._matrix_sig = self._version
             return built
 
-    def search(self, query_vec: list[float], k: int) -> list[tuple[str, float, dict[str, Any]]]:
+    def search(
+        self, query_vec: list[float], k: int, scope: Any = None
+    ) -> list[tuple[str, float, dict[str, Any]]]:
         decoded = self._decoded_matrix()
         if decoded is None or k < 1:
             return []
@@ -412,6 +421,18 @@ class NumpyVectorStore:
                 f"{query.shape[0]}. Re-sync with mode=full after changing embedding settings."
             )
         similarities = (matrix @ query) / (norms * query_norm)
+        if scope is not None:
+            items = self._items()
+            admitted = np.fromiter(
+                (
+                    scope.admits(items.get(chunk_id, {}).get("payload", {}).get("source_id"))
+                    for chunk_id in ids
+                ),
+                dtype=bool,
+                count=len(ids),
+            )
+            similarities = np.where(admitted, similarities, -np.inf)
+            k = min(k, int(admitted.sum()))
         order = np.argsort(-similarities)[:k]
         # A second `_items()` call: writes to this store only ever happen
         # from the separate sync-worker process (never from this one), so an
@@ -441,6 +462,12 @@ class NumpyVectorStore:
     def existing_ids(self, chunk_ids: list[str]) -> set[str]:
         items = self._items()
         return {chunk_id for chunk_id in chunk_ids if chunk_id in items}
+
+    def vectors_for(self, chunk_ids: list[str]) -> dict[str, list[float]]:
+        """Stored vectors of those ids that are stored (`embedding_reuse`)."""
+
+        items = self._items()
+        return {c: list(self._decode(items[c]["v"])) for c in chunk_ids if c in items}
 
     def source_chunk_ids(self, source_id: str) -> set[str]:
         return {
@@ -499,9 +526,14 @@ class LanceDBVectorStore:
 
     def __init__(self, directory: str | Path, settings: Any = None):
         from pheasant.config.schema import VectorStoreSettings
+        from pheasant.search.vector_location import is_remote
         from pheasant.search.vector_resident import ResidentVectors
 
-        self.directory = Path(directory)
+        #: An object-store URI (``az://``, ``s3://``, ``memory://``) is not a
+        #: path: nothing is created, parked or listed on a local disk for it.
+        self.remote = is_remote(directory)
+        self.location = str(directory)
+        self.directory = Path(directory) if not self.remote else None
         self.settings = settings if settings is not None else VectorStoreSettings()
         # Validate the ANN setting at construction, where a typo is a startup
         # refusal rather than a warning on the first sync.
@@ -509,7 +541,11 @@ class LanceDBVectorStore:
 
         vector_ann.configured(self.settings.ann_index)
         self._resident = (
-            ResidentVectors(int(self.settings.resident_max_mb) * 1024 * 1024)
+            ResidentVectors(
+                int(self.settings.resident_max_mb) * 1024 * 1024,
+                dtype=getattr(self.settings, "resident_dtype", "float32"),
+                rescore=int(getattr(self.settings, "resident_rescore", 4) or 4),
+            )
             if self.settings.resident
             else None
         )
@@ -540,17 +576,22 @@ class LanceDBVectorStore:
                     "search.vector_store.provider='lancedb' requires the optional "
                     "extra: pip install 'pheasant-kb[vector]'"
                 ) from exc
-            self.directory.mkdir(parents=True, exist_ok=True)
+            from pheasant.search.vector_location import storage_options
+
+            if self.directory is not None:
+                self.directory.mkdir(parents=True, exist_ok=True)
+            options = storage_options(self.location)
+            extra = {"storage_options": options} if options else {}
             try:
                 # Zero: every read of a held handle checks for a newer version,
                 # so another process's commit is seen exactly as a re-open
                 # would see it -- for 0.9ms rather than 10ms (measured on the
                 # lab api tier, where opening was a tenth of the vector arm).
                 self._db = lancedb.connect(
-                    str(self.directory), read_consistency_interval=timedelta(0)
+                    self.location, read_consistency_interval=timedelta(0), **extra
                 )
             except TypeError:  # a LanceDB too old to take it re-opens per call
-                self._db = lancedb.connect(str(self.directory))
+                self._db = lancedb.connect(self.location, **extra)
                 self._hold = False
         return self._db
 
@@ -597,6 +638,8 @@ class LanceDBVectorStore:
         until the writer has opened the table.
         """
 
+        if self.directory is None:
+            return False  # an object store writes a manifest whole or not at all
         versions = self.directory / f"{self.TABLE}.lance" / "_versions"
         parked = False
         try:
@@ -703,32 +746,37 @@ class LanceDBVectorStore:
                 self._id_cache.difference_update(ids)
         return removed
 
-    def search(self, query_vec: list[float], k: int) -> list[tuple[str, float, dict[str, Any]]]:
+    def search(
+        self, query_vec: list[float], k: int, scope: Any = None
+    ) -> list[tuple[str, float, dict[str, Any]]]:
         if k < 1:
+            return []
+        if scope is not None and scope.empty:
             return []
         held = self._handle
         try:
-            return self._search(self._table(), query_vec, k)
+            return self._search(self._table(), query_vec, k, scope)
         except Exception:
             if held is None:
                 raise
             # A held handle outlived its table: the writer dropped and re-created
             # it (`reset`, a model change). Open the current one, once.
             self._handle = None
-            return self._search(self._table(), query_vec, k)
+            return self._search(self._table(), query_vec, k, scope)
 
     def _search(
-        self, table: Any, query_vec: list[float], k: int
+        self, table: Any, query_vec: list[float], k: int, scope: Any = None
     ) -> list[tuple[str, float, dict[str, Any]]]:
         if table is None:
             return []
         if self._resident is not None:
-            held = self._resident.search(table, query_vec, k)
+            held = self._resident.search(table, query_vec, k, scope)
             if held is not None:
                 return held
         from pheasant.search import vector_ann
 
-        hits = vector_ann.query_table(table, query_vec, k, self.settings)
+        where = scope.where() if scope is not None else None
+        hits = vector_ann.query_table(table, query_vec, k, self.settings, where=where)
         return [
             (
                 hit["chunk_id"],
@@ -785,6 +833,16 @@ class LanceDBVectorStore:
             if self._id_cache is None:
                 self._id_cache = {row["chunk_id"] for row in self._rows(["chunk_id"])}
             return set(chunk_ids).intersection(self._id_cache)
+
+    def vectors_for(self, chunk_ids: list[str]) -> dict[str, list[float]]:
+        """Stored vectors of those ids that are stored (`embedding_reuse`)."""
+
+        found: dict[str, list[float]] = {}
+        for start in range(0, len(chunk_ids), 500):
+            quoted = ", ".join(self._quote(c) for c in chunk_ids[start : start + 500])
+            for row in self._rows(["chunk_id", "vector"], where=f"chunk_id IN ({quoted})"):
+                found[row["chunk_id"]] = [float(value) for value in row["vector"]]
+        return found
 
     def source_chunk_ids(self, source_id: str) -> set[str]:
         """One source's ids. Runs for every source at the end of every sync,
@@ -1043,8 +1101,16 @@ class VectorSearcher:
         max_results: int = 10,
         *,
         overfetch: float = DEFAULT_FILTER_OVERFETCH,
+        source_names: list[str] | None = None,
+        exclude_sources: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Nearest neighbours, over-fetching when the source filter will cut.
+        """Nearest neighbours among the sources the criteria admit.
+
+        A source criterion is a *prefilter* (`vector_scope`): the store ranks
+        only rows from admitted sources, so a source holding 1% of a shared
+        table still gets its own top k. It used to fetch k x ``overfetch``
+        from the whole table and filter afterwards, which returned nothing
+        for a small knowledge base pooled beside a large one.
 
         ``overfetch`` is `search.ranking.filter_overfetch`, handed down by the
         caller. It used to be a hardcoded ``* 4`` here, which made this the
@@ -1057,12 +1123,21 @@ class VectorSearcher:
         query_vec = self.embed_query(query)
         if not any(query_vec):
             return []
-        # Only when a post-filter will drop rows — the same rule the fused
-        # path applies, spelled by the same helper.
-        fetch = max(max_results, int(max_results * overfetch)) if source_name else max_results
-        hits = self.store.search(query_vec, k=fetch)
-        if source_name:
-            hits = [hit for hit in hits if hit[2].get("source_id") == source_name]
+        from pheasant.search.vector_scope import VectorScope
+
+        scope = VectorScope.from_criteria(source_name, source_names, exclude_sources)
+        if scope is None:
+            hits = self.store.search(query_vec, k=max_results)
+        elif scope.empty:
+            return []
+        else:
+            try:
+                hits = self.store.search(query_vec, k=max_results, scope=scope)
+            except TypeError:
+                # A store that predates scopes: the old over-fetch and filter.
+                fetch = max(max_results, int(max_results * overfetch))
+                hits = self.store.search(query_vec, k=fetch)
+            hits = [hit for hit in hits if scope.admits(hit[2].get("source_id"))]
         hits = hits[:max_results]
         if not hits:
             return []
@@ -1110,14 +1185,19 @@ def build_embedder(settings: EmbeddingsSettings) -> Embedder:
 
 
 def build_vector_store(config: PheasantConfig) -> VectorStore:
+    from pheasant.search.vector_location import location_for
+
     settings = config.search.vector_store
-    base = settings.path or (config.pheasant.state_path / "vectors")
-    directory = Path(base) / config.knowledge_base_id
     provider = (settings.provider or "lancedb").lower()
+    location = location_for(config)
     if provider == "numpy":
-        return NumpyVectorStore(directory)
+        if not isinstance(location, Path):
+            raise ValueError(
+                "search.vector_store.uri needs provider 'lancedb'; the numpy store is a local file"
+            )
+        return NumpyVectorStore(location)
     if provider == "lancedb":
-        return LanceDBVectorStore(directory, settings)
+        return LanceDBVectorStore(location, settings)
     raise ValueError(
         f"Unsupported search.vector_store.provider {settings.provider!r}; "
         "expected 'lancedb' or 'numpy'"
@@ -1154,7 +1234,7 @@ def vector_store_available(provider: str) -> bool:
 
 
 def vector_indexer_from_config(
-    config: PheasantConfig, *, background: bool = False
+    config: PheasantConfig, *, background: bool = False, state: StateStore | None = None
 ) -> VectorIndexer | None:
     """Build the embed-on-sync indexer, or ``None`` when disabled.
 
@@ -1173,6 +1253,7 @@ def vector_indexer_from_config(
             build_vector_store(config),
             max_parallel_embeddings=getattr(config.sync.concurrency, "max_parallel_embeddings", 1),
             background=background,
+            donors=chunk_donors(state) if state is not None and settings.reuse_vectors else None,
         )
     except ValueError as exc:
         logger.warning("Vector search disabled: %s", exc)

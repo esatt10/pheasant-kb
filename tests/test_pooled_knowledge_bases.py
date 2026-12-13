@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 from pheasant.api.app import create_app
 from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_server.tools import PheasantTools
+from pheasant.persistence import size_limit
 from pheasant.search.criteria import source_of
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
@@ -298,6 +299,69 @@ def test_an_archived_knowledge_base_is_read_only_until_restored(
     finally:
         restored = tools.manage_knowledge_base(KB, "restore")["knowledge_base"]
     assert restored["lifecycle"] == "active"
+
+
+def test_the_overview_says_what_each_knowledge_base_costs_to_hold(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools = region["client"], region["tools"]
+    over_http = client.get("/knowledge-bases/overview")
+    assert over_http.status_code == 200, over_http.text
+    entries = {entry["id"]: entry for entry in over_http.json()["knowledge_bases"]}
+    held = {
+        str(dict(row)["kb"]): int(dict(row)["n"])
+        for row in tools.state.rows(
+            "SELECT s.knowledge_base_id AS kb, COUNT(c.id) AS n FROM chunks c "
+            "JOIN sources s ON s.id=c.source_id GROUP BY s.knowledge_base_id"
+        )
+    }
+    pooled, configured = entries[KB]["storage"], entries[region["configured"]]["storage"]
+    assert pooled["chunks"] == held[KB] > 0
+    assert configured["chunks"] >= 1
+    # Embeddings are off on the standalone table: no vector bytes, said as zero.
+    assert pooled["vector_bytes"] == {"disk": 0, "resident": 0, "dimensions": None}
+    estimate = pooled["postgres_bytes"]["estimate"]
+    assert estimate is not None and estimate > 0
+    totals = over_http.json()["totals"]["storage"]
+    assert totals["chunks"] == sum(e["storage"]["chunks"] for e in entries.values())
+    assert totals["postgres_content_bytes"] >= estimate
+
+    over_mcp = tools.list_knowledge_bases(overview=True)
+    by_id = {entry["id"]: entry for entry in over_mcp["knowledge_bases"]}
+    assert by_id[KB]["storage"]["chunks"] == pooled["chunks"]
+
+
+def test_a_pooled_knowledge_base_at_its_own_limit_takes_no_more(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    client, tools, config = region["client"], region["tools"], region["config"]
+    config.knowledge_bases.pooled_limit_gb = 10 / size_limit.BYTES_PER_GB  # ten bytes
+    try:
+        skipped = tools.engine.sync_source(POOLED_SOURCE, "incremental")
+        assert skipped.status == "skipped"
+        assert skipped.details["reason"] == "knowledge base full"
+        assert skipped.details["knowledge_base"] == KB
+        # The configured knowledge base is held to the region's limit alone.
+        assert tools.engine.sync_source("docs", "incremental").status != "skipped"
+        refused = client.post(
+            "/ingest/submit",
+            json={"documents": [{"relative_path": "more.md", "text": "# More\n\nzeppelin\n"}]},
+            headers={HEADER: KB},
+        )
+        assert refused.status_code == 507, refused.text
+        assert refused.json()["code"] == "KNOWLEDGE_BASE_FULL"
+        overview = client.get("/knowledge-bases/overview").json()
+        entry = next(e for e in overview["knowledge_bases"] if e["id"] == KB)
+        assert entry["storage"]["limit_used"] > 1
+        assert (
+            "limit_used"
+            not in next(e for e in overview["knowledge_bases"] if e["id"] == region["configured"])[
+                "storage"
+            ]
+        )
+    finally:
+        config.knowledge_bases.pooled_limit_gb = 0.0
+    assert tools.engine.sync_source(POOLED_SOURCE, "incremental").status != "skipped"
 
 
 def test_mcp_creates_and_manages_a_knowledge_base(region: dict[str, Any]) -> None:
