@@ -23,9 +23,10 @@ all, so a region that never creates one searches byte-identically.
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
@@ -36,6 +37,7 @@ from pheasant.registry.kb_names import KB_ID, local_name, owner_of, qualify
 __all__ = [
     "KB_ID",
     "bind",
+    "binds_request",
     "bound",
     "current",
     "local_name",
@@ -76,6 +78,26 @@ def bound(kb_id: str | None) -> Iterator[None]:
         yield
     finally:
         unbind(token)
+
+
+def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Run ``fn(context, request, ...)`` bound to the knowledge base the request names.
+
+    Every setting read along the way (web research, live sources, answer
+    reuse, artifact saving) is then that knowledge base's, whichever surface
+    named it (``setting_scopes``). A request that names none runs exactly as
+    before, under whatever binding its transport set.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(context: Any, request: Any, *args: Any, **kwargs: Any) -> Any:
+        named = (getattr(request, "knowledge_base", None) or "").strip()
+        if not named:
+            return fn(context, request, *args, **kwargs)
+        with bound(context.knowledge_base(named)):
+            return fn(context, request, *args, **kwargs)
+
+    return wrapper
 
 
 def requested() -> str | None:

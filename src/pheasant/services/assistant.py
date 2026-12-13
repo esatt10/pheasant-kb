@@ -32,6 +32,7 @@ from pheasant.connections import environment as connection_environment
 from pheasant.services import (
     ServiceContext,
     attachments,
+    kb_scope,
     live_sources,
     source_guides,
     usage_traces,
@@ -200,31 +201,8 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
         )
 
 
+@kb_scope.binds_request
 def answer(
-    context: ServiceContext,
-    request: AnswerRequest,
-    **kwargs: Any,
-) -> dict[str, Any]:
-    """A grounded answer with citations, facts, the route taken and any visual.
-
-    The knowledge base the request names is bound for the whole answer, so
-    every setting read along the way (web research, live sources, answer
-    reuse, artifact saving) is that knowledge base's, whichever surface
-    named it (``setting_scopes``). A request bound already, or one about the
-    configured knowledge base, is answered exactly as before.
-    """
-
-    named = (request.knowledge_base or "").strip()
-    if not named:
-        return _answer(context, request, **kwargs)
-    from pheasant.services import kb_scope
-
-    kb_id = context.knowledge_base(named)
-    with kb_scope.bound(kb_id):
-        return _answer(context, request, **kwargs)
-
-
-def _answer(
     context: ServiceContext,
     request: AnswerRequest,
     *,

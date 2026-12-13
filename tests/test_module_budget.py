@@ -76,8 +76,10 @@ CEILINGS: dict[str, int] = {
     # 830 on 2026-12-12 for live sources (keys taken off a question, the live
     # report); the work is in `services/live_sources.py`. 831 on 2026-12-13
     # for answer reuse, conflicts and receipts (the work is in
-    # `services/answer_extras.py`).
-    "services/assistant.py": 831,
+    # `services/answer_extras.py`). 833 on 2026-12-13 for the knowledge base
+    # a request names being bound for the whole answer (the work is
+    # `kb_scope.binds_request`).
+    "services/assistant.py": 833,
     # Live sources (2026-12-12) crossed 800 in four modules by a handful of
     # lines each: a `live` argument passed through, the arm's merge, the
     # per-query keys of a batch and the metrics registration. The work itself
