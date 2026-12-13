@@ -23,6 +23,12 @@ export function openable(citation: Citation): boolean {
   return Boolean(citation.relative_path && citation.source_id);
 }
 
+/** A page web research read, linked where it lives: only http(s), never a script URL. */
+export function webLink(citation: Citation): string | undefined {
+  if (citation.type !== "web_page" || !citation.url) return undefined;
+  return /^https?:\/\//i.test(citation.url) ? citation.url : undefined;
+}
+
 function chipTooltip(citation: Citation): string {
   const snippet = citation.snippet.slice(0, 300);
   return citation.heading_path ? `${citation.heading_path}\n\n${snippet}` : snippet;
@@ -64,6 +70,7 @@ export function SourceStrip({
       {visible.map((citation) => {
         const section = sectionLabel(citation.heading_path);
         const knowledge = citation.artifact ?? citation.memory;
+        const web = webLink(citation);
         return (
           <span key={citation.index} className="source-chip-wrap">
           <button
@@ -78,7 +85,9 @@ export function SourceStrip({
             <span className="source-chip__label">
               {knowledge
                 ? (knowledge.subject ?? "knowledge artifact")
-                : (citation.relative_path ?? citation.title)}
+                : citation.type === "web_page"
+                  ? (citation.site ?? citation.title)
+                  : (citation.relative_path ?? citation.title)}
             </span>
             {/* A reader who cannot tell a remembered assertion from a document
                 cannot catch a bad memory — and the path a memory cites is
@@ -94,8 +103,25 @@ export function SourceStrip({
                 just added
               </span>
             ) : null}
+            {citation.type === "web_page" ? (
+              <span className="source-chip__memory" title={`read ${citation.read_at ?? "just now"}`}>
+                web
+              </span>
+            ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
           </button>
+          {web ? (
+            <a
+              className="source-chip__visualize"
+              href={web}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Open ${citation.title} on ${citation.site ?? "the web"}`}
+              aria-label={`Open web source ${citation.index}`}
+            >
+              ↗
+            </a>
+          ) : null}
           {onOpen && openable(citation) ? (
             <button
               type="button"

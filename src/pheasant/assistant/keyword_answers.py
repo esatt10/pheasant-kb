@@ -1,4 +1,4 @@
-"""The keywords answered without a search: ``@remove``, ``@unwatch``, an extension's.
+"""The keywords answered without a search: ``@remove``, ``@unwatch``, ``@web on``, an extension's.
 
 Each is the chat's spelling of an operation the service layer hands in as a
 callable (``remove``, ``unwatch``, ``run``), so the answering pipeline imports
@@ -19,6 +19,7 @@ def handles(directives: Any) -> bool:
         directives.remove is not None
         or directives.command is not None
         or directives.watch == "unwatch"
+        or getattr(directives, "web_switch", None) is not None
     )
 
 
@@ -32,10 +33,16 @@ def answer(
     unwatch: Any,
     run: Any,
     report: Any,
+    web: Any = None,
 ) -> tuple[Any, dict[str, Any]]:
     """The ``WorkflowResult``, and the payload entry its structured result adds."""
 
-    if directives.command is not None:
+    if getattr(directives, "web_switch", None) is not None:
+        from pheasant.assistant.web_switch_answer import answer as answer_web
+
+        result, extra = answer_web(directives.web_switch, switch=web, report=report)
+        key = "web"
+    elif directives.command is not None:
         from pheasant.assistant.command_answer import answer as answer_command
 
         result, extra = answer_command(directives.command or "", question, run=run, report=report)

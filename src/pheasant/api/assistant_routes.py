@@ -91,6 +91,9 @@ class ChatRequest(BaseModel):
     # Receipt ids from `POST /assistant/attachments`: files added with this
     # question, read now if not yet indexed (`services/attachments.py`).
     attachments: list[str] | None = None
+    # Web research for this answer: off / fallback / always (or true/false);
+    # unset follows the region (`services/web_research.py`).
+    web: str | bool | None = None
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -122,6 +125,7 @@ class ChatRequest(BaseModel):
             decision_model=self.decision_model,
             model_routing=self.model_routing,
             attachments=self.attachments,
+            web=self.web,
         )
 
 

@@ -29,7 +29,14 @@ from typing import Any
 from pheasant.assistant.citation_targets import locate_all
 from pheasant.assistant.routing import record_visual
 from pheasant.connections import environment as connection_environment
-from pheasant.services import ServiceContext, attachments, source_guides, usage_traces, watch_chat
+from pheasant.services import (
+    ServiceContext,
+    attachments,
+    source_guides,
+    usage_traces,
+    watch_chat,
+    web_research,
+)
 from pheasant.services.answer_admission import (  # noqa: F401 - re-exported for the routes
     AnswerPermit,
     acquire,
@@ -133,6 +140,8 @@ class AnswerRequest:
     #: Receipt ids of files the asker just added (`services.attachments`):
     #: read now, before they are indexed, and confirmed once they are.
     attachments: list[str] | None = None
+    #: ``off`` / ``fallback`` / ``always``, or ``None`` for the region's web research.
+    web: str | None = None
 
 
 def admit(context: ServiceContext, request: AnswerRequest) -> None:
@@ -178,6 +187,7 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     model_routing.admit(context, request.model_routing, request.model)
     # A receipt the asker may not read is refused before a stream opens.
     attachments.resolve(context, request.attachments, request.knowledge_base)
+    web_research.request_mode(request.web)  # a malformed web switch, before a stream opens
     if request.intent and str(request.intent).strip().lower() not in {"auto", *chat.INTENTS}:
         raise InvalidRequest(
             f"intent must be one of auto, {', '.join(chat.INTENTS)}; got {request.intent!r}"
@@ -313,9 +323,10 @@ def answer(
                 exclude_documents=request.exclude_documents,
                 current_document=request.current_document,
                 current_directory=request.current_directory,
-                remove_documents=_remover(context, request),
+                remove_documents=chat_commands.remover(context, request),
                 run_command=chat_commands.commander(context, request),
                 unwatch=watch_chat.unwatcher(context, request),
+                web_switch=web_research.switcher(context, request),
                 source_names=source_names,
                 exclude_sources=exclude_sources,
                 intent=request.intent,
@@ -326,6 +337,10 @@ def answer(
 
             # After the answer exists: names where each citation can be opened.
             locate_all(payload)
+            # Web research where the knowledge base could not answer, or @web.
+            web_research.augment(
+                context, request, payload, config, answer_env, credential, on_step, routed
+            )
             payload["suggestions"] = source_guides.next_questions(
                 context,
                 context.knowledge_base(request.knowledge_base),
@@ -375,26 +390,6 @@ def answer(
         metering.leave_channel(surface)
         if owns_permit:
             owned_permit.release()
-
-
-def _remover(context: ServiceContext, request: AnswerRequest) -> Callable[[list[str]], dict]:
-    """``@remove``'s operation: `services.archive`, as the asker, on this context."""
-
-    from pheasant.services import archive
-
-    def remove(names: list[str]) -> dict[str, Any]:
-        return archive.archive_documents(
-            context,
-            archive.ArchiveRequest(
-                documents=names,
-                knowledge_base=request.knowledge_base,
-                principal=request.principal,
-                principal_groups=request.principal_groups,
-                actor=request.principal or "assistant",
-            ),
-        )
-
-    return remove
 
 
 #: Passages one visual may be drawn from. A diagram of thirty sources is a

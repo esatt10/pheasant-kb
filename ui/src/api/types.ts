@@ -357,7 +357,7 @@ export interface VoiceSession {
 export interface AnswerKeyword {
   keyword: string;
   aliases: string[];
-  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch";
+  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "web";
   group: string;
   summary: string;
   example: string;
@@ -424,6 +424,10 @@ export interface Citation {
   origin?: "attachment";
   /** The attachment's receipt id when `origin` is `attachment`. */
   receipt_id?: string;
+  /** A page web research read (`type: "web_page"`): where it is and when it was read. */
+  url?: string;
+  site?: string;
+  read_at?: string;
 }
 
 /** A file added with a question (`POST /assistant/attachments`). */
@@ -466,6 +470,26 @@ export interface SuggestedQuestion {
   question: string;
   source: string;
 }
+
+/** `GET /research/settings`: the region's web research and whether a search key is connected. */
+export interface WebResearchSettings {
+  settings: { mode: WebResearchMode; keep: boolean; max_pages: number; results_per_search: number } & Record<
+    string,
+    unknown
+  >;
+  defaults: Record<string, unknown>;
+  changed: string[];
+  changeable: string[];
+  modes: WebResearchMode[];
+  connected: boolean;
+  provider: string;
+  key: string;
+  source: string;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export type WebResearchMode = "off" | "fallback" | "always";
 
 export interface CitationMemory {
   record_id?: string;

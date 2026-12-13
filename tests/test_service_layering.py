@@ -92,6 +92,7 @@ LAYERS: dict[str, int] = {
     # Sealed accounts and how any process reads a secret: below every
     # consumer (git, connectors, model clients), above nothing but persistence.
     "connections": 1,
+    "web": 1,
     "sandbox": 1,
     "registry": 1,
     "deployment": 1,
