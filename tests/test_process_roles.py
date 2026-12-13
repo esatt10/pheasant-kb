@@ -254,7 +254,11 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(tmp_path: Path) -> 
         wait_until(lambda: sum(promotions) == 1)
         leader = next(item for item in supervisors if item.leader)
         standby = next(item for item in supervisors if not item.leader)
-        assert sum(service.running for services in service_sets for service in services) == 3
+        # The promotion is counted before its services start (see below), so
+        # on a busy runner they are still starting when the count reads 1.
+        wait_until(
+            lambda: sum(service.running for services in service_sets for service in services) == 3
+        )
 
         leader.stop()
         wait_until(lambda: standby.leader)
