@@ -230,7 +230,8 @@ pheasant-kb runs is `PHEASANT_IMAGE` in `.env`, or the pin in `compose.yaml`.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `name` | string | `local-pheasant` | Used as instance/knowledge-base identifier. |
+| `name` | string | `local-pheasant` | Used as instance/knowledge-base identifier. Every stored row is keyed by it, so changing it on a region with data orphans the index. |
+| `display_name` | string | unset | What people see the configured knowledge base called. Its slug (`KB Personal` is `kb-personal`) also names it wherever a knowledge base is named: `/k/<slug>/`, the `X-Pheasant-Knowledge-Base` header and an MCP `knowledge_base` argument. Relabel a region here, not by changing `name`. |
 | `description` | string | `Lightweight MCP knowledge graph and retrieval server` | Human-readable descriptor for operators. |
 | `environment` | string | `local` | Label (for example `local`, `dev`, `staging`, `prod`). |
 | `log_level` | string | `INFO` | Typical values: `DEBUG`, `INFO`, `WARNING`, `ERROR`. |

@@ -4790,6 +4790,7 @@ def create_app(
         return {
             "id": config.knowledge_base_id,
             "name": config.pheasant.name,
+            "display_name": config.knowledge_base_name,
             "description": config.pheasant.description,
             "environment": config.pheasant.environment,
             "version": __version__,

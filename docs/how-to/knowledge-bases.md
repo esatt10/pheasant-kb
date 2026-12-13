@@ -17,6 +17,14 @@ Its id is `config.knowledge_base_id`, its sources keep their names, and every
 surface that names no knowledge base answers from it. A region with no pooled
 knowledge base behaves byte for byte as it did before this feature existed.
 
+To call it something else, set `pheasant.display_name` rather than changing
+`pheasant.name`: the id keys every stored row, so a new `name` starts an empty
+knowledge base beside the old one's data. With `display_name: kb-personal` on a
+region whose `name` is `pheasant-kb`, the switcher and every listing show
+`kb-personal`, the id stays `pheasant-kb`, and `kb-personal` names it on every
+surface (`/k/kb-personal/`, the header, MCP). A pooled knowledge base cannot
+take that name.
+
 ## Create one
 
 | Surface | How |

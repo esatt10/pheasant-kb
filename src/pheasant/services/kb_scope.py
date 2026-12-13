@@ -156,6 +156,9 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
 
     configured = context.config.knowledge_base_id
     name = (requested_kb or "").strip() or _REQUESTED.get() or configured
+    if name == context.config.knowledge_base_alias:
+        # The configured knowledge base by its label (``pheasant.display_name``).
+        name = configured
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
         if row is None or row.get("status") == "purged" or not visible(row, context.state):
