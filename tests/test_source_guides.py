@@ -234,3 +234,52 @@ def test_a_finished_sync_rebuilds_the_stored_guide_through_the_change_feed(regio
     )
     assert stored["generation"] != first["generation"]
     assert "Invoices" in {entry["heading"] for entry in stored["headings"]}
+
+
+def test_a_date_or_a_figure_heavy_line_is_not_a_heading_and_names_rank_first():
+    """A web page's text yields date lines and addresses as often as sections.
+
+    On the hosted region a web collection's guide was led by
+    ``15 December 2023`` and a street address: ties sorted by text, and digits
+    sort before letters.
+    """
+
+    assert source_guides._heading_of("15 December 2023; 17 October 2018") is None
+    assert source_guides._heading_of("2023-12-15") is None
+    assert source_guides._heading_of("Token rotation") == "Token rotation"
+    assert source_guides._heading_of("OAuth 2.0 scopes") == "OAuth 2.0 scopes"
+    ranked = source_guides._ranked(
+        {"1600 Amphitheatre Parkway": {"a"}, "Token rotation": {"b"}, "Scopes": {"c"}}
+    )
+    assert [entry["heading"] for entry in ranked] == [
+        "Scopes",
+        "Token rotation",
+        "1600 Amphitheatre Parkway",
+    ]
+
+
+def test_under_access_rules_next_questions_come_from_the_cited_documents(region):
+    """Under ACL enforcement no guide is stored, so nothing was ever offered.
+
+    pheasant-kb enforces ACLs, and every answer there carried no suggestions.
+    The cited documents' own headings are what the caller was allowed to read.
+    """
+
+    services = region["tools"].services
+    kb = region["config"].knowledge_base_id
+    found = retrieval.search(
+        services, retrieval.SearchRequest(query="rollback release train", max_results=5)
+    )["results"]
+    assert found
+    region["config"].security.acl_enforced = True
+    services.state.execute("DELETE FROM source_guides")
+
+    asked = "How do rollbacks work?"
+    suggestions = source_guides.next_questions(services, kb, asked, found)
+
+    assert 0 < len(suggestions) <= 3, suggestions
+    questions = [entry["question"] for entry in suggestions]
+    assert all(q.startswith("What does docs say about ") for q in questions)
+    assert any("Freeze windows" in q or "Rollback" in q for q in questions), questions
+    assert services.state.rows("SELECT 1 FROM source_guides") == []
+    assert source_guides.next_questions(services, kb, asked, []) == []

@@ -96,12 +96,53 @@ def _admitted(
     return {str(row["id"]) for row in admit(rows)}
 
 
+def _heading_of(raw: str) -> str | None:
+    """``raw`` as a heading worth asking about, or ``None``.
+
+    A heading names something: a rule (``# -----``) does not, and neither do a
+    date line or a street address, which a web page's text yields as often as
+    real sections and which sorted first among headings one document uses.
+    """
+
+    heading = raw.strip().strip("#").strip()
+    if not 2 < len(heading) <= 80 or heading.lower() in _FURNITURE:
+        return None
+    if not _WORDS.search(heading):
+        return None
+    letters = sum(ch.isalpha() for ch in heading)
+    digits = sum(ch.isdigit() for ch in heading)
+    if digits and digits * 10 >= (letters + digits) * 3:
+        return None
+    return heading
+
+
+def _chunk_headings(row: Any) -> list[str]:
+    found = [str(row["heading_path"] or "").split(PATH_SEPARATOR)[-1]]
+    if str(row["relative_path"] or "").lower().endswith(_HEADING_SUFFIXES):
+        found.extend(match.group(1) for match in _MARKDOWN_HEADING.finditer(str(row["text"])))
+    return [h for h in (_heading_of(raw) for raw in found) if h is not None]
+
+
+def _ranked(documents: dict[str, set[str]]) -> list[dict]:
+    # Ties go to a heading with no figures in it: a section's name before a
+    # version, a date or an address.
+    ranked = sorted(
+        documents.items(),
+        key=lambda item: (
+            -len(item[1]),
+            any(ch.isdigit() for ch in item[0]),
+            item[0].lower(),
+        ),
+    )
+    return [{"heading": h, "documents": len(d)} for h, d in ranked[:MAX_CANDIDATES]]
+
+
 def _headings(context: ServiceContext, source_name: str, admitted: set[str] | None) -> list[dict]:
     """Section headings by how many documents use them.
 
     A chunk's ``heading_path`` is set only where the source extracts a
-    taxonomy, so the Markdown headings in the chunk text are read too: either
-    is what indexing already holds, and neither needs a model.
+    taxonomy, so the Markdown headings in the chunk text of a prose file are
+    read too: either is what indexing already holds, and neither needs a model.
     """
 
     rows = context.state.rows(
@@ -115,19 +156,9 @@ def _headings(context: ServiceContext, source_name: str, admitted: set[str] | No
         artifact = str(row["artifact_id"])
         if admitted is not None and artifact not in admitted:
             continue
-        found = [str(row["heading_path"] or "").split(PATH_SEPARATOR)[-1]]
-        if str(row["relative_path"] or "").lower().endswith(_HEADING_SUFFIXES):
-            found.extend(match.group(1) for match in _MARKDOWN_HEADING.finditer(str(row["text"])))
-        for raw in found:
-            heading = raw.strip().strip("#").strip()
-            if (
-                2 < len(heading) <= 80
-                and _WORDS.search(heading)
-                and heading.lower() not in _FURNITURE
-            ):
-                documents.setdefault(heading, set()).add(artifact)
-    ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
-    return [{"heading": h, "documents": len(d)} for h, d in ranked[:MAX_CANDIDATES]]
+        for heading in _chunk_headings(row):
+            documents.setdefault(heading, set()).add(artifact)
+    return _ranked(documents)
 
 
 def _entities(
@@ -273,7 +304,7 @@ def guide(
             (kb_id, source_name, generation, built["built_at"], json.dumps(built)),
         )
     except Exception:  # noqa: BLE001 - a read-only replica still answers with the guide
-        pass
+        logger.debug("could not store the guide of %s", source_name, exc_info=True)
     return built
 
 
@@ -326,9 +357,16 @@ def next_questions(
     Reads stored rows only: no search, no model, no rebuild, so an answer pays
     nothing for them. A source with no guide yet contributes nothing until a
     start screen or a source overview builds one.
+
+    Under ACL enforcement no guide is stored, so the questions come from the
+    headings of the documents the answer cited instead: the caller was allowed
+    every one of them, and a heading read from one is a section the source
+    holds. pheasant-kb enforces ACLs, and every answer there offered nothing.
     """
 
     asked = question.strip().lower()
+    if context.config.security.acl_enforced:
+        return _cited_questions(context, asked, citations, limit)
     names: list[str] = []
     for citation in citations:
         name = citation.get("source_id") or citation.get("source_name")
@@ -342,6 +380,72 @@ def next_questions(
                 picked.append({"question": text, "source": name})
             if len(picked) >= limit:
                 return picked
+    return picked
+
+
+#: Cited documents read for next questions under ACL enforcement.
+MAX_CITED_DOCUMENTS = 8
+
+
+def _cited_questions(
+    context: ServiceContext, asked: str, citations: list[dict[str, Any]], limit: int
+) -> list[dict[str, str]]:
+    """Next questions from the headings of the documents an answer cited."""
+
+    chunk_ids: list[str] = []
+    artifact_ids: list[str] = []
+    for citation in citations:
+        chunk = citation.get("chunk_id")
+        node = str(citation.get("node_id") or "")
+        if chunk and str(chunk) not in chunk_ids:
+            chunk_ids.append(str(chunk))
+        elif node.startswith("file:") and node not in artifact_ids:
+            artifact_ids.append(node)
+    try:
+        if chunk_ids:
+            marks = ", ".join("?" for _ in chunk_ids)
+            for row in context.state.rows(
+                f"SELECT DISTINCT artifact_id FROM chunks WHERE id IN ({marks})", tuple(chunk_ids)
+            ):
+                if str(row["artifact_id"]) not in artifact_ids:
+                    artifact_ids.append(str(row["artifact_id"]))
+        artifact_ids = artifact_ids[:MAX_CITED_DOCUMENTS]
+        if not artifact_ids:
+            return []
+        marks = ", ".join("?" for _ in artifact_ids)
+        rows = context.state.rows(
+            "SELECT c.artifact_id, c.source_id, c.heading_path, c.text, a.relative_path "
+            f"FROM chunks c JOIN artifacts a ON a.id = c.artifact_id "
+            f"WHERE c.artifact_id IN ({marks}) ORDER BY c.artifact_id, c.chunk_index LIMIT ?",
+            (*artifact_ids, MAX_CHUNKS_READ),
+        )
+    except Exception:  # noqa: BLE001 - next questions never fail the answer
+        logger.debug("could not read the cited documents' headings", exc_info=True)
+        return []
+    # Each cited document in citation order, its headings in reading order,
+    # taken round-robin so one long document does not supply all three.
+    by_document: dict[str, list[tuple[str, str]]] = {a: [] for a in artifact_ids}
+    for row in rows:
+        artifact = str(row["artifact_id"])
+        for heading in _chunk_headings(row):
+            pair = (str(row["source_id"]), heading)
+            if pair not in by_document[artifact]:
+                by_document[artifact].append(pair)
+    picked: list[dict[str, str]] = []
+    depth = 0
+    while len(picked) < limit and any(depth < len(h) for h in by_document.values()):
+        for headings in by_document.values():
+            if depth >= len(headings) or len(picked) >= limit:
+                continue
+            source, heading = headings[depth]
+            text = f"What does {local_name(source)} say about {heading}?"
+            if (
+                heading.lower() not in asked
+                and text.strip().lower() != asked
+                and all(p["question"] != text for p in picked)
+            ):
+                picked.append({"question": text, "source": source})
+        depth += 1
     return picked
 
 
