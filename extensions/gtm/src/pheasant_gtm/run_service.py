@@ -10,7 +10,7 @@ from typing import Any
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, models
 from pheasant.services.errors import InvalidRequest, ServiceError
-from pheasant_gtm import presentation, telemetry, workflow
+from pheasant_gtm import presentation, telemetry, web_search, workflow
 from pheasant_gtm.catalog import FieldSpec, Request, RunControl, now_iso
 from pheasant_gtm.evidence import eligible, resolve, verify_proposals
 from pheasant_gtm.run_store import RunStore
@@ -183,12 +183,15 @@ def _change(store: RunStore, run_id: str, operation) -> None:
 
 
 def _advance(store: RunStore, run: dict, config: Any) -> None:
+    # The region's web search with this knowledge base's web research setting
+    # (or the legacy Brave key when no search service is connected).
+    searcher = web_search.for_knowledge_base(config, store.state, store.kb_id)
     if (
         config is None
         or run["phase"] not in {"extract", "research", "review"}
         or not run["request"].get("review")
     ):
-        workflow.advance(run)
+        workflow.advance(run, searcher=searcher)
         return
 
     from pheasant.assistant.answering import resolve_llm
@@ -203,7 +206,7 @@ def _advance(store: RunStore, run: dict, config: Any) -> None:
     except (models.UnknownModel, models.ModelSelectionDisabled):
         # A catalog change between checkpoints must not send evidence to a
         # different model from the one the caller explicitly selected.
-        workflow.advance(run)
+        workflow.advance(run, searcher=searcher)
         return
     env = connection_environment()
     llm = resolve_llm(chosen, env=env)
@@ -219,6 +222,7 @@ def _advance(store: RunStore, run: dict, config: Any) -> None:
         run,
         llm=llm.with_deadline(deadline) if llm is not None else None,
         decider=decider.with_deadline(deadline) if decider is not None else None,
+        searcher=searcher,
     )
 
 

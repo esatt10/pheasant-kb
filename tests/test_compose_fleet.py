@@ -63,20 +63,25 @@ def test_the_gtm_renderer_holds_only_its_token_on_a_network_of_its_own() -> None
 
 
 def test_the_web_search_overlay_runs_searxng_beside_the_api_and_nothing_more() -> None:
-    """Web research's search service: pinned, hardened, its secret its own."""
+    """Web research's search service: pinned, hardened, its secret its own.
+
+    The indexer gets the address too, because a GTM catalog's research runs
+    there and searches through the same service."""
 
     overlay = yaml.safe_load(
         (COMPOSE_CONFIG / "docker-compose.web-search.yml").read_text(encoding="utf-8")
     )
     services = overlay["services"]
-    assert set(services) == {"searxng", "api"}
+    assert set(services) == {"searxng", "api", "indexer"}
+    assert set(services["indexer"]) == {"environment"}
     searxng = services["searxng"]
     assert "@sha256:" in searxng["image"]
     assert searxng["cap_drop"] == ["ALL"]
     assert set(searxng["environment"]) == {"SEARXNG_SECRET", "SEARXNG_BASE_URL"}
-    assert services["api"]["environment"]["PHEASANT_WEB_SEARCH_URL"].endswith(
-        "http://searxng:8080}"
-    )
+    for tier in ("api", "indexer"):
+        assert services[tier]["environment"]["PHEASANT_WEB_SEARCH_URL"].endswith(
+            "http://searxng:8080}"
+        )
     settings = yaml.safe_load(
         (COMPOSE_CONFIG / "searxng" / "settings.yml").read_text(encoding="utf-8")
     )

@@ -11,15 +11,15 @@ operator could see beyond the HTTP request or sync around it:
 Each now reports through the region's own channels:
 
 * **Spans** -- ``pheasant.gtm.step`` around each run step (run id, phase before
-  and after, pages, errors and tokens it added) and ``pheasant.gtm.refresh`` /
+  and after, pages, errors, web searches and tokens it added) and ``pheasant.gtm.refresh`` /
   ``pheasant.gtm.describe`` around a connector's research and its model
   description. Real SDK spans (`pheasant.telemetry.spans.span`), so they sit
   under the HTTP request or the sync that ran them, with the model calls
   (``http.model``) beneath them, and reach Application Insights through the
   region's collector. Company names and URLs are public research targets;
   the person who started a run is never an attribute.
-* **Prometheus** -- ``pheasant_gtm_*`` counters for steps, refreshes, pages
-  and errors, a step-time histogram, and gauges for runs by phase.
+* **Prometheus** -- ``pheasant_gtm_*`` counters for steps, refreshes, pages,
+  web searches and errors, a step-time histogram, and gauges for runs by phase.
 * **Usage** -- every model call made inside a step, refresh or description is
   attributed to the ``gtm`` channel, so Admin > Usage separates GTM's tokens
   and cost from chat's.
@@ -59,6 +59,11 @@ _METRICS: dict[str, tuple] = {
         ("where",),
     ),
     "pheasant_gtm_errors_total": ("counter", "Issues GTM research recorded", ("stage",)),
+    "pheasant_gtm_web_searches_total": (
+        "counter",
+        "Web searches GTM research made through the region's search service",
+        ("provider", "outcome"),
+    ),
     "pheasant_gtm_renders_total": (
         "counter",
         "Script-built pages GTM asked the renderer for",
@@ -186,6 +191,7 @@ def _progress(run: dict) -> dict[str, Any]:
         "pages": sum(task.get("attempts", 0) for task in run.get("tasks", [])),
         "errors": len(run.get("errors", [])),
         "decision_calls": run.get("decision_calls", 0),
+        "web_searches": (run.get("web_search") or {}).get("searches", 0),
         "input_tokens": tokens.get("input_tokens") or 0,
         "output_tokens": tokens.get("output_tokens") or 0,
     }
@@ -236,7 +242,14 @@ def step(run_id: str, run: dict | None):
             seconds = time.monotonic() - started
             delta = {
                 key: after.get(key, 0) - before.get(key, 0)
-                for key in ("pages", "errors", "input_tokens", "output_tokens", "decision_calls")
+                for key in (
+                    "pages",
+                    "errors",
+                    "input_tokens",
+                    "output_tokens",
+                    "decision_calls",
+                    "web_searches",
+                )
                 if after
             }
             _set(
@@ -258,6 +271,11 @@ def step(run_id: str, run: dict | None):
 
 def run_started() -> None:
     _metric("inc", "pheasant_gtm_runs_started_total")
+
+
+def web_search(provider: str, outcome: str) -> None:
+    """One search: ``results``, ``empty`` or ``unavailable`` (refused, unreachable)."""
+    _metric("inc", "pheasant_gtm_web_searches_total", provider=provider, outcome=outcome)
 
 
 def render_outcome(outcome: str) -> None:
