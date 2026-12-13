@@ -15,6 +15,7 @@ import os
 import ssl
 import threading
 import time
+import uuid
 from typing import Any
 
 import pytest
@@ -399,7 +400,11 @@ def test_the_pool_bounds_connections_and_honours_each_callers_deadline() -> None
 
 @postgres
 def test_waiters_beyond_the_pool_complete_or_time_out_and_nothing_leaks() -> None:
-    pool = pg_driver.ConnectionPool(DSN, max_size=2)
+    # Its own application name: every pheasant connection is "pheasant", and
+    # other tests run against the same server at once under pytest -n.
+    pool = pg_driver.ConnectionPool(
+        DSN, max_size=2, application_name=f"pheasant-waiters-{uuid.uuid4().hex[:8]}"
+    )
     outcomes: list[str] = []
     lock = threading.Lock()
 

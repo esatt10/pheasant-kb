@@ -146,10 +146,11 @@ def _fresh_usage_meter():
 
     The meter is one per process. A test that closed its engine without
     unbinding left rows the meter could no longer write to that database (its
-    pool is closed), and the next test to bind the meter received them.
+    pool is closed), and the next test to bind the meter received them. The
+    channel is per process too, for code that runs on the main thread.
     """
 
-    from pheasant.telemetry.usage import METER
+    from pheasant.telemetry.usage import _CHANNEL, METER
 
     def reset() -> None:
         with METER._lock:
@@ -157,6 +158,10 @@ def _fresh_usage_meter():
             METER._mirror = None
             METER._rows.clear()
             METER._inflight = {}
+        # `pheasant.cli.main` enters the `cli` channel for the rest of its
+        # process, which is right for a command and leaks into whichever
+        # test runs next in the same pytest worker when a test calls it.
+        _CHANNEL.set("")
 
     reset()
     yield
