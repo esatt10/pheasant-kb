@@ -44,9 +44,9 @@ export function WebResearchPanel() {
       </p>
       {!data.connected ? (
         <div className="banner banner--info" role="note">
-          No search key is connected yet. Set <code>{data.key}</code> or connect {data.provider}{" "}
-          under Connections; until then an answer says web research is not connected and keeps
-          its knowledge base answer.
+          No web search service is connected yet. Set <code>{data.key}</code> to a SearXNG
+          instance (free, no account or key); until then an answer says web research is not
+          connected and keeps its knowledge base answer.
         </div>
       ) : null}
       {change.isError ? (

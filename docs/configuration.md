@@ -2428,8 +2428,9 @@ them in the knowledge base. Nothing runs at indexing time.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `mode` | str | `off` | `off` \| `fallback` (only when the knowledge base's answer cited nothing) \| `always`. The region's default: an Admin or Contributor changes it at runtime with `PUT /research/settings`, MCP `configure_web_research` or `@web on` / `@web off` in the chat, and one question overrides it with `web` on `POST /assistant/chat` / MCP `ask_knowledge_base` (`auto`, `fallback`, `always`, `off`, or `true`/`false`) or `@web` / `@noweb` as its first word. |
-| `provider` | str | `brave` | The search API. Brave Search is the only one. |
-| `api_key_env` | str | `BRAVE_SEARCH_API_KEY` | The key's variable, or a connected `brave_search` account (Admin → Connections). With neither, nothing is fetched and the answer says `WEB_SEARCH_NOT_CONNECTED`. |
+| `provider` | str | `searxng` | The search service. `searxng` (a free, open-source metasearch instance you run, no account or key) is the only one; `brave` was removed and is refused with this advice. |
+| `search_url` | str | (empty) | The SearXNG instance, e.g. `http://searxng:8080` (`/search` is added). The deployment's own setting: it may be a private address, it is never changeable at runtime, and `GET /research/settings` does not show it. |
+| `search_url_env` | str | `PHEASANT_WEB_SEARCH_URL` | Read when `search_url` is empty; `deploy/compose/docker-compose.web-search.yml` sets it. With neither, nothing is fetched and the answer says `WEB_SEARCH_NOT_CONNECTED`. |
 | `results_per_search` | int | `6` | Results asked for (1-20). |
 | `max_pages` | int | `4` | Pages read per answer, at most (1-10). |
 | `page_chars` | int | `6000` | Characters of each page the answer reads. |
