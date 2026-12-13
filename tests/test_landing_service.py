@@ -167,6 +167,22 @@ def test_a_forwarded_upload_is_written_by_the_far_side(writing_tier: str, state_
     assert landed.parent == Path(placement.directory)
 
 
+def test_a_pooled_knowledge_base_source_lands_too(writing_tier: str, state_path: Path) -> None:
+    """A pooled knowledge base's source is ``<kb>~<name>``, and it lands.
+
+    The knowledge base binding refused it as an unknown source, because the
+    landing call names no knowledge base and the name is not the configured
+    one's: on the hosted region every submission to kb-dev failed.
+    """
+
+    zone = RemoteLandingZone(_client(writing_tier))
+    placement = zone.write("kb-dev~submissions", "a.md", b"# A\n\nProse.\n", unique=True)
+
+    assert Path(placement.stored.path).read_bytes() == b"# A\n\nProse.\n"
+    assert Path(placement.directory).parent == state_path / "uploads"
+    assert zone.directory("kb-dev~submissions") == placement.directory
+
+
 def test_the_far_side_de_duplicates_names_when_asked(writing_tier: str) -> None:
     """`unique=True` is the drop zone's semantics: two `notes.md` are two files.
 

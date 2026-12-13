@@ -54,6 +54,12 @@ _SOURCE_QUERY = ("source", "source_name")
 _UNSCOPED = re.compile(r"^/(?:api/)?(?:graph|taxonomy)(?:/|$)")
 #: Paths under ``/sources/`` that are not a source name.
 _SOURCE_WORDS = {"upload", "quick-add", "types", "defaults"}
+#: Calls between a region's own tiers. They carry a tier's token, not a
+#: person's, and name a source by its stored name, so the knowledge base it
+#: belongs to is already in that name: checking it against the configured one
+#: refused every document submitted to a pooled knowledge base on a fleet,
+#: whose landing zone is reached through ``/internal/ingestion/land``.
+_INTERNAL = re.compile(r"^/(?:api/)?internal(?:/|$)")
 
 
 class CreateBody(BaseModel):
@@ -171,6 +177,9 @@ class KnowledgeBaseBinding:
             await self.app(scope, receive, send)
             return
         path = str(scope.get("path") or "")
+        if _INTERNAL.match(path):
+            await self.app(scope, receive, send)
+            return
         requested: str | None = None
         match = _PREFIX.match(path)
         if match:
