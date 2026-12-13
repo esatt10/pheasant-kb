@@ -73,14 +73,45 @@ def fetch_scim_groups(base_url: str, token: str | None) -> dict[str, list[str]]:
     return {principal: sorted(groups) for principal, groups in sorted(mapping.items())}
 
 
+def fetch_scim_users(base_url: str, token: str | None) -> dict[str, bool]:
+    """Sign-in name -> whether the account is active, from SCIM 2.0 ``/Users``.
+
+    ``userName`` lowercased; a user with no ``active`` attribute counts as
+    active, because SCIM says so and a missing field must not withdraw anyone.
+    """
+    users: dict[str, bool] = {}
+    start_index = 1
+    while True:
+        query = urllib.parse.urlencode(
+            {"startIndex": start_index, "count": SCIM_PAGE_SIZE, "attributes": "userName,active"}
+        )
+        page = _http_get_json(f"{base_url.rstrip('/')}/Users?{query}", token)
+        resources = page.get("Resources") or []
+        for user in resources:
+            name = str(user.get("userName") or "").strip().lower()
+            if name:
+                users[name] = user.get("active") is not False
+        total = int(page.get("totalResults") or 0)
+        start_index += len(resources)
+        if not resources or start_index > total:
+            break
+    return users
+
+
 def run_idp_sync(
     config: Any,
     state: Any,
     *,
     now: datetime | None = None,
     fetch: Any = None,
+    fetch_users: Any = None,
 ) -> dict[str, Any]:
     """One sync pass: fetch the directory, persist the mapping, bump the clock.
+
+    With ``security.idp.disable_inactive_users`` (on) the same pass reads
+    ``/Users`` and withdraws access from every account the directory marks
+    inactive (``security/offboarding.py``). A caller that supplies its own
+    group fetcher supplies its own user fetcher, or the users are not read.
 
     ``synced_at`` updates on every *successful* pass even when the mapping is
     unchanged — the heartbeat IS the staleness-SLA clock. Raises ValueError
@@ -99,12 +130,21 @@ def run_idp_sync(
     synced_at = (now or datetime.now(UTC)).isoformat()
     changed = state.replace_idp_groups(mapping, synced_at)
     clear_group_cache()
-    return {
+    result: dict[str, Any] = {
         "synced_at": synced_at,
         "principals": len(mapping),
         "groups": len({g for groups in mapping.values() for g in groups}),
         "changed": changed,
     }
+    users_fetcher = fetch_users or (None if fetch else fetch_scim_users)
+    if getattr(settings, "disable_inactive_users", False) and users_fetcher is not None:
+        from pheasant.security import offboarding
+
+        users = users_fetcher(settings.base_url, token)
+        result["accounts"] = offboarding.reconcile_directory(
+            state, str(config.knowledge_base_id), users
+        )
+    return result
 
 
 def idp_status(config: Any, state: Any, *, now: datetime | None = None) -> dict[str, Any]:

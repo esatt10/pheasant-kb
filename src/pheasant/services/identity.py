@@ -141,6 +141,7 @@ class IdentityService(DelegatedAccess):
         #: Verifiers for connected customer tenants, made on first use.
         self._verifiers: dict[tuple[str, bool], entra.EntraVerifier] = {}
         self._cache: dict[str, tuple[Identity, float]] = {}
+        self._withdrawals: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
         self._touched: dict[str, float] = {}
         self._lock = threading.Lock()
 
@@ -219,6 +220,7 @@ class IdentityService(DelegatedAccess):
                 return Identity(f"api-token:{name}", API_TOKEN, roles=(role,))
         key = hashlib.sha256(bearer.encode("utf-8", "surrogateescape")).hexdigest()
         now = time.monotonic()
+        self._follow_withdrawals()
         with self._lock:
             cached = self._cache.get(key)
             if cached and cached[1] > now:
@@ -246,6 +248,8 @@ class IdentityService(DelegatedAccess):
         """
         from pheasant.security.authorization import ROLE_PERMISSIONS, permissions
 
+        if self._withdrawn(identity):
+            return None  # disabled by an Admin or the identity provider
         assignments = self.settings.role_assignments
         delegated = self.delegated
         if not identity.is_person or (assignments is None and not delegated):
@@ -281,7 +285,7 @@ class IdentityService(DelegatedAccess):
     def _resolve(self, bearer: str) -> Identity | None:
         if bearer.startswith(auth_tokens.PREFIX):
             record = auth_tokens.lookup(self.state, bearer, kinds=tuple(_BEARER_KINDS))
-            if record is None:
+            if record is None or not self._session_live(record):
                 return None
             self._touch(record["id"])
             return Identity(
@@ -331,6 +335,24 @@ class IdentityService(DelegatedAccess):
             auth_tokens.touch(self.state, token_id)
         except Exception:  # noqa: BLE001 - bookkeeping must never fail a request
             logger.debug("could not record last use of %s", token_id, exc_info=True)
+
+    def _follow_withdrawals(self) -> None:
+        """Drop cached resolutions when the set of disabled people changes.
+
+        A disable revokes the person's credentials in the database, and the
+        cache would otherwise keep a revoked key working for up to
+        ``CACHE_SECONDS`` once the person is enabled again.
+        """
+
+        try:
+            grants = self.grants()
+        except Exception:  # noqa: BLE001 -- the grant check on this request reports it
+            return
+        seen = (frozenset(grants.disabled_subjects), frozenset(grants.disabled_emails))
+        with self._lock:
+            if seen != self._withdrawals:
+                self._withdrawals = seen
+                self._cache.clear()
 
     def forget(self) -> None:
         """Drop every cached resolution (after a revoke in this process)."""
@@ -432,6 +454,9 @@ class IdentityService(DelegatedAccess):
             tenant_id=str(claims.get("tid") or ""),
         )
         self._bind_grant(identity, entra.names_of(claims))
+        if self._withdrawn(identity, entra.names_of(claims)):
+            logger.warning("sign-in refused: access withdrawn for subject=%s", identity.subject)
+            raise SignInFailed("this account's access to this region has been withdrawn")
         granted = self._current_grant(identity)
         if granted is None:
             # Said in the log, or a refused sign-in is a bare 401 an operator
@@ -471,7 +496,7 @@ class IdentityService(DelegatedAccess):
         credential, _ = auth_tokens.issue(
             self.state,
             kind="session",
-            lifetime=timedelta(hours=max(1, int(self.settings.session_hours))),
+            lifetime=timedelta(hours=self._session_hours()),
             principal=identity.principal,
             display_name=identity.display_name,
             subject=identity.subject,

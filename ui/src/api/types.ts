@@ -2568,6 +2568,8 @@ export interface KnowledgeBaseMember {
   added_at: string | null;
   knowledge_base: string;
   owner: boolean;
+  /** `group` for a `group:<name>` member, which admits the whole group. */
+  kind?: "person" | "group";
 }
 
 export interface WatchList {

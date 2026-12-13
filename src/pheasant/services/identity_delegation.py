@@ -50,6 +50,56 @@ class DelegatedAccess:
     def grants(self) -> access_grants.Snapshot:
         return access_grants.snapshot(self.state, self.kb_id)
 
+    def _withdrawn(self, identity: Identity, names: Any = ()) -> bool:
+        """Whether an Admin or the identity provider withdrew this person's access.
+
+        Checked for every person whatever signed them in (a session, a personal
+        key, an MCP token, a chat link), delegated access on or off: a disabled
+        account answers nothing here (``security/offboarding.py``).
+        """
+
+        if not identity.is_person:
+            return False
+        return self.grants().is_disabled(identity.subject, (identity.principal, *tuple(names)))
+
+    def _session_hours(self) -> int:
+        from pheasant.services.offboarding import session_limits
+
+        return session_limits(self.state, self.kb_id, self.settings)["hours"]
+
+    def _session_live(self, record: dict[str, Any]) -> bool:
+        """Whether a sign-in session is inside its age and idle limits.
+
+        The limits in force are the configuration's, shortened by an Admin's
+        session policy (``services/offboarding.py``). A session past either
+        stops working on its next use, even one issued under longer limits.
+        """
+
+        if str(record.get("kind")) != "session":
+            return True
+        from datetime import UTC, datetime, timedelta
+
+        from pheasant.services.offboarding import session_limits
+
+        limits = session_limits(self.state, self.kb_id, self.settings)
+        now = datetime.now(UTC)
+
+        def _at(value: Any) -> datetime | None:
+            if not value:
+                return None
+            try:
+                stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)
+
+        created = _at(record.get("created_at"))
+        if created is not None and created + timedelta(hours=limits["hours"]) < now:
+            return False
+        idle = limits["idle_minutes"]
+        last = _at(record.get("last_used_at")) or created
+        return not (idle and last is not None and last + timedelta(minutes=idle) < now)
+
     def _granted_role(self, identity: Identity) -> str | None:
         """What the grants give this person: their own, or their organization's."""
 

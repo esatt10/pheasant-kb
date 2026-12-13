@@ -187,6 +187,40 @@ because a name is something a directory's admin controls and an address can be
 reassigned. An organization-wide default role is Reader or Contributor, never
 Admin. See [Host a region for someone else](how-to/hosted-regions.md).
 
+### Offboarding
+
+Three ways a person loses access, each effective within seconds on every
+replica and on every credential they hold (browser session, personal key, MCP
+token, a linked Slack or Teams account):
+
+- **An Admin disables them** (Admin -> Access, `POST /access/disabled`, MCP
+  `offboarding` with `action: disable`), by sign-in address or object id. A
+  `disabled` row is written beside the grants, every credential they hold is
+  revoked, and what they watched is paused. Nobody disables their own account,
+  and only an operator admin disables an admin the deployment pinned in
+  `role_assignments`. `DELETE /access/disabled/{person}` (or `enable`) lifts
+  it; revoked keys stay revoked, so the person signs in again.
+- **The identity provider marks them inactive.** With `idp.enabled` and
+  `idp.disable_inactive_users` (the default), each group sync also pages SCIM
+  `/Users`: `active: false` withdraws access as above, and `active: true`
+  restores only what the directory itself withdrew.
+- **Their Entra account is disabled or deleted.** With
+  `entra.account_check_minutes`, the scheduler beat asks Microsoft Graph about
+  each home-tenant person holding a live credential (the region's managed
+  identity needs `User.Read.All`). A Graph failure withdraws nobody.
+
+Sessions are short by default: `entra.session_hours` (8) caps a session's age
+and `entra.session_idle_minutes` (60) its idle time, both enforced on use, so
+lowering them ends sessions issued under the old limits too. An Admin can
+shorten either at runtime (`PUT /access/sessions`, MCP `offboarding` with
+`action: sessions`), never lengthen them past the configuration. Every
+change is in the audit trail (`access.disabled`, `access.enabled`,
+`access.sessions_changed`).
+
+A pooled knowledge base's members can be groups (`group:<name>`): anyone the
+identity provider's group sync or `security.groups` puts in that group sees
+the space, and leaves it when the directory takes them out.
+
 ### Managed identity between tiers
 
 `security.service_identity` lets the api -> graph, indexer -> worker and

@@ -114,11 +114,13 @@ def lifecycle_row(state: Any, kb_id: str) -> dict[str, Any] | None:
     return _cached(state, f"row:{kb_id}", load)
 
 
-def visible(row: dict[str, Any], state: Any = None) -> bool:
+def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
     """Whether the caller may see a pooled knowledge base at all.
 
     ``members`` admits its owner and its members (`services/kb_members.py`),
-    read through the same short cache as the row.
+    read through the same short cache as the row. A member can be a group
+    (``group:<name>``): anyone in it is admitted, by ``security.groups`` or by
+    the identity provider's group sync (stale mapping admits nobody).
     """
 
     if row.get("visibility") not in {"owner", "members"}:
@@ -134,7 +136,25 @@ def visible(row: dict[str, Any], state: Any = None) -> bool:
         return True
     if row.get("visibility") != "members" or state is None or not principal:
         return False
-    return principal in members_of(state, str(row.get("kb_id") or row.get("id") or ""))
+    members = members_of(state, str(row.get("kb_id") or row.get("id") or ""))
+    if principal in members:
+        return True
+    groups = {member for member in members if member.startswith("group:")}
+    return bool(groups) and bool(groups & _caller_groups(state, config, identity.principal))
+
+
+def _caller_groups(state: Any, config: Any, principal: str) -> set[str]:
+    """The caller's ``group:`` identities, lower-cased; none without a config."""
+
+    if config is None:
+        return set()
+    from pheasant.security.acl import expand_principal
+    from pheasant.security.idp import fresh_idp_groups
+
+    security = config.security
+    identities = expand_principal(principal, None, security.groups) or set()
+    identities |= fresh_idp_groups(state, principal, security.idp)
+    return {name.lower() for name in identities if name.startswith("group:")}
 
 
 def members_of(state: Any, kb_id: str) -> frozenset[str]:
@@ -156,9 +176,16 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
 
     configured = context.config.knowledge_base_id
     name = (requested_kb or "").strip() or _REQUESTED.get() or configured
+    if name == context.config.knowledge_base_alias:
+        # The configured knowledge base by its label (``pheasant.display_name``).
+        name = configured
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
-        if row is None or row.get("status") == "purged" or not visible(row, context.state):
+        if (
+            row is None
+            or row.get("status") == "purged"
+            or not visible(row, context.state, context.config)
+        ):
             raise UnknownKnowledgeBase(name)
     _CURRENT.set(name)
     if name != configured:

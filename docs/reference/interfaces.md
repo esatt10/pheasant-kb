@@ -105,6 +105,7 @@ Legend: — means "not offered on this surface"; use one of the others.
 | Capability | CLI | HTTP | Web UI | MCP |
 |---|---|---|---|---|
 | Who may use the region | — | `GET /access`, `POST /access/grants`, `DELETE /access/grants/{id}` | Admin → Access | `list_access`, `grant_access`, `revoke_access` |
+| Offboarding: disabled people, session limits | — | `GET`/`POST /access/disabled`, `DELETE /access/disabled/{person}`, `GET`/`PUT /access/sessions` | Admin → Access | `offboarding` |
 | Connect a customer's Entra tenant | — | `POST /access/organizations`, `DELETE /access/organizations/{tenant}` | Admin → Access | `connect_organization`, `disconnect_organization` |
 | Connected accounts (Drive, SharePoint) | — | `GET`/`POST /connections`, `POST /connections/oauth/start`, `POST /connections/{name}/test` | Sources → connections | `list_connections`, `connect_service`, `start_service_sign_in`, `test_connection`, `remove_connection` |
 | Model catalog, defaults, prices | — | `GET /models`, `PUT /models/defaults`, `GET`/`PUT /models/prices` | Admin → Models | `list_models`, `set_default_models`, `get_model_prices`, `set_model_prices` |

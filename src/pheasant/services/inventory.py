@@ -258,7 +258,7 @@ def overview(
         by_extension.append({"extension": "other", "documents": folded})
     return {
         "knowledge_base": kb_id,
-        "name": context.config.pheasant.name,
+        "name": context.config.knowledge_base_name,
         "description": context.config.pheasant.description,
         "sources": sources,
         "totals": {

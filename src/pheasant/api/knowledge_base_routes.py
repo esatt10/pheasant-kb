@@ -188,6 +188,9 @@ class KnowledgeBaseBinding:
                     requested = value.decode("latin-1").strip() or None
                     break
         configured = self.services.config.knowledge_base_id
+        if requested and requested == self.services.config.knowledge_base_alias:
+            # The configured knowledge base by its label (``pheasant.display_name``).
+            requested = configured
         kb_id = requested or configured
         refusal = self._check(scope, path, kb_id, configured)
         if refusal is not None:

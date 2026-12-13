@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { AccessOrganization, AccessPerson, Role } from "../api/admin";
+import type {
+  AccessOrganization,
+  AccessPerson,
+  DisabledPerson,
+  Role,
+  SessionPolicy,
+} from "../api/admin";
 import { CopyLine } from "../components/CopyLine";
 import { usePermissions } from "../state/permissions";
 
@@ -62,6 +68,8 @@ export function AccessPanel() {
           </p>
         ) : null}
       </section>
+
+      {can("security.manage") ? <OffboardingSection /> : null}
 
       {can("security.manage") ? (
         <section className="section">
@@ -391,5 +399,177 @@ function OrganizationTable({
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Disabled people and session limits (`services/offboarding.py`).
+ *
+ * A disabled person is refused at every door at once and every key they held
+ * is revoked; the directory sync and the account check disable and restore
+ * people the identity provider does, and an Admin can do it by hand.
+ */
+function OffboardingSection() {
+  const queryClient = useQueryClient();
+  const disabled = useQuery({
+    queryKey: ["access", "disabled"],
+    queryFn: api.disabledPeople,
+    retry: false,
+  });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["access", "disabled"] });
+  if (disabled.isLoading) return null;
+  if (disabled.isError) {
+    const error = disabled.error as Error;
+    // 404/409: the region does not sign people in with Entra, so there is nothing to offboard.
+    if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return null;
+    return <div className="banner banner--error">{error.message}</div>;
+  }
+  const data = disabled.data!;
+  return (
+    <section className="section">
+      <h2 className="section__title">Offboarding</h2>
+      <p className="muted small">
+        A disabled person is refused everywhere at once, and every key and session they held is
+        revoked.{" "}
+        {data.sessions.directory_sync
+          ? "People the identity provider marks inactive are disabled for you. "
+          : ""}
+        {data.sessions.account_check_minutes
+          ? `Accounts are checked in Entra every ${data.sessions.account_check_minutes} minutes. `
+          : ""}
+      </p>
+      <DisableForm onDone={refresh} />
+      <DisabledTable people={data.people} onChange={refresh} />
+      <SessionForm policy={data.sessions} onDone={refresh} />
+    </section>
+  );
+}
+
+function DisableForm({ onDone }: { onDone: () => void }) {
+  const [person, setPerson] = useState("");
+  const disable = useMutation({
+    mutationFn: () => api.disablePerson({ person: person.trim() }),
+    onSuccess: () => {
+      setPerson("");
+      onDone();
+    },
+  });
+  return (
+    <form
+      className="admin-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!person.trim()) return;
+        if (window.confirm(`Disable ${person.trim()}? Their keys and sessions are revoked now.`)) {
+          disable.mutate();
+        }
+      }}
+    >
+      <label className="field">
+        <span>Sign-in name or object id</span>
+        <input
+          className="text-input"
+          placeholder="name@organization.com"
+          value={person}
+          onChange={(event) => setPerson(event.target.value)}
+        />
+      </label>
+      <button className="btn btn--danger" type="submit" disabled={disable.isPending}>
+        Disable
+      </button>
+      {disable.isError ? (
+        <div className="banner banner--error">{(disable.error as Error).message}</div>
+      ) : null}
+    </form>
+  );
+}
+
+function DisabledTable({ people, onChange }: { people: DisabledPerson[]; onChange: () => void }) {
+  const enable = useMutation({
+    mutationFn: api.enablePerson,
+    onSuccess: onChange,
+  });
+  if (!people.length) return <p className="muted small">Nobody is disabled.</p>;
+  return (
+    <div className="table-scroll">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Person</th>
+            <th>By</th>
+            <th>Since</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {people.map((row) => (
+            <tr key={row.id}>
+              <td>{row.display_name || row.email || row.subject}</td>
+              <td>{row.source === "directory" ? "Identity provider" : row.disabled_by}</td>
+              <td>{row.disabled_at ? new Date(row.disabled_at).toLocaleString() : ""}</td>
+              <td className="admin-actions">
+                <button
+                  className="btn btn--small"
+                  disabled={enable.isPending}
+                  onClick={() => enable.mutate(row.key)}
+                >
+                  Enable
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SessionForm({ policy, onDone }: { policy: SessionPolicy; onDone: () => void }) {
+  const [hours, setHours] = useState(String(policy.session_hours));
+  const [idle, setIdle] = useState(String(policy.session_idle_minutes));
+  const save = useMutation({
+    mutationFn: () =>
+      api.setSessionPolicy({
+        session_hours: Number(hours),
+        session_idle_minutes: Number(idle),
+      }),
+    onSuccess: onDone,
+  });
+  return (
+    <form
+      className="admin-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate();
+      }}
+    >
+      <label className="field">
+        <span>Session length (hours, at most {policy.ceiling.session_hours})</span>
+        <input
+          className="text-input"
+          type="number"
+          min={0}
+          max={policy.ceiling.session_hours}
+          value={hours}
+          onChange={(event) => setHours(event.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Ends after idle (minutes, 0 for none)</span>
+        <input
+          className="text-input"
+          type="number"
+          min={0}
+          value={idle}
+          onChange={(event) => setIdle(event.target.value)}
+        />
+      </label>
+      <button className="btn" type="submit" disabled={save.isPending}>
+        Save
+      </button>
+      {save.isError ? (
+        <div className="banner banner--error">{(save.error as Error).message}</div>
+      ) : null}
+    </form>
   );
 }

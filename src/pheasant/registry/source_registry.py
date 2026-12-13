@@ -28,7 +28,7 @@ class SourceRegistry:
     def initialize(self) -> None:
         self.state.upsert_knowledge_base(
             self.config.knowledge_base_id,
-            self.config.pheasant.name,
+            self.config.knowledge_base_name,
             self.config.pheasant.description,
             config_hash(self.config),
             now(),
@@ -172,6 +172,8 @@ class SourceRegistry:
         if source_type:
             where.append("type=?")
             params.append(source_type)
+        if knowledge_base and knowledge_base == self.config.knowledge_base_alias:
+            knowledge_base = self.config.knowledge_base_id
         if knowledge_base and knowledge_base != self.config.knowledge_base_id:
             where.append("knowledge_base_id=?")
             params.append(knowledge_base)

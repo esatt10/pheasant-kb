@@ -32,6 +32,11 @@ from typing import Any
 
 USER = "user"
 ORG = "org"
+#: A person whose access is withdrawn (``security/offboarding.py``): disabled
+#: in the identity provider, or by an Admin. ``email`` or ``subject`` names
+#: them; ``tenant_id`` is ``""`` because a disabled person is disabled in
+#: every tenant this region admits them from.
+DISABLED = "disabled"
 #: How long a process trusts its copy of the grants before reading them again.
 SNAPSHOT_SECONDS = 15.0
 
@@ -183,6 +188,19 @@ class Snapshot:
     by_email: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     orgs: dict[str, dict[str, Any]] = field(default_factory=dict)
     domains: dict[str, str] = field(default_factory=dict)
+    disabled_subjects: frozenset[str] = frozenset()
+    disabled_emails: frozenset[str] = frozenset()
+
+    def is_disabled(self, subject: str, names: tuple[str, ...] | list[str]) -> bool:
+        """Whether this person's access has been withdrawn.
+
+        By object id, else by any sign-in name they carry: a disable entered
+        by address must hold before their first sign-in binds an object id.
+        """
+
+        if subject and subject in self.disabled_subjects:
+            return True
+        return any(str(name).lower() in self.disabled_emails for name in names if name)
 
     def user(self, tenant_id: str, subject: str, email: str) -> dict[str, Any] | None:
         """The grant naming this person: by object id first, else by sign-in name.
@@ -214,8 +232,16 @@ def snapshot(state: Any, kb_id: str) -> Snapshot:
     by_email: dict[tuple[str, str], dict[str, Any]] = {}
     orgs: dict[str, dict[str, Any]] = {}
     domains: dict[str, str] = {}
+    disabled_subjects: set[str] = set()
+    disabled_emails: set[str] = set()
     for row in rows(state, kb_id):
         if row["kind"] == "member":  # a team space's member: visibility, never a role
+            continue
+        if row["kind"] == DISABLED:  # withdrawn access: never a grant
+            if row.get("subject"):
+                disabled_subjects.add(str(row["subject"]))
+            if row.get("email"):
+                disabled_emails.add(str(row["email"]).lower())
             continue
         tenant = str(row["tenant_id"])
         if row["kind"] == ORG:
@@ -227,7 +253,14 @@ def snapshot(state: Any, kb_id: str) -> Snapshot:
             by_subject[(tenant, str(row["subject"]))] = row
         if row.get("email"):
             by_email[(tenant, str(row["email"]).lower())] = row
-    built = Snapshot(by_subject, by_email, orgs, domains)
+    built = Snapshot(
+        by_subject,
+        by_email,
+        orgs,
+        domains,
+        frozenset(disabled_subjects),
+        frozenset(disabled_emails),
+    )
     with _LOCK:
         if len(_SNAPSHOTS) > 64:
             _SNAPSHOTS.clear()

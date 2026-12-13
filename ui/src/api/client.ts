@@ -74,6 +74,8 @@ import type {
   AccessOrganization,
   AccessPerson,
   CapacityRequest,
+  DisabledList,
+  SessionPolicy,
   FleetReport,
   ModelPrice,
   ModelPrices,
@@ -825,6 +827,19 @@ export const api = {
       `/access/organizations/${encodeURIComponent(tenantId)}`,
       { method: "DELETE" },
     ),
+  /** People whose access is withdrawn, and the session limits (security.manage). */
+  disabledPeople: () => request<DisabledList>("/access/disabled"),
+  disablePerson: (body: { person: string; display_name?: string | null }) =>
+    request<{ status: string; key: string; credentials_revoked: number }>("/access/disabled", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  enablePerson: (person: string) =>
+    request<{ status: string }>(`/access/disabled/${encodeURIComponent(person)}`, {
+      method: "DELETE",
+    }),
+  setSessionPolicy: (body: { session_hours?: number; session_idle_minutes?: number }) =>
+    request<SessionPolicy>("/access/sessions", { method: "PUT", body: JSON.stringify(body) }),
   usage: (days: number) => request<UsageReport>(`/usage${qs({ days })}`),
   /** Each model's price per million tokens, override and history (operator admin). */
   modelPrices: () => request<ModelPrices>("/models/prices"),

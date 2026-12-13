@@ -233,7 +233,8 @@ function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct
  * A team space: who is in a pooled knowledge base (`GET
  * /knowledge-bases/{kb}/members`). With visibility "members" only they, its
  * owner and the region's Admins can open it; sharing in Drive or SharePoint
- * still decides which documents each of them sees.
+ * still decides which documents each of them sees. A `group:<name>` member
+ * admits everyone the identity provider lists in that group.
  */
 function Members({ kb }: { kb: KnowledgeBaseEntry }) {
   const queryClient = useQueryClient();
@@ -266,6 +267,7 @@ function Members({ kb }: { kb: KnowledgeBaseEntry }) {
       {(members.data?.members ?? []).map((member) => (
         <div key={member.member} className="team-members__row">
           <span>{member.display_name}</span>
+          {member.kind === "group" ? <span className="pill admin-pill">group</span> : null}
           {member.owner ? <span className="pill admin-pill">owner</span> : null}
           {member.added_by ? <span className="muted small">added by {member.added_by}</span> : null}
           {member.owner ? null : (
@@ -289,9 +291,8 @@ function Members({ kb }: { kb: KnowledgeBaseEntry }) {
       >
         <input
           className="text-input text-input--small"
-          type="email"
-          placeholder="name@company.com"
-          aria-label="Add a member"
+          placeholder="name@company.com or group:Sales"
+          aria-label="Add a member or a group"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
