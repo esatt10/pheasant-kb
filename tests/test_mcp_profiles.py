@@ -48,7 +48,7 @@ def test_the_agent_url_is_the_core_list_plus_what_extensions_nominate(monkeypatc
     mcp = build(monkeypatch)
     agent = {tool.name for tool in listed(mcp, profiles.AGENT)}
     assert agent == set(profiles.AGENT_CORE_TOOLS) | nominated()
-    assert len(profiles.AGENT_CORE_TOOLS) == 28
+    assert len(profiles.AGENT_CORE_TOOLS) == 36
     assert agent < {tool.name for tool in listed(mcp)}, "a profile only narrows /mcp"
 
 
@@ -357,11 +357,11 @@ class _Recorder:
     """A facade that remembers each call and the knowledge base it ran in."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, dict, str | None]] = []
+        self.calls: list[tuple] = []
 
     def __getattr__(self, name):
         def call(*args, **kwargs):
-            self.calls.append((name, kwargs, kb_scope.requested()))
+            self.calls.append((name, kwargs, kb_scope.requested(), kb_scope.across()))
             return {"ok": True}
 
         return call
@@ -403,7 +403,7 @@ def test_a_knowledge_base_url_fills_in_its_knowledge_base(monkeypatch):
                 await mcp.call_tool("list_sources", {"knowledge_base": "other"})
 
     asyncio.run(run())
-    name, kwargs, bound = facade.calls[-1]
+    name, kwargs, bound, _across = facade.calls[-1]
     assert name == "list_sources" and "team-a" in (kwargs.get("knowledge_base"), bound)
     assert mcp.instructions == base, "outside an endpoint the instructions are the region's"
 
@@ -428,6 +428,23 @@ def test_the_workspace_url_makes_a_call_name_its_knowledge_base(monkeypatch):
 
     asyncio.run(run())
     assert "a" in (facade.calls[-1][1].get("knowledge_base"), facade.calls[-1][2])
+
+
+def test_the_workspace_url_searches_across_when_no_knowledge_base_is_named(monkeypatch):
+    mcp, facade = _endpoint_server(monkeypatch)
+
+    async def run():
+        with kb_endpoints.serving_workspace(("a", "b")):
+            schemas = {tool.name: tool.input_schema for tool in await mcp.list_tools()}
+            assert "knowledge_base" not in schemas["search_context"].get("required", [])
+            assert "knowledge_base" in schemas["list_sources"].get("required", [])
+            await mcp.call_tool("search_context", {"query": "q"})
+            assert facade.calls[-1][3] == ("a", "b"), "searched across the selection"
+            await mcp.call_tool("search_context", {"query": "q", "knowledge_base": "b"})
+            assert facade.calls[-1][3] is None, "a named knowledge base is an ordinary search"
+        assert kb_scope.across() is None
+
+    asyncio.run(run())
 
 
 def test_a_selection_is_read_from_the_query():
@@ -489,3 +506,51 @@ def test_pheasant_mcp_passes_a_profile_only_when_asked(tmp_path, monkeypatch):
     assert cli.main(["mcp", "--config", str(config), "--profile", "agent"]) == 0
     assert cli.main(["mcp", "--config", str(config)]) == 0
     assert calls == [("stdio", {"profile": "agent"}), ("stdio", {})]
+
+
+def test_a_stdio_server_can_serve_a_knowledge_base_or_the_workspace(tmp_path, monkeypatch):
+    from pheasant import cli
+    from pheasant.mcp_server import kb_endpoints
+
+    config = tmp_path / "pheasant.yaml"
+    config.write_text(
+        f"pheasant:\n  name: kb\n  defaults: standalone\n  state_path: {tmp_path / 'state'}\n"
+        f"  exports_path: {tmp_path / 'exports'}\n  workspace_root: {tmp_path}\nsources: []\n",
+        encoding="utf-8",
+    )
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        "pheasant.mcp_server.server.run_mcp_server",
+        lambda cfg, transport="stdio", **kwargs: calls.append(kwargs),
+    )
+    base = ["mcp", "--config", str(config)]
+    assert cli.main([*base, "--knowledge-base", "team-a", "--profile", "agent"]) == 0
+    assert cli.main([*base, "--workspace"]) == 0
+    assert cli.main([*base, "--workspace", "a,b,a"]) == 0
+    assert calls == [
+        {"profile": "agent", "knowledge_bases": ("team-a",)},
+        {"knowledge_bases": ()},
+        {"knowledge_bases": ("a", "b")},
+    ]
+    with pytest.raises(SystemExit):
+        cli.main([*base, "--knowledge-base", "a", "--workspace"])
+
+    # What the pin means to every call the server then answers.
+    with kb_endpoints.pinned(("team-a",)):
+        assert kb_endpoints.current() == kb_endpoints.Endpoint("kb", ("team-a",))
+    with kb_endpoints.pinned(()):
+        assert kb_endpoints.current() == kb_endpoints.Endpoint("workspace", ())
+    with kb_endpoints.pinned(None):
+        assert kb_endpoints.current() is None
+
+    # And the client config says it the same way.
+    plain = agent_mcp_config("local")["mcpServers"]["pheasant"]["args"]
+    one = agent_mcp_config("local", profile="agent", knowledge_base="team-a")
+    assert one["mcpServers"]["pheasant"]["args"] == [
+        *plain,
+        *("--profile", "agent", "--knowledge-base", "team-a"),
+    ]
+    every = agent_mcp_config("local", workspace="")["mcpServers"]["pheasant"]["args"]
+    assert every == [*plain, "--workspace"]
+    some = agent_mcp_config("local", workspace="a,b")["mcpServers"]["pheasant"]["args"]
+    assert some == [*plain, "--workspace", "a,b"]

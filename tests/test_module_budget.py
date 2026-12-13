@@ -115,7 +115,7 @@ CEILINGS: dict[str, int] = {
     "config/schema.py": 2160,  # learning policies moved to config/artifact_learning.py
     "evaluation/metrics.py": 1450,
     "evaluation/runner.py": 1500,
-    "evaluation/store.py": 950,
+    "evaluation/store.py": 955,  # + per-knowledge-base run requests (2026-12-13)
     "graph/enrichment.py": 1000,
     "ingestion/taxonomy.py": 1100,
     # Lowered from 950 when the shared snapshot store moved to `job_snapshots.py`.
@@ -165,7 +165,8 @@ CEILINGS: dict[str, int] = {
     # own modules (`persistence/access_grants.py`, `usage_ledger.py`): new
     # tables go there, not here.
     # + chunks.page_start/page_end, the pages a chunk is on (graph/provenance.py).
-    "persistence/schema.py": 1265,  # + durable_jobs.dismissed_at (a cleared job stays readable)
+    # + durable_jobs.dismissed_at; + kb_id on evaluation, watches and harness runs.
+    "persistence/schema.py": 1280,
     # The SQLite and Postgres backends are one unit: the shared interface and
     # its two implementations. Crossed 800 with the Postgres read path's
     # dropped-connection discard and pool check before a retry.

@@ -83,6 +83,10 @@ class SearchCriteria(BaseModel):
     # than `bool | int | dict`: pydantic's lax bool reads "yes" as true, which
     # answered over HTTP a value MCP refused.
     expand: Any = None
+    # Several knowledge bases in one retrieval, ["*"] for every one the caller
+    # can see (`services.workspace_search`). HTTP only: an MCP client reaches
+    # it through /mcp/workspace, whose search tools search across.
+    knowledge_bases: list[str] | None = None
 
     def service_request(self, query: str) -> retrieval_service.SearchRequest:
         return retrieval_service.SearchRequest(
@@ -109,6 +113,7 @@ class SearchCriteria(BaseModel):
             as_of=self.as_of,
             trace_id=self.trace_id,
             expand=self.expand,
+            knowledge_bases=self.knowledge_bases,
         )
 
 

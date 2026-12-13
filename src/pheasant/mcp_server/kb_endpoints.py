@@ -77,6 +77,37 @@ def serving_workspace(selection: tuple[str, ...] = ()) -> Iterator[None]:
         _WORKSPACE.reset(token)
 
 
+@contextmanager
+def pinned(knowledge_bases: tuple[str, ...] | None) -> Iterator[None]:
+    """A stdio server's endpoint, which has no URL to choose one with.
+
+    None is ``/mcp`` (the region), ``()`` ``/mcp/workspace``, one name
+    ``/k/<kb>/mcp`` and several a selection (``pheasant mcp --knowledge-base``,
+    ``--workspace``). Set before the server runs, so every task inherits it.
+    """
+
+    if knowledge_bases is None:
+        yield
+    elif len(knowledge_bases) == 1:
+        with kb_scope.bound(knowledge_bases[0]):
+            yield
+    else:
+        with serving_workspace(knowledge_bases):
+            yield
+
+
+def stdio_selection(knowledge_base: str | None, workspace: str | None, config: Any):
+    """``--knowledge-base`` / ``--workspace [a,b]`` as :func:`pinned`'s argument."""
+
+    if knowledge_base and workspace is not None:
+        raise SystemExit("Choose --knowledge-base or --workspace, not both.")
+    if knowledge_base:
+        return (_normal(knowledge_base, config),)
+    if workspace is None:
+        return None
+    return selection_from(f"{SELECTION_PARAMETER}={workspace}", config) if workspace else ()
+
+
 def selection_from(query: bytes | str, config: Any) -> tuple[str, ...]:
     """``?kb=a,b`` (or ``?kb=a&kb=b``) as knowledge base ids, in order, once each."""
 
@@ -97,6 +128,12 @@ def _normal(name: Any, config: Any) -> str:
     return text
 
 
+#: Tools that, on a URL serving several knowledge bases, search across them
+#: when a call names none: one retrieval with a share per knowledge base
+#: (`services.workspace_search`), not a refusal.
+SEARCHES_ACROSS = frozenset({"search_context", "search_context_batch"})
+
+
 def arguments_for(
     endpoint: Endpoint, tool: str, arguments: dict[str, Any], config: Any
 ) -> dict[str, Any]:
@@ -110,6 +147,9 @@ def arguments_for(
     named = _normal(arguments.get("knowledge_base"), config)
     served = list(endpoint.knowledge_bases)
     if not named:
+        if endpoint.single is None and tool in SEARCHES_ACROSS:
+            # The tool's signature requires one; empty resolves to none named.
+            return {**arguments, "knowledge_base": ""}
         if endpoint.single is None:
             raise KnowledgeBaseRequired(tool, served or None)
         return {**arguments, "knowledge_base": endpoint.single}
@@ -132,13 +172,16 @@ def instructions(base: str, endpoint: Endpoint | None) -> str:
         lead = (
             "This URL serves the knowledge bases "
             + ", ".join(repr(name) for name in endpoint.knowledge_bases)
-            + ": name one as knowledge_base on every call that takes it; any other is refused."
+            + ": search_context and search_context_batch with no knowledge_base search them all "
+            "at once; every other call that takes knowledge_base must name one of them."
         )
     else:
         lead = (
             "This URL serves the workspace: every knowledge base you can see "
-            "(list_knowledge_bases names them). Nothing defaults to one here, so name "
-            "knowledge_base on every call that takes it."
+            "(list_knowledge_bases names them). search_context and search_context_batch "
+            "with no knowledge_base search them all at once, each holding a share of the "
+            "results, every hit tagged with its knowledge_base. Every other call that takes "
+            "knowledge_base must name one."
         )
     return f"{lead} {base}"
 
@@ -178,9 +221,10 @@ def serve_endpoints(mcp: Any, config: Any) -> frozenset[str]:
     async def list_tools() -> list[Any]:
         tools = await listed()
         endpoint = current()
-        if endpoint is None or endpoint.single is None:
+        if endpoint is None:
             return tools
-        return [_optional(tool) if tool.name in takes else tool for tool in tools]
+        optional = takes if endpoint.single is not None else SEARCHES_ACROSS & takes
+        return [_optional(tool) if tool.name in optional else tool for tool in tools]
 
     async def call_tool(name: str, arguments: dict[str, Any], context: Any = None) -> Any:
         endpoint = current()
@@ -189,6 +233,9 @@ def serve_endpoints(mcp: Any, config: Any) -> frozenset[str]:
                 arguments = arguments_for(endpoint, name, dict(arguments or {}), config)
             except ServiceError as exc:
                 raise ToolError(str(exc)) from exc
+            if endpoint.single is None and not arguments.get("knowledge_base"):
+                with kb_scope.searching_across(endpoint.knowledge_bases):
+                    return await call(name, arguments, context)
         return await call(name, arguments, context)
 
     mcp.list_tools = list_tools

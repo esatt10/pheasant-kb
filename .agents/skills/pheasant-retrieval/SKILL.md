@@ -45,6 +45,38 @@ again, by its own rules.
    `selected`, `explicit_accept`, `explicit_reject`, ...). Its evaluation plane
    counts only what a caller asserts. Being served is never evidence.
 
+## Which knowledge bases you search
+
+The URL you connected to decides it, and `initialize`'s instructions say which:
+
+- **`/k/<kb>/mcp`** (or `/k/<kb>/mcp/agent`): one knowledge base. Leave
+  `knowledge_base` out; naming another is refused
+  (`KNOWLEDGE_BASE_NOT_SERVED_HERE`).
+- **`/mcp/workspace`**, or **`?kb=a,b`** for a selection: `search_context`
+  and `search_context_batch` with no `knowledge_base` run **one** retrieval
+  across all of them. Each knowledge base holds a share of `max_results`
+  (`workspace.per_knowledge_base`) and gives back what it does not use, every
+  hit carries `knowledge_base`, and `workspace.counts` says how many each
+  returned. Name one knowledge base to search it alone. Every other tool that
+  takes `knowledge_base` must name one there (`KNOWLEDGE_BASE_REQUIRED`).
+- **`/mcp`**: the region, as always; an unnamed `knowledge_base` is the
+  configured one.
+
+A workspace search is not repeated per knowledge base, so it costs one search
+whatever the count, and it reads no live sources. Settings such as web
+research, live sources and answer reuse are each knowledge base's own, so the
+same question can be answered differently in two of them. Over HTTP the
+workspace search is `POST /search` with `knowledge_bases: ["*"]` (or names).
+
+## Keep an eye on a question
+
+`watch_question(knowledge_base, question)` keeps a question per knowledge
+base: it is answered again when its evidence changes, never when nothing did.
+`list_watches` and `list_watch_notices` say what changed and what was lost (a
+watched artifact archived or removed); `unwatch` stops it. Saved and composed
+artifacts are listed by `list_artifacts` / read by `get_artifact`, per
+knowledge base too.
+
 ## `expand`: graph neighbourhoods inline
 
 `expand` attaches each hit's graph neighbourhood under `hit.graph`:

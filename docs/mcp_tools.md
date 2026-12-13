@@ -30,13 +30,17 @@ same role filtering:
 | URL | Tools listed |
 |---|---|
 | `/mcp` | every tool the caller may call (unchanged) |
-| `/mcp/agent` | 26 core tools an agent needs to search, read, answer, add content and follow jobs (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
+| `/mcp/agent` | 36 core tools an agent needs to search, read, answer, add content, follow jobs, watch questions, find saved artifacts and check quality (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
 | `/mcp/<extension>` | one extension's tools (`/mcp/harness`, `/mcp/gtm`, `/mcp/workplace`) plus `list_knowledge_bases`, `get_job`, `wait_for_job` and `get_region_status` |
 
 A call to a tool outside the profile is refused with where it is served
 (`grant_access is not served at /mcp/agent; connect /mcp`), never "unknown
 tool". Over stdio, `pheasant mcp --profile agent` pins a profile, and
 `pheasant client-config <client> --profile agent` writes a config that does.
+Profiles compose with the knowledge base URLs (`/k/<kb>/mcp/agent`,
+`/mcp/workspace/agent`); over stdio, `--knowledge-base <kb>` or
+`--workspace [a,b]` on either command does the same
+([Knowledge bases](how-to/knowledge-bases.md#an-mcp-url-per-knowledge-base)).
 `GET /mcp/info` lists each profile with its URL and tool count. A profile
 names a tool that is not registered only as a startup refusal, and
 `tests/test_mcp_catalog_budget.py` holds each owner's `tools/list` bytes under

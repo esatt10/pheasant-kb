@@ -67,9 +67,14 @@ definitions, the same sign-in. An extension's own tools are at
 
 A region holding several knowledge bases serves each at its own URL:
 `/k/<kb>/mcp` acts on that knowledge base alone (tools no longer need its
-name), `/mcp/workspace` on every one you can see (a tool that acts on one
-must name it), and `/mcp/workspace?kb=a,b` on a selection. `/mcp` is
-unchanged. See [Knowledge bases](how-to/knowledge-bases.md#an-mcp-url-per-knowledge-base).
+name), `/mcp/workspace` on every one you can see, and
+`/mcp/workspace?kb=a,b` on a selection. On the last two, `search_context` and
+`search_context_batch` with no knowledge base search them all in one
+retrieval, each holding a share of the results and every hit tagged with its
+knowledge base; any other tool that acts on one must name it. `/mcp` is
+unchanged. Add `/agent` for the agent tool set (`/k/<kb>/mcp/agent`,
+`/mcp/workspace/agent`), and over stdio pass `--knowledge-base <kb>` or
+`--workspace [a,b]` to `pheasant client-config` (and `pheasant mcp`). See [Knowledge bases](how-to/knowledge-bases.md#an-mcp-url-per-knowledge-base).
 
 ## stdio, inside the api container
 

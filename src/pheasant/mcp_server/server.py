@@ -1260,12 +1260,16 @@ def streamable_http_app(config: PheasantConfig, vector: Any = None) -> Any:
 
 
 def run_mcp_server(
-    config: PheasantConfig, transport: str = "stdio", profile: str | None = None
+    config: PheasantConfig,
+    transport: str = "stdio",
+    profile: str | None = None,
+    knowledge_bases: tuple[str, ...] | None = None,
 ) -> None:
     """Run the MCP server with the selected transport.
 
     ``profile`` (``agent``, an extension id) serves that subset of the tools,
-    for stdio clients that have no URL to choose one with.
+    and ``knowledge_bases`` one, a selection or ``()`` the workspace
+    (``kb_endpoints.pinned``), for stdio clients that have no URL to choose with.
 
     Every transport parameter is passed here rather than to the constructor:
     SDK 2.x takes them on ``run()``, per transport, and raises ``TypeError``
@@ -1279,7 +1283,10 @@ def run_mcp_server(
     # (and a stand-in for it) sees exactly the call it always did.
     mcp = create_mcp_server(config, profile=profile) if profile else create_mcp_server(config)
     if transport == "stdio":
-        mcp.run(transport="stdio")
+        from pheasant.mcp_server.kb_endpoints import pinned
+
+        with pinned(knowledge_bases):
+            mcp.run(transport="stdio")
         return
     if transport == "sse":
         mcp.run(

@@ -69,10 +69,20 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
     "submit_documents",
     "sync_source",
     "wait_for_sync",
-    # Records and status
+    # Records, saved artifacts and status (artifacts are per knowledge base)
     "record_artifact",
     "save_artifact",
+    "list_artifacts",
+    "get_artifact",
     "get_region_status",
+    # Watch a question: re-answered when its evidence changes, told when lost
+    "watch_question",
+    "list_watches",
+    "unwatch",
+    "list_watch_notices",
+    # Quality: which files did not read, and the knowledge base's latest report
+    "list_quality_issues",
+    "get_evaluation_report",
     # Say an answer missed, which feeds the knowledge gaps queue
     "mark_unanswered",
 )
@@ -118,7 +128,8 @@ def profiles() -> dict[str, Profile]:
         AGENT: Profile(
             AGENT,
             frozenset(agent),
-            "The tools agents use: search, answer, browse, add content, follow jobs.",
+            "The tools agents use: search, answer, browse, add content, follow jobs, "
+            "watch questions, find saved artifacts, check quality.",
         )
     }
     for extension in extensions:

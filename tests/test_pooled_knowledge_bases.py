@@ -222,6 +222,45 @@ def test_the_configured_knowledge_base_no_longer_sees_the_pooled_sources(
     assert clause and params == [region["configured"]]
 
 
+def test_one_workspace_search_spans_knowledge_bases_with_a_share_each(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    from pheasant.services import workspace_search
+
+    client, tools = region["client"], region["tools"]
+    configured = region["configured"]
+    question = {"query": "zeppelin launch gateway credentials", "max_results": 4}
+    across = client.post("/search", json={**question, "knowledge_bases": ["*"]})
+    assert across.status_code == 200, across.text
+    payload = across.json()
+    assert payload["workspace"]["knowledge_bases"] == [configured, KB]
+    assert payload["workspace"]["per_knowledge_base"] == 2
+    tagged = {hit["knowledge_base"] for hit in payload["results"]}
+    assert tagged == {configured, KB}, "both knowledge bases answer"
+    assert _sources(payload) == {"docs", POOLED_SOURCE}
+    assert len(payload["results"]) <= 4
+
+    only_pooled = client.post("/search", json={**question, "knowledge_bases": [KB]}).json()
+    assert _sources(only_pooled) == {POOLED_SOURCE}
+    unknown = client.post("/search", json={**question, "knowledge_bases": ["nope-kb"]})
+    assert unknown.status_code == 404
+
+    with kb_scope.searching_across(()):
+        over_mcp = tools.search_context("", question["query"], max_results=4)
+    assert {hit["knowledge_base"] for hit in over_mcp["results"]} == {configured, KB}
+    named = tools.search_context(KB, question["query"], max_results=4)
+    assert "workspace" not in named, "naming one knowledge base is an ordinary search"
+
+    batch = client.post(
+        "/search/batch", json={"queries": ["zeppelin", "gateway"], "knowledge_bases": ["*"]}
+    ).json()
+    assert {hit["knowledge_base"] for hit in batch["results"]} == {configured, KB}
+
+    ranked = [{"knowledge_base": kb, "id": i} for i, kb in enumerate("aaaab")]
+    assert [hit["id"] for hit in workspace_search.share(ranked, 3, 2)] == [0, 1, 4]
+    assert [hit["id"] for hit in workspace_search.share(ranked, 4, 2)] == [0, 1, 2, 4]
+
+
 def test_source_listings_are_scoped_on_both_surfaces(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
@@ -420,7 +459,7 @@ def test_the_beat_archives_what_expired_and_removes_what_is_due(region: dict[str
     assert kb_service.describe(services, "brief-sprint")["lifecycle"] == "archived"
 
     kb_service.schedule_purge(services, "brief-sprint")
-    much_later = later + timedelta(days=30)
+    much_later = later + timedelta(days=3)  # inside Q3 launch's 14 days
     second = kb_service.beat(services, remove_source, now=much_later)
     assert second["purged"] == ["brief-sprint"]
     assert removed == ["brief-sprint~notes"]

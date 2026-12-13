@@ -2111,7 +2111,16 @@ operator provisions, the users decide.
   in and refuses another (`KNOWLEDGE_BASE_NOT_SERVED_HERE`), `/mcp/workspace`
   (`?kb=a,b` for a selection) makes a tool that acts on one name it
   (`KNOWLEDGE_BASE_REQUIRED`), and `initialize`'s instructions say which;
-  `/mcp` is unchanged. `tests/test_mcp_profiles.py`.
+  `/mcp` is unchanged. On a workspace or selection URL a search that names
+  no knowledge base spans them all in one retrieval
+  (`services/workspace_search.py`, HTTP `knowledge_bases` on `/search`): it
+  over-fetches `max_results` x3 (at most 100), holds each knowledge base a
+  `ceil(max_results / n)` share in rank order, tags every hit
+  `knowledge_base`, and reads no live sources. Over stdio,
+  `pheasant mcp --knowledge-base <kb>` or `--workspace [a,b]` pins the same
+  scope (`kb_endpoints.pinned`), and `client-config` writes it. The agent
+  profile adds watches, saved artifacts and quality to its core tools.
+  `tests/test_mcp_profiles.py`.
   `tests/test_pooled_knowledge_bases.py`, `docs/how-to/knowledge-bases.md`.
 - **A pooled knowledge base pays for what it holds, and searches only its own
   vectors** (`search/vector_scope.py`, `search/vector_resident.py`,

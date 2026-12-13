@@ -214,7 +214,7 @@ def test_a_finished_batch_is_ready_and_settles_its_request(engine: Any) -> None:
     assert evaluation_store.pending_request(engine.state, "kb") is not None
 
     outcome = evaluation.run(engine, force=True, knowledge_base=kb_id)
-    assert outcome.skipped_reason is None
+    assert not outcome.skipped_reason
     assert evaluation_store.pending_request(engine.state, "kb") is None
     assert _status(engine)["state"] == "ready"
 

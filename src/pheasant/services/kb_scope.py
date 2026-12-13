@@ -52,6 +52,9 @@ __all__ = [
 _REQUESTED: ContextVar[str | None] = ContextVar("pheasant_requested_kb", default=None)
 #: The knowledge base the current operation resolved to (usage and spans).
 _CURRENT: ContextVar[str | None] = ContextVar("pheasant_current_kb", default=None)
+#: Knowledge bases a search with none named searches across (the MCP
+#: workspace URL); an empty tuple is every one the caller can see.
+_ACROSS: ContextVar[tuple[str, ...] | None] = ContextVar("pheasant_across_kbs", default=None)
 
 #: A placeholder source no knowledge base can own (``~`` twice is never a
 #: qualified name), so an empty pooled knowledge base searches nothing rather
@@ -102,6 +105,21 @@ def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 def requested() -> str | None:
     return _REQUESTED.get()
+
+
+def across() -> tuple[str, ...] | None:
+    return _ACROSS.get()
+
+
+@contextmanager
+def searching_across(knowledge_bases: tuple[str, ...] = ()) -> Iterator[None]:
+    """Let a search that names no knowledge base search across these."""
+
+    token = _ACROSS.set(tuple(knowledge_bases))
+    try:
+        yield
+    finally:
+        _ACROSS.reset(token)
 
 
 def current(default: str | None = None) -> str | None:

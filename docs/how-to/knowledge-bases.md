@@ -81,13 +81,30 @@ An agent connects to the knowledge bases it should act on, by URL:
 |---|---|---|
 | `/mcp` | the region, as always | optional, the configured one by default |
 | `/k/<kb>/mcp` | one knowledge base | optional and filled in; naming another is `KNOWLEDGE_BASE_NOT_SERVED_HERE` (403) |
-| `/mcp/workspace` | every knowledge base you can see | required on a tool that acts on one (`KNOWLEDGE_BASE_REQUIRED`, 422) |
-| `/mcp/workspace?kb=a,b` | a selection | required, and only `a` or `b`; a selection of one behaves as that knowledge base's URL |
+| `/mcp/workspace` | every knowledge base you can see | left out of a search: all of them (below); required on any other tool that acts on one (`KNOWLEDGE_BASE_REQUIRED`, 422) |
+| `/mcp/workspace?kb=a,b` | a selection | as the workspace, over `a` and `b` only; a selection of one behaves as that knowledge base's URL |
 
 The instructions an agent receives on `initialize` say which of these it
 connected to. Profiles compose with each (`/k/<kb>/mcp/agent`,
 `/mcp/workspace/agent`), and `GET /mcp/info` lists the URLs as
-`knowledge_base_urls`.
+`knowledge_base_urls`, with a client config for each. A stdio server takes
+the same choice as `pheasant mcp --knowledge-base <kb>` or
+`--workspace [a,b]`, and `pheasant client-config` writes it.
+
+### Searching several knowledge bases at once
+
+`search_context` and `search_context_batch` with no knowledge base on the
+workspace URL, or `POST /search` and `/search/batch` with
+`knowledge_bases: ["*"]` (or names), run **one** retrieval over the chosen
+knowledge bases' sources, not one per knowledge base
+(`services/workspace_search.py`). It fetches up to three times
+`max_results` (at most 100), and each knowledge base holds
+`ceil(max_results / n)` of the results, in rank order, then gives back what it
+does not use. Every hit names its `knowledge_base`, and `workspace` says which
+were searched, each one's share and how many hits each returned. It spans at
+most 50 knowledge bases, reads no live sources, and runs as the region (each
+knowledge base's own settings, such as web research, apply only when it is
+searched by name). A knowledge base the caller cannot see is `404`.
 
 ## Lifetime
 

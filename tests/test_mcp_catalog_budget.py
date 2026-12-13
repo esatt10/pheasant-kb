@@ -69,12 +69,15 @@ TOOL_CEILING = 7_500
 #: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
 #: Raised to 58,700 on 2026-12-12 for live sources' live option on the agent
 #: URL's search and answer tools. Measured 2026-12-13 with web research too
-#: (ask_knowledge_base's argument text trimmed to fit): 58,612.
-AGENT_CEILING = 58_700
+#: (ask_knowledge_base's argument text trimmed to fit): 58,612. Raised to
+#: 66,000 on 2026-12-13: the agent URL gained the per-knowledge-base tools an
+#: agent works with (watches, saved artifacts, quality; 7,123 bytes).
+AGENT_CEILING = 66_000
 #: Raised to 46,500 on 2026-12-12: ask_knowledge_base's `web` argument (180
 #: bytes) is the per-answer web switch. Measured then: 46,160, and 46,378
-#: with live sources' live option on 2026-12-13.
-AGENT_CORE_CEILING = 46_500
+#: with live sources' live option on 2026-12-13. Raised to 53,800 the same
+#: day for the agent URL's watch, artifact and quality tools: measured 53,519.
+AGENT_CORE_CEILING = 53_800
 
 
 class _Facade:

@@ -31,14 +31,25 @@ def local_stdio_server(config_path: str = "pheasant.yaml") -> dict[str, Any]:
     }
 
 
-def with_profile(server: dict[str, Any], profile: str | None) -> dict[str, Any]:
+def with_profile(
+    server: dict[str, Any],
+    profile: str | None,
+    knowledge_base: str | None = None,
+    workspace: str | None = None,
+) -> dict[str, Any]:
     """Serve a profile's tools only (``pheasant mcp --profile``); None is every tool.
 
-    Every attach mode ends its argument vector with ``pheasant mcp``'s own
-    arguments, so the flag goes last in each.
+    ``knowledge_base`` serves one knowledge base, ``workspace`` every one the
+    caller can see (``""``) or a selection (``"a,b"``), as ``/k/<kb>/mcp`` and
+    ``/mcp/workspace`` do. Every attach mode ends its argument vector with
+    ``pheasant mcp``'s own arguments, so the flags go last in each.
     """
     if profile:
         server["args"] = [*server["args"], "--profile", profile]
+    if knowledge_base:
+        server["args"] = [*server["args"], "--knowledge-base", knowledge_base]
+    elif workspace is not None:
+        server["args"] = [*server["args"], "--workspace", *([workspace] if workspace else [])]
     return server
 
 
@@ -50,12 +61,15 @@ def agent_mcp_config(
     container_name: str = "pheasant",
     image: str | None = None,
     profile: str | None = None,
+    knowledge_base: str | None = None,
+    workspace: str | None = None,
 ) -> dict[str, Any]:
     """Build the ``mcpServers`` document for a coding agent.
 
     ``mode`` is ``local`` (pip-installed binary), ``docker-exec`` (attach to
     a running container), or ``docker-run`` (start one per session).
-    ``profile`` (``agent``, an extension id) serves that subset of the tools.
+    ``profile`` (``agent``, an extension id) serves that subset of the tools,
+    and ``knowledge_base`` / ``workspace`` the knowledge bases (:func:`with_profile`).
     """
     if mode == "local":
         server = local_stdio_server(config_path)
@@ -66,7 +80,7 @@ def agent_mcp_config(
     else:
         raise ValueError(f"unknown mode: {mode!r} (expected local|docker-exec|docker-run)")
     server.pop("type", None)  # Claude Code/Cursor infer stdio from `command`
-    return {"mcpServers": {server_name: with_profile(server, profile)}}
+    return {"mcpServers": {server_name: with_profile(server, profile, knowledge_base, workspace)}}
 
 
 def render_agent_mcp_json(config: dict[str, Any]) -> str:
