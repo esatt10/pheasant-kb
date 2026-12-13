@@ -515,6 +515,14 @@ export interface WebResearchSettings {
   source: string;
   updated_at?: string | null;
   updated_by?: string | null;
+  /** Where it applies (`services/setting_scopes.py`). */
+  scope?: "workspace" | "knowledge_base";
+  /** The keys a pooled knowledge base may set for itself. */
+  per_knowledge_base?: string[];
+  /** The knowledge base it was read for. */
+  knowledge_base?: string;
+  /** The keys that knowledge base set for itself (the rest follow the workspace). */
+  overrides?: string[];
 }
 
 export type WebResearchMode = "off" | "fallback" | "always";
@@ -861,6 +869,14 @@ export interface AnswerReuseSettings {
   updated_at?: string | null;
   updated_by?: string | null;
   stored: number;
+  /** Where it applies (`services/setting_scopes.py`). */
+  scope?: "workspace" | "knowledge_base";
+  /** The keys a pooled knowledge base may set for itself. */
+  per_knowledge_base?: string[];
+  /** The knowledge base it was read for. */
+  knowledge_base?: string;
+  /** The keys that knowledge base set for itself (the rest follow the workspace). */
+  overrides?: string[];
 }
 
 export interface ChatAnswer {
@@ -1136,6 +1152,19 @@ export interface McpInfo {
   tools: McpToolSummary[];
   client_configs: Record<string, string>;
   profiles?: McpProfile[];
+  /** One knowledge base, the workspace, or a selection (`mcp_server/kb_endpoints.py`). */
+  knowledge_base_urls?: McpKnowledgeBaseUrls | null;
+  /** The same scopes over stdio: what `pheasant mcp` takes for each. */
+  stdio_scopes?: { this_knowledge_base: string[] | null; workspace: string[]; selection: string[] };
+}
+
+export interface McpKnowledgeBaseUrls {
+  knowledge_base: string;
+  this_knowledge_base: string;
+  workspace: string;
+  selection: string;
+  /** Each smaller tool set (`agent`, an extension's) at each scope. */
+  profiles?: Record<string, { this_knowledge_base: string; workspace: string }>;
 }
 
 export interface QuickAddResponse {
@@ -2650,4 +2679,18 @@ export interface WatchNotice {
   restorable: boolean;
   created_at: string;
   read: boolean;
+}
+
+/** `GET /settings/scopes`: every setting section and where it applies. */
+export interface SettingScopes {
+  knowledge_base: string;
+  configured: string;
+  sections: {
+    section: string;
+    label: string;
+    scope: "workspace" | "knowledge_base";
+    per_knowledge_base: string[];
+    where: string;
+    overrides: string[];
+  }[];
 }

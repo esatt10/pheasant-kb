@@ -7,6 +7,7 @@ import {
   type KnowledgeBaseEntry,
 } from "../api/knowledgeBases";
 import { NewKnowledgeBaseDialog } from "../components/KnowledgeBaseSwitcher";
+import { usePermissions } from "../state/permissions";
 import { bytes, compact } from "./UsagePanel";
 
 /**
@@ -14,11 +15,15 @@ import { bytes, compact } from "./UsagePanel";
  * the last week's requests and when each one ends. The same service answers
  * `GET /knowledge-bases/overview` and MCP `list_knowledge_bases(overview)`.
  * Archiving, restoring, removing and pinning are each one button; removal
- * waits out the grace period and can be cancelled until then.
+ * waits out the grace period and can be cancelled until then. An Admin
+ * (`security.manage`) can also remove one now, skipping that wait, after
+ * typing its id (`POST /knowledge-bases/{kb}/remove-now`).
  */
 export function PooledKnowledgeBasesPanel() {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<KnowledgeBaseEntry | null>(null);
+  const { can } = usePermissions();
   const overview = useQuery({
     queryKey: ["knowledge-bases", "overview"],
     queryFn: knowledgeBases.overview,
@@ -82,7 +87,13 @@ export function PooledKnowledgeBasesPanel() {
         </thead>
         <tbody>
           {data.knowledge_bases.map((kb) => (
-            <Row key={kb.id} kb={kb} busy={act.isPending} onAct={(action) => act.mutate({ id: kb.id, action })} />
+            <Row
+              key={kb.id}
+              kb={kb}
+              busy={act.isPending}
+              onAct={(action) => act.mutate({ id: kb.id, action })}
+              onRemoveNow={can("security.manage") ? () => setRemoving(kb) : undefined}
+            />
           ))}
         </tbody>
       </table>
@@ -95,7 +106,76 @@ export function PooledKnowledgeBasesPanel() {
           }}
         />
       ) : null}
+      {removing ? (
+        <RemoveNowDialog
+          kb={removing}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            setRemoving(null);
+            void refresh();
+          }}
+        />
+      ) : null}
     </section>
+  );
+}
+
+/**
+ * Remove a knowledge base now, without the grace period. The region asks for
+ * the id typed back (`REMOVAL_CONFIRMATION_REQUIRED` otherwise), so a slip of
+ * the mouse cannot do it, and records it in the audit trail.
+ */
+function RemoveNowDialog({
+  kb,
+  onClose,
+  onRemoved,
+}: {
+  kb: KnowledgeBaseEntry;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const remove = useMutation({ mutationFn: () => knowledgeBases.removeNow(kb.id, typed.trim()), onSuccess: onRemoved });
+  const matches = typed.trim() === kb.id;
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal modal--narrow" role="dialog" aria-label={`Remove ${kb.name} now`} onClick={(event) => event.stopPropagation()}>
+        <header className="modal__header">
+          <h2>Remove {kb.name} now</h2>
+          <button className="btn btn--ghost btn--icon" type="button" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </header>
+        <form
+          className="admin-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (matches) remove.mutate();
+          }}
+        >
+          <p className="admin-form__wide">
+            This skips the waiting period and cannot be undone. Its {kb.source_count} source
+            {kb.source_count === 1 ? "" : "s"}, {compact(kb.documents)} documents, index, saved artifacts and watched
+            questions go now, for everyone who uses it.
+          </p>
+          <label className="field admin-form__wide">
+            <span>
+              Type <code>{kb.id}</code> to confirm
+            </span>
+            <input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
+          </label>
+          {remove.isError ? <div className="banner banner--error admin-form__wide">{(remove.error as Error).message}</div> : null}
+          <div className="admin-form__wide">
+            <button className="btn btn--danger" type="submit" disabled={!matches || remove.isPending}>
+              {remove.isPending ? "Removing…" : "Remove now"}
+            </button>
+            <button className="btn" type="button" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -139,7 +219,17 @@ function Storage({ storage }: { storage?: KnowledgeBaseEntry["storage"] }) {
   );
 }
 
-function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct: (action: Action) => void }) {
+function Row({
+  kb,
+  busy,
+  onAct,
+  onRemoveNow,
+}: {
+  kb: KnowledgeBaseEntry;
+  busy: boolean;
+  onAct: (action: Action) => void;
+  onRemoveNow?: () => void;
+}) {
   const configured = kb.kind === "configured";
   const active = (getActiveKnowledgeBase() || null) === (configured ? null : kb.id);
   const [team, setTeam] = useState(false);
@@ -214,6 +304,11 @@ function Row({ kb, busy, onAct }: { kb: KnowledgeBaseEntry; busy: boolean; onAct
                 Remove
               </button>
             )}
+            {onRemoveNow ? (
+              <button className="btn btn--small btn--danger" type="button" disabled={busy} onClick={onRemoveNow}>
+                Remove now
+              </button>
+            ) : null}
           </span>
         )}
       </td>

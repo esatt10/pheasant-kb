@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "../api/client";
+import { api, type SettingScope } from "../api/client";
 import type { AnswerReuseSettings, EvidenceConflict } from "../api/types";
 import { ageText, sideDate, sideName } from "../chat/AnswerExtras";
 import { usePermissions } from "../state/permissions";
@@ -16,22 +16,28 @@ const REUSE_LABEL: Record<AnswerReuseSettings["mode"], string> = {
  * `configure_answer_reuse` and `conflicts`, and `/assistant/reuse/settings`
  * and `/conflicts` over HTTP.
  */
-export function AnswersPanel() {
+export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   return (
     <>
-      <ReusePanel />
+      <ReusePanel scope={scope} />
       <ConflictsPanel />
     </>
   );
 }
 
-function ReusePanel() {
+/** Answer reuse for the workspace default, or one knowledge base's own. */
+function ReusePanel({ scope }: { scope?: SettingScope }) {
   const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: ["answer-reuse"], queryFn: api.answerReuse });
+  const key = ["answer-reuse", scope?.knowledgeBase ?? null];
+  const settings = useQuery({ queryKey: key, queryFn: () => api.answerReuse(scope) });
   const change = useMutation({
     mutationFn: (body: Partial<Pick<AnswerReuseSettings, "mode" | "ttl_seconds">>) =>
-      api.configureAnswerReuse(body),
-    onSuccess: (data) => queryClient.setQueryData(["answer-reuse"], data),
+      api.configureAnswerReuse(body, scope),
+    onSuccess: (data) => {
+      queryClient.setQueryData(key, data);
+      void queryClient.invalidateQueries({ queryKey: ["answer-reuse"] });
+      void queryClient.invalidateQueries({ queryKey: ["setting-scopes"] });
+    },
   });
   const clear = useMutation({
     mutationFn: api.clearAnswerReuse,

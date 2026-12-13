@@ -7323,3 +7323,37 @@ select.text-input {
   color: var(--success, #2e7d32);
   border-color: currentColor;
 }
+
+/* Admin: where the open tab applies (the workspace, or one knowledge base). */
+.admin-scope {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--sp));
+  margin-bottom: calc(12px * var(--sp));
+}
+.admin-scope select { width: auto; max-width: 100%; }
+
+/* The workspace page: every knowledge base side by side. */
+.workspace__grid {
+  list-style: none;
+  padding: 0;
+  margin: calc(12px * var(--sp)) 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: calc(12px * var(--sp));
+}
+.workspace__card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: calc(12px * var(--sp));
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--sp));
+}
+.workspace__card--active { border-color: var(--accent); }
+.workspace__card-head { display: flex; align-items: center; gap: calc(6px * var(--sp)); flex-wrap: wrap; }
+.workspace__card-head h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.workspace__facts { display: grid; grid-template-columns: auto 1fr; gap: 2px calc(8px * var(--sp)); margin: 0; }
+.workspace__facts dt { color: var(--muted, inherit); }
+.workspace__facts dd { margin: 0; }
+.workspace__card .btn { align-self: flex-start; }

@@ -1,9 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { getActiveKnowledgeBase, onKnowledgeBaseChanged, setActiveKnowledgeBase } from "../api/client";
 import { expiresIn, knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 
 const NEW = "__new__";
+const WORKSPACE = "__workspace__";
 
 /**
  * Which knowledge base this browser works in, in the top bar.
@@ -13,9 +15,14 @@ const NEW = "__new__";
  * dropped so each page reads the new knowledge base. Nothing reloads and no
  * page knows it happened. A region with no pooled knowledge base shows its
  * name as before, with "New knowledge base…" as the only other choice.
+ *
+ * "Workspace: all knowledge bases" opens the workspace page, every knowledge
+ * base side by side; it changes which one is open only when one is opened
+ * there.
  */
 export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [active, setActive] = useState(getActiveKnowledgeBase);
   const [creating, setCreating] = useState(false);
   const list = useQuery({
@@ -45,6 +52,10 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
       setCreating(true);
       return;
     }
+    if (id === WORKSPACE) {
+      navigate("/workspace");
+      return;
+    }
     setActiveKnowledgeBase(id === configured ? null : id);
     // Every cached read belongs to the knowledge base it was asked of.
     void queryClient.resetQueries();
@@ -58,6 +69,7 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
         value={current}
         onChange={(event) => choose(event.target.value)}
       >
+        <option value={WORKSPACE}>Workspace: all knowledge bases</option>
         {entries.map((entry) => (
           <option key={entry.id} value={entry.id}>
             {label(entry)}

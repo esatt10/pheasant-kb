@@ -25,7 +25,7 @@ const ArtifactsPage = lazy(() => import("./pages/ArtifactsPage").then((m) => ({ 
 const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
 const GapsPage = lazy(() => import("./pages/GapsPage").then((m) => ({ default: m.GapsPage })));
 const TuningPage = lazy(() => import("./pages/TuningPage").then((m) => ({ default: m.TuningPage })));
-const ConfigPage = lazy(() => import("./pages/ConfigPage").then((m) => ({ default: m.ConfigPage })));
+const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
 const AdminPage = lazy(() => import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })));
 
 /**
@@ -87,7 +87,9 @@ export function App() {
                       <Route path="/activity" element={<ActivityPage />} />
                       {/* Syncs is Activity's history view now; old links still land. */}
                       <Route path="/syncs" element={<Navigate to="/activity?view=history" replace />} />
-                      <Route path="/config" element={<ConfigPage />} />
+                      {/* Settings moved into Admin, beside the rest of what an Admin changes. */}
+                      <Route path="/config" element={<Navigate to="/admin?tab=config" replace />} />
+                      <Route path="/workspace" element={<WorkspacePage />} />
                       <Route path="/admin" element={<AdminPage />} />
                     </Routes>
                   </Suspense>
