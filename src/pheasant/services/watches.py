@@ -365,7 +365,7 @@ def get_watch(context: ServiceContext, watch_id: str, principal: str | None) -> 
     """One of the caller's watches, with its latest answer."""
 
     require_permission("knowledge.use")
-    from pheasant.services import artifacts
+    from pheasant.services import artifacts, verification
 
     who = _who(principal)
     row = _watch_row(context, watch_id, who)
@@ -378,7 +378,9 @@ def get_watch(context: ServiceContext, watch_id: str, principal: str | None) -> 
         "citations": payload.get("citations") or [],
     }
     counts = _watcher_counts(context, [watch_id])
-    return _view(record, row, counts.get(watch_id, 0), latest)
+    view = _view(record, row, counts.get(watch_id, 0), latest)
+    view["verification"] = verification.blocks(context.state, [watch_id]).get(watch_id)
+    return view
 
 
 def list_watches(
@@ -387,7 +389,7 @@ def list_watches(
     """The caller's watches, newest change first, with unread counts."""
 
     require_permission("knowledge.use")
-    from pheasant.services import artifacts, watch_notices
+    from pheasant.services import artifacts, verification, watch_notices
 
     if state is not None and state not in STATES:
         raise InvalidRequest(f"state must be one of {', '.join(STATES)}")
@@ -415,6 +417,9 @@ def list_watches(
         watches.append(_view(record, row, counts.get(str(row["artifact_id"]), 0), None))
     watches.sort(key=lambda w: w.get("changed_at") or w.get("watching_since") or "", reverse=True)
     watches = watches[: max(1, min(int(limit), 1000))]
+    vouched = verification.blocks(context.state, [w["id"] for w in watches])
+    for entry in watches:
+        entry["verification"] = vouched.get(entry["id"])
     return {
         "watches": watches,
         "unread": sum(1 for w in watches if w["unread"]),

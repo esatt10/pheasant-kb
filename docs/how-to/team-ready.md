@@ -1,0 +1,82 @@
+# Team ready: sharing, team spaces, verified answers and an audit trail
+
+Four features that let a team or a company use one region without anyone
+seeing what they should not, and without a second permission system to keep
+in step. Each is off or inert until used, and each reuses a mechanism the
+region already had.
+
+## Answers follow sharing in Drive and SharePoint
+
+A Google Drive or OneDrive/SharePoint source records who each document is
+shared with when it syncs (`security/acl.py`, `normalize_acl`): people, groups,
+a whole domain ("anyone at company.com") and "anyone with the link". With
+`security.acl.enabled`, search and answers keep back every document the asker
+cannot open in that service, and say how many they kept back (`withheld`, a
+count, never names), on `POST /search`, `POST /assistant/chat` and the MCP
+tools alike.
+
+- **Groups** come from the identity provider sync (`security.idp`), cached per
+  person for 30 s so a search reads no table; a new sync is seen at once.
+- **Sharing changes without edits** are picked up by
+  `POST /sources/{name}/permissions/refresh` (MCP `refresh_source_permissions`,
+  the Sources page's **Refresh sharing**). It reads sharing only and rewrites
+  only the rows whose sharing moved: no text, chunks or vectors are touched.
+
+Needs real credentials to try: the Drive `permissions` field and Microsoft
+Graph's `/permissions` are read by the connectors, and are covered by tests
+against recorded shapes, not a live tenant.
+
+## Team spaces and source owners
+
+A pooled knowledge base ([knowledge bases](knowledge-bases.md)) can be a team
+space: set its visibility to `members` (Admin → Knowledge bases → Members, or
+`PATCH /knowledge-bases/{kb}`) and add people by email
+(`/knowledge-bases/{kb}/members`, MCP `manage_knowledge_base`). Only its
+members, its owner and the region's Admins can open it. Membership decides who
+opens the space; sharing still decides which documents each member sees.
+
+Every source has an **owner**, the person who added it unless handed on
+(`PUT /sources/{name}/owner`, MCP `set_source_owner`, the Sources page's
+**Change owner**). The owner is shown on `GET /sources` and `describe_source`.
+
+**Sign-in with any OpenID Connect provider.** Put the provider's issuer URL
+(`https://login.example.com/oauth2/default`) in `security.entra.tenant_id` and
+the app's client id in `client_id`. The region reads the provider's discovery
+document, signs people in with its endpoints and verifies tokens against its
+keys and issuer. Tested against a local stand-in provider, not a real one.
+
+## Verified answers
+
+A watched question ([watched questions](watched-questions.md)) can be
+**verified**: someone with `sources.manage` vouches for the current answer for
+30, 90 or 180 days, or until its evidence changes (`POST /watches/{id}/verify`,
+MCP `verify_answer`, **Verify** on the Watches page). The next time anyone asks
+the same question the answer carries `verification` (who, until when, state)
+and the chat shows "Verified by …".
+
+When a document behind the answer changes, the watch's re-check marks it
+`needs_recheck` and the verifier gets a notice. A verification never changes who
+may read anything.
+
+## Audit trail
+
+Every grant, revocation, organization connected, source added or removed,
+owner change, member change, verification, document removal or reinstatement,
+model, price, control and setting change is one row in `audit_events`: who,
+through which surface (`ui`, `api`, `mcp`), what, to what, and when. Writing
+one is a single insert on the request path, nothing is read.
+
+The table is append-only in the database (triggers refuse `UPDATE`, `DELETE`
+and `TRUNCATE`, and come back on the next start if dropped). Admins read it in
+Admin → Audit, `GET /audit` (filters: person, action or action prefix, entity,
+knowledge base, surface, time) or MCP `list_audit_events`, and save it with
+`GET /audit/export?format=csv|jsonl`. An extension records into the same trail
+with `services.audit.record` and reads its own slice with `action_prefix`.
+
+## Not built here
+
+Viewing an answer as another person, streaming audit events to an OTLP
+collector, a readiness probe that proves no withheld document leaks, and roles
+inside a team space (everyone in it is a member). Offboarding extras (groups as
+members, a disabled account revoking at once, short sessions) were left out on
+purpose and can be added if wanted.

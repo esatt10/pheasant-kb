@@ -37,7 +37,7 @@ DEFAULT_TOKEN_ENV = "GDRIVE_TOKEN"
 PAGE_SIZE = 100
 LIST_FIELDS = (
     "nextPageToken,files(id,name,mimeType,modifiedTime,md5Checksum,shared,"
-    "owners(emailAddress),webViewLink)"
+    "owners(emailAddress),permissions(type,emailAddress,domain,role,deleted),webViewLink)"
 )
 EXPORTABLE = {"application/vnd.google-apps.document": "text/plain"}
 TEXT_MIMES = {"text/plain", "text/markdown", "text/csv", "text/html", "application/json"}
@@ -144,14 +144,7 @@ class GDriveConnector(SourceConnector):
                         "source_mime": mime,
                         "modified_time": modified,
                         # Phase 32 ACL capture (reserved).
-                        "acl": {
-                            "owners": [
-                                str(o.get("emailAddress"))
-                                for o in file.get("owners") or []
-                                if o.get("emailAddress")
-                            ],
-                            "shared": bool(file.get("shared")),
-                        },
+                        "acl": _drive_acl(file),
                     },
                 )
             )
@@ -193,3 +186,31 @@ class GDriveConnector(SourceConnector):
         }
         newest = max(versions.values(), default="")
         return {"file_versions": versions}, {"max_modified": newest, "file_count": len(items)}
+
+
+def _drive_acl(file: dict[str, Any]) -> dict[str, Any]:
+    """A Drive file's owners and sharing, as its ACL metadata.
+
+    ``permissions`` (Team ready) is who the file is shared with, which answers
+    follow under ``security.acl_enforced``. Drive returns it only to a caller
+    who may see sharing, so it is kept only when Drive sent it: absent means
+    unknown, never "shared with nobody".
+    """
+
+    acl: dict[str, Any] = {
+        "owners": [
+            str(o.get("emailAddress")) for o in file.get("owners") or [] if o.get("emailAddress")
+        ],
+        "shared": bool(file.get("shared")),
+    }
+    if "permissions" in file:
+        acl["permissions"] = [
+            {
+                key: str(grant[key])
+                for key in ("type", "emailAddress", "domain", "role")
+                if grant.get(key)
+            }
+            for grant in file.get("permissions") or []
+            if not grant.get("deleted")
+        ]
+    return acl

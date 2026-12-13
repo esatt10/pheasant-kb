@@ -215,6 +215,8 @@ def snapshot(state: Any, kb_id: str) -> Snapshot:
     orgs: dict[str, dict[str, Any]] = {}
     domains: dict[str, str] = {}
     for row in rows(state, kb_id):
+        if row["kind"] == "member":  # a team space's member: visibility, never a role
+            continue
         tenant = str(row["tenant_id"])
         if row["kind"] == ORG:
             orgs[tenant] = row

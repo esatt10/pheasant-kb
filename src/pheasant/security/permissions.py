@@ -239,6 +239,16 @@ HTTP_PERMISSIONS = {
     ("PUT", "/search/embeddings"): "security.manage",
     ("PUT", "/sources/{source_id}"): "sources.manage",
     ("PUT", "/sync/pipelines/defaults"): "sources.manage",
+    ("PUT", "/sources/{name}/owner"): "sources.manage",
+    ("POST", "/sources/{name}/permissions/refresh"): "sources.manage",
+    ("GET", "/knowledge-bases/{kb_id}/members"): "knowledge.use",
+    ("POST", "/knowledge-bases/{kb_id}/members"): "sources.manage",
+    ("DELETE", "/knowledge-bases/{kb_id}/members/{member}"): "sources.manage",
+    ("POST", "/watches/{watch_id}/verify"): "sources.manage",
+    ("DELETE", "/watches/{watch_id}/verify"): "sources.manage",
+    ("GET", "/verifications"): "knowledge.use",
+    ("GET", "/audit"): "security.manage",
+    ("GET", "/audit/export"): "security.manage",
 }
 
 MCP_PERMISSIONS = {
@@ -410,4 +420,9 @@ MCP_PERMISSIONS = {
     "view_artifact": "knowledge.use",
     "wait_for_sync": "knowledge.use",
     "watch_question": "knowledge.use",
+    "set_source_owner": "sources.manage",
+    "refresh_source_permissions": "sources.manage",
+    "verify_answer": "sources.manage",
+    "list_verifications": "knowledge.use",
+    "list_audit_events": "security.manage",
 }

@@ -1,6 +1,10 @@
 import { browserTraceparent } from "../telemetry";
 import type {
   Watch,
+  AuditFilters,
+  AuditPage,
+  KnowledgeBaseMember,
+  Verification,
   WatchChanges,
   WatchList,
   WatchNotice,
@@ -1240,6 +1244,46 @@ export const api = {
   watchNotices: () => request<{ notices: WatchNotice[]; unread: number }>("/watches/notices"),
   readWatchNotices: (ids?: string[]) =>
     request<{ unread: number }>("/watches/notices/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) }),
+  /** Vouch for a watched answer for 30, 90 or 180 days, or until its evidence changes (null). */
+  verifyWatch: (id: string, days: number | null) =>
+    request<{ artifact_id: string; verification: Verification }>(`/watches/${encodeURIComponent(id)}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ days }),
+    }),
+  unverifyWatch: (id: string) =>
+    request<{ removed: boolean }>(`/watches/${encodeURIComponent(id)}/verify`, { method: "DELETE" }),
+  /** Who did what in this region, newest first (Admins; `services/audit.py`). */
+  audit: (filters: AuditFilters, before?: string) =>
+    request<AuditPage>(`/audit${qs({ ...filters, before, limit: 100 })}`),
+  downloadAudit: (filters: AuditFilters, format: "csv" | "jsonl") =>
+    saveDownload(`/audit/export${qs({ ...filters, format })}`, `audit-events.${format}`),
+  /** The people in a pooled knowledge base (`services/kb_members.py`). */
+  knowledgeBaseMembers: (kb: string) =>
+    request<{ knowledge_base: string; visibility: string; members: KnowledgeBaseMember[]; count: number }>(
+      `/knowledge-bases/${encodeURIComponent(kb)}/members`,
+    ),
+  addKnowledgeBaseMember: (kb: string, member: string) =>
+    request<KnowledgeBaseMember>(`/knowledge-bases/${encodeURIComponent(kb)}/members`, {
+      method: "POST",
+      body: JSON.stringify({ member }),
+    }),
+  removeKnowledgeBaseMember: (kb: string, member: string) =>
+    request<{ removed: boolean }>(
+      `/knowledge-bases/${encodeURIComponent(kb)}/members/${encodeURIComponent(member)}`,
+      { method: "DELETE" },
+    ),
+  /** Hand a source to its owner (an email), or clear it with null. */
+  setSourceOwner: (name: string, owner: string | null) =>
+    request<{ source: string; owner: string | null }>(`/sources/${encodeURIComponent(name)}/owner`, {
+      method: "PUT",
+      body: JSON.stringify({ owner }),
+    }),
+  /** Re-read who each document is shared with, without re-reading its text. */
+  refreshSourcePermissions: (name: string) =>
+    request<{ source: string; job_id?: string; status?: string }>(
+      `/sources/${encodeURIComponent(name)}/permissions/refresh`,
+      { method: "POST" },
+    ),
   deleteArtifact: (id: string) =>
     request<{ deleted: string }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /**

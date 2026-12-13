@@ -63,6 +63,8 @@ SYSTEM_FIELDS = {
     "AuthorLookupId", "EditorLookupId", "ComplianceAssetId",
 }  # fmt: skip
 UNREACHABLE_FOLDER = "_unreadable"
+#: Files whose sharing is read at once (one Graph call each).
+SHARING_READERS = 8
 
 
 def _segment(name: str) -> str:
@@ -184,7 +186,45 @@ class SharePointConnector(SourceConnector):
                 self._unreachable(found, url, exc)
             except (ValueError, OSError) as exc:
                 self._unreachable(found, url, exc)
+        if self._follows_sharing():
+            self._read_sharing(token, found)
         return [found[path] for path in sorted(found)]
+
+    def _follows_sharing(self) -> bool:
+        """Sharing is read only where answers are filtered by it: one Graph
+        call per file per pass is a cost worth paying only then."""
+
+        security = getattr(self.region_config, "security", None)
+        return bool(getattr(security, "acl_enforced", False))
+
+    def _read_sharing(self, token: str, found: dict[str, ConnectorItem]) -> None:
+        """Put each file's sharing in ``metadata["acl"]`` (Team ready).
+
+        A file whose permissions cannot be read gets none, and so follows the
+        region's default visibility rather than an empty allow list.
+        """
+
+        from concurrent.futures import ThreadPoolExecutor
+
+        files = [item for item in found.values() if item.metadata.get("kind") == "file"]
+
+        def read(item: ConnectorItem) -> None:
+            try:
+                entries = graph.item_permissions(
+                    token, str(item.metadata["drive_id"]), str(item.metadata["item_id"])
+                )
+            except (graph.GraphError, ValueError, OSError) as exc:
+                logger.warning(
+                    "sharepoint source %s: could not read sharing for %s: %s",
+                    self.source.name,
+                    item.relative_path,
+                    exc,
+                )
+                return
+            item.metadata["acl"] = {"permissions": entries}
+
+        with ThreadPoolExecutor(max_workers=SHARING_READERS) as pool:
+            list(pool.map(read, files))
 
     def _unreachable(self, found: dict[str, ConnectorItem], url: str, error: Exception) -> None:
         """Name a link that could not be read, and keep this pass from pruning."""

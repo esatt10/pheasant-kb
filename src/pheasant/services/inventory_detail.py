@@ -45,7 +45,7 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext, kb_scope, source_guides
+from pheasant.services import ServiceContext, kb_scope, source_guides, team
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 from pheasant.services.inventory import (
     ARTIFACT_SCOPE,
@@ -176,6 +176,7 @@ def source(
         # when it changes (`services/source_guides.py`); never indexed.
         "guide": source_guides.guide(context, source_name, kb_id, principal, principal_groups),
     }
+    answer["source"].update(team.source_block(context, source_name, str(row.get("type") or "")))
     if row.get("type") == "live":  # its @key, mode, kept items and calls
         from pheasant.services import live_sources
 

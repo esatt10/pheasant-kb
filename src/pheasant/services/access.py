@@ -80,6 +80,26 @@ class OrganizationRequest:
     default_role: str | None = None
 
 
+def _audit(
+    context: ServiceContext,
+    action: str,
+    entity: str,
+    *,
+    entity_type: str = "access",
+    **details: Any,
+) -> None:
+    from pheasant.services import audit
+
+    audit.record(
+        context.state,
+        action,
+        entity_type,
+        entity,
+        knowledge_base=context.config.knowledge_base_id,
+        details=details,
+    )
+
+
 def _settings(context: ServiceContext) -> Any:
     settings = context.config.security.entra
     if not (settings.enabled and settings.tenant_id and settings.client_id):
@@ -313,6 +333,14 @@ def grant_access(context: ServiceContext, request: GrantRequest) -> dict[str, An
         tenant,
         existing.get("role") if existing else "-",
     )
+    _audit(
+        context,
+        "access.granted",
+        key,
+        role=role,
+        tenant=tenant,
+        previous=existing.get("role") if existing else None,
+    )
     public = str(settings.public_url or "").rstrip("/")
     names = {settings.tenant_id: "operator"}
     return {
@@ -367,6 +395,13 @@ def revoke_access(
         row.get("role"),
         row["tenant_id"],
     )
+    _audit(
+        context,
+        "access.revoked",
+        str(row.get("email") or row.get("subject") or grant_id),
+        role=row.get("role"),
+        tenant=row["tenant_id"],
+    )
     return {"status": "revoked", "id": grant_id, "email": row.get("email")}
 
 
@@ -415,6 +450,14 @@ def connect_organization(context: ServiceContext, request: OrganizationRequest) 
         tenant,
         role or "-",
     )
+    _audit(
+        context,
+        "organization.connected",
+        tenant,
+        default_role=role,
+        domains=domains,
+        entity_type="organization",
+    )
     return {"status": "connected", "organization": _organization(row, settings)}
 
 
@@ -438,5 +481,12 @@ def disconnect_organization(context: ServiceContext, tenant_id: str) -> dict[str
         caller["principal"],
         tenant,
         removed,
+    )
+    _audit(
+        context,
+        "organization.disconnected",
+        tenant,
+        grants_removed=removed,
+        entity_type="organization",
     )
     return {"status": "disconnected", "tenant_id": tenant, "grants_removed": removed}

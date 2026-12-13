@@ -16,8 +16,6 @@ tier runs it, reads with the same account.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,25 +49,16 @@ def _live_source(context: ServiceContext, name: str) -> Any:
 
 
 def _audit(context: ServiceContext, request: AddTargetRequest, source: str, kind: str) -> None:
-    from pheasant.ingestion.pipeline import utc_now
+    from pheasant.services.audit import source_event
 
-    created_at = utc_now()
-    ordinal = len(context.state.list_source_audit_events(source, limit=10000))
-    digest = hashlib.sha256(
-        json.dumps(
-            {"source_id": source, "action": "quick_add", "created_at": created_at},
-            sort_keys=True,
-        ).encode("utf-8")
-    ).hexdigest()[:16]
-    context.state.append_source_audit_event(
-        f"audit:{digest}:{ordinal}",
+    details = {"target": request.target, "type": kind, "connection": request.connection}
+    source_event(
+        context.state,
         source,
         "quick_add",
-        request.actor,
-        request.transport,
-        None,
-        created_at,
-        {"target": request.target, "type": kind, "connection": request.connection},
+        details,
+        actor=request.actor,
+        transport=request.transport,
     )
 
 

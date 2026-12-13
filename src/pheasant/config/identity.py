@@ -27,7 +27,10 @@ class EntraSettings(ModelMixin):
     """
 
     enabled: bool = False
-    #: The directory (tenant) id users and tokens must come from.
+    #: The directory (tenant) id users and tokens must come from. An https URL
+    #: instead names any OpenID Connect issuer (Okta, Google, Keycloak...): its
+    #: discovery document gives the sign-in, token and key addresses, and its
+    #: ``sub`` stands in for the object id.
     tenant_id: str = ""
     #: The app registration's client id: the audience of user tokens, and the
     #: confidential client the region signs users in as.

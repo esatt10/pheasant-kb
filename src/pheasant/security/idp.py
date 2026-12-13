@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
@@ -97,6 +98,7 @@ def run_idp_sync(
     mapping = fetcher(settings.base_url, token)
     synced_at = (now or datetime.now(UTC)).isoformat()
     changed = state.replace_idp_groups(mapping, synced_at)
+    clear_group_cache()
     return {
         "synced_at": synced_at,
         "principals": len(mapping),
@@ -160,11 +162,35 @@ def fresh_idp_groups(
     """
     if settings is None or not getattr(settings, "enabled", False):
         return set()
-    if _is_stale(state.idp_synced_at(), settings, now=now):
+    key = (id(state), getattr(state, "idp_generation", 0), principal)
+    if now is None:
+        cached = _GROUP_CACHE.get(key)
+        if cached and cached[0] > time.monotonic():
+            # The mapping's age is checked on every call, cached or not.
+            return set() if _is_stale(cached[1], settings) else set(cached[2])
+    synced_at = state.idp_synced_at()
+    if _is_stale(synced_at, settings, now=now):
         return set()
     bare = principal.split(":", 1)[-1]
     groups = state.idp_groups_for({principal, bare})
-    return {g if g.startswith("group:") else f"group:{g}" for g in groups}
+    found = {g if g.startswith("group:") else f"group:{g}" for g in groups}
+    if now is None:
+        if len(_GROUP_CACHE) > 4096:
+            _GROUP_CACHE.clear()
+        expires = time.monotonic() + GROUP_CACHE_SECONDS
+        _GROUP_CACHE[key] = (expires, synced_at, frozenset(found))
+    return found
+
+
+#: A principal's expanded groups are read once per this many seconds per
+#: process, so a search does not pay the group lookup each time (a write of the
+#: mapping clears it). Staleness still fails closed on every call.
+GROUP_CACHE_SECONDS = 30.0
+_GROUP_CACHE: dict[tuple[int, int, str], tuple[float, str | None, frozenset[str]]] = {}
+
+
+def clear_group_cache() -> None:
+    _GROUP_CACHE.clear()
 
 
 def _is_stale(synced_at: str | None, settings: Any, *, now: datetime | None = None) -> bool:

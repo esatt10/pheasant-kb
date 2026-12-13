@@ -211,6 +211,7 @@ export function SourcesPage() {
                 {source.uploaded_archives?.length ? (
                   <div className="muted small">ZIP: {source.uploaded_archives.join(", ")}</div>
                 ) : null}
+                <SourceTeam source={source} />
               </td>
               <td data-label="Type">
                 <span className="pill">{appearance?.label ?? source.type}</span>
@@ -499,5 +500,58 @@ function PendingState({ item }: { item: ActivityItem }) {
       <span className={`pill ${tone}`}>{word}</span>
       {item.waiting_seconds != null ? <span className="mono">{formatDuration(item.waiting_seconds)}</span> : null}
     </span>
+  );
+}
+
+/** Sources whose answers follow each document's sharing in their own service. */
+const SHARING_TYPES = new Set(["gdrive", "sharepoint"]);
+
+/**
+ * Who answers for a source, and for Drive or SharePoint that its answers
+ * follow sharing (`PUT /sources/{name}/owner`, `POST
+ * /sources/{name}/permissions/refresh`). Refreshing re-reads who each document
+ * is shared with and rewrites nothing whose sharing did not change.
+ */
+function SourceTeam({ source }: { source: SourceRecord }) {
+  const queryClient = useQueryClient();
+  const settle = { onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sources"] }) };
+  const owner = useMutation({ mutationFn: (value: string | null) => api.setSourceOwner(source.name, value), ...settle });
+  const refresh = useMutation({ mutationFn: () => api.refreshSourcePermissions(source.name), ...settle });
+  const sharing = SHARING_TYPES.has(source.type);
+  return (
+    <div className="muted small source-team">
+      {source.owner ? `Owner: ${source.owner}` : "No owner"}{" "}
+      <button
+        data-permission="sources.manage"
+        type="button"
+        className="btn btn--small btn--ghost"
+        disabled={owner.isPending}
+        onClick={() => {
+          const next = window.prompt("Owner's email (leave empty to clear)", source.owner ?? "");
+          if (next !== null) owner.mutate(next.trim() || null);
+        }}
+      >
+        Change owner
+      </button>
+      {sharing ? (
+        <>
+          {" "}
+          <span className="pill" title="Each person sees only the documents shared with them there">
+            follows sharing
+          </span>{" "}
+          <button
+            data-permission="sources.manage"
+            type="button"
+            className="btn btn--small btn--ghost"
+            disabled={refresh.isPending}
+            onClick={() => refresh.mutate()}
+          >
+            {refresh.isSuccess ? "Refreshing sharing" : "Refresh sharing"}
+          </button>
+        </>
+      ) : null}
+      {owner.isError ? <div className="error">{(owner.error as Error).message}</div> : null}
+      {refresh.isError ? <div className="error">{(refresh.error as Error).message}</div> : null}
+    </div>
   );
 }

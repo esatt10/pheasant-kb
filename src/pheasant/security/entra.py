@@ -98,20 +98,64 @@ def unverified_tenant(token: str) -> str:
         claims = json.loads(_b64url(token.split(".")[1]))
     except (IndexError, ValueError):
         return ""
-    return str(claims.get("tid") or "") if isinstance(claims, dict) else ""
+    if not isinstance(claims, dict):
+        return ""
+    # A generic OpenID Connect issuer has no tenant id: its issuer is its tenant.
+    return str(claims.get("tid") or claims.get("iss") or "")
+
+
+def is_issuer(tenant_id: str) -> bool:
+    """Whether ``tenant_id`` names an OpenID Connect issuer rather than an Entra tenant."""
+
+    return str(tenant_id or "").strip().lower().startswith("https://")
+
+
+_DISCOVERY: dict[str, tuple[float, dict[str, Any]]] = {}
+_DISCOVERY_LOCK = threading.Lock()
+
+
+def discovery(issuer: str) -> dict[str, Any]:
+    """An issuer's OpenID configuration, read once a day per process.
+
+    Its ``issuer`` must be the one configured, or a document served at that
+    address could send sign-ins and key lookups somewhere else.
+    """
+
+    issuer = issuer.strip()
+    now = time.monotonic()
+    with _DISCOVERY_LOCK:
+        cached = _DISCOVERY.get(issuer)
+        if cached is not None and now - cached[0] < JWKS_TTL_SECONDS:
+            return cached[1]
+    document = _http_json(f"{issuer.rstrip('/')}/.well-known/openid-configuration")
+    if str(document.get("issuer") or "").rstrip("/") != issuer.rstrip("/"):
+        raise EntraUnavailable(f"{issuer} published a configuration for another issuer")
+    for key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+        if not str(document.get(key) or "").startswith("https://"):
+            raise EntraUnavailable(f"{issuer} published no https {key}")
+    with _DISCOVERY_LOCK:
+        _DISCOVERY[issuer] = (now, document)
+    return document
 
 
 def issuers(tenant_id: str) -> tuple[str, str]:
-    """The v2 and v1 issuers of ``tenant_id``'s tokens."""
+    """The v2 and v1 issuers of ``tenant_id``'s tokens (an OIDC issuer: itself)."""
 
+    if is_issuer(tenant_id):
+        bare = tenant_id.strip().rstrip("/")
+        return (bare, f"{bare}/")
     return (f"{LOGIN_HOST}/{tenant_id}/v2.0", f"https://sts.windows.net/{tenant_id}/")
 
 
 def authorize_endpoint(tenant_id: str) -> str:
+    if is_issuer(tenant_id):
+        return str(discovery(tenant_id)["authorization_endpoint"])
     return f"{LOGIN_HOST}/{tenant_id}/oauth2/v2.0/authorize"
 
 
 def token_endpoint(tenant_id: str) -> str:
+    if is_issuer(tenant_id):
+        return str(discovery(tenant_id)["token_endpoint"])
     return f"{LOGIN_HOST}/{tenant_id}/oauth2/v2.0/token"
 
 
@@ -140,6 +184,8 @@ class EntraVerifier:
 
     @property
     def jwks_url(self) -> str:
+        if is_issuer(self.tenant_id):
+            return str(discovery(self.tenant_id)["jwks_uri"])
         return f"{LOGIN_HOST}/{self.tenant_id}/discovery/v2.0/keys"
 
     def _load_keys(self, *, force: bool) -> dict[str, Any]:
@@ -191,7 +237,10 @@ class EntraVerifier:
                 return None
         except (KeyError, TypeError, ValueError):
             return None
-        if claims.get("iss") not in self._issuers or claims.get("tid") != self.tenant_id:
+        oidc = is_issuer(self.tenant_id)
+        if claims.get("iss") not in self._issuers:
+            return None
+        if not oidc and claims.get("tid") != self.tenant_id:
             return None
         audience = claims.get("aud")
         audiences = audience if isinstance(audience, list) else [audience]
@@ -199,6 +248,13 @@ class EntraVerifier:
             return None
         if nonce is not None and claims.get("nonce") != nonce:
             return None
+        if oidc:
+            # The rest of the region reads a tenant and an object id; an
+            # issuer's are itself and the subject it names the person by.
+            subject = claims.get("oid") or claims.get("sub")
+            if not subject:
+                return None
+            return {**claims, "tid": self.tenant_id, "oid": subject}
         return claims
 
 
