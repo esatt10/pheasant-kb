@@ -7249,3 +7249,41 @@ select.text-input {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* Cited sources that disagree, under an answer and in Admin → Answers. */
+.msg__conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--sp));
+}
+.msg__conflict {
+  padding: calc(6px * var(--sp)) calc(10px * var(--sp));
+  border-left: 2px solid var(--warning, var(--border-strong));
+}
+.msg__conflict p {
+  margin: 0;
+}
+.msg__conflict-sides {
+  margin: calc(4px * var(--sp)) 0 0;
+  padding-left: calc(16px * var(--sp));
+}
+.msg__conflict-sides q {
+  display: block;
+}
+/* What an answer took, folded to one line until opened. */
+.msg__receipt summary {
+  cursor: pointer;
+}
+.msg__receipt-body {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px calc(10px * var(--sp));
+  margin: calc(4px * var(--sp)) 0;
+}
+.msg__receipt-body dd {
+  margin: 0;
+}
+.msg__receipt-steps {
+  margin: 0;
+  padding-left: calc(18px * var(--sp));
+}
