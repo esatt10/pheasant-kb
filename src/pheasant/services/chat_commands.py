@@ -1,9 +1,8 @@
-"""An installed extension's chat keyword (``@harness``), as the asker.
+"""Chat keywords that act (``@harness``, ``@remove``), as the asker.
 
-The answer service hands the answering pipeline one callable for the
-keyword, the way ``@remove`` is handed ``services.archive``, so the pipeline
-knows no extension. Kept apart from ``services.assistant`` because resolving an
-extension is not part of answering a question.
+The answer service hands the answering pipeline one callable per keyword, so
+the pipeline knows no extension and no archive. Kept apart from
+``services.assistant`` because resolving them is not part of answering.
 """
 
 from __future__ import annotations
@@ -52,3 +51,23 @@ def commander(context: ServiceContext, request: Any) -> Callable[[str, str], dic
         return {"extension": extension_id, **result}
 
     return run
+
+
+def remover(context: ServiceContext, request: Any) -> Callable[[list[str]], dict]:
+    """``@remove``'s operation for an answer: ``archive.archive_documents``, as the asker."""
+
+    from pheasant.services.archive import ArchiveRequest, archive_documents
+
+    def remove(names: list[str]) -> dict[str, Any]:
+        return archive_documents(
+            context,
+            ArchiveRequest(
+                documents=names,
+                knowledge_base=request.knowledge_base,
+                principal=request.principal,
+                principal_groups=request.principal_groups,
+                actor=request.principal or "assistant",
+            ),
+        )
+
+    return remove

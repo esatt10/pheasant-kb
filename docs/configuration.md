@@ -2411,6 +2411,33 @@ The page needs a secure context for the microphone: `https://` or
 `localhost`, which is how pheasant-kb's UI is reached by default. A mint the
 provider refused is `502 VOICE_UNAVAILABLE` (retryable).
 
+### `assistant.web` — web research when the sources fall short
+
+Off by default, in both tables. When it is on, an answer the knowledge base
+cannot support searches the web with the question's own words, reads a few
+public pages, and cites them beside your documents; only the pages the
+written answer cites are kept, as a web collection, so the next question finds
+them in the knowledge base. Nothing runs at indexing time.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `mode` | str | `off` | `off` \| `fallback` (only when the knowledge base's answer cited nothing) \| `always`. The region's default: an Admin or Contributor changes it at runtime with `PUT /research/settings`, MCP `configure_web_research` or `@web on` / `@web off` in the chat, and one question overrides it with `web` on `POST /assistant/chat` / MCP `ask_knowledge_base` (`auto`, `fallback`, `always`, `off`, or `true`/`false`) or `@web` / `@noweb` as its first word. |
+| `provider` | str | `brave` | The search API. Brave Search is the only one. |
+| `api_key_env` | str | `BRAVE_SEARCH_API_KEY` | The key's variable, or a connected `brave_search` account (Admin → Connections). With neither, nothing is fetched and the answer says `WEB_SEARCH_NOT_CONNECTED`. |
+| `results_per_search` | int | `6` | Results asked for (1-20). |
+| `max_pages` | int | `4` | Pages read per answer, at most (1-10). |
+| `page_chars` | int | `6000` | Characters of each page the answer reads. |
+| `max_page_bytes` | int | `2097152` | A larger page is not read. |
+| `request_timeout_seconds` | float | `10.0` | Per request. |
+| `total_seconds` | float | `40.0` | The whole search-and-read; past it the answer uses what was read. |
+| `user_agent` | str | `PheasantResearch/1.0` | Sent with every request, and the name robots.txt is read for. |
+| `keep` | bool | `true` | Register the cited pages as a source. Changeable at runtime with `mode`. |
+| `keep_source` | str | `web-research` | The web collection they are kept in. |
+
+Pages are read only from public addresses (every redirect checked again),
+robots.txt is honoured, and a page that fails is skipped rather than failing
+the answer. See [web research](how-to/web-research.md).
+
 ## `sources` (per-source configuration)
 
 Each source item supports:

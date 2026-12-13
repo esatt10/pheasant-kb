@@ -265,6 +265,9 @@ pheasant-kb/
 │   │                            visuals, visual_specs (the shape grammar),
 │   │                            visual_uml (class/activity/state/use case),
 │   │                            visual_export (Mermaid / Markdown)
+│   ├── web/                   ← web research's two outside calls: search
+│   │                            (Brave) and reader (one public page, read
+│   │                            carefully)
 │   ├── sandbox/               ← WASM runtime, sandboxed connector, accel/
 │   ├── deployment/            ← roles, serving durability, mounts,
 │   │                            wake_gate (the api's port while its
@@ -278,7 +281,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 274 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 276 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1775,6 +1778,26 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   An unnamed fenced block takes its language's extension (`block-1.html`),
   because whether a file is drawn is read off its name.
   `tests/test_artifacts.py`.
+- **When the sources fall short, an answer can read the web, and keeps only
+  what it cited** (`services/web_research.py`, `web/search.py`,
+  `web/reader.py`, `config/assistant_web.py`; `GET`/`PUT /research/settings`,
+  MCP `configure_web_research`, `web` on `POST /assistant/chat` and
+  `ask_knowledge_base`, the chat's `@web on|off|status` and `@web` / `@noweb`,
+  the composer's **web** menu and Admin → Web research). `assistant.web.mode`
+  is `off` in both tables, a `region_settings` row overrides it at runtime
+  (`settings.manage`), and one question overrides that. `augment` runs after
+  the knowledge base's answer is finished (`fallback`: only when it cited
+  nothing): the question's own words go to Brave Search
+  (`BRAVE_SEARCH_API_KEY` or a `brave_search` connection; none is
+  `NOT_CONNECTED` and fetches nothing, so the suite stays offline), up to
+  `max_pages` public pages are read (every redirect re-checked, robots.txt
+  honoured, HTML only, bounded), and the answer is rewritten with them as
+  `type: "web_page"` citations numbered after the passages. `keep` registers
+  only the pages `mark_used_citations` marks used, into one web collection
+  (`keep_source`), as the region (`bind_identity(None)`): the operator's
+  switch is the consent, so a Reader's question may add a public page it
+  cited. Every failure leaves the knowledge base's answer as it was.
+  `tests/test_web_research.py`, `tests/test_web_research_reading.py`.
 - **A question can be watched, and a watched artifact is never lost quietly**
   (`services/watches.py`, `sync/change_feed.py`, `assistant/watch_answer.py`;
   tables `artifact_watchers`, `watch_changes`, `watch_notices`,

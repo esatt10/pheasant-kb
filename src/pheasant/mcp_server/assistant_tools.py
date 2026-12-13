@@ -98,6 +98,7 @@ class AssistantTools(ComposeTools, ResearchTools):
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
         live: str | None = None,
+        web: str | bool | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -150,6 +151,7 @@ class AssistantTools(ComposeTools, ResearchTools):
                 model_routing=model_routing,
                 attachments=attachments,
                 live=live,
+                web=web,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -309,6 +311,7 @@ def register_assistant_tools(
         model_routing: dict | None = None,
         attachments: list[str] | None = None,
         live: str | None = None,
+        web: str | bool | None = None,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -365,13 +368,11 @@ def register_assistant_tools(
         variables). Unset reads it off the question; starting the question
         with @compose says the same as intent="compose".
 
-        source_names keeps every retrieval inside several sources at once;
-        one name means what source_name means.
+        source_names keeps retrieval inside several sources (one is source_name).
 
-        artifacts says whether saved artifacts (composed answers and saved
-        reports, the "artifacts" source) take part, like memory does for memory
-        records: "include" (default), "exclude" (leave them out) or "only"
-        (search only them). true/false read as include/exclude.
+        artifacts: whether saved artifacts (composed answers, reports) take
+        part: "include" (default), "exclude" or "only"; true/false read as
+        include/exclude.
 
         save keeps a composed answer as an artifact (true), or not (false);
         unset follows the region's auto_save. It is filed under session.
@@ -386,6 +387,8 @@ def register_assistant_tools(
         reasoning_levels optionally maps candidate ids to low/medium/high.
         Send model or model_routing, not both. Runtime overrides need no save
         permission; configure_model_routing saves defaults for Contributor/Admin.
+
+        web: off, fallback or always also reads the web (unset: the region's).
 
         session names the conversation (a stable opaque string): recorded,
         never enforced or verified, like principal; the region can keep one
@@ -427,6 +430,7 @@ def register_assistant_tools(
             model_routing=model_routing,
             attachments=attachments,
             live=live,
+            web=web,
         )
 
     @mcp.tool(meta=app_meta())

@@ -357,7 +357,7 @@ export interface VoiceSession {
 export interface AnswerKeyword {
   keyword: string;
   aliases: string[];
-  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source";
+  kind: "inventory" | "search" | "form" | "depth" | "visual" | "scope" | "remove" | "intent" | "watch" | "command" | "live" | "live_source" | "web";
   group: string;
   summary: string;
   example: string;
@@ -427,8 +427,12 @@ export interface Citation {
   receipt_id?: string;
   /** The live source's id for the item, which Keep stores, when `origin` is `live`. */
   item_id?: string;
-  /** Where a live item lives in its own system. */
+  /** Where a live item lives in its own system, or the page web research read
+   *  (`type: "web_page"`). */
   url?: string;
+  /** For a web page: its site and when it was read. */
+  site?: string;
+  read_at?: string;
 }
 
 /** One live source (`GET /live-sources`): another system asked at question time. */
@@ -492,6 +496,26 @@ export interface SuggestedQuestion {
   question: string;
   source: string;
 }
+
+/** `GET /research/settings`: the region's web research and whether a search key is connected. */
+export interface WebResearchSettings {
+  settings: { mode: WebResearchMode; keep: boolean; max_pages: number; results_per_search: number } & Record<
+    string,
+    unknown
+  >;
+  defaults: Record<string, unknown>;
+  changed: string[];
+  changeable: string[];
+  modes: WebResearchMode[];
+  connected: boolean;
+  provider: string;
+  key: string;
+  source: string;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export type WebResearchMode = "off" | "fallback" | "always";
 
 export interface CitationMemory {
   record_id?: string;

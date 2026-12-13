@@ -236,6 +236,7 @@ def answer_question(
     remove_documents: Any = None,
     run_command: Any = None,
     unwatch: Any = None,
+    web_switch: Any = None,
     source_names: list[str] | None = None,
     intent: str | None = None,
     exclude_sources: list[str] | None = None,
@@ -557,13 +558,8 @@ def answer_question(
             principal_groups=principal_groups,
             report=lambda step: _report(on_step, step),
         )
-        visual_route, visual_why, visual_by, shape, shape_why = (
-            "none",
-            "@search lists hits",
-            "keyword",
-            None,
-            "",
-        )
+        visual_route, visual_why, visual_by = "none", "@search lists hits", "keyword"
+        shape, shape_why = None, ""
     keyword_payload: dict[str, Any] = {}
     if result is None and removing:
         result, keyword_payload = keyword_answers.answer(
@@ -573,6 +569,7 @@ def answer_question(
             current_document=current_document,
             remove=remove_documents,
             unwatch=unwatch,
+            web=web_switch,
             run=run_command,
             report=lambda step: _report(on_step, step),
         )

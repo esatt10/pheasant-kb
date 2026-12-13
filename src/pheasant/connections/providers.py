@@ -289,6 +289,23 @@ def _check_gemini(secret: dict[str, Any]) -> CheckResult:
     )
 
 
+def _check_brave(secret: dict[str, Any]) -> CheckResult:
+    """One one-result search: Brave has no "who am I" call, and a search is
+    the only thing the key is for."""
+
+    headers = {
+        "X-Subscription-Token": str(secret["api_key"]),
+        "Accept": "application/json",
+        "User-Agent": "pheasant",
+    }
+    return _checked(
+        "Brave Search",
+        lambda: _request(
+            "https://api.search.brave.com/res/v1/web/search?q=pheasant&count=1", headers
+        ),
+    )
+
+
 def _check_drive(secret: dict[str, Any]) -> CheckResult:
     from pheasant.connections import google
 
@@ -547,6 +564,22 @@ PROVIDERS: tuple[Provider, ...] = (
         env="OPENAI_API_KEY",
         token_url="https://platform.openai.com/api-keys",
         check=_check_openai,
+    ),
+    Provider(
+        id="brave_search",
+        label="Brave Search",
+        kind="model",
+        description="Web search for web research (stands in for BRAVE_SEARCH_API_KEY).",
+        methods=(
+            Method(
+                "token",
+                "API key",
+                (Field("api_key", "Subscription token", secret=True),),
+            ),
+        ),
+        env="BRAVE_SEARCH_API_KEY",
+        token_url="https://api-dashboard.search.brave.com/app/keys",
+        check=_check_brave,
     ),
     Provider(
         id="azure_foundry",

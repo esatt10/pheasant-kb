@@ -85,6 +85,9 @@ class Keyword:
     group: str = ""
 
 
+#: What ``@web`` alone may be followed by to set the region's default.
+WEB_SWITCHES = ("on", "off", "status")
+
 KEYWORDS: tuple[Keyword, ...] = (
     Keyword(
         INVENTORY_KEYWORD,
@@ -222,6 +225,25 @@ KEYWORDS: tuple[Keyword, ...] = (
         "Stop watching the previous question, a named one (its words or id), or `all`.",
         "@unwatch all",
         group="Watching",
+    ),
+    Keyword(
+        "web",
+        "web",
+        "always",
+        "Read the public web as well as the knowledge base; the pages that helped are "
+        "kept as sources. Alone with `on`, `off` or `status`, the region's default.",
+        "@web what changed in the latest release",
+        ("internet", "online"),
+        group="Where to look",
+    ),
+    Keyword(
+        "noweb",
+        "web",
+        "off",
+        "Answer from the knowledge base only, even where web research is on.",
+        "@noweb what does our refund policy say",
+        ("offline",),
+        group="Where to look",
     ),
     Keyword(
         "search",
@@ -415,6 +437,10 @@ class Directives:
     command: str | None = None
     #: ``watch`` or ``unwatch``; the question or target is ``text``.
     watch: str | None = None
+    #: ``always`` (``@web``) or ``off`` (``@noweb``): web research for this answer.
+    web: str | None = None
+    #: ``on`` / ``off`` / ``status``: ``@web on`` alone, the region's default.
+    web_switch: str | None = None
 
     @property
     def any(self) -> bool:
@@ -435,6 +461,8 @@ class Directives:
             **({"intent": self.intent} if self.intent else {}),
             **({"command": self.command} if self.command else {}),
             **({"watch": self.watch} if self.watch else {}),
+            **({"web": self.web} if self.web else {}),
+            **({"web_switch": self.web_switch} if self.web_switch else {}),
         }
 
 
@@ -474,6 +502,14 @@ def read(question: str) -> Directives:
         if keyword.kind == "watch":
             found["watch"] = keyword.value
             break
+        if keyword.kind == "web":
+            switch = text.strip().lower().rstrip(".!")
+            if keyword.value == "always" and switch in WEB_SWITCHES:
+                found["web_switch"] = switch
+                text = ""
+                break
+            found["web"] = keyword.value
+            continue
         if keyword.kind == "form":
             found["form"] = keyword.value
             if keyword.value == "brief":
@@ -499,6 +535,8 @@ def read(question: str) -> Directives:
         intent=found.get("intent"),  # type: ignore[arg-type]
         command=found.get("command"),  # type: ignore[arg-type]
         watch=found.get("watch"),  # type: ignore[arg-type]
+        web=found.get("web"),  # type: ignore[arg-type]
+        web_switch=found.get("web_switch"),  # type: ignore[arg-type]
     )
 
 
