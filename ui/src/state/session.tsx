@@ -9,7 +9,7 @@ import type {
   ModelRoutingPolicy,
   VisualResponse,
 } from "../api/types";
-import { setActiveConversation } from "../api/client";
+import { getActiveKnowledgeBase, onKnowledgeBaseChanged, setActiveConversation } from "../api/client";
 import { NOISY_NODE_TYPES } from "../graph/graphStyles";
 import { browseFile, browseFolder } from "./browserNavigation";
 import type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
@@ -284,6 +284,8 @@ export type SessionAction =
   | { type: "visual-drawn"; id: string; drawn: VisualResponse }
   | { type: "clear-view" }
   | { type: "new-conversation" }
+  /** The active knowledge base changed: its sources, folders and documents are not this one's. */
+  | { type: "switch-knowledge-base" }
   | { type: "new-topic" }
   | { type: "set-answer-depth"; depth: AnswerDepth | null }
   | { type: "set-model-routing"; routing: ModelRoutingPolicy | null }
@@ -633,6 +635,21 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         showAll: false,
         panelTab: "artifacts",
       };
+    case "switch-knowledge-base":
+      // Every scope names sources, folders or documents of the knowledge base
+      // it was chosen in, and the thread's citations do too. Carried over,
+      // the filter scoped the next question to a source this knowledge base
+      // does not have. The layout (widths, tiles, folds) is the person's and stays.
+      return {
+        ...sessionReducer(state, { type: "new-conversation" }),
+        sourceFilter: null,
+        alsoSources: [],
+        pathScope: null,
+        sourceTypeFilter: null,
+        excluded: [],
+        artifactId: null,
+        browser: { ...state.browser, source: null, path: "", file: null },
+      };
     default:
       return state;
   }
@@ -768,7 +785,12 @@ function hydrate(): SessionState {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL;
-    const saved = JSON.parse(raw) as Partial<SessionState>;
+    const parsed = JSON.parse(raw) as Partial<SessionState> & { knowledgeBase?: string };
+    // Saved under another knowledge base (another tab switched it), its scope is not this one's.
+    const saved =
+      typeof parsed.knowledgeBase === "string" && parsed.knowledgeBase !== (getActiveKnowledgeBase() ?? "")
+        ? { ...parsed, sourceFilter: null, alsoSources: [], pathScope: null, sourceTypeFilter: null, excluded: [], artifactId: null, browser: undefined }
+        : parsed;
     return {
       ...INITIAL,
       sourceFilter: saved.sourceFilter ?? INITIAL.sourceFilter,
@@ -843,6 +865,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const persisted: Record<string, unknown> = {};
       for (const key of PERSISTED_KEYS) persisted[key] = state[key];
+      persisted.knowledgeBase = getActiveKnowledgeBase() ?? "";
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
     } catch {
       /* storage unavailable or over quota — in-memory state still works */
@@ -856,6 +879,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setActiveConversation(hasTurns ? state.conversationId : null);
   }, [state.conversationId, hasTurns]);
+
+  // A scope belongs to the knowledge base it was chosen in.
+  useEffect(() => onKnowledgeBaseChanged(() => dispatch({ type: "switch-knowledge-base" })), []);
 
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

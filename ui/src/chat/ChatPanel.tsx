@@ -1,4 +1,5 @@
 import { recordUI } from "../telemetry";
+import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -596,7 +597,9 @@ export function ChatPanel({
               className="pill pill--accent scope-pill"
               title={`Questions are answered only from ${pathScope.source}/${pathScope.path}`}
             >
-              only {pathScope.kind === "file" ? "from" : "in"} {pathScope.source}/{pathScope.path}
+              <span className="scope-pill__label">
+                only {pathScope.kind === "file" ? "from" : "in"} {sourceLabel(pathScope.source)}/{pathScope.path}
+              </span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -612,7 +615,9 @@ export function ChatPanel({
               className="pill pill--accent scope-pill"
               title={`Answered from every selected source: ${scopedSources.join(", ")}`}
             >
-              scoped to {scopedSources.length} sources: {scopedSources.join(", ")}
+              <span className="scope-pill__label">
+                scoped to {scopedSources.length} sources: {scopedSources.map((name) => sourceLabel(name)).join(", ")}
+              </span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -625,7 +630,7 @@ export function ChatPanel({
             </span>
           ) : sourceFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceFilter}`}>
-              scoped to {sourceFilter}
+              <span className="scope-pill__label">scoped to {sourceLabel(sourceFilter)}</span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -639,7 +644,7 @@ export function ChatPanel({
           ) : null}
           {sourceTypeFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceTypeFilter} sources`}>
-              only {sourceTypeFilter}
+              <span className="scope-pill__label">only {sourceTypeFilter}</span>
               <button
                 type="button"
                 className="scope-pill__clear"
@@ -653,7 +658,9 @@ export function ChatPanel({
           ) : null}
           {omitted.length ? (
             <span className="pill scope-pill" title={`Left out of every answer:\n${omitted.join("\n")}`}>
-              omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
+              <span className="scope-pill__label">
+                omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
+              </span>
               <button
                 type="button"
                 className="scope-pill__clear"

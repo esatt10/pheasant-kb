@@ -4871,9 +4871,23 @@ def create_app(
             counts = graph_obj.type_counts()
             total_nodes = graph_obj.number_of_nodes()
             total_links = graph_obj.number_of_edges()
-        registered = _with_sync_state(SourceRegistry(config, state).list_sources())
-        artifacts = state.rows("SELECT COUNT(*) AS n FROM artifacts")
-        chunks = state.rows("SELECT COUNT(*) AS n FROM chunks")
+        # The knowledge base this request is bound to (`/k/<kb>` or the
+        # header) lists its own sources and counts its own documents: the Ask
+        # page's Sources rail reads them, and listing every knowledge base's
+        # sources there let a question in one be scoped to another's.
+        from pheasant.services import kb_scope
+
+        kb_id = services.knowledge_base(None)
+        registered = _with_sync_state(
+            SourceRegistry(config, state).list_sources(limit=10_000, knowledge_base=kb_id)
+        )
+        owned, owned_params = kb_scope.artifact_clause(services, kb_id, "source_id")
+        artifacts = state.rows(
+            f"SELECT COUNT(*) AS n FROM artifacts WHERE 1=1{owned}", tuple(owned_params)
+        )
+        chunks = state.rows(
+            f"SELECT COUNT(*) AS n FROM chunks WHERE 1=1{owned}", tuple(owned_params)
+        )
         indexed = int(artifacts[0]["n"]) if artifacts else 0
         # "Content" excludes the knowledge-base root and its source nodes:
         # a freshly-created KB has those and nothing else, and showing a

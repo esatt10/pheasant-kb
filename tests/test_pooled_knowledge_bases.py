@@ -674,3 +674,22 @@ def test_a_pooled_overview_names_its_own_knowledge_base(
     assert tools.describe_knowledge_base(KB)["name"] == "Q3 launch"
     configured = client.get("/knowledge-base/overview").json()
     assert configured["name"] == region["config"].knowledge_base_name
+
+
+def test_the_ask_pane_overview_lists_only_the_knowledge_base_s_own_sources(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    """`/overview` feeds the Ask pane's source rail; it was the one listing left unscoped."""
+
+    client = region["client"]
+
+    def names(payload: dict[str, Any]) -> set[str]:
+        return {str(row["name"]) for row in payload["sources"] if not row["name"].startswith("__")}
+
+    pooled = client.get("/overview", headers={HEADER: KB}).json()
+    assert POOLED_SOURCE in names(pooled)
+    assert all(name.startswith(f"{KB}~") for name in names(pooled)), names(pooled)
+    configured = client.get("/overview").json()
+    assert POOLED_SOURCE not in names(configured) and "docs" in names(configured)
+    assert pooled["indexed_artifacts"] >= len(LAUNCH), "counts its own documents"
+    assert configured["indexed_artifacts"] > 0
