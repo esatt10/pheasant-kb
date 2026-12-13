@@ -5,11 +5,21 @@ attempt reserved or spent, read from ``harness_attempts``. An attempt whose
 result was discarded (late, stale, duplicate) still spent what it spent, and a
 reservation is released by the same row that settles it, so there is nothing
 to race.
+
+``spend_usd`` is the one dimension no attempt reports: dollars are priced by
+the region's meter, not by the harness, and are kept beside the run in
+``harness_run_costs`` (the operator's table) rather than in ``spent_json``
+(which the run's owner reads). So :func:`usage` reads that table, plus the
+cost of the tick still in progress (:func:`counting`), which is recorded only
+when the tick ends. Without it a run's spend read 0.0 for ever and its
+``spend_usd`` cap could never stop it.
 """
 
 from __future__ import annotations
 
+import contextvars
 import json
+from contextlib import contextmanager
 from typing import Any
 
 DIMENSIONS = (
@@ -69,6 +79,49 @@ def limits(requested: dict | None) -> dict[str, float]:
     return merged
 
 
+#: The tick in progress: ``(run_id, CostTally)``. Its cost reaches
+#: ``harness_run_costs`` only when the tick ends, so a budget read meanwhile
+#: adds it here.
+_LIVE: contextvars.ContextVar[tuple[str, Any] | None] = contextvars.ContextVar(
+    "pheasant_harness_live_cost", default=None
+)
+
+
+@contextmanager
+def counting(run_id: str, tally: Any):
+    """Count ``tally`` (not yet recorded) in this run's spend while the block runs."""
+
+    token = _LIVE.set((run_id, tally))
+    try:
+        yield
+    finally:
+        _LIVE.reset(token)
+
+
+def recorded_spend_usd(state: Any, run_id: str) -> float:
+    """Dollars this run's model calls cost, as recorded beside it.
+
+    ``run`` holds every tick's calls, the attempts a tick ran included;
+    ``step:<action>`` holds each action's attempts, which is a subset of ``run``
+    when the tick ran them and the whole of it when a step worker did. The
+    larger of the two is therefore never an over-count, and counts both.
+    """
+    try:
+        rows = state.rows(
+            "SELECT scope, cost_micros FROM harness_run_costs WHERE run_id=?", (run_id,)
+        )
+    except Exception:  # noqa: BLE001 - a region without the table spends nothing here
+        return 0.0
+    run_micros = sum(int(r["cost_micros"] or 0) for r in rows if r["scope"] == "run")
+    step_micros = sum(
+        int(r["cost_micros"] or 0) for r in rows if str(r["scope"]).startswith("step:")
+    )
+    live = _LIVE.get()
+    if live is not None and live[0] == run_id and live[1] is not None:
+        run_micros += int(getattr(live[1], "micros", 0) or 0)
+    return max(run_micros, step_micros) / 1_000_000
+
+
 def usage(state: Any, run_id: str) -> dict[str, dict[str, float]]:
     rows = state.rows(
         "SELECT status, reserved_json, spent_json FROM harness_attempts WHERE run_id=?", (run_id,)
@@ -82,6 +135,7 @@ def usage(state: Any, run_id: str) -> dict[str, dict[str, float]]:
         elif row["status"] == "dispatched":
             for key, value in json.loads(row["reserved_json"]).items():
                 reserved[key] = reserved.get(key, 0.0) + float(value)
+    spent["spend_usd"] = spent.get("spend_usd", 0.0) + recorded_spend_usd(state, run_id)
     return {"spent": spent, "reserved": reserved}
 
 
@@ -92,6 +146,13 @@ def admit(
 
     need = cost or COSTS.get(action, {"tool_calls": 1})
     hold_back = {} if action in FINISHING else FINISHING_RESERVE
+    # No action reserves dollars up front (the meter prices a call after it is
+    # made), so a run past its spend cap explores no further. Finishing still
+    # runs, so it can verify and deliver what it has.
+    if action not in FINISHING and current["spent"].get("spend_usd", 0) >= limit.get(
+        "spend_usd", float("inf")
+    ):
+        return False, "budget:spend_usd"
     for key, amount in need.items():
         used = current["spent"].get(key, 0) + current["reserved"].get(key, 0)
         ceiling = limit.get(key, float("inf")) - hold_back.get(key, 0)
