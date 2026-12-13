@@ -464,3 +464,28 @@ def test_a_finished_sync_stores_a_pooled_guide_where_its_answers_read_it(
     assert offered and {q["source"] for q in offered} == {POOLED_SOURCE}
     # Not under the configured knowledge base, where no pooled answer looks.
     assert not source_guides._stored(services, region["configured"], POOLED_SOURCE)
+
+
+def test_a_submission_can_be_synced_by_the_name_it_returns(region: dict[str, Any]) -> None:
+    """`submit_documents` names the next step as a sync of its source, so the
+    source exists once something is accepted.
+
+    It did not: the first submission to a new name was accepted and then
+    `sync_source` refused it as an unknown source, on the configured knowledge
+    base and on every pooled one (the hosted region's kb-dev never indexed one).
+    """
+
+    tools = region["tools"]
+    tools.create_knowledge_base("Dev pad", placement="pool")
+    for kb in (region["configured"], "dev-pad"):
+        submitted = tools.submit_documents(
+            kb,
+            [{"relative_path": "heron.md", "text": "# Heron\n\nThe heron protocol pours.\n"}],
+            source_name="drafts",
+        )
+        name = submitted["source_name"]
+        assert name == ("drafts" if kb == region["configured"] else "dev-pad~drafts")
+        result = tools.sync_source(kb, name)
+        assert result["status"] == "healthy", result
+        hits = tools.search_context(kb, "heron protocol", source_name=name)["results"]
+        assert any("heron.md" in str(hit.get("provenance")) for hit in hits), hits

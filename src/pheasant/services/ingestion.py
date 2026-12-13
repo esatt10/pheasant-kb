@@ -232,6 +232,20 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
         )
         accepted.append(receipt)
 
+    if accepted:
+        # The next step this payload names is a sync of `source_name`, and a
+        # sync needs a registered source: without this, a first submission to
+        # a new name was accepted and then refused by `sync_source` as an
+        # unknown source. Registering is idempotent and indexes nothing, so the
+        # barrier below still holds.
+        register_landing_source(
+            context.config,
+            context.state,
+            source_name,
+            directory,
+            description=f"Documents submitted through submit_documents ({source_name})",
+        )
+
     return {
         "knowledge_base": kb_id,
         "submission_id": submission_id,
