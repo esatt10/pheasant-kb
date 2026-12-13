@@ -627,3 +627,98 @@ def test_entra_alone_satisfies_the_routable_bind_refusal(monkeypatch: pytest.Mon
     with pytest.raises(RoleConfigurationError):
         _validate_serving_exposure(resolve_role(build(False)), build(False))
     _validate_serving_exposure(resolve_role(build(True)), build(True))
+
+
+# -- a generic OpenID Connect issuer ----------------------------------------
+
+ISSUER = "https://id.example.com/realms/team"
+
+
+class Issuer(Tenant):
+    """An OIDC issuer: a discovery document, its keys and its token endpoint."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.discovery_fetches = 0
+
+    def claims(self, **overrides: Any) -> dict[str, Any]:
+        now = int(time.time())
+        base = {
+            "iss": ISSUER,
+            "aud": CLIENT,
+            "exp": now + 3600,
+            "nbf": now - 10,
+            "sub": "person-7",
+            "email": "Pat@Example.com",
+            "name": "Pat Example",
+            "roles": ["Reader"],
+        }
+        base.update(overrides)
+        return base
+
+    def http(self, url: str, *, headers=None, data=None, timeout=10.0) -> dict[str, Any]:
+        if url == f"{ISSUER}/.well-known/openid-configuration":
+            self.discovery_fetches += 1
+            return {
+                "issuer": ISSUER,
+                "authorization_endpoint": f"{ISSUER}/protocol/openid-connect/auth",
+                "token_endpoint": f"{ISSUER}/protocol/openid-connect/token",
+                "jwks_uri": f"{ISSUER}/protocol/openid-connect/certs",
+            }
+        if url == f"{ISSUER}/protocol/openid-connect/certs":
+            self.jwks_fetches += 1
+            return self.jwks()
+        if url == f"{ISSUER}/protocol/openid-connect/token":
+            self.token_requests.append(dict(data or {}))
+            return {"id_token": self.next_id_token, "token_type": "Bearer"}
+        raise AssertionError(f"unexpected network call: {url}")
+
+
+def test_an_oidc_issuer_signs_people_in_and_its_tokens_verify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issuer = Issuer()
+    monkeypatch.setattr(entra, "_http_json", issuer.http)
+    monkeypatch.setattr(entra, "_DISCOVERY", {})
+    verifier = entra.EntraVerifier(ISSUER, [CLIENT])
+    claims = verifier.verify(issuer.sign(issuer.claims()))
+    assert claims is not None and (claims["tid"], claims["oid"]) == (ISSUER, "person-7")
+    for reason, token in {
+        "another issuer": issuer.sign(issuer.claims(iss="https://elsewhere.example.com")),
+        "no subject": issuer.sign(issuer.claims(sub="")),
+        "another audience": issuer.sign(issuer.claims(aud="x")),
+    }.items():
+        assert verifier.verify(token) is None, reason
+
+    monkeypatch.setenv("PHEASANT_API_TOKEN", SHARED)
+    monkeypatch.setenv("PHEASANT_ENTRA_CLIENT_SECRET", "client-secret")
+    app = create_app(
+        _config(tmp_path, tenant_id=ISSUER), config_path=str(tmp_path / "pheasant.yaml")
+    )
+    with TestClient(app, base_url=BASE, follow_redirects=False) as client:
+        started = client.get("/auth/login", params={"next": "/sources"})
+        assert started.status_code == 302
+        assert started.headers["location"].startswith(f"{ISSUER}/protocol/openid-connect/auth?")
+        done = _complete_entra(client, issuer, started.headers["location"])
+        assert done.status_code == 302, done.text
+        session = done.headers["location"].split("pheasant_session=", 1)[1]
+        me = client.get("/auth/me", headers=_bearer(session)).json()
+        assert me["principal"] == "pat@example.com"
+        # A bearer token from the issuer works without a sign-in round trip.
+        bearer = client.get("/auth/me", headers=_bearer(issuer.sign(issuer.claims())))
+        assert bearer.status_code == 200 and bearer.json()["principal"] == "pat@example.com"
+    app.state.engine.close()
+    assert issuer.discovery_fetches == 1
+
+
+def test_a_discovery_document_for_another_issuer_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def http(url: str, **_: Any) -> dict[str, Any]:
+        return {"issuer": "https://evil.example.com", "jwks_uri": "https://evil.example.com/k"}
+
+    monkeypatch.setattr(entra, "_http_json", http)
+    monkeypatch.setattr(entra, "_DISCOVERY", {})
+    with pytest.raises(entra.EntraUnavailable):
+        entra.discovery(ISSUER)
+    assert entra.EntraVerifier(ISSUER, [CLIENT]).verify(Issuer().sign(Issuer().claims())) is None
