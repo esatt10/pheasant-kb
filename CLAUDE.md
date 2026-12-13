@@ -833,8 +833,13 @@ GTM's searches (name discovery, news, careers, filings, regulators, deep-mode
 gaps) go through the region's web research search service
 (`pheasant_gtm/web_search.py` over `pheasant.web.search`, SearXNG), gated by
 the knowledge base's web research `mode` (`off` sends nothing and the run says
-why); a result is only a lead, kept as a source when attributed. Counted on
-the run (`acquisition.web_search`) and in `pheasant_gtm_web_searches_total`;
+why); a result is only a lead, kept as a source when attributed, and a page
+off the company's site is attributed only from a known or credible host
+(`pheasant_gtm/credibility.py`: registries, operator pages and the site's own
+`sameAs` profiles; government, education and established press), the credible
+ones left out of a field's first ask (`native_description.secondary_pages`)
+and read only by its research re-ask. Counted on
+the run (`acquisition.web_search`) and in GTM's own counter, pheasant_gtm_web_searches_total;
 `BRAVE_SEARCH_API_KEY` is a fallback only where no service is connected.
 `tests/test_gtm_web_search.py`.
 

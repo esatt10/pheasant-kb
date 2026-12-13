@@ -397,6 +397,10 @@ class Document:
     # Names read off logo images: a partner or platform banner is often
     # pictures with no text at all.
     logos: list[str] = field(default_factory=list)
+    # How far a page off the company's site is trusted (credibility.py):
+    # ``known`` and ``credible`` may be cited, a ``credible`` one only once the
+    # company's own pages and known references fall short.
+    standing: str = ""
 
     def dump(self) -> dict:
         return asdict(self)
