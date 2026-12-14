@@ -633,6 +633,8 @@ def for_answer(
         scoped=bool(getattr(request, "path_prefix", None)),
         keyed_sources=keyed_sources,
     )
+    if query is not None:
+        query.pace(answer_depth(request, question))
     from pheasant.services import agentic_web  # the web joins the same slot
 
     return (
@@ -641,6 +643,18 @@ def for_answer(
         source_names,
         agentic_web.attach(context, request, question, query),
     )
+
+
+def answer_depth(request: Any, question: str) -> str:
+    """The depth an answer's live sources are paced by: ``short``, ``medium``
+    or ``long`` (deep research included), read as the answer reads it."""
+
+    from pheasant.assistant.routing import classify_depth
+
+    options = getattr(request, "options", None) or {}
+    pinned = getattr(request, "depth", None) or options.get("depth")
+    depth, _, _ = classify_depth(question, pinned)
+    return depth if depth in ("short", "medium", "long") else "long"
 
 
 def report(payload: dict[str, Any], query: LiveQuery | None) -> None:
