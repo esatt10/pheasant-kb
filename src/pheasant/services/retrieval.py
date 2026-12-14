@@ -198,6 +198,10 @@ class SearchRequest:
     #: ``include`` / ``exclude`` / ``only``: live sources asked now beside the
     #: index (`services.live_sources.plan`); ``None`` takes the region's default.
     live: str | None = None
+    #: Ask the web beside the index (`services.agentic_web.search_effort`):
+    #: ``true`` / ``"on"`` at low effort, or ``"low"`` / ``"medium"`` /
+    #: ``"high"``. Unset, the payload is the one a search always returned.
+    web: Any = None
     #: Post-filters applied after the merge. Every one of these is a reason to
     #: over-fetch, which is why they travel together.
     exclude_sources: list[str] | None = None
@@ -289,6 +293,9 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     models.follow(context)  # the embedding model an admin switched to, if it moved
     # A malformed expansion is refused before anything is retrieved.
     request, live = _live(context, request, kb_id)
+    web = _web(context, request, kb_id, live)
+    if web is not None:
+        live = web[0]
     request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
     # Before the arms run, not after. A pinned search whose corpus has moved
     # must not spend the retrieval and then discard it: the caller is going to
@@ -298,7 +305,44 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.telemetry import usage as metering
 
     with metering.METER.timed(metering.SEARCH):
-        return _search(context, request, kb_id, snapshot, live)
+        payload = _search(context, request, kb_id, snapshot, live)
+    if web is not None:
+        _web_payload(payload, live, web[1], web[2])
+    return payload
+
+
+def _web(context: ServiceContext, request: SearchRequest, kb_id: str, live: Any) -> Any:
+    """``(outside query, web block, whether live sources were asked)`` when the
+    caller asked for the web, else ``None``: a search that did not ask is the
+    search it always was."""
+
+    from pheasant.services import agentic_web
+
+    effort = agentic_web.search_effort(request.web)
+    if effort is None:
+        return None
+    query, block = agentic_web.for_search(context, effort, request.query, live, kb_id)
+    return query, block, live is not None
+
+
+def _web_payload(payload: dict[str, Any], query: Any, block: dict[str, Any], live: bool) -> None:
+    """Put what the web arm did under ``web``, and the web's hits under their
+    own count rather than the live sources' when no live source was asked."""
+
+    from pheasant.services import agentic_web
+
+    payload["web"] = agentic_web.search_block(query, block)
+    counts = payload.get("counts")
+    if live or not isinstance(counts, dict):
+        if isinstance(counts, dict):
+            counts["web"] = sum(
+                1 for hit in payload.get("results") or [] if hit.get("origin") == "web"
+            )
+        return
+    if "live" in counts:
+        counts["web"] = counts.pop("live")
+    if not payload.get("live"):
+        payload.pop("live", None)
 
 
 def _live(context: ServiceContext, request: SearchRequest, kb_id: str) -> tuple:

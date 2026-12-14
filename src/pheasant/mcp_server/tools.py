@@ -815,6 +815,7 @@ class PheasantTools(
         source_names: list[str] | None = None,
         artifacts: Any = None,
         live: str | None = None,
+        web: Any = None,
     ) -> dict:
         """Retrieve passages for a query.
 
@@ -897,6 +898,7 @@ class PheasantTools(
                 source_names=source_names,
                 artifacts=artifacts,
                 live=live,
+                web=web,
                 snapshot_id=snapshot_id,
                 as_of=as_of,
                 expand=expand,

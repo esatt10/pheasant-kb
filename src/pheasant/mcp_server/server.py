@@ -314,6 +314,7 @@ def create_mcp_server(
         source_names: list[str] | None = None,
         artifacts: str | bool | None = None,
         live: str | None = None,
+        web: str | bool | None = None,
     ) -> dict:
         """Search indexed context and return compact results with provenance.
 
@@ -381,6 +382,10 @@ def create_mcp_server(
         artifacts does the same for saved artifacts (the "artifacts" source):
         "include" (default), "exclude" or "only"; true/false mean include/exclude.
         live does the same for live sources; a leading @<key> asks one.
+        web asks the web beside the index: true (one search, two pages) or an
+        effort, "low", "medium" or "high". The "web" block says what was
+        searched and read, or why nothing was (the region's web research is
+        off, or no search service is connected); page hits carry origin "web".
 
         snapshot_id pins this search to a sealed snapshot: answered from that
         state or refused with SNAPSHOT_DRIFTED naming the sections that moved,
@@ -416,6 +421,7 @@ def create_mcp_server(
             source_names=source_names,
             artifacts=artifacts,
             live=live,
+            web=web,
         )
 
     @mcp.tool()
