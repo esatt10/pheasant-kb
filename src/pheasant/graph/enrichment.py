@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from pheasant.config.schema import SourceConfig
+from pheasant.graph import boilerplate
 from pheasant.graph.code_analysis import analyze as analyze_code
 from pheasant.graph.code_imports import CODE_REFERENCE_TYPES, resolve_code_import
 from pheasant.graph.media_links import image_links, strip_inline_media_data
@@ -311,8 +312,13 @@ class MarkdownDocumentEnrichmentPass:
                 "references",
                 "citation",
             )
-        for entity in _entity_candidates(text):
-            _add_entity(enrichment, kb_id, source, artifact, entity)
+        # A page's footer, cookie banner and navigation are not its subject
+        # (`graph/boilerplate.py`): furniture lines of fetched pages give no
+        # entities, and furniture phrases are never one.
+        web = suffix in {".html", ".htm"} or _source_type(source) == "web_collection"
+        for entity in _entity_candidates(boilerplate.content_lines(text) if web else text):
+            if not boilerplate.is_furniture_entity(entity):
+                _add_entity(enrichment, kb_id, source, artifact, entity)
         return enrichment
 
 
@@ -807,6 +813,10 @@ def _keyword_bigrams(words: list[str]) -> set[str]:
             continue
         concepts.add(f"{left} {right}")
     return concepts
+
+
+def _source_type(source: SourceConfig) -> str:
+    return str(getattr(source.type, "value", source.type) or "")
 
 
 def _entity_candidates(text: str) -> set[str]:

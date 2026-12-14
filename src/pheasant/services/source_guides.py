@@ -28,6 +28,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.graph.boilerplate import RULES_REVISION, is_furniture_entity
 from pheasant.ingestion.taxonomy import PATH_SEPARATOR
 from pheasant.registry.kb_names import local_name, owner_of
 from pheasant.services import ServiceContext, kb_scope
@@ -77,7 +78,8 @@ def _generation(context: ServiceContext, source_name: str) -> str:
         (source_name,),
     )
     count, newest = (row[0]["n"], row[0]["newest"]) if row else (0, None)
-    return hashlib.sha256(f"{count}|{newest or ''}".encode()).hexdigest()[:16]
+    rules = RULES_REVISION  # new furniture rules rebuild every stored guide
+    return hashlib.sha256(f"{count}|{newest or ''}|{rules}".encode()).hexdigest()[:16]
 
 
 def _admitted(
@@ -182,7 +184,9 @@ def _entities(
         if admitted is not None and str(row["document"]) not in admitted:
             continue
         label = str(row["label"] or "").strip()
-        if 2 < len(label) <= 60:
+        # A site's footer is not its subject (`graph/boilerplate.py`); also
+        # read here so a graph built before that rule stops surfacing it.
+        if 2 < len(label) <= 60 and not is_furniture_entity(label):
             documents.setdefault(label, set()).add(str(row["document"]))
     ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
     return [{"entity": e, "documents": len(d)} for e, d in ranked[:MAX_CANDIDATES]]
