@@ -42,8 +42,9 @@ import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings } from "./ModelRoutingSettings";
+import { HowAnswered, TrustLine } from "./AnswerChrome";
+import { settingsLabel } from "./trustModel";
 import { useLiveSources } from "../sources/LiveSources";
-import { verificationLabel } from "../util/verification";
 
 export type { ChatTurn } from "../state/session";
 
@@ -218,6 +219,24 @@ export function ChatPanel({
   // decides when (`.notebook--tabs`); on a wide pane the wrapper is `display:
   // contents` and the button is hidden, so this state does nothing.
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const settingsAnchor = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setOptionsOpen(false);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (settingsAnchor.current && !settingsAnchor.current.contains(event.target as Node)) {
+        setOptionsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [optionsOpen]);
   // The judgement model is session-local; answering-model routing lives in
   // session state so switching Notebook views preserves the current policy.
   const [decisionModel, setDecisionModel] = useState<string | null>(null);
@@ -227,6 +246,20 @@ export function ChatPanel({
   const routingReady = !routingPolicy || (routingPolicy.criteria.trim().length > 0 && (
     routingPolicy.mode !== "custom" || routingPolicy.models.length > 0
   ));
+  // The one chip under the composer: what the next answer will be, defaults
+  // included, so nobody has to open it to know.
+  const routed = state.modelRouting && state.modelRouting.mode !== "off" ? state.modelRouting : null;
+  const settingsText = settingsLabel({
+    depth: answerDepth ?? null,
+    sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
+    path: pathScope?.path ?? null,
+    web: webMode,
+    model: routed
+      ? routed.mode === "custom"
+        ? `routed across ${routed.models.length} models`
+        : `routed (${routed.mode})`
+      : null,
+  });
   // `@remove` changed the index: the taxonomy view's listings are stale.
   const refreshArchive = useArchiveRefresh();
 
@@ -674,20 +707,57 @@ export function ChatPanel({
               </button>
             </span>
           ) : null}
+          {history.length > 0 ? (
+            <span className="composer__context" title="Earlier turns sent with your next question">
+              continuing from {history.length} earlier turn{history.length === 1 ? "" : "s"}
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={() => dispatch({ type: "new-topic" })}
+                title="Answer the next question on its own; the thread stays visible"
+              >
+                New topic
+              </button>
+            </span>
+          ) : null}
+          <span className="settings-anchor" ref={settingsAnchor}>
           <button
             type="button"
-            className="btn btn--small composer__options-btn"
+            className="settings-chip"
             aria-expanded={optionsOpen}
             aria-controls="composer-options"
+            aria-haspopup="dialog"
             onClick={() => setOptionsOpen((open) => !open)}
-            title={optionsOpen ? "Hide the answer options" : "Answer length, model, keywords and more"}
+            title="Answer settings: length, scope, web research, model and more"
           >
-            Options {optionsOpen ? "▴" : "▾"}
+            <span className="settings-chip__label">{settingsText}</span>
+            <span aria-hidden="true">{optionsOpen ? "▴" : "▾"}</span>
           </button>
+          {optionsOpen ? (
+            <button
+              type="button"
+              className="answer-settings__scrim"
+              aria-label="Close answer settings"
+              onClick={() => setOptionsOpen(false)}
+            />
+          ) : null}
           <div
             id="composer-options"
-            className={`composer__options${optionsOpen ? " composer__options--open" : ""}`}
+            role="dialog"
+            aria-label="Answer settings"
+            className={`answer-settings${optionsOpen ? " answer-settings--open" : ""}`}
           >
+            <div className="answer-settings__head">
+              <strong>Answer settings</strong>
+              <button
+                type="button"
+                className="btn btn--small btn--ghost"
+                onClick={() => setOptionsOpen(false)}
+                aria-label="Close answer settings"
+              >
+                Done
+              </button>
+            </div>
             {keywords.length > 0 ? (
               <button
                 type="button"
@@ -738,19 +808,6 @@ export function ChatPanel({
               </button>
             ) : null}
             {saveThread.isError ? <span className="error small">{(saveThread.error as Error).message}</span> : null}
-            {history.length > 0 ? (
-              <span className="composer__context" title="Earlier turns sent with your next question">
-                continuing from {history.length} earlier turn{history.length === 1 ? "" : "s"}
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  onClick={() => dispatch({ type: "new-topic" })}
-                  title="Answer the next question on its own; the thread stays visible"
-                >
-                  New topic
-                </button>
-              </span>
-            ) : null}
             <label className="composer__memory" title="Let knowledge records, saved reports and composed work inform the answer">
               <input
                 type="checkbox"
@@ -801,6 +858,7 @@ export function ChatPanel({
               <span>Using {status.configured_provider} from the server environment</span>
             ) : null}
           </div>
+          </span>
         </div>
       </div>
     </div>
@@ -1023,8 +1081,10 @@ function AnswerTurn({
     }
   };
   const onCite = (index: number) => selectCitation(byIndex.get(index));
+  const canDraw = answer.citations.length > 0;
   return (
     <div className="msg">
+      <TrustLine answer={answer} />
       <div className="msg__answer">
         {listing && answer.inventory ? (
           <>
@@ -1088,7 +1148,6 @@ function AnswerTurn({
       ) : null}
       {answer.conflicts?.pairs?.length ? <ConflictCard pairs={answer.conflicts.pairs} onCite={onCite} /> : null}
       <ReuseNote answer={answer} onAsk={onAsk} />
-      <NextQuestions suggestions={answer.suggestions} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">
           <button
@@ -1103,13 +1162,6 @@ function AnswerTurn({
       ) : null}
       {answer.scope ? <AnswerScope scope={answer.scope} /> : null}
       {answer.inventory_hint ? <p className="msg__hint">{answer.inventory_hint}</p> : null}
-      {answer.verification ? (
-        <p className="msg__hint">
-          <span className={`pill${answer.verification.state === "verified" ? " pill--verified" : " pill--warn"}`}>
-            {verificationLabel(answer.verification)}
-          </span>
-        </p>
-      ) : null}
       {answer.withheld ? (
         <p className="msg__hint">
           {answer.withheld} document{answer.withheld === 1 ? " that is" : "s that are"} not shared with you{" "}
@@ -1122,14 +1174,12 @@ function AnswerTurn({
           start of a message to see the keywords.
         </p>
       ) : null}
-      {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
-      <ResearchPlanCard plan={answer.research_plan} />
-      <ReceiptPopover receipt={answer.receipt} />
-      {/* One row that wraps: on a phone the three stacked hint rows read as
-          part of the answer's footnotes and were easy to miss. */}
-      {question ? (
+      {answer.error ? <p className="error small">{answer.error}</p> : null}
+      {/* One row for everything a reader can do with this answer: Watch, Save
+          as report, Draw a diagram, Not answered. It wraps on a phone. */}
+      {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
-          {answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
+          {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
             <button
               type="button"
               className="btn btn--small"
@@ -1137,10 +1187,10 @@ function AnswerTurn({
               disabled={watchedAlready || watch.isPending || watch.isSuccess}
               title="Ask this question again after a sync when the documents behind the answer change, and tell me what changed"
             >
-              {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch this question"}
+              {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch"}
             </button>
           ) : null}
-          {!answer.artifact && written && answerId ? (
+          {question && !answer.artifact && written && answerId ? (
             <button data-permission="artifacts.manage"
               type="button"
               className="btn btn--small"
@@ -1155,78 +1205,77 @@ function AnswerTurn({
               {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
             </button>
           ) : null}
-          {answerId ? (
-          <button
-            type="button"
-            className="btn btn--small btn--ghost"
-            onClick={() => notAnswered.mutate()}
-            disabled={notAnswered.isPending || notAnswered.isSuccess}
-            title="Tell the knowledge base this did not answer the question, so it shows up in Knowledge gaps"
-          >
-            {notAnswered.isSuccess ? "Marked not answered" : notAnswered.isPending ? "Marking…" : "Not answered"}
-          </button>
+          {canDraw ? (
+            <button
+              type="button"
+              className="btn btn--small"
+              disabled={draw.isPending}
+              onClick={() => draw.mutate(cited.length ? cited : answer.citations)}
+              title="A diagram whose every element cites one of these passages"
+            >
+              {draw.isPending ? "Drawing…" : "Draw a diagram"}
+            </button>
+          ) : null}
+          {question && answerId ? (
+            <button
+              type="button"
+              className="btn btn--small btn--ghost"
+              onClick={() => notAnswered.mutate()}
+              disabled={notAnswered.isPending || notAnswered.isSuccess}
+              title="Tell the knowledge base this did not answer the question, so it shows up in Knowledge gaps"
+            >
+              {notAnswered.isSuccess ? "Marked not answered" : notAnswered.isPending ? "Marking…" : "Not answered"}
+            </button>
           ) : null}
           {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}
           {saveReport.isError ? <span className="error small">{(saveReport.error as Error).message}</span> : null}
+          {draw.isError ? <span className="error small">{(draw.error as Error).message}</span> : null}
           {notAnswered.isError ? <span className="error small">{(notAnswered.error as Error).message}</span> : null}
         </div>
       ) : null}
-      <div className="msg__meta">
-        {answer.model_routing && answer.model_routing.outcome !== "not_needed" ? <span className="pill"
-          title={routingTitle(answer.model_routing)}>
-          {answer.model_routing.outcome === "fallback" ? "routing fallback" : "auto selected"}
-        </span> : null}
-        {answer.workflow ? <span className="pill">{answer.workflow}</span> : null}
-        {(answer.keywords?.used ?? []).map((keyword) => (
-          <span className="pill pill--accent" key={keyword} title="Asked with this keyword">
-            {keyword}
-          </span>
-        ))}
-        {answer.route && answer.route.depth !== "short" ? (
-          <span className="pill" title={answer.route.why?.depth}>
-            {answer.route.depth}
-          </span>
-        ) : null}
-        {answer.mode === "inventory" ? (
-          <span title="Answered from the index directly, without searching">
-            from the index{answer.inventory ? ` · ${answer.inventory.tool}` : ""}
-          </span>
-        ) : answer.mode === "search" ? (
-          <span title="The ranked hits, with no model writing an answer">search hits · no model</span>
-        ) : answer.mode === "llm" ? (
-          <span>
-            {answer.provider}
-            {answer.model ? ` · ${answer.model}` : ""}
-          </span>
-        ) : (
-          <span>extracted passages</span>
-        )}
-        {answer.mode === "inventory" || answer.mode === "search" ? null : (
-          <>
-            <span>·</span>
-            <span>{answer.citations.length} sources</span>
-          </>
-        )}
-        {answer.facts.length > 0 ? (
-          <>
-            <span>·</span>
-            <span>{answer.facts.length} graph facts</span>
-          </>
-        ) : null}
-        {answer.citations.length > 0 ? (
-          <button
-            type="button"
-            className="btn btn--small"
-            disabled={draw.isPending}
-            onClick={() => draw.mutate(cited.length ? cited : answer.citations)}
-            title="A diagram whose every element cites one of these passages"
-          >
-            {draw.isPending ? "Drawing…" : "Draw a diagram"}
-          </button>
-        ) : null}
-        {draw.isError ? <span className="error">· {(draw.error as Error).message}</span> : null}
-        {answer.error ? <span className="error">· {answer.error}</span> : null}
-      </div>
+      <NextQuestions suggestions={answer.suggestions} onAsk={onAsk} />
+      <HowAnswered answer={answer}>
+        <div className="msg__meta">
+          {answer.model_routing && answer.model_routing.outcome !== "not_needed" ? <span className="pill"
+            title={routingTitle(answer.model_routing)}>
+            {answer.model_routing.outcome === "fallback" ? "routing fallback" : "auto selected"}
+          </span> : null}
+          {answer.workflow ? <span className="pill">{answer.workflow}</span> : null}
+          {(answer.keywords?.used ?? []).map((keyword) => (
+            <span className="pill pill--accent" key={keyword} title="Asked with this keyword">
+              {keyword}
+            </span>
+          ))}
+          {answer.route ? (
+            <span className="pill" title={answer.route.why?.depth}>
+              {answer.route.depth}
+            </span>
+          ) : null}
+          {answer.mode === "inventory" ? (
+            <span title="Answered from the index directly, without searching">
+              from the index{answer.inventory ? ` · ${answer.inventory.tool}` : ""}
+            </span>
+          ) : answer.mode === "search" ? (
+            <span title="The ranked hits, with no model writing an answer">search hits · no model</span>
+          ) : answer.mode === "llm" ? (
+            <span>
+              {answer.provider}
+              {answer.model ? ` · ${answer.model}` : ""}
+            </span>
+          ) : (
+            <span>extracted passages</span>
+          )}
+          {answer.facts.length > 0 ? (
+            <>
+              <span>·</span>
+              <span>{answer.facts.length} graph facts</span>
+            </>
+          ) : null}
+        </div>
+        {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
+        <ResearchPlanCard plan={answer.research_plan} />
+        <ReceiptPopover receipt={answer.receipt} />
+      </HowAnswered>
     </div>
   );
 }

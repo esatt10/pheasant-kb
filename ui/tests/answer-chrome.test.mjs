@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { load } from "./load.mjs";
+
+const { trustChips, ago, settingsLabel, howSummary, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
+
+const now = Date.parse("2026-12-14T12:00:00Z");
+const cite = (index, path, used = true, source = "docs") => ({
+  index, title: path, relative_path: path, source_id: source, snippet: "", used,
+});
+const answer = (over = {}) => ({
+  question: "q", answer: "a", mode: "llm", provider: "openai", model: "gpt", credential_source: null,
+  error: null, citations: [], facts: [], focus_node_ids: [], search_mode: "hybrid", counts: {}, ...over,
+});
+
+test("the trust line counts the passages used and the documents they come from", () => {
+  const chips = trustChips(answer({ citations: [cite(1, "a.md"), cite(2, "a.md"), cite(3, "b.md"), cite(4, "c.md", false)] }), now);
+  assert.equal(chips[0].key, "evidence");
+  assert.equal(chips[0].label, "3 passages · 2 sources");
+});
+
+test("freshness reads the newest cited document", () => {
+  const chips = trustChips(answer({
+    citations: [cite(1, "a.md")],
+    freshness: { newest_visible_at: "2026-12-14T11:59:48Z", newest_source: "docs", newest_path: "a.md", oldest_visible_at: "2026-12-01T00:00:00Z", documents: 1 },
+  }), now);
+  assert.deepEqual(chips.map((c) => c.label), ["1 passage · 1 source", "Indexed 12 s ago"]);
+});
+
+test("a gap chip appears only when retrieval found nothing", () => {
+  assert.deepEqual(trustChips(answer({}), now).map((c) => c.key), ["gap"]);
+  assert.ok(!trustChips(answer({ citations: [cite(1, "a.md")] }), now).some((c) => c.key === "gap"));
+  assert.deepEqual(trustChips(answer({ mode: "inventory" }), now).map((c) => c.key), ["index"]);
+  assert.deepEqual(trustChips(answer({ mode: "remove" }), now), []);
+});
+
+test("verification and disagreements are named, in that order", () => {
+  const chips = trustChips(answer({
+    citations: [cite(1, "a.md")],
+    verification: { by: "Dana", at: "", until: null, state: "verified", version: 1, lapsed_at: null, reason: null },
+    conflicts: { mode: "on", checked: 2, judged: 2, reused: 0, pairs: [{}, {}] },
+  }), now);
+  assert.deepEqual(chips.map((c) => c.label), ["1 passage · 1 source", "Verified by Dana", "2 disagreements"]);
+  assert.equal(chips[2].tone, "warn");
+  assert.ok(chips.length <= MOBILE_TRUST_CHIPS + 1);
+});
+
+test("ages read in words", () => {
+  assert.equal(ago("2026-12-14T11:59:58Z", now), "just now");
+  assert.equal(ago("2026-12-14T11:56:00Z", now), "4 min ago");
+  assert.equal(ago("2026-12-14T09:00:00Z", now), "3 h ago");
+  assert.equal(ago("2026-12-09T12:00:00Z", now), "5 d ago");
+  assert.equal(ago("2026-12-14T12:00:30Z", now), "just now");
+  assert.equal(ago(null, now), null);
+});
+
+test("the settings chip says the defaults too", () => {
+  assert.equal(settingsLabel({ depth: null, sources: [], web: "auto", model: null }), "Auto length · all sources · web: default · default model");
+  assert.equal(settingsLabel({ depth: "long", sources: ["docs"], web: "off", model: "gpt-6" }), "Detailed · docs · no web · gpt-6");
+  assert.equal(settingsLabel({ depth: "short", sources: ["a", "b"], path: "x/", web: "always", model: null }), "Short · this folder · web always · default model");
+});
+
+test("how it was answered, in one line", () => {
+  assert.equal(
+    howSummary(answer({ workflow: "agentic", receipt: { seconds: 6.24 }, steps: [{}, {}], research_plan: { web: { searches: 3 } } })),
+    "agentic · 6.2 s · 2 steps · 3 web searches · gpt",
+  );
+});
+
+const { duration } = await load("activity/timingFormat.ts");
+
+test("stage durations read at their own scale", () => {
+  assert.equal(duration(null), "—");
+  assert.equal(duration(850.4), "850 ms");
+  assert.equal(duration(4200), "4.2 s");
+  assert.equal(duration(42_000), "42 s");
+  assert.equal(duration(186_000), "3.1 min");
+  assert.equal(duration(5_400_000), "1.5 h");
+});
