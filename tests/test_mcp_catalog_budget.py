@@ -86,7 +86,9 @@ TOOL_CEILING = 7_500
 #: (ask_knowledge_base's argument text trimmed to fit): 58,612. Raised to
 #: 66,000 on 2026-12-13: the agent URL gained the per-knowledge-base tools an
 #: agent works with (watches, saved artifacts, quality; 7,123 bytes).
-AGENT_CEILING = 66_000
+#: Raised to 66,400 on 2026-12-14 for knowledge base access and
+#: search_context's `web` (the core ceilings below): measured 66,183.
+AGENT_CEILING = 66_400
 #: Raised to 46,500 on 2026-12-12: ask_knowledge_base's `web` argument (180
 #: bytes) is the per-answer web switch. Measured then: 46,160, and 46,378
 #: with live sources' live option on 2026-12-13. Raised to 53,800 the same

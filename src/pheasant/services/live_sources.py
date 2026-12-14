@@ -27,7 +27,7 @@ import json
 import re
 import threading
 import time
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -688,3 +688,33 @@ def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict
             }
         )
     return rows
+
+
+def for_search(context: ServiceContext, kb_id: str, request: Any) -> tuple[Any, Any]:
+    """A search request (`services.retrieval.SearchRequest`) with any live
+    ``@key`` taken off its query and made its source scope, and the live
+    sources it asks (`plan`)."""
+
+    query, keyed_sources, switch = keyed(context, kb_id, request.query)
+    if keyed_sources or switch:
+        names = [source.name for source in keyed_sources]
+        request = replace(
+            request,
+            query=query,
+            live=switch or request.live,
+            **(
+                {"source_name": names[0] if len(names) == 1 else None, "source_names": names}
+                if names
+                else {}
+            ),
+        )
+    return request, plan(
+        context,
+        kb_id,
+        request.live,
+        source_name=request.source_name,
+        source_names=request.source_names,
+        exclude_sources=request.exclude_sources,
+        scoped=bool(request.section or request.path_prefix),
+        keyed_sources=keyed_sources,
+    )

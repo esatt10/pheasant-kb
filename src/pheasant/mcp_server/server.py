@@ -107,8 +107,7 @@ def create_mcp_server(
     def list_knowledge_bases(overview: bool = False, access: bool = False) -> dict:
         """This region's knowledge bases: size, freshness, kind, expiry.
 
-        ``overview`` (Admin) adds totals and recent activity; ``access``, who
-        can open each (an Admin also gets each person's)."""
+        ``overview`` (Admin): totals, activity; ``access``: who can open each."""
 
         return tools.list_knowledge_bases(overview, access)
 
@@ -380,13 +379,10 @@ def create_mcp_server(
         Records a later record corrected are excluded by default; pass an
         as_of instant to ask what was believed at that time. Results that came
         from a record carry a "memory" block naming the record and its scope.
-        artifacts does the same for saved artifacts (the "artifacts" source):
-        "include" (default), "exclude" or "only"; true/false mean include/exclude.
-        live does the same for live sources; a leading @<key> asks one.
-        web asks the web beside the index: true (one search, two pages) or an
-        effort, "low", "medium" or "high". The "web" block says what was
-        searched and read, or why nothing was (the region's web research is
-        off, or no search service is connected); page hits carry origin "web".
+        artifacts does the same for saved artifacts, "include" (default),
+        "exclude" or "only" (true/false: include/exclude), and live for live
+        sources (a leading @<key> asks one). web also asks the web: true, or
+        "low"/"medium"/"high"; the "web" block says what was read or why not.
 
         snapshot_id pins this search to a sealed snapshot: answered from that
         state or refused with SNAPSHOT_DRIFTED naming the sections that moved,

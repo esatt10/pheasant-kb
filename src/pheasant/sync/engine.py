@@ -1820,17 +1820,12 @@ class SyncEngine:
         # a different process, possibly minutes later, and without this the
         # chain breaks at the queue -- one thing a person asked for shows up as
         # two unrelated traces. Adopting it here also means every hop the
-        # indexer makes onward (remote preparation, the graph service) carries
-        # it, because those inject from the ambient trace. A no-op when the
-        # task carries none, which is every task a scheduler enqueued.
-        from pheasant.sync import provenance
+        # indexer makes onward carries it (a no-op when the task carries none),
+        # and the task runs on behalf of whoever asked (`sync/provenance.py`).
+        from pheasant.sync.provenance import PAYLOAD_KEY, acting_for
         from pheasant.telemetry.interactions import adopt_trace
 
-        # And on behalf of whoever asked for it (`sync/provenance.py`).
-        with (
-            adopt_trace(payload.get("traceparent")),
-            provenance.acting_for(payload.get(provenance.PAYLOAD_KEY)),
-        ):
+        with adopt_trace(payload.get("traceparent")), acting_for(payload.get(PAYLOAD_KEY)):
             return self._apply_index_task(task, on_progress=on_progress)
 
     def _apply_index_task(

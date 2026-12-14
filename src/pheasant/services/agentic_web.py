@@ -27,6 +27,7 @@ a private question: nothing leaves the region, neither web nor live source.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from pheasant.services import ServiceContext
@@ -295,3 +296,45 @@ def search_block(query: Any, block: dict[str, Any]) -> dict[str, Any]:
     if report["degraded"]:
         block["degraded"] = report["degraded"]
     return block
+
+
+@dataclass(frozen=True)
+class SearchWeb:
+    """What a plain search's web arm did (`plan_search`), for `finish_search`."""
+
+    outside: Any
+    block: dict[str, Any]
+    asked_live: bool
+
+
+def plan_search(
+    context: ServiceContext, web: Any, query: str, kb_id: str, live: Any
+) -> SearchWeb | None:
+    """The web arm for `services.retrieval.search` when the caller asked for
+    the web, else ``None``: a search that did not ask is the search it always was."""
+
+    effort = search_effort(web)
+    if effort is None:
+        return None
+    outside, block = for_search(context, effort, query, live, kb_id)
+    return SearchWeb(outside, block, live is not None)
+
+
+def finish_search(payload: dict[str, Any], web: SearchWeb | None) -> dict[str, Any]:
+    """Put what the web arm did under ``web``, and the web's hits under their
+    own count rather than the live sources' when no live source was asked."""
+
+    if web is None:
+        return payload
+    payload["web"] = search_block(web.outside, web.block)
+    counts = payload.get("counts")
+    if web.asked_live or not isinstance(counts, dict):
+        if isinstance(counts, dict):
+            results = payload.get("results") or []
+            counts["web"] = sum(1 for hit in results if hit.get("origin") == "web")
+        return payload
+    if "live" in counts:
+        counts["web"] = counts.pop("live")
+    if not payload.get("live"):
+        payload.pop("live", None)
+    return payload
