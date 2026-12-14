@@ -478,6 +478,7 @@ export function ChatPanel({
                 sessionId={sessionId}
                 sourceName={sourceFilter}
                 answerId={turn.answerId ?? null}
+                asked={turn.question}
               />
             ) : (
               <div className="msg">
@@ -897,6 +898,7 @@ function AnswerTurn({
   sessionId,
   sourceName,
   answerId,
+  asked,
 }: {
   answer: ChatAnswer;
   /** The answer the index gave once the files it read before indexing were indexed. */
@@ -910,10 +912,21 @@ function AnswerTurn({
   sourceName: string | null;
   /** What the region keeps this answer under, so it can be saved as a report. */
   answerId: string | null;
+  /** The question as the person typed it, for an answer that came back without one. */
+  asked?: string;
 }) {
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
+  // The question the actions below act on. An answer collected after a
+  // dropped stream (a phone that slept) or served from an earlier answer can
+  // arrive without it; the turn still has what the person typed.
+  const question = answer.question || asked || "";
+  // A written answer, by the model or from extracted passages, can be watched
+  // and kept. A listing from the index, bare search hits and a removal cannot.
+  // This used to require `mode === "llm"` alone, so an answer that fell back
+  // to its passages had no way to be kept or watched.
+  const written = answer.mode === "llm" || answer.mode === "extractive";
   // An answer worth keeping becomes a report the region holds until deleted,
   // saved from the copy it kept of this very answer (`answer_resume`).
   const saveReport = useMutation({
@@ -935,7 +948,7 @@ function AnswerTurn({
   const notAnswered = useMutation({
     mutationFn: () =>
       api.markUnanswered(answerId ?? "", {
-        question: answer.question ?? "",
+        question,
         session_id: state.conversationId ?? undefined,
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gaps"] }),
@@ -946,7 +959,7 @@ function AnswerTurn({
   const watch = useMutation({
     mutationFn: () =>
       api.watch({
-        question: answer.question,
+        question,
         answer_id: answerId ?? undefined,
         conversation_id: state.conversationId,
       }),
@@ -959,7 +972,7 @@ function AnswerTurn({
   const draw = useMutation({
     mutationFn: (citations: Citation[]) =>
       api.visualize({
-        request: answer.question,
+        request: question,
         node_ids: citations
           .map((citation) => citation.chunk_id ?? citation.node_id)
           .filter((id): id is string => Boolean(id))
@@ -1112,40 +1125,37 @@ function AnswerTurn({
       {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
       <ResearchPlanCard plan={answer.research_plan} />
       <ReceiptPopover receipt={answer.receipt} />
-      {answer.route?.intent !== "unwatch" && answer.question && (answer.mode === "llm" || watchedAlready) ? (
-        <p className="msg__hint">
-          <button
-            type="button"
-            className="btn btn--small"
-            onClick={() => watch.mutate()}
-            disabled={watchedAlready || watch.isPending || watch.isSuccess}
-            title="Ask this question again after a sync when the documents behind the answer change, and tell me what changed"
-          >
-            {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch this question"}
-          </button>
-          {watch.isError ? <span className="error small"> {(watch.error as Error).message}</span> : null}
-        </p>
-      ) : null}
-      {!answer.artifact && answer.mode === "llm" && answerId ? (
-        <p className="msg__hint">
-          <button data-permission="artifacts.manage"
-            type="button"
-            className="btn btn--small"
-            onClick={() => saveReport.mutate()}
-            disabled={saveReport.isPending || saveReport.isSuccess}
-            title={
-              composed
-                ? "Keep the files this answer wrote in the Artifacts tab, with their sources and trace"
-                : "Keep this answer as a report in the Artifacts tab, with its diagram and sources"
-            }
-          >
-            {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
-          </button>
-          {saveReport.isError ? <span className="error small"> {(saveReport.error as Error).message}</span> : null}
-        </p>
-      ) : null}
-      {answerId && answer.question ? (
-        <p className="msg__hint">
+      {/* One row that wraps: on a phone the three stacked hint rows read as
+          part of the answer's footnotes and were easy to miss. */}
+      {question ? (
+        <div className="msg__actions" role="group" aria-label="This answer">
+          {answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => watch.mutate()}
+              disabled={watchedAlready || watch.isPending || watch.isSuccess}
+              title="Ask this question again after a sync when the documents behind the answer change, and tell me what changed"
+            >
+              {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch this question"}
+            </button>
+          ) : null}
+          {!answer.artifact && written && answerId ? (
+            <button data-permission="artifacts.manage"
+              type="button"
+              className="btn btn--small"
+              onClick={() => saveReport.mutate()}
+              disabled={saveReport.isPending || saveReport.isSuccess}
+              title={
+                composed
+                  ? "Keep the files this answer wrote in the Artifacts tab, with their sources and trace"
+                  : "Keep this answer as a report in the Artifacts tab, with its diagram and sources"
+              }
+            >
+              {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
+            </button>
+          ) : null}
+          {answerId ? (
           <button
             type="button"
             className="btn btn--small btn--ghost"
@@ -1155,8 +1165,11 @@ function AnswerTurn({
           >
             {notAnswered.isSuccess ? "Marked not answered" : notAnswered.isPending ? "Marking…" : "Not answered"}
           </button>
-          {notAnswered.isError ? <span className="error small"> {(notAnswered.error as Error).message}</span> : null}
-        </p>
+          ) : null}
+          {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}
+          {saveReport.isError ? <span className="error small">{(saveReport.error as Error).message}</span> : null}
+          {notAnswered.isError ? <span className="error small">{(notAnswered.error as Error).message}</span> : null}
+        </div>
       ) : null}
       <div className="msg__meta">
         {answer.model_routing && answer.model_routing.outcome !== "not_needed" ? <span className="pill"
