@@ -104,12 +104,13 @@ def create_mcp_server(
 
     @mcp.tool()
     @anticipated
-    def list_knowledge_bases(overview: bool = False) -> dict:
+    def list_knowledge_bases(overview: bool = False, access: bool = False) -> dict:
         """This region's knowledge bases: size, freshness, kind, expiry.
 
-        ``overview`` (Admin) adds totals and recent activity."""
+        ``overview`` (Admin) adds totals and recent activity; ``access``, who
+        can open each (an Admin also gets each person's)."""
 
-        return tools.list_knowledge_bases(overview)
+        return tools.list_knowledge_bases(overview, access)
 
     @mcp.tool()
     @anticipated

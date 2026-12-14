@@ -7437,3 +7437,40 @@ select.text-input {
 .workspace__facts dt { color: var(--muted, inherit); }
 .workspace__facts dd { margin: 0; }
 .workspace__card .btn { align-self: flex-start; }
+
+/* Admin → Knowledge bases: who can open what. */
+.kb-access__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: calc(10px * var(--sp));
+}
+.kb-access__card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--sp));
+}
+.kb-access__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(6px * var(--sp));
+}
+.kb-access__member {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2px * var(--sp));
+}
+
+/* The actions on one answer (watch, keep, not answered): one row that wraps,
+   so on a phone they sit together under the answer rather than as three
+   footnote-sized rows. */
+.msg__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(6px * var(--sp));
+}
+
+.msg__actions .error {
+  flex-basis: 100%;
+}

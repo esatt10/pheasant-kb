@@ -80,6 +80,13 @@ class RemoveNowBody(BaseModel):
     confirm: str | None = None
 
 
+class AccessBody(BaseModel):
+    visibility: str | None = None
+    owner: str | None = None
+    add_members: list[str] = Field(default_factory=list)
+    remove_members: list[str] = Field(default_factory=list)
+
+
 class UpdateBody(BaseModel):
     description: str | None = None
     ttl_days: int | None = None
@@ -122,6 +129,31 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         )
 
     # Static before the id route, or "overview" reads as a knowledge base.
+    @app.get("/knowledge-bases/access")
+    def knowledge_base_access() -> dict:
+        """Who can open each knowledge base. The operation is `services.kb_access.access_map`."""
+
+        from pheasant.services import kb_access
+
+        return kb_access.access_map(services)
+
+    @app.put("/knowledge-bases/{kb_id}/access")
+    def set_knowledge_base_access(kb_id: str, body: AccessBody) -> dict:
+        """Visibility, owner and members in one change (`services.kb_access.set_access`)."""
+
+        from pheasant.services import kb_access
+
+        return kb_access.set_access(
+            services,
+            kb_id,
+            kb_access.AccessChange(
+                visibility=body.visibility,
+                owner=body.owner,
+                add_members=list(body.add_members),
+                remove_members=list(body.remove_members),
+            ),
+        )
+
     @app.get("/knowledge-bases/overview")
     def knowledge_base_overview() -> dict:
         return kb_service.overview(services)

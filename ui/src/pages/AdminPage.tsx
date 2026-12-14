@@ -8,6 +8,7 @@ import { ContentGuardPanel } from "../admin/ContentGuardPanel";
 import { ControlsPanel } from "../admin/ControlsPanel";
 import { FleetPanel } from "../admin/FleetPanel";
 import { ModelsPanel } from "../admin/ModelsPanel";
+import { KnowledgeBaseAccessPanel } from "../admin/KnowledgeBaseAccessPanel";
 import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
 import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
@@ -132,6 +133,7 @@ export function AdminPage() {
         <>
           {/* The ones sharing this region first, then the fleet's other regions. */}
           <PooledKnowledgeBasesPanel />
+          <KnowledgeBaseAccessPanel />
           <FleetPanel />
         </>
       ) : null}
