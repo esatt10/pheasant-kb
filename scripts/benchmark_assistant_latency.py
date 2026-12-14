@@ -217,6 +217,8 @@ def _chat_request(case: dict[str, Any]) -> dict[str, Any]:
         "memory": case.get("memory"),
         "history": case.get("history"),
         "visual": case.get("visual"),
+        "web": case.get("web"),
+        "live": case.get("live"),
     }
     return {key: value for key, value in request.items() if value is not None}
 
@@ -312,6 +314,8 @@ def _request_once(
                 "history",
                 "depth",
                 "visual",
+                "web",
+                "live",
             ):
                 if case.get(key) is not None:
                     arguments[key] = case[key]
@@ -406,6 +410,36 @@ def _request_once(
         "retrieval_arm_failures": answer.get("retrieval_arm_failures"),
         "quality_proxy": _quality_proxy(case, answer),
         **_answer_writing(answer),
+        **_outside(answer),
+    }
+
+
+def _outside(answer: dict[str, Any]) -> dict[str, Any]:
+    """What the answer asked outside the index, and how long that took.
+
+    Read off the answer's ``research_plan`` (agentic web) or its ``web`` block
+    (a pass after the answer). ``outside_seconds`` sums the outside steps, so an
+    arm's answer time can be split into the index's part and the web's.
+    """
+    plan = answer.get("research_plan") if isinstance(answer.get("research_plan"), dict) else {}
+    web = answer.get("web") if isinstance(answer.get("web"), dict) else {}
+    if not plan and not web:
+        return {}
+    outside = [step for step in plan.get("outside") or [] if isinstance(step, dict)]
+    seconds = [float(s["seconds"]) for s in outside if isinstance(s.get("seconds"), (int, float))]
+    counts = plan.get("web") if isinstance(plan.get("web"), dict) else {}
+    return {
+        "web_mode": web.get("mode"),
+        "web_ran": web.get("ran"),
+        "web_effort": plan.get("effort") or web.get("effort"),
+        "outside_seconds": round(sum(seconds), 3) if seconds else None,
+        "web_searches": counts.get("searches", len(web.get("considered") or [])),
+        "web_pages_read": counts.get("pages_read", len(web.get("read") or [])),
+        "web_cited": sum(
+            isinstance(c, dict) and c.get("type") == "web_page"
+            for c in answer.get("citations") or []
+        ),
+        "web_degraded": plan.get("degraded") or web.get("degraded") or None,
     }
 
 
@@ -1000,9 +1034,18 @@ def _load_arms(path: Path) -> tuple[str, list[dict[str, Any]]]:
 
 
 def _with_arm(case: dict[str, Any], arm: dict[str, Any] | None) -> dict[str, Any]:
+    """The case as this arm asks it: the arm's ``options`` laid over the
+    case's, and its ``request`` fields (``web``, ``live``, ``depth``) over the
+    case's own, so an arm can turn web research on without an option for it."""
+
     if arm is None:
         return case
-    return {**case, "options": {**(case.get("options") or {}), **(arm.get("options") or {})}}
+    request = arm.get("request") if isinstance(arm.get("request"), dict) else {}
+    return {
+        **case,
+        **request,
+        "options": {**(case.get("options") or {}), **(arm.get("options") or {})},
+    }
 
 
 def _arm_jobs(
@@ -1056,6 +1099,12 @@ def _writing_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "rewrite_seconds_mean": _mean(_floats(rows, "rewrite_seconds")),
         "input_tokens_mean": _mean(_floats(rows, "input_tokens")),
         "output_tokens_mean": _mean(_floats(rows, "output_tokens")),
+        "outside_seconds_p50": _percentile(_floats(rows, "outside_seconds"), 0.50),
+        "outside_seconds_p90": _percentile(_floats(rows, "outside_seconds"), 0.90),
+        "web_ran_rate": (
+            sum(row.get("web_ran") is True for row in rows) / len(rows) if rows else None
+        ),
+        "web_cited_mean": _mean(_floats(rows, "web_cited")),
         "repair_efforts_ran": sorted(
             {
                 json.dumps(row.get("repair_efforts_ran"))

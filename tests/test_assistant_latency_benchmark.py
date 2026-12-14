@@ -234,3 +234,53 @@ def test_arms_are_compared_with_the_baseline_case_by_case() -> None:
     cheap = result["arms"]["cheap"]
     assert cheap["acceptance_rate"] == 0.5 and cheap["repair_rate"] == 0.5
     assert result["arms"]["base"]["completed_answer_p90_ms"] == 20_000.0
+
+
+def test_a_web_arm_asks_the_web_and_reports_the_time_spent_outside(tmp_path) -> None:
+    from scripts.benchmark_assistant_latency import (
+        _arms_summary,
+        _chat_request,
+        _load_arms,
+        _outside,
+        _with_arm,
+    )
+
+    baseline, arms = _load_arms(
+        __import__("pathlib").Path(__file__).parents[1] / "benchmarks" / "answer-web-arms.json"
+    )
+    assert baseline == "index-only"
+    case = {"id": "q", "question": "What changed?", "depth": "medium"}
+    asked = _chat_request(_with_arm(case, arms[2]))
+    assert asked["web"] == "agentic" and asked["options"] == {"web_effort": "medium"}
+    assert "web" not in _chat_request(case), "a case with no arm asks nothing new"
+
+    answer = {
+        "web": {"mode": "agentic", "ran": True, "considered": [{}], "read": [{}, {}]},
+        "research_plan": {
+            "effort": "medium",
+            "outside": [
+                {"name": "web_search", "seconds": 0.8},
+                {"name": "read", "seconds": 1.7},
+            ],
+            "web": {"searches": 3, "pages_read": 2, "pages_refused": 0},
+        },
+        "citations": [{"type": "web_page"}, {"type": "chunk"}],
+    }
+    row = _outside(answer)
+    assert row["outside_seconds"] == 2.5 and row["web_searches"] == 3
+    assert (row["web_pages_read"], row["web_cited"], row["web_effort"]) == (2, 1, "medium")
+    assert _outside({"answer": "x"}) == {}, "an answer that asked nothing outside adds nothing"
+
+    rows = [
+        {"case_id": "q", "arm": "index-only", "client_completed_answer_ms": 4000.0},
+        {
+            "case_id": "q",
+            "arm": "agentic-medium",
+            "client_completed_answer_ms": 6500.0,
+            **row,
+        },
+    ]
+    summary = _arms_summary(rows, "index-only", ["index-only", "agentic-medium"])
+    medium = summary["arms"]["agentic-medium"]
+    assert medium["outside_seconds_p50"] == 2.5 and medium["web_ran_rate"] == 1.0
+    assert summary["arms"]["index-only"]["outside_seconds_p50"] is None

@@ -181,3 +181,33 @@ def test_http_and_mcp_search_the_web_alike(tmp_path: Path, wired: FakeSearch) ->
     refused = client.post("/search", json={"query": QUESTION, "web": "lots"})
     assert refused.status_code in (400, 422)
     assert "web must be" in refused.text
+
+
+def test_a_scoped_agentic_answer_cites_the_pages_its_search_read(
+    tmp_path: Path, wired: FakeSearch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found on the hosted region: in a pooled knowledge base, whose scope is
+    its own sources, an agentic answer read four pages and cited none, because
+    the answer's retriever dropped every hit outside those sources, the web's
+    included."""
+
+    from pheasant.services import web_research
+
+    kept: list[list[str]] = []
+    monkeypatch.setattr(  # keeping a cited page would sync it from the network
+        web_research,
+        "keep_pages",
+        lambda _c, urls, knowledge_base=None: kept.append(list(urls)) or {"sync": None},
+    )
+    tools = _tools(tmp_path, mode="agentic")
+    client = TestClient(create_app(config=tools.config))
+    response = client.post(
+        "/assistant/chat",
+        json={"question": QUESTION, "web": "agentic", "source_names": ["docs", "other"]},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert wired.queries, "the answer's own search asked the web"
+    cited = [c for c in body.get("citations") or [] if c.get("type") == "web_page"]
+    assert cited, body.get("citations")
+    assert kept, "a cited page is kept"
