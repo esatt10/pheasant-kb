@@ -7445,6 +7445,7 @@ select.text-input {
   gap: calc(10px * var(--sp));
 }
 .kb-access__card {
+  padding: calc(14px * var(--sp));
   display: flex;
   flex-direction: column;
   gap: calc(4px * var(--sp));
