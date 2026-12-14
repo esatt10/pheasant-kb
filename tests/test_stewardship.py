@@ -9,6 +9,7 @@ source's owner confirm the steward the origin metadata suggests.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -143,7 +144,10 @@ def test_a_repeated_sync_writes_the_same_rows(context) -> None:
     row = context.state.rows("SELECT * FROM document_stewardship")[0]
     assert row["origin_owner"] == "ana@example.com"
     assert row["origin_url"] == "https://drive.example/d/1"
-    assert row["added_via"] == "source_owner"
+    # Nobody asked and the source has no owner: the region brought it in,
+    # and says so rather than leaving the field empty.
+    assert (row["added_by"], row["added_via"]) == ("pheasant", "region")
+    assert row["last_synced_by"] == "pheasant"
 
     _sync(context, [(parsed, _drive_meta("Ana@Example.com"))])
     _sync(context, [(parsed, _drive_meta("Ana@Example.com"))])
@@ -165,7 +169,7 @@ def test_a_repeated_sync_writes_the_same_rows(context) -> None:
         reset_identity(token)
     assert _count(context, "document_contributions") == 2
     row = context.state.rows("SELECT * FROM document_stewardship")[0]
-    assert row["added_via"] == "source_owner"
+    assert row["added_via"] == "region"
     assert row["last_synced_by"] == "eve@example.com"
     assert row["content_sha256"] == "b"
 
@@ -386,3 +390,142 @@ def test_http_and_mcp_answer_the_same(context, loaded_config) -> None:
     refused = client.post("/stewardship/suggestions/nope", json={"action": "confirm"})
     assert refused.status_code == 404
     assert "Unknown steward suggestion" in refused.text
+
+
+# --- who added and who synced, everywhere it is asked ------------------------------
+
+
+def _pooled_engine(context: ServiceContext) -> Any:
+    # A pooled knowledge base's source lives in the region's configured one.
+    return SimpleNamespace(
+        config=SimpleNamespace(knowledge_base_id="pheasant-kb"), state=context.state
+    )
+
+
+def _receipt(context: ServiceContext, kb: str, artifact_id: str, who: str) -> None:
+    context.state.execute(
+        """INSERT INTO ingest_receipts(receipt_id, kb_id, idempotency_key, submission_id,
+             source_name, submitted_at, updated_at, disposition, artifact_id, detail_json)
+           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (
+            f"r-{artifact_id}",
+            kb,
+            f"k-{artifact_id}",
+            "s1",
+            "kb-dev~uploads",
+            "2026-12-13T00:00:00+00:00",
+            "2026-12-13T00:00:00+00:00",
+            "indexed",
+            artifact_id,
+            json.dumps({"submitted_by": who}),
+        ),
+    )
+    context.state.conn.commit()
+
+
+def test_an_upload_to_a_pooled_knowledge_base_names_its_submitter(context) -> None:
+    source = "kb-dev~uploads"
+    _source(context, source)
+    parsed = _file(context, source, "notes.md")
+    _receipt(context, "kb-dev", parsed.id, "evan@example.com")
+    engine = _pooled_engine(context)
+    provenance.note(engine, source, parsed, {})
+    provenance.after_sync(engine, source, "incremental", None)
+    row = context.state.rows("SELECT * FROM document_stewardship")[0]
+    assert row["knowledge_base"] == "kb-dev"
+    assert (row["added_by"], row["added_via"]) == ("evan@example.com", "upload")
+    assert row["last_synced_by"] == "pheasant"
+
+
+def test_a_queued_sync_carries_who_asked_for_it(context) -> None:
+    token = _as("evan@example.com", "Contributor")
+    try:
+        payload = provenance.stamp({"source": "drive"})
+    finally:
+        reset_identity(token)
+    assert payload[provenance.PAYLOAD_KEY] == "evan@example.com"
+    assert (
+        provenance.stamp(dict(payload, **{provenance.PAYLOAD_KEY: "kept"}))[provenance.PAYLOAD_KEY]
+        == "kept"
+    )
+    assert provenance.stamp({}) == {}
+
+    # The indexer, minutes later, with nobody bound: the payload says who.
+    _source(context)
+    parsed = _file(context, "drive", "plan.md")
+    with provenance.acting_for(payload[provenance.PAYLOAD_KEY]):
+        _sync(context, [(parsed, {})])
+    row = context.state.rows("SELECT * FROM document_stewardship")[0]
+    assert row["last_synced_by"] == "evan@example.com"
+    assert (row["added_by"], row["added_via"]) == ("evan@example.com", "sync")
+
+
+def test_a_sync_child_inherits_who_it_syncs_for(context, monkeypatch) -> None:
+    with provenance.acting_for("evan@example.com"):
+        assert provenance.child_env() == {provenance.ACTOR_ENV: "evan@example.com"}
+    assert provenance.child_env() == {}
+    monkeypatch.setenv(provenance.ACTOR_ENV, "evan@example.com")
+    assert provenance.current_actor() == "evan@example.com"
+
+
+def test_a_live_item_is_added_by_whoever_kept_it(context) -> None:
+    _source(context, "live-crm")
+    parsed = _file(context, "live-crm", "kept/1.md")
+    _sync(context, [(parsed, {"kept_by": "Evan@Example.com"})], source="live-crm")
+    row = context.state.rows("SELECT * FROM document_stewardship")[0]
+    assert (row["added_by"], row["added_via"]) == ("evan@example.com", "live_source")
+
+
+def test_rows_written_before_attribution_are_filled_once(context) -> None:
+    source = "kb-dev~uploads"
+    _source(context, source)
+    parsed = _file(context, source, "notes.md")
+    _receipt(context, "kb-dev", parsed.id, "evan@example.com")
+    # What 2.6.0 wrote: no adder, nobody synced, the region's knowledge base.
+    context.state.execute(
+        """INSERT INTO document_stewardship(source_name, relative_path, knowledge_base,
+             artifact_id, added_at, last_synced_via, last_synced_at, content_sha256,
+             origin_json, updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (
+            source,
+            "notes.md",
+            "pheasant-kb",
+            parsed.id,
+            "t",
+            "sync:incremental",
+            "t",
+            "a",
+            "{}",
+            "t",
+        ),
+    )
+    context.state.conn.commit()
+    far = provenance.time.monotonic() + 60
+    assert provenance.refill(context.state, "kb-dev", source, deadline=far) == 1
+    row = context.state.rows("SELECT * FROM document_stewardship")[0]
+    assert row["knowledge_base"] == "kb-dev"
+    assert (row["added_by"], row["added_via"]) == ("evan@example.com", "upload")
+    assert row["last_synced_by"] == "pheasant"
+    # Idempotent: nothing left to fill, nothing touched.
+    assert provenance.refill(context.state, "kb-dev", source, deadline=far) == 0
+
+
+def test_evidence_replaces_a_fallback_adder_and_a_later_sync_does_not(context) -> None:
+    _source(context, "live-crm")
+    parsed = _file(context, "live-crm", "kept/1.md")
+    _sync(context, [(parsed, {})], source="live-crm")
+    assert context.state.rows("SELECT added_via FROM document_stewardship")[0]["added_via"] == (
+        "region"
+    )
+    with provenance.acting_for("someone@example.com"):
+        _sync(context, [(parsed, {})], source="live-crm")
+    assert context.state.rows("SELECT added_via FROM document_stewardship")[0]["added_via"] == (
+        "region"
+    )
+    _sync(context, [(parsed, {"kept_by": "evan@example.com"})], source="live-crm")
+    with provenance.acting_for("someone@example.com"):
+        _sync(context, [(parsed, {})], source="live-crm")
+    row = context.state.rows("SELECT * FROM document_stewardship")[0]
+    assert (row["added_by"], row["added_via"]) == ("evan@example.com", "live_source")
+    assert row["last_synced_by"] == "someone@example.com"

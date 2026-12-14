@@ -1823,9 +1823,14 @@ class SyncEngine:
         # indexer makes onward (remote preparation, the graph service) carries
         # it, because those inject from the ambient trace. A no-op when the
         # task carries none, which is every task a scheduler enqueued.
+        from pheasant.sync import provenance
         from pheasant.telemetry.interactions import adopt_trace
 
-        with adopt_trace(payload.get("traceparent")):
+        # And on behalf of whoever asked for it (`sync/provenance.py`).
+        with (
+            adopt_trace(payload.get("traceparent")),
+            provenance.acting_for(payload.get(provenance.PAYLOAD_KEY)),
+        ):
             return self._apply_index_task(task, on_progress=on_progress)
 
     def _apply_index_task(

@@ -355,6 +355,11 @@ class NatsQueue(TaskQueue):
         propagated = inject_traceparent({})
         if propagated:
             task.payload["traceparent"] = propagated["traceparent"]
+        # Who asked, so the indexer that runs it minutes later can say so
+        # (`sync/provenance.py`). After the id digest, like the trace.
+        from pheasant.sync import provenance
+
+        provenance.stamp(task.payload)
         body = json.dumps(task.as_dict(), sort_keys=True).encode("utf-8")
 
         async def send() -> None:
