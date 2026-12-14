@@ -152,6 +152,7 @@ same thing.
 | Receipt status | — | `GET /ingest/status` | — | `get_ingest_status` |
 | Cross the index barrier | — | `POST /ingest/acknowledge` | — | `acknowledge_ingest` |
 | Index queue (pre-claim) | `pheasant queue status` | `GET /queue` | Activity, Sources | `get_index_queue` |
+| Indexing timings (per stage) | — | `GET /indexing/timings` | Activity | `get_indexing_timings` |
 | Activity (every action, waiting to done) | — | `GET /activity`, `GET /activity/stream` | Activity | `list_activity` |
 | Reconcile submissions | — | `GET /ingest/reconcile` | — | `reconcile_ingest` |
 | Seal a snapshot | — | `POST /snapshots/seal` | — | `seal_snapshot` |

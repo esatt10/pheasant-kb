@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence.document_timings import stamp as timing_stamp
 from pheasant.persistence.heartbeat import WARN_EVERY
 from pheasant.sync import request_ledger as requests
 from pheasant.telemetry.interactions import inject_traceparent
@@ -360,6 +361,8 @@ class NatsQueue(TaskQueue):
         from pheasant.sync import provenance
 
         provenance.stamp(task.payload)
+        # When it was queued, for per-document timings (`sync/doc_timing.py`).
+        task.payload.setdefault("_timing", {}).setdefault("enqueued_at", timing_stamp())
         body = json.dumps(task.as_dict(), sort_keys=True).encode("utf-8")
 
         async def send() -> None:

@@ -111,6 +111,11 @@ def finish(
 ) -> None:
     """Attach the receipt and keep a fresh answer for reuse."""
 
+    # When the newest cited document became searchable: the trust line's
+    # freshness chip (`services/indexing_timings.py`).
+    from pheasant.services.indexing_timings import freshness
+
+    payload["freshness"] = freshness(context, payload.get("citations") or [])
     payload["receipt"] = receipt(context.config, payload, cost)
     if probe.hit is None:
         answer_reuse.keep(context, kb_id, probe, payload)

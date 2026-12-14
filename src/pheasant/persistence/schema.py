@@ -16,6 +16,7 @@ import re
 
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
+from pheasant.persistence.document_timings import TIMINGS_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
 from pheasant.persistence.guard_tables import GUARD_SCHEMA
 from pheasant.persistence.guide_schema import SOURCE_GUIDES_SCHEMA
@@ -1135,6 +1136,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 # DDL kept beside the module that owns the table; core in every other sense.
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
+CORE_SCHEMA += TIMINGS_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

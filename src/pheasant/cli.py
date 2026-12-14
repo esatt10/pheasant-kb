@@ -605,6 +605,7 @@ class _QueueDrainer:
             log.warning("role 'indexer' has no queue configured; nothing will be drained")
             engine.close()
             return
+        from pheasant.persistence.document_timings import stamp as timing_stamp
         from pheasant.sync.worker import WorkerBackedEngine
 
         worker = WorkerBackedEngine(engine, self.config_path)
@@ -620,6 +621,12 @@ class _QueueDrainer:
         log.info("draining index queue as %s", owner)
 
         def handle(task):
+            # A lane stamped these already; the one-task loop stamps them here.
+            now = timing_stamp()
+            timing = dict((task.payload or {}).get("_timing") or {})
+            timing.setdefault("claimed_at", now)
+            timing.setdefault("started_at", now)
+            task.payload = {**(task.payload or {}), "_timing": timing}
             job = jobs.create(
                 "sync",
                 f"Indexing {task.source_id}",

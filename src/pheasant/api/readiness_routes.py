@@ -193,6 +193,21 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
 
         return index_queue_service.queue_status(services, knowledge_base, limit=limit)
 
+    @app.get("/indexing/timings")
+    def indexing_timings(
+        knowledge_base: str | None = None,
+        hours: float = 24.0,
+        source: str | None = None,
+        recent: int = 20,
+    ) -> dict:
+        """How long a change takes to become searchable: p50/p95/p99 per stage."""
+
+        from pheasant.services import indexing_timings as timings_service
+
+        return timings_service.indexing_timings(
+            services, knowledge_base, hours=hours, source=source, recent=recent
+        )
+
     @app.post("/ingest/acknowledge")
     def ingest_acknowledge(
         knowledge_base: str | None = None, submission_id: str | None = None

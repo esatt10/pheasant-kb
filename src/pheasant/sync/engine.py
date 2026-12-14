@@ -52,6 +52,7 @@ from pheasant.search.vector_store import (
 )
 from pheasant.security import corpus_policy
 from pheasant.sync import archived, enrich_passes, follow_up, limits, permissions, post_sync
+from pheasant.sync import doc_timing as timings
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
 from pheasant.sync.cancellation import (
@@ -1825,7 +1826,11 @@ class SyncEngine:
         from pheasant.sync.provenance import PAYLOAD_KEY, acting_for
         from pheasant.telemetry.interactions import adopt_trace
 
-        with adopt_trace(payload.get("traceparent")), acting_for(payload.get(PAYLOAD_KEY)):
+        with (
+            adopt_trace(payload.get("traceparent")),
+            acting_for(payload.get(PAYLOAD_KEY)),
+            timings.for_task(task),
+        ):
             return self._apply_index_task(task, on_progress=on_progress)
 
     def _apply_index_task(
@@ -1954,7 +1959,7 @@ class SyncEngine:
 
         # A sync's model calls (embeddings, captions) are indexing, whoever
         # asked for it: a background entry point names its own channel.
-        with channel("indexing"):
+        with channel("indexing"), timings.recording(self, source_name, mode):
             embedding_selection.ensure_space(self)  # re-embed first if the model was switched
             self._follow_ups.discard(source_name)
             result = traced(
@@ -2347,6 +2352,7 @@ class SyncEngine:
                         skipped=skipped,
                         bytes_done=indexed_bytes,
                     )
+                prepared_at = timings.stamp()
                 with self._sync_mutex:
                     self._ensure_persisted_graph_loaded()
                     report(
@@ -2388,6 +2394,7 @@ class SyncEngine:
                             bytes_done=indexed_bytes,
                         ),
                     )
+                timings.committed(parsed.relative_path, prepared_at)
                 if self.vectors is not None:
                     # Chunk ids are content-addressed (text_hash in the id),
                     # so only new/changed chunk text reaches the embedder.

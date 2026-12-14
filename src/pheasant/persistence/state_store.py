@@ -11,6 +11,7 @@ from typing import Any
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
+from pheasant.persistence.document_timings import REQUIRED_COLUMNS as TIMING_REQUIRED_COLUMNS
 from pheasant.persistence.gap_store import REQUIRED_COLUMNS as GAP_REQUIRED_COLUMNS
 from pheasant.persistence.guard_tables import REQUIRED_COLUMNS as GUARD_REQUIRED_COLUMNS
 from pheasant.persistence.lexical_index import (
@@ -308,6 +309,7 @@ class StateStore:
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
+                **TIMING_REQUIRED_COLUMNS,
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
