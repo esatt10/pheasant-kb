@@ -179,6 +179,7 @@ RULES: tuple[Rule, ...] = (
             "/settings",
             "/snapshots",
             "/sources",
+            "/stewardship",
             "/sync",
             "/taxonomy",
             "/telemetry",
