@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 296 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 299 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -683,6 +683,51 @@ process returns its spans in `details.otel_spans` and the parent emits them,
 and a child that dies gets an error span from the parent. The `trace_id` is
 on the sync event, so the Syncs page's runs name the trace to search for.
 `tests/test_sync_pipelines.py`.
+
+**The indexer's queue runs in lanes, one source per lane** (`sync/lanes.py`,
+`sync/writer.py`'s slots; `sync.concurrency.index_lanes` 4 and `live_lanes` 1
+on pheasant-kb, 1 on standalone, which is the old serial drain). The elected
+indexer is still the one commit authority; what changed is that a full sync of
+one source no longer holds the queue. A task is `live` (an edit, a save, a
+person's sync) or `bulk` (`payload.priority: "bulk"`: the beat, startup syncs,
+GTM catalog refreshes), a source has at most one task running, live work is
+claimed first and `live_lanes` lanes are kept for it, and bulk work rotates
+across knowledge bases. Startup and the beat *publish* one bulk task per
+source (`lanes.publish_sources`, task id `idx-{sha256(kb, source, mode)}`, so
+a repeat folds) instead of draining in the writer child. The test that holds
+it is `tests/test_index_lanes.py`'s real-engine one: an edit in source A
+commits while a slowed full sync of B runs, and with `index_lanes: 1` it
+fails.
+
+**Every committed document has stage timings** (`persistence/document_timings.py`,
+`sync/doc_timing.py`, table `document_timings`, 14 days; `GET
+/indexing/timings`, MCP `get_indexing_timings`, Activity → Indexing times).
+`enqueued_at` is stamped on publish, `claimed_at`/`started_at` by the drain,
+`prepared_at`/`committed_at` around the commit mutex, `visible_at` once the
+sync's vectors are flushed; p50/p95/p99 per source and stage come from
+`percentile_cont`. Written after the sync, best-effort, never on the commit
+path. An answer carries `freshness` (`services/indexing_timings.freshness`:
+the newest `visible_at` among the documents it cited, else
+`artifacts.last_indexed_at`), which the UI's trust line shows as "Indexed 12 s
+ago". `tests/test_indexing_timings.py`.
+
+**Site furniture is not an entity** (`graph/boilerplate.py`, `RULES_REVISION`).
+"Your Privacy Choices", cookie banners and footer lines were the top entities
+of a web source's guide. Per document and deterministic (so incremental still
+equals full): a web page's entities are read from its content lines only, and
+a furniture phrase is never an entity; source guides drop them too and key
+their generation on the revision. A region adopts it with a `full` sync of
+each web source. `tests/test_boilerplate_entities.py`.
+
+**An answer's chrome is one line, one chip, one row** (`ui/src/chat/trustModel.ts`,
+`AnswerChrome.tsx`). Above every answer a trust line (evidence "5 passages ·
+4 sources", verified-by, disagreements, freshness; at most 4 chips on a
+phone, a gap chip only when retrieval reported one); under the composer one
+settings chip whose label is the settings in force (length · scope · web ·
+model), a popover on a desktop and a sheet on a phone; below the answer one
+action row (Watch, Save as report, Draw a diagram, Not answered) and "How
+this was answered" folded. Text is never under 12px, targets 24px (44px on
+touch). `ui/tests/answer-chrome.test.mjs`.
 
 **A running sync can be stopped from any process** (`sync/cancellation.py`,
 `services/sync_control.py`, table `sync_runs`; MCP `cancel_sync`, `POST

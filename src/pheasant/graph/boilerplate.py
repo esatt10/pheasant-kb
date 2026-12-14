@@ -151,3 +151,10 @@ def content_lines(text: str) -> str:
     if not any(marker in text.lower() for marker in _LINE_MARKERS):
         return text
     return "\n".join("" if is_furniture_line(line) else line for line in text.splitlines())
+
+
+def entity_text(text: str, suffix: str, source: object) -> str:
+    """The text a document's entities are read from: a fetched page's content lines."""
+    kind = getattr(source, "type", "")
+    web = suffix in {".html", ".htm"} or str(getattr(kind, "value", kind)) == "web_collection"
+    return content_lines(text) if web else text

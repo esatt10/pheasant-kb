@@ -312,11 +312,8 @@ class MarkdownDocumentEnrichmentPass:
                 "references",
                 "citation",
             )
-        # A page's footer, cookie banner and navigation are not its subject
-        # (`graph/boilerplate.py`): furniture lines of fetched pages give no
-        # entities, and furniture phrases are never one.
-        web = suffix in {".html", ".htm"} or _source_type(source) == "web_collection"
-        for entity in _entity_candidates(boilerplate.content_lines(text) if web else text):
+        # A page's footer and cookie banner are not its subject (`boilerplate`).
+        for entity in _entity_candidates(boilerplate.entity_text(text, suffix, source)):
             if not boilerplate.is_furniture_entity(entity):
                 _add_entity(enrichment, kb_id, source, artifact, entity)
         return enrichment
@@ -813,10 +810,6 @@ def _keyword_bigrams(words: list[str]) -> set[str]:
             continue
         concepts.add(f"{left} {right}")
     return concepts
-
-
-def _source_type(source: SourceConfig) -> str:
-    return str(getattr(source.type, "value", source.type) or "")
 
 
 def _entity_candidates(text: str) -> set[str]:
