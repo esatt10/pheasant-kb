@@ -1091,3 +1091,18 @@ def test_an_answer_longer_than_the_judge_is_not_sent(monkeypatch) -> None:
     assert asked == ["sufficient"], "no acceptance request was made"
     step = next(step for step in result.steps if step.name == "accept")
     assert step.detail.startswith("answer not judged (the answer alone is longer")
+
+
+def test_a_key_in_the_question_never_reaches_a_follow_up_search() -> None:
+    """Found on prod: the follow-up choice the Decisions API was sent, and the
+    search it picked, carried a key pasted into the question."""
+
+    from pheasant.assistant.workflows.decision_questions import followup_candidates
+
+    key = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
+    question = f"why does the deploy fail with key {key}"
+    passage = SimpleNamespace(relative_path="deploy/azure/main.tf")
+    candidates = followup_candidates(question, "factual", [passage], {}, [])
+    assert candidates, "the rest of the question still offers searches"
+    assert all(key not in c and "sk-proj" not in c for c in candidates)
+    assert all(c.strip() for c in candidates), "a candidate that was only a key is dropped"

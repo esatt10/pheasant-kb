@@ -525,7 +525,7 @@ export interface WebResearchSettings {
   overrides?: string[];
 }
 
-export type WebResearchMode = "off" | "fallback" | "always";
+export type WebResearchMode = "off" | "fallback" | "always" | "agentic";
 
 export interface CitationMemory {
   record_id?: string;

@@ -150,4 +150,23 @@ def followup_candidates(
     else:
         candidates.append(f"{base} overview")
     done = {_query_key(query) for query in searched}
-    return [query for query in _dedupe(candidates) if _query_key(query) not in done][:6]
+    offered: list[str] = []
+    for query in _dedupe(candidates):
+        query = without_secrets(query)
+        if query and _query_key(query) not in done and query not in offered:
+            offered.append(query)
+    return offered[:6]
+
+
+def without_secrets(query: str) -> str:
+    """A follow-up search with any secret or identifier cut out.
+
+    A candidate is built from the question's own words, so a key pasted into
+    the question rode into the choice the Decisions API is sent and into the
+    search it picks. The same cut every outside search gets, without the
+    public-only rules: the choice is not a web search.
+    """
+
+    from pheasant.security import egress
+
+    return egress.check(query, destination="decisions", public=False).query

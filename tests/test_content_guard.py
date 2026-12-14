@@ -357,6 +357,7 @@ def test_a_connector_that_declares_the_exception_keeps_business_contacts(
         (doc,) = listed["documents"]
         excepted = {f["detector"] for f in doc["findings"] if f.get("exception")}
         assert excepted == {"email", "phone"}
+        assert "kept under the business contact exception" in doc["meaning"]
     finally:
         engine.close()
 
@@ -517,3 +518,17 @@ def test_http_and_mcp_read_and_refuse_alike(tmp_path: Path) -> None:
         assert unknown.status_code == 404
     finally:
         engine.close()
+
+
+def test_a_document_whose_findings_were_all_kept_is_not_called_masked() -> None:
+    """Found on prod: GTM pages whose phone numbers were kept under the
+    exception were listed as "indexed with sensitive values masked"."""
+
+    from pheasant.services.content_guard import _meaning
+
+    kept = [{"detector": "phone", "action": "mask", "exception": "gtm_business_contact"}]
+    assert "masked" not in _meaning("index", kept)
+    assert "business contact exception" in _meaning("index", kept)
+    both = kept + [{"detector": "github_token", "action": "mask", "exception": None}]
+    assert "masked" in _meaning("index", both)
+    assert _meaning("hold", kept).startswith("held out")
