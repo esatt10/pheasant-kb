@@ -78,6 +78,8 @@
   "sync.source_processing.taxonomy_enabled": true,
   "sync.source_processing.chunk_strategy": "auto",
   "sync.concurrency.max_parallel_sources": 4,
+  "sync.concurrency.index_lanes": 4,
+  "sync.concurrency.live_lanes": 1,
   "sync.concurrency.max_parallel_files": 16,
   "sync.concurrency.max_parallel_embeddings": 8,
   "sync.concurrency.file_executor": "remote",

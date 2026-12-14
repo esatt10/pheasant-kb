@@ -775,6 +775,20 @@ class SyncConcurrencySettings(ModelMixin):
     """
 
     max_parallel_sources: int = 4
+    #: Commit lanes in the queue-draining indexer (`sync/lanes.py`): how many
+    #: sources' index tasks it runs at once in its writer, one task per
+    #: source at a time and in order within a source. ``1`` is one task at a
+    #: time, as before lanes existed. Above one, a one-file edit in one source
+    #: commits between another source's items instead of waiting for its
+    #: whole sync. Read only with the work queue on.
+    index_lanes: int = 1
+    #: Of ``index_lanes``, how many only a *live* task may take (an edit,
+    #: upload, save or a person's sync), so bulk work -- full syncs, the
+    #: beat, startup, catalog refreshes -- can never hold every lane.
+    live_lanes: int = 1
+    #: Claimed tasks held waiting for a lane, beyond those running. Each is
+    #: heartbeated while it waits; the rest stay on the broker.
+    lane_buffer: int = 32
     max_parallel_files: int = 8
     max_parallel_embeddings: int = 4
     file_executor: str = "thread"

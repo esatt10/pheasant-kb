@@ -115,6 +115,8 @@ sync:
     chunk_strategy: auto
   concurrency:
     max_parallel_sources: 4
+    index_lanes: 4
+    live_lanes: 1
     max_parallel_files: 16
     max_parallel_embeddings: 8
     file_executor: remote

@@ -618,45 +618,56 @@ class _QueueDrainer:
         owner = owner_id()
         visibility = float(self.cfg.sync.queue.visibility_seconds or 300)
         log.info("draining index queue as %s", owner)
+
+        def handle(task):
+            job = jobs.create(
+                "sync",
+                f"Indexing {task.source_id}",
+                [task.source_id],
+                job_id=task.id,
+            )
+            jobs.progress(
+                job.id,
+                phase="claimed",
+                detail=f"Claimed by {owner}",
+                source=task.source_id,
+            )
+
+            forward = forward_progress(jobs, job.id, task.source_id)
+            try:
+                result = worker.apply_index_task(task, on_progress=forward)
+            except Exception as exc:
+                jobs.finish(job.id, "failed", error=str(exc))
+                raise
+            failed = result.status in FAILED_SYNC_STATUSES
+            jobs.finish(
+                job.id,
+                sync_job_status([result.status]),
+                error=(result.details.get("error") or result.status) if failed else None,
+                result={
+                    "source_id": result.source_id,
+                    "indexed_artifacts": result.indexed_artifacts,
+                    "skipped_artifacts": result.skipped_artifacts,
+                    "status": result.status,
+                },
+            )
+            if failed:
+                raise RuntimeError(result.details.get("error") or result.status)
+            return result
+
+        from pheasant.sync.lanes import lane_count
+
+        if lane_count(self.cfg) > 1:
+            try:
+                self._run_lanes(queue, handle, worker, engine, owner, visibility, log)
+            finally:
+                jobs.close()
+                queue.close()
+                engine.close()
+            return
         failures = 0
         try:
             while not self._stop.is_set():
-
-                def handle(task):
-                    job = jobs.create(
-                        "sync",
-                        f"Indexing {task.source_id}",
-                        [task.source_id],
-                        job_id=task.id,
-                    )
-                    jobs.progress(
-                        job.id,
-                        phase="claimed",
-                        detail=f"Claimed by {owner}",
-                        source=task.source_id,
-                    )
-
-                    forward = forward_progress(jobs, job.id, task.source_id)
-                    try:
-                        result = worker.apply_index_task(task, on_progress=forward)
-                    except Exception as exc:
-                        jobs.finish(job.id, "failed", error=str(exc))
-                        raise
-                    failed = result.status in FAILED_SYNC_STATUSES
-                    jobs.finish(
-                        job.id,
-                        sync_job_status([result.status]),
-                        error=(result.details.get("error") or result.status) if failed else None,
-                        result={
-                            "source_id": result.source_id,
-                            "indexed_artifacts": result.indexed_artifacts,
-                            "skipped_artifacts": result.skipped_artifacts,
-                            "status": result.status,
-                        },
-                    )
-                    if failed:
-                        raise RuntimeError(result.details.get("error") or result.status)
-                    return result
 
                 def drain_once() -> None:
                     # Durable artifact intents outrank bulk freshness scans.
@@ -698,6 +709,42 @@ class _QueueDrainer:
             jobs.close()
             queue.close()
             engine.close()
+
+    def _run_lanes(self, queue, handle, worker, engine, owner, visibility, log) -> None:
+        """Run claimed tasks in per-source lanes (`sync/lanes.py`).
+
+        No ``sync_lock``: the writer runs the lanes side by side and commits
+        each item under its own mutex, and with lanes the beat and startup
+        publish rather than drain, so nothing else claims from this queue.
+        """
+
+        from pheasant.registry.kb_names import owner_of
+        from pheasant.sync.lanes import LaneScheduler, lane_count
+        from pheasant.sync.mutation_tasks import pending_work
+        from pheasant.sync.queue import _keepalive
+
+        concurrency = self.cfg.sync.concurrency
+        configured = self.cfg.knowledge_base_id
+        self.lanes = LaneScheduler(
+            queue,
+            handle,
+            owner=owner,
+            lanes=lane_count(self.cfg),
+            live_lanes=int(concurrency.live_lanes or 0),
+            buffer=int(concurrency.lane_buffer or 32),
+            visibility_seconds=visibility,
+            kb_of=lambda source: owner_of(source, configured),
+            stop=self._stop,
+            keepalive=lambda task: _keepalive(queue, task, visibility),
+            extra_work=lambda: pending_work(worker, engine, self.cfg, self._stop, log),
+            on_claim_failure=lambda exc, failures: _drain_failed(log, exc, failures),
+        )
+        log.info(
+            "draining index queue in %d lanes (%d for live work only)",
+            self.lanes.lanes,
+            self.lanes.lanes - self.lanes.bulk_lanes,
+        )
+        self.lanes.run()
 
 
 DRAIN_RETRY_MAX_SECONDS = 30.0
