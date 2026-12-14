@@ -27,7 +27,7 @@ import json
 import re
 import threading
 import time
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -633,6 +633,8 @@ def for_answer(
         scoped=bool(getattr(request, "path_prefix", None)),
         keyed_sources=keyed_sources,
     )
+    if query is not None:
+        query.pace(answer_depth(request, question))
     from pheasant.services import agentic_web  # the web joins the same slot
 
     return (
@@ -641,6 +643,18 @@ def for_answer(
         source_names,
         agentic_web.attach(context, request, question, query),
     )
+
+
+def answer_depth(request: Any, question: str) -> str:
+    """The depth an answer's live sources are paced by: ``short``, ``medium``
+    or ``long`` (deep research included), read as the answer reads it."""
+
+    from pheasant.assistant.routing import classify_depth
+
+    options = getattr(request, "options", None) or {}
+    pinned = getattr(request, "depth", None) or options.get("depth")
+    depth, _, _ = classify_depth(question, pinned)
+    return depth if depth in ("short", "medium", "long") else "long"
 
 
 def report(payload: dict[str, Any], query: LiveQuery | None) -> None:
@@ -674,3 +688,33 @@ def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict
             }
         )
     return rows
+
+
+def for_search(context: ServiceContext, kb_id: str, request: Any) -> tuple[Any, Any]:
+    """A search request (`services.retrieval.SearchRequest`) with any live
+    ``@key`` taken off its query and made its source scope, and the live
+    sources it asks (`plan`)."""
+
+    query, keyed_sources, switch = keyed(context, kb_id, request.query)
+    if keyed_sources or switch:
+        names = [source.name for source in keyed_sources]
+        request = replace(
+            request,
+            query=query,
+            live=switch or request.live,
+            **(
+                {"source_name": names[0] if len(names) == 1 else None, "source_names": names}
+                if names
+                else {}
+            ),
+        )
+    return request, plan(
+        context,
+        kb_id,
+        request.live,
+        source_name=request.source_name,
+        source_names=request.source_names,
+        exclude_sources=request.exclude_sources,
+        scoped=bool(request.section or request.path_prefix),
+        keyed_sources=keyed_sources,
+    )

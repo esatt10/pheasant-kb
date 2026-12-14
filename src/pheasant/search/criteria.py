@@ -48,9 +48,13 @@ def apply_retrieval_criteria(
     excluded_source_types = _compat_types(exclude_source_types, "memory", "artifact")
     kept: list[dict] = []
     for item in results:
-        if excluded and source_of(item) in excluded:
+        # A web page is in no source. It is here because the caller asked for
+        # the web (`services.agentic_web.search_effort`), so a source scope,
+        # which says which of *this region's* sources to search, keeps it.
+        web = item.get("origin") == "web"
+        if excluded and not web and source_of(item) in excluded:
             continue
-        if included and source_of(item) not in included:
+        if included and not web and source_of(item) not in included:
             continue
         if wanted_types and str(item.get("type") or "") not in wanted_types:
             continue

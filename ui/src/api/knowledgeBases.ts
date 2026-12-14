@@ -106,7 +106,58 @@ export const knowledgeBases = {
   /** Skip the grace period (Admins only). `confirm` must be the knowledge base's id. */
   removeNow: (id: string, confirm: string) =>
     request<RemovedNow>(`${path(id)}/remove-now`, { method: "POST", ...json({ confirm }) }),
+  /** Who can open each knowledge base, and (Admin) what each person can open. */
+  access: () => request<KnowledgeBaseAccess>("/knowledge-bases/access", unbound),
+  /** Visibility, owner and members in one change, all applied or none. */
+  setAccess: (id: string, body: AccessChange) =>
+    request<KnowledgeBaseAccessEntry | { id: string; hidden_from_you: true }>(`${path(id)}/access`, {
+      method: "PUT",
+      ...json(body),
+    }),
 };
+
+export type Visibility = "everyone" | "owner" | "members";
+
+/** One knowledge base in the access map (`services/kb_access.py`). */
+export interface KnowledgeBaseAccessEntry {
+  id: string;
+  name: string;
+  kind: "configured" | "pooled";
+  lifecycle?: string;
+  visibility: Visibility;
+  /** The visibility said as people would say it. */
+  who_can_open: string;
+  owner: string | null;
+  members: { member: string; display_name: string; kind: "person" | "group" }[];
+  can_change: boolean;
+  /** Where a knowledge base this map cannot change is changed instead. */
+  change_with: string | null;
+  /** Settings that lock out more people than they likely meant to. */
+  warnings: string[];
+}
+
+export interface KnowledgeBaseAccess {
+  knowledge_bases: KnowledgeBaseAccessEntry[];
+  /** Admin only: each person or group and what they can open. */
+  people:
+    | {
+        person: string;
+        kind: "person" | "group";
+        region_role: string | null;
+        knowledge_bases: string[];
+        needs_region_access: boolean;
+      }[]
+    | null;
+  visibilities: { value: Visibility; who_can_open: string }[];
+  warnings: number;
+}
+
+export interface AccessChange {
+  visibility?: Visibility;
+  owner?: string;
+  add_members?: string[];
+  remove_members?: string[];
+}
 
 export interface RemovedNow {
   id: string;

@@ -67,7 +67,11 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: erase tool into them). Measured then: core 144,293.
 #: core raised to 145,800 on 2026-12-14 for the `stewardship` tool (who added,
 #: keeps and answers for documents; one tool with an action): measured 145,327.
-OWNER_CEILINGS = {"core": 145_800, "harness": 22_200, "gtm": 20_000}
+#: core raised to 146,800 on 2026-12-14 for who can open each knowledge base,
+#: which Evan asked to make easier to set and see: list_knowledge_bases'
+#: `access` and manage_knowledge_base's access/set_access with owner,
+#: add_members and remove_members (~870 bytes after trimming). Measured 146,199.
+OWNER_CEILINGS = {"core": 146_800, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
@@ -82,12 +86,15 @@ TOOL_CEILING = 7_500
 #: (ask_knowledge_base's argument text trimmed to fit): 58,612. Raised to
 #: 66,000 on 2026-12-13: the agent URL gained the per-knowledge-base tools an
 #: agent works with (watches, saved artifacts, quality; 7,123 bytes).
-AGENT_CEILING = 66_000
+#: Raised to 66,400 on 2026-12-14 for knowledge base access and
+#: search_context's `web` (the core ceilings below): measured 66,183.
+AGENT_CEILING = 66_400
 #: Raised to 46,500 on 2026-12-12: ask_knowledge_base's `web` argument (180
 #: bytes) is the per-answer web switch. Measured then: 46,160, and 46,378
 #: with live sources' live option on 2026-12-13. Raised to 53,800 the same
 #: day for the agent URL's watch, artifact and quality tools: measured 53,519.
-AGENT_CORE_CEILING = 53_800
+#: Raised to 54,400 on 2026-12-14 for knowledge base access (above): 54,073.
+AGENT_CORE_CEILING = 54_400
 
 
 class _Facade:

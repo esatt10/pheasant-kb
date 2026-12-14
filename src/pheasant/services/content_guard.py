@@ -330,7 +330,7 @@ def list_findings(
     offset = max(0, int(offset or 0))
     page = ordered[offset : offset + limit]
     for doc in page:
-        doc["meaning"] = _meaning(doc.get("outcome"))
+        doc["meaning"] = _meaning(doc.get("outcome"), doc["findings"])
     return {
         "knowledge_base": kb_id,
         "status": status,
@@ -349,7 +349,27 @@ def _rank(severity: Any) -> int:
     return _RANKS.get(str(severity or ""), 0)
 
 
-def _meaning(outcome: Any) -> str:
+def _meaning(outcome: Any, findings: list[dict[str, Any]] | None = None) -> str:
+    """What happened to a document, in words that match what was done.
+
+    A finding kept under the business-contact exception was indexed as it
+    stands, so a document whose findings were all kept is not "masked"; one
+    with both says both.
+    """
+
+    if str(outcome or "") in ("index", "released") and findings:
+        kept = [f for f in findings if f.get("exception")]
+        masked = [f for f in findings if not f.get("exception") and f.get("action") == "mask"]
+        released = "released by a person; " if outcome == "released" else ""
+        if kept and not masked:
+            return released + "indexed; contact details kept under the business contact exception"
+        if kept:
+            return (
+                released + "indexed with sensitive values masked; contact details kept under "
+                "the business contact exception"
+            )
+        if not masked:
+            return released + "indexed; details recorded, nothing masked"
     return {
         "index": "indexed with sensitive values masked",
         "released": "released by a person; indexed with sensitive values masked",

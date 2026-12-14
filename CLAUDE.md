@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 293 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 296 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -1449,7 +1449,11 @@ payload is byte-identical then. A write tool is never called
 `_call_seconds`, and a `live_calls` row with its trace and span ids, written by
 a background buffer off the request path. A kept result is a row the
 `LiveConnector` lists (`empty_listing_is_true`, so forgetting the last one
-empties the source, `sync/vanished.py`). `tests/test_live_sources.py` drives a
+empties the source, `sync/vanished.py`). A live source that pages (a cursor
+in its answer) is asked again inside one answer while the answer's depth
+allows: it stops when the source says it is complete, a turn brings no new
+evidence, the turns or seconds run out, or a page fails, and the same words go
+to a source once per answer. `tests/test_live_sources.py` drives a
 real in-process MCP server (`federation.client.register_in_process`).
 
 ### Answering: length, conversations, visuals, figures
@@ -1974,7 +1978,12 @@ operator provisions, the users decide.
   SharePoint, web); contributions are ids digested from what they say, so a
   retry writes one row. Origin owners are suggested stewards an owner or
   Admin confirms; attribution grants nothing. Bounded (capture cap, batched
-  timed flush, a healing pass), and a failure never fails a sync.
+  timed flush, a healing pass), and a failure never fails a sync. Rows are
+  kept under the knowledge base that owns the source (a pooled one's, not the
+  region's); a queued sync carries who requested it, so `last_synced_by` is
+  that person on a fleet too; a kept live result is `added_by` whoever kept
+  it; and a deadline-bounded refill after each sync fills `added_by` /
+  `last_synced_by` for rows written before they were recorded, once each.
   `tests/test_stewardship.py`.
 - **Web search can run inside the answer's loop** (`assistant.web.mode:
   agentic`; `services/agentic_web.py`, `web/arm.py`, `federation/outside.py`,
@@ -1984,7 +1993,13 @@ operator provisions, the users decide.
   time, calls, tokens and cost. Every outside call passes one egress check and
   one gate: a breaker and cap per destination, a call and time budget per
   answer, `options.outbound: "off"` for a private question. GTM searches the
-  same service, with no Brave fallback. `tests/test_agentic_web.py`.
+  same service, with no Brave fallback. A plain search asks the web too when
+  the caller says so (`web` on `search_context` / `POST /search`: `true` or
+  `low` / `medium` / `high`; `agentic_web.for_search`), fusing pages read as
+  `origin: "web"` hits that no source scope filters out, with a `web` block;
+  unset, the payload is unchanged. `scripts/benchmark_assistant_latency.py`
+  measures answers with web research on (`benchmarks/answer-web-arms.json`).
+  `tests/test_agentic_web.py`.
 - **Team ready: sharing, team spaces, verified answers, an audit trail**
   (`docs/how-to/team-ready.md`; `api/team_routes.py`, `mcp_server/team_tools.py`,
   tables in `persistence/team_schema.py`). Drive and SharePoint record each
@@ -1996,7 +2011,14 @@ operator provisions, the users decide.
   cached per person keyed on the idp generation. A source has an owner
   (`registry/source_owners.py`, one statement in `list_sources`); a pooled
   knowledge base can be `visibility: members` (`services/kb_members.py`,
-  members kept out of the region's access snapshot). A watched question can be
+  members kept out of the region's access snapshot). Who can open what is one
+  map and one change (`services/kb_access.py`; `GET /knowledge-bases/access`,
+  `PUT /knowledge-bases/{id}/access`, MCP `list_knowledge_bases(access=true)`
+  and `manage_knowledge_base` `access` / `set_access`, Admin -> Knowledge
+  bases' *Who can open what*): visibility in words, owner, members and a
+  warning where a setting opens a knowledge base to Admins alone; a change
+  checks every part before writing any, and is audited. `tests/test_kb_access.py`.
+  A watched question can be
   verified for 30/90/180 days or until its evidence changes
   (`services/verification.py`); the watch re-check lapses it to
   `needs_recheck` with a notice, and it is never an access rule. Every grant,

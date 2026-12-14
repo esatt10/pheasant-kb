@@ -198,6 +198,8 @@ class SearchRequest:
     #: ``include`` / ``exclude`` / ``only``: live sources asked now beside the
     #: index (`services.live_sources.plan`); ``None`` takes the region's default.
     live: str | None = None
+    #: Ask the web beside the index (`agentic_web.search_effort`); unset, none.
+    web: Any = None
     #: Post-filters applied after the merge. Every one of these is a reason to
     #: over-fetch, which is why they travel together.
     exclude_sources: list[str] | None = None
@@ -288,7 +290,12 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     kb_id = context.knowledge_base(request.knowledge_base)
     models.follow(context)  # the embedding model an admin switched to, if it moved
     # A malformed expansion is refused before anything is retrieved.
-    request, live = _live(context, request, kb_id)
+    from pheasant.services import agentic_web, live_sources
+
+    request, live = live_sources.for_search(context, kb_id, request)
+
+    web = agentic_web.plan_search(context, request.web, request.query, kb_id, live)
+    live = web.outside if web is not None else live
     request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
     # Before the arms run, not after. A pinned search whose corpus has moved
     # must not spend the retrieval and then discard it: the caller is going to
@@ -298,39 +305,8 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     from pheasant.telemetry import usage as metering
 
     with metering.METER.timed(metering.SEARCH):
-        return _search(context, request, kb_id, snapshot, live)
-
-
-def _live(context: ServiceContext, request: SearchRequest, kb_id: str) -> tuple:
-    """The request with any live ``@key`` taken off its query and made its source
-    scope, and the live sources it asks (`services.live_sources`)."""
-
-    from pheasant.services import live_sources
-
-    query, keyed, switch = live_sources.keyed(context, kb_id, request.query)
-    if keyed or switch:
-        names = [source.name for source in keyed]
-        request = replace(
-            request,
-            query=query,
-            live=switch or request.live,
-            **(
-                {"source_name": names[0] if len(names) == 1 else None, "source_names": names}
-                if names
-                else {}
-            ),
-        )
-    plan = live_sources.plan(
-        context,
-        kb_id,
-        request.live,
-        source_name=request.source_name,
-        source_names=request.source_names,
-        exclude_sources=request.exclude_sources,
-        scoped=bool(request.section or request.path_prefix),
-        keyed_sources=keyed,
-    )
-    return request, plan
+        payload = _search(context, request, kb_id, snapshot, live)
+    return agentic_web.finish_search(payload, web)
 
 
 def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:
@@ -621,12 +597,15 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     # A repeated query is asked once and answered for every position it holds.
     answered: dict[str, dict[str, Any]] = {}
     searches: list[dict[str, Any]] = []
+    from pheasant.services import live_sources
     from pheasant.telemetry import usage as metering
 
     for query in queries:
         if query not in answered:  # each a search, metered as `search` meters one
             # A query's own @key scopes that query alone (`services.live_sources`).
-            asked, live = _live(context, replace(request.criteria, query=query), kb_id)
+            asked, live = live_sources.for_search(
+                context, kb_id, replace(request.criteria, query=query)
+            )
             if live is not None or asked.query != query:
                 asked = replace(_scoped(asked, context, kb_id), expand=None)
             else:

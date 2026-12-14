@@ -63,6 +63,10 @@ class SearchCriteria(BaseModel):
     # beside the index, "exclude" leaves them out, "only" asks nothing else.
     # Unset takes the region's default. A leading @<key> in the query scopes it.
     live: str | None = None
+    # Ask the web beside the index: true / "on" at low effort, or "low" /
+    # "medium" / "high". Needs the region's web research switch not to be off;
+    # the answer's `web` block says what was searched and read.
+    web: Any = None
     # Pin this search to a sealed snapshot. The region verifies it still
     # stands there and refuses with SNAPSHOT_DRIFTED if it does not — it holds
     # one version of its corpus, so the guarantee is that two runs naming one
@@ -103,6 +107,7 @@ class SearchCriteria(BaseModel):
             memory=self.artifact_policy,
             artifacts=self.artifacts,
             live=self.live,
+            web=self.web,
             exclude_sources=self.exclude_sources,
             source_names=self.source_names,
             node_types=self.node_types,

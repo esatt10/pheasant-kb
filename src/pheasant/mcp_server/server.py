@@ -104,12 +104,12 @@ def create_mcp_server(
 
     @mcp.tool()
     @anticipated
-    def list_knowledge_bases(overview: bool = False) -> dict:
+    def list_knowledge_bases(overview: bool = False, access: bool = False) -> dict:
         """This region's knowledge bases: size, freshness, kind, expiry.
 
-        ``overview`` (Admin) adds totals and recent activity."""
+        ``overview`` (Admin): totals, activity; ``access``: who can open each."""
 
-        return tools.list_knowledge_bases(overview)
+        return tools.list_knowledge_bases(overview, access)
 
     @mcp.tool()
     @anticipated
@@ -314,6 +314,7 @@ def create_mcp_server(
         source_names: list[str] | None = None,
         artifacts: str | bool | None = None,
         live: str | None = None,
+        web: str | bool | None = None,
     ) -> dict:
         """Search indexed context and return compact results with provenance.
 
@@ -378,9 +379,10 @@ def create_mcp_server(
         Records a later record corrected are excluded by default; pass an
         as_of instant to ask what was believed at that time. Results that came
         from a record carry a "memory" block naming the record and its scope.
-        artifacts does the same for saved artifacts (the "artifacts" source):
-        "include" (default), "exclude" or "only"; true/false mean include/exclude.
-        live does the same for live sources; a leading @<key> asks one.
+        artifacts does the same for saved artifacts, "include" (default),
+        "exclude" or "only" (true/false: include/exclude), and live for live
+        sources (a leading @<key> asks one). web also asks the web: true, or
+        "low"/"medium"/"high"; the "web" block says what was read or why not.
 
         snapshot_id pins this search to a sealed snapshot: answered from that
         state or refused with SNAPSHOT_DRIFTED naming the sections that moved,
@@ -416,6 +418,7 @@ def create_mcp_server(
             source_names=source_names,
             artifacts=artifacts,
             live=live,
+            web=web,
         )
 
     @mcp.tool()

@@ -42,6 +42,40 @@ base's sources in the new one (they are indexed again, not shared).
 Creating, changing and removing need `sources.manage`. Changing a knowledge
 base someone else created needs `security.manage` too.
 
+## Who can open what
+
+Each pooled knowledge base is open to one of three groups:
+
+| `visibility` | Who can open it |
+|---|---|
+| `everyone` | Everyone with access to this region |
+| `members` | Its owner, its members and the region's Admins |
+| `owner` | Only its owner and the region's Admins |
+
+The configured knowledge base is always `everyone`; the region's grants
+(Admin → Access) decide who that is.
+
+**See it in one place.** Admin → Knowledge bases → *Who can open what* lists
+every knowledge base the caller can see with who can open it, its owner and
+members, and a warning wherever a setting does not do what it reads as doing:
+a `members` knowledge base with no members and no person as owner (one made
+with the region's API token) opens for Admins alone. For an Admin it also
+lists each person and group the region knows and the knowledge bases each can
+open. The same map is `GET /knowledge-bases/access` and MCP
+`list_knowledge_bases(access=true)`; one knowledge base's entry is
+`manage_knowledge_base(action="access")`.
+
+**Change it in one step.** Visibility, owner and members change together:
+`PUT /knowledge-bases/{id}/access` with any of `visibility`, `owner` (a
+sign-in name or email to hand it to), `add_members` and `remove_members`, or
+MCP `manage_knowledge_base(action="set_access", …)`, or the card's controls in
+that view. Every part is checked before anything is written, so a mistyped
+member leaves it as it was, and repeating a change changes nothing more. Its
+owner or an Admin may change it; each change is in the audit trail. Creating
+one in the switcher's **New knowledge base…** offers the visibility and its
+first members, and the switcher marks a knowledge base that is not open to
+everyone with a lock.
+
 ## Use one
 
 Every operation reads the knowledge base it applies to in this order:

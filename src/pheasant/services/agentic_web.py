@@ -27,6 +27,7 @@ a private question: nothing leaves the region, neither web nor live source.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from pheasant.services import ServiceContext
@@ -195,3 +196,145 @@ def plan(payload: dict[str, Any], report: dict[str, Any], query: Any) -> dict[st
         "degraded": report["degraded"],
         **({"cost": receipt.get("cost")} if receipt.get("cost") is not None else {}),
     }
+
+
+# ------------------------------------------------------------ plain search
+
+#: A plain search asks the web at this effort unless the caller names one:
+#: one web search and two pages, because a search is waited on like a search.
+SEARCH_EFFORT = "low"
+SEARCH_WORDS = {"on": None, "true": None, "include": None, "yes": None}
+OFF_WORDS = {"", "off", "false", "exclude", "no", "none"}
+
+
+def search_effort(value: Any) -> str | None:
+    """A search's ``web`` field: ``None`` (no web), or the effort to ask it at.
+
+    ``true`` / ``"on"`` ask at :data:`SEARCH_EFFORT`; ``"low"`` / ``"medium"``
+    / ``"high"`` name one. Anything else is refused, so a typo is not a search
+    that quietly skipped the web.
+    """
+
+    from pheasant.services.errors import InvalidRequest
+    from pheasant.web.arm import EFFORTS
+
+    if value is None or value is False:
+        return None
+    if value is True:
+        return SEARCH_EFFORT
+    word = str(value).strip().lower() if isinstance(value, str) else None
+    if word in OFF_WORDS:
+        return None
+    if word in SEARCH_WORDS:
+        return SEARCH_EFFORT
+    if word in EFFORTS:
+        return word
+    raise InvalidRequest(f"web must be true, false, or one of {', '.join(EFFORTS)}; got {value!r}")
+
+
+def for_search(
+    context: ServiceContext,
+    effort: str,
+    query: str,
+    live: Any,
+    knowledge_base: str | None = None,
+    reader: Any = None,
+) -> tuple[Any, dict[str, Any]]:
+    """The outside query a plain search asks when its caller asked for the web,
+    and the start of its ``web`` block.
+
+    The region's web research switch is the operator's consent, as it is for
+    answers: with it ``off`` nothing is sent and the block says why. Any other
+    mode lets a search that asks get the web. No search service connected is
+    said the same way; neither is a refusal, so the search still answers from
+    the index.
+    """
+
+    from pheasant.services import web_research
+    from pheasant.web.search import provider_for
+
+    block: dict[str, Any] = {"asked": True, "ran": False, "effort": effort}
+    settings = web_research.current(context, knowledge_base)
+    if settings.mode == "off":
+        block["reason"] = "web research is off in this region"
+        return live, block
+    provider = provider_for(settings)
+    if provider is None:
+        block["reason"] = "no web search service is connected"
+        return live, block
+    request = _SearchAsk(effort=effort)
+    return compose(context, request, query, live, settings, provider, reader), block
+
+
+class _SearchAsk:
+    """What :func:`compose` reads off a request, for a plain search."""
+
+    def __init__(self, effort: str) -> None:
+        self.options = {"web_effort": effort}
+        self.history = None
+
+
+def search_block(query: Any, block: dict[str, Any]) -> dict[str, Any]:
+    """The ``web`` block of a plain search, from what its arm did."""
+
+    arm = arm_of(query)
+    if arm is None:
+        return block
+    report = arm.report()
+    block.update(
+        {
+            "ran": bool(report["searches"] or report["steps"]),
+            "queries": report["queries"],
+            "considered": report["searches"],
+            "read": report["read"],
+            "refused": report["refused"],
+            "budget": report["budget"],
+        }
+    )
+    if report["held_back"]:
+        block["held_back"] = report["held_back"]
+    if report["degraded"]:
+        block["degraded"] = report["degraded"]
+    return block
+
+
+@dataclass(frozen=True)
+class SearchWeb:
+    """What a plain search's web arm did (`plan_search`), for `finish_search`."""
+
+    outside: Any
+    block: dict[str, Any]
+    asked_live: bool
+
+
+def plan_search(
+    context: ServiceContext, web: Any, query: str, kb_id: str, live: Any
+) -> SearchWeb | None:
+    """The web arm for `services.retrieval.search` when the caller asked for
+    the web, else ``None``: a search that did not ask is the search it always was."""
+
+    effort = search_effort(web)
+    if effort is None:
+        return None
+    outside, block = for_search(context, effort, query, live, kb_id)
+    return SearchWeb(outside, block, live is not None)
+
+
+def finish_search(payload: dict[str, Any], web: SearchWeb | None) -> dict[str, Any]:
+    """Put what the web arm did under ``web``, and the web's hits under their
+    own count rather than the live sources' when no live source was asked."""
+
+    if web is None:
+        return payload
+    payload["web"] = search_block(web.outside, web.block)
+    counts = payload.get("counts")
+    if web.asked_live or not isinstance(counts, dict):
+        if isinstance(counts, dict):
+            results = payload.get("results") or []
+            counts["web"] = sum(1 for hit in results if hit.get("origin") == "web")
+        return payload
+    if "live" in counts:
+        counts["web"] = counts.pop("live")
+    if not payload.get("live"):
+        payload.pop("live", None)
+    return payload

@@ -101,6 +101,8 @@ HTTP_PERMISSIONS = {
     ("GET", "/knowledge-base/overview"): "knowledge.use",
     ("GET", "/knowledge-bases"): "knowledge.use",
     ("GET", "/knowledge-bases/overview"): "security.manage",
+    ("GET", "/knowledge-bases/access"): "knowledge.use",
+    ("PUT", "/knowledge-bases/{kb_id}/access"): "sources.manage",
     ("GET", "/knowledge-bases/{kb_id}"): "knowledge.use",
     ("PATCH", "/knowledge-bases/{kb_id}"): "sources.manage",
     ("DELETE", "/knowledge-bases/{kb_id}"): "sources.manage",

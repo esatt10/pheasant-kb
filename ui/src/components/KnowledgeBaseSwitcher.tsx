@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { getActiveKnowledgeBase, onKnowledgeBaseChanged, setActiveKnowledgeBase } from "../api/client";
-import { expiresIn, knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
+import { expiresIn, knowledgeBases, type KnowledgeBaseEntry, type Visibility } from "../api/knowledgeBases";
 
 const NEW = "__new__";
 const WORKSPACE = "__workspace__";
@@ -99,7 +99,9 @@ function label(entry: KnowledgeBaseEntry): string {
   if (entry.lifecycle === "archived") return `${name} (archived)`;
   if (entry.lifecycle === "purge_scheduled") return `${name} (being removed)`;
   const expires = entry.kind === "short" ? expiresIn(entry.expires_at) : null;
-  return expires ? `${name} (expires ${expires})` : name;
+  // A lock says at a glance that not everyone in the region can open it.
+  const shown = entry.visibility && entry.visibility !== "everyone" ? `🔒 ${name}` : name;
+  return expires ? `${shown} (expires ${expires})` : shown;
 }
 
 /**
@@ -117,6 +119,8 @@ export function NewKnowledgeBaseDialog({
   const [name, setName] = useState("");
   const [lifetime, setLifetime] = useState("0");
   const [sources, setSources] = useState("");
+  const [visibility, setVisibility] = useState<Visibility>("everyone");
+  const [members, setMembers] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -129,11 +133,15 @@ export function NewKnowledgeBaseDialog({
       const entry = await knowledgeBases.create({
         name: name.trim(),
         ttl_days: Number(lifetime),
+        visibility,
         sources: sources
           .split("\n")
           .map((line) => line.trim())
           .filter(Boolean),
       });
+      // Its creator owns it, so they can name its members straight away.
+      const added = visibility === "members" ? members.split(/[\s,;]+/).filter(Boolean) : [];
+      if (added.length) await knowledgeBases.setAccess(entry.id, { add_members: added });
       await queryClient.invalidateQueries({ queryKey: ["knowledge-bases"] });
       onCreated(entry);
     } catch (failure) {
@@ -166,6 +174,24 @@ export function NewKnowledgeBaseDialog({
               <option value="30">For a month</option>
             </select>
           </label>
+          <label className="field">
+            <span>Who can open it</span>
+            <select value={visibility} onChange={(event) => setVisibility(event.target.value as Visibility)}>
+              <option value="everyone">Everyone with access to this region</option>
+              <option value="members">Me, the people I name and the Admins</option>
+              <option value="owner">Only me and the Admins</option>
+            </select>
+          </label>
+          {visibility === "members" ? (
+            <label className="field">
+              <span>Members (comma-separated)</span>
+              <input
+                value={members}
+                placeholder="name@company.com, group:Sales"
+                onChange={(event) => setMembers(event.target.value)}
+              />
+            </label>
+          ) : null}
           <label className="field">
             <span>Add now (optional, one per line)</span>
             <textarea

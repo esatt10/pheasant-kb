@@ -271,7 +271,15 @@ def _run_streaming(
     """
     # The child's stdout is its report, so it hands its trace back in it
     # rather than writing spans to a log nobody reads (`telemetry.sync_trace`).
-    env = {**os.environ, CHILD_ENV: "1", **(cancel_watch.child_env() if cancel_watch else {})}
+    from pheasant.sync import provenance
+
+    env = {
+        **os.environ,
+        CHILD_ENV: "1",
+        **(cancel_watch.child_env() if cancel_watch else {}),
+        # Who the sync is for, so the child's stewardship rows can say so.
+        **provenance.child_env(),
+    }
     if on_progress is None:
         completed = subprocess.run(
             command, capture_output=True, text=True, timeout=timeout, check=False, env=env

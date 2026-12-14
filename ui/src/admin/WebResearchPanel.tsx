@@ -6,6 +6,7 @@ const MODE_LABEL: Record<WebResearchMode, string> = {
   off: "Off",
   fallback: "When the knowledge base falls short",
   always: "Every answer",
+  agentic: "Inside the answer: every search asks the web too",
 };
 
 /**

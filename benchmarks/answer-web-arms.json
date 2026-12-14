@@ -1,0 +1,8 @@
+{
+  "baseline": "index-only",
+  "arms": [
+    {"name": "index-only", "request": {"web": "off"}, "options": {}},
+    {"name": "agentic-low", "request": {"web": "agentic"}, "options": {"web_effort": "low"}},
+    {"name": "agentic-medium", "request": {"web": "agentic"}, "options": {"web_effort": "medium"}}
+  ]
+}

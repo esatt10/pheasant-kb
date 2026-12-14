@@ -22,6 +22,16 @@ and each pass heals at most ``HEAL_LIMIT`` documents that have no stewardship
 row (a dropped note, a failed batch, a document indexed before this existed).
 Nothing here can fail a sync: every failure is logged and left to the next
 pass, which heals it.
+
+Who a sync acted for. A sync on a fleet runs in an indexer's child process,
+minutes after the request that asked for it, with no identity bound. So the
+person who asked rides with the work: ``stamp`` puts their principal in a
+queued task's payload (``SyncEngine.apply_index_task`` binds it back with
+``acting_for``), and a supervised child inherits it through ``ACTOR_ENV``. A
+sync nobody asked for (a schedule, a startup pass, a watcher) is the region's
+own, and says so: ``REGION_ACTOR``. Every row is written under the knowledge
+base that *owns* the source (``registry/kb_names``), not the region's
+configured one, or a pooled knowledge base's upload receipts are never found.
 """
 
 from __future__ import annotations
@@ -33,6 +43,9 @@ import os
 import threading
 import time
 from collections import Counter, OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -45,6 +58,21 @@ HEAL_LIMIT = 2_000
 SUGGEST_MIN_DOCUMENTS = 3
 SUGGEST_MIN_SHARE = 0.5
 MAX_OWNERS = 20
+REFILL_LIMIT = 2_000
+#: How an adder is known from evidence about the document itself. Only these
+#: replace an adder that was a fallback (the source's owner, the region); a
+#: later sync's requester is who synced it, not who added it.
+_EVIDENCE = ("upload", "web_research", "live_source", "origin")
+EVIDENCE = ", ".join(f"'{via}'" for via in _EVIDENCE)
+
+#: The principal a queued sync was requested by, in its task payload.
+PAYLOAD_KEY = "requested_by"
+#: The same, handed to a supervised sync child.
+ACTOR_ENV = "PHEASANT_SYNC_ACTOR"
+#: Who a sync nobody asked for ran as: the region itself.
+REGION_ACTOR = "pheasant"
+
+_REQUESTER: ContextVar[str | None] = ContextVar("pheasant_sync_requester", default=None)
 
 _LOCK = threading.Lock()
 _PENDING: dict[tuple[str, str], OrderedDict[str, dict[str, Any]]] = {}
@@ -124,16 +152,60 @@ def owner_of(origin: dict[str, Any]) -> str | None:
 
 
 def _actor() -> str | None:
+    """The person this work is for: the bound caller, else whoever requested the sync."""
+
     from pheasant.security.identity import current_identity
 
     identity = current_identity()
-    return identity.principal if identity is not None and identity.principal else None
+    if identity is not None and identity.principal:
+        return str(identity.principal)
+    return _REQUESTER.get() or (os.environ.get(ACTOR_ENV) or "").strip() or None
+
+
+current_actor = _actor
+
+
+@contextmanager
+def acting_for(principal: Any) -> Iterator[None]:
+    """Run a sync on behalf of ``principal`` (a queued task's requester)."""
+
+    who = str(principal).strip()[:320] if principal else None
+    token = _REQUESTER.set(who or _REQUESTER.get())
+    try:
+        yield
+    finally:
+        _REQUESTER.reset(token)
+
+
+def stamp(payload: dict[str, Any]) -> dict[str, Any]:
+    """Put the requester in a task payload, once. After the task's id is digested."""
+
+    if not payload.get(PAYLOAD_KEY) and (who := _actor()):
+        payload[PAYLOAD_KEY] = who
+    return payload
+
+
+def child_env() -> dict[str, str]:
+    """What a supervised sync child needs to know who it syncs for."""
+
+    who = _actor()
+    return {ACTOR_ENV: who} if who else {}
+
+
+def owner_kb(engine_or_config: Any, source_name: str) -> str:
+    """The knowledge base that owns ``source_name``: a pooled one, or the configured one."""
+
+    from pheasant.registry.kb_names import owner_of
+
+    config = getattr(engine_or_config, "config", engine_or_config)
+    return owner_of(source_name, str(config.knowledge_base_id))
 
 
 def note(engine: Any, source_name: str, parsed: Any, metadata: Any) -> None:
     """Remember one document the commit loop is writing. In memory, O(1)."""
 
-    key = (str(engine.config.knowledge_base_id), source_name)
+    key = (owner_kb(engine, source_name), source_name)
+    meta = metadata if isinstance(metadata, dict) else {}
     entry = {
         "artifact_id": parsed.id,
         "relative_path": parsed.relative_path,
@@ -141,6 +213,10 @@ def note(engine: Any, source_name: str, parsed: Any, metadata: Any) -> None:
         "git_commit": parsed.git_commit,
         "origin": origin_of(metadata),
         "actor": _actor(),
+        # Who kept a live source's item (`federation/connector.py`), or whom a
+        # connector names as having added the document.
+        "kept_by": person(meta.get("kept_by")),
+        "added_by": person(meta.get("added_by")),
         "at": _now(),
     }
     with _LOCK:
@@ -161,7 +237,7 @@ def _ready(state: Any) -> bool:
 def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
     """The post-sync hook: write what was noted, heal what is missing, suggest."""
 
-    kb = str(engine.config.knowledge_base_id)
+    kb = owner_kb(engine, source_name)
     with _LOCK:
         notes = list(_PENDING.pop((kb, source_name), OrderedDict()).values())
         dropped = _DROPPED.pop((kb, source_name), 0)
@@ -173,16 +249,23 @@ def after_sync(engine: Any, source_name: str, mode: str, result: Any) -> None:
     role = os.environ.get("PHEASANT_ROLE")
     if role:
         via = f"{via}@{role}"
+    # The commit loop may note from a thread the requester's context never
+    # reached; the sync's own thread has it.
+    requester = _actor()
+    for entry in notes:
+        entry["actor"] = entry.get("actor") or requester
     written, left = flush(state, kb, source_name, notes, via=via, deadline=deadline)
     healed = heal(state, kb, source_name, deadline=deadline)
+    refilled = refill(state, kb, source_name, deadline=deadline)
     if written or healed:
         suggest(state, kb, source_name)
-    if dropped or left:
+    if dropped or left or refilled:
         logger.info(
-            "provenance for %s: %d written, %d healed, %d left for the next pass",
+            "provenance for %s: %d written, %d healed, %d refilled, %d left for the next pass",
             source_name,
             written,
             healed,
+            refilled,
             dropped + left,
         )
 
@@ -219,12 +302,20 @@ def _existing(state: Any, ids: list[str]) -> set[str]:
 
 
 def _submitters(state: Any, kb: str, ids: list[str]) -> dict[str, str]:
-    """Who submitted each uploaded document, from its ingest receipt."""
+    """Who submitted each uploaded document, from its ingest receipt.
 
+    ``kb`` is the knowledge base that owns the source: a pooled one writes
+    its receipts under its own name, so reading the region's found none.
+    """
+
+    if not ids:
+        return {}
     clause, params = state.dialect.in_clause("artifact_id", ids)
     found: dict[str, str] = {}
     for row in state.rows(
-        f"SELECT artifact_id, detail_json FROM ingest_receipts WHERE kb_id=? AND {clause}",
+        f"""SELECT artifact_id, detail_json FROM ingest_receipts
+            WHERE kb_id=? AND {clause} AND disposition <> 'rejected'
+            ORDER BY submitted_at""",
         (kb, *params),
     ):
         try:
@@ -264,6 +355,9 @@ def kept(state: Any, kb: str, source_name: str, pages: dict[str, str], actor: st
 
     if not actor:
         return 0
+    from pheasant.registry.kb_names import owner_of
+
+    kb = owner_of(source_name, kb)
     done = 0
     for url, path in pages.items():
         if record(
@@ -281,7 +375,7 @@ def kept(state: Any, kb: str, source_name: str, pages: dict[str, str], actor: st
             state.execute(
                 """UPDATE document_stewardship SET added_by=?, added_via='web_research'
                    WHERE source_name=? AND relative_path=?
-                     AND (added_by IS NULL OR added_via='source_owner')""",
+                     AND (added_by IS NULL OR added_via IN ('source_owner', 'region'))""",
                 (actor, source_name, path),
             )
         except Exception:  # noqa: BLE001 - attribution never blocks the act
@@ -308,16 +402,16 @@ def _write(state: Any, kb: str, source_name: str, batch: list[dict[str, Any]], v
         origin = dict(entry["origin"])
         if entry.get("git_commit"):
             origin["commit"] = entry["git_commit"]
-        submitted = submitters.get(entry["artifact_id"])
-        keeper = keepers.get(entry["relative_path"])
-        added_by = submitted or keeper or entry.get("actor") or source_owner
-        added_via = (
-            "upload"
-            if submitted
-            else "web_research"
-            if keeper
-            else ("sync" if entry.get("actor") else "source_owner")
+        added_by, added_via = attribution(
+            submitted=submitters.get(entry["artifact_id"]),
+            keeper=keepers.get(entry["relative_path"]),
+            live_keeper=entry.get("kept_by"),
+            named=entry.get("added_by"),
+            actor=entry.get("actor"),
+            source_owner=source_owner,
         )
+        submitted = submitters.get(entry["artifact_id"])
+        synced_by = entry.get("actor") or REGION_ACTOR
         stewardship.append(
             (
                 source_name,
@@ -327,7 +421,7 @@ def _write(state: Any, kb: str, source_name: str, batch: list[dict[str, Any]], v
                 added_by,
                 added_via,
                 entry["at"],
-                entry.get("actor"),
+                synced_by,
                 via,
                 entry["at"],
                 entry["sha256"],
@@ -337,7 +431,7 @@ def _write(state: Any, kb: str, source_name: str, batch: list[dict[str, Any]], v
                 now,
             )
         )
-        actor = entry.get("actor") or submitted
+        actor = entry.get("actor") or submitted or REGION_ACTOR
         details = json.dumps({"origin_owner": owner_of(origin)}, sort_keys=True)
         contributions.append(
             (
@@ -356,14 +450,21 @@ def _write(state: Any, kb: str, source_name: str, batch: list[dict[str, Any]], v
         )
     backend = state.backend
     backend.executemany(
-        """INSERT INTO document_stewardship(source_name, relative_path, knowledge_base,
+        f"""INSERT INTO document_stewardship(source_name, relative_path, knowledge_base,
              artifact_id, added_by, added_via, added_at, last_synced_by, last_synced_via,
              last_synced_at, content_sha256, origin_owner, origin_url, origin_json, updated_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(source_name, relative_path) DO UPDATE SET
+             knowledge_base=excluded.knowledge_base,
              artifact_id=excluded.artifact_id,
-             added_by=COALESCE(document_stewardship.added_by, excluded.added_by),
-             added_via=COALESCE(document_stewardship.added_via, excluded.added_via),
+             added_by=CASE WHEN document_stewardship.added_by IS NULL
+                 OR (document_stewardship.added_via IN ('source_owner', 'region')
+                     AND excluded.added_via IN ({EVIDENCE}))
+               THEN excluded.added_by ELSE document_stewardship.added_by END,
+             added_via=CASE WHEN document_stewardship.added_by IS NULL
+                 OR (document_stewardship.added_via IN ('source_owner', 'region')
+                     AND excluded.added_via IN ({EVIDENCE}))
+               THEN excluded.added_via ELSE document_stewardship.added_via END,
              last_synced_by=excluded.last_synced_by,
              last_synced_via=excluded.last_synced_via,
              last_synced_at=excluded.last_synced_at,
@@ -382,6 +483,93 @@ def _write(state: Any, kb: str, source_name: str, batch: list[dict[str, Any]], v
     )
     backend.commit()
     return len(batch)
+
+
+def attribution(
+    *,
+    submitted: str | None,
+    keeper: str | None,
+    live_keeper: str | None,
+    named: str | None,
+    actor: str | None,
+    source_owner: str | None,
+) -> tuple[str, str]:
+    """Who added a document and how, most specific evidence first. Never empty.
+
+    An upload's receipt names its submitter; a page an answer kept, the person
+    who asked; a live source's item, who kept it; a connector may name the
+    adder; then whoever requested the sync, the source's owner, and last the
+    region itself, for content its configuration brought in.
+    """
+
+    for who, via in (
+        (submitted, "upload"),
+        (keeper, "web_research"),
+        (live_keeper, "live_source"),
+        (named, "origin"),
+        (actor, "sync"),
+        (source_owner, "source_owner"),
+    ):
+        if who:
+            return str(who), via
+    return REGION_ACTOR, "region"
+
+
+def refill(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
+    """Fill rows written before attribution was complete. Bounded, idempotent.
+
+    A row with no ``added_by`` gets one from the same evidence a sync reads;
+    one synced by the region with nobody named gets ``REGION_ACTOR``; one
+    filed under the wrong knowledge base is moved to the source's owner.
+    Touches only rows that need it, so a second pass changes nothing.
+    """
+
+    from pheasant.registry import source_owners
+
+    if time.monotonic() > deadline:
+        return 0
+    rows = state.rows(
+        """SELECT artifact_id, relative_path, added_by, last_synced_by, last_synced_via,
+                  knowledge_base
+           FROM document_stewardship
+           WHERE source_name = ?
+             AND (added_by IS NULL OR knowledge_base <> ?
+                  OR (last_synced_by IS NULL AND last_synced_via IS NOT NULL))
+           ORDER BY relative_path LIMIT ?""",
+        (source_name, kb, REFILL_LIMIT),
+    )
+    if not rows:
+        return 0
+    ids = [str(row["artifact_id"]) for row in rows if row["artifact_id"]]
+    submitters = _submitters(state, kb, ids)
+    keepers = _keepers(state, source_name, [str(row["relative_path"]) for row in rows])
+    owner = source_owners.get(state, source_name)
+    source_owner = owner["owner"] if owner else None
+    updates: list[tuple[Any, ...]] = []
+    for row in rows:
+        added_by, added_via = (
+            (row["added_by"], None)
+            if row["added_by"]
+            else attribution(
+                submitted=submitters.get(str(row["artifact_id"])),
+                keeper=keepers.get(str(row["relative_path"])),
+                live_keeper=None,
+                named=None,
+                actor=None,
+                source_owner=source_owner,
+            )
+        )
+        synced_by = row["last_synced_by"] or (REGION_ACTOR if row["last_synced_via"] else None)
+        updates.append((added_by, added_via, synced_by, kb, source_name, row["relative_path"]))
+    state.backend.executemany(
+        """UPDATE document_stewardship SET added_by=COALESCE(added_by, ?),
+             added_via=COALESCE(?, added_via), last_synced_by=COALESCE(last_synced_by, ?),
+             knowledge_base=?
+           WHERE source_name=? AND relative_path=?""",
+        updates,
+    )
+    state.backend.commit()
+    return len(updates)
 
 
 def heal(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
@@ -409,6 +597,8 @@ def heal(state: Any, kb: str, source_name: str, *, deadline: float) -> int:
             "git_commit": row["git_commit"],
             "origin": {},
             "actor": None,
+            "kept_by": None,
+            "added_by": None,
             "at": str(row["last_indexed_at"] or _now()),
         }
         for row in rows

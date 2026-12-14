@@ -196,12 +196,17 @@ class PheasantTools(
         task = self._publish_sync(source_name, "incremental", operation="prune_documents")
         return {"status": "queued", "queued_tasks": [task["task_id"]]}
 
-    def list_knowledge_bases(self, overview: bool = False) -> dict:
-        from pheasant.services import knowledge_bases
+    def list_knowledge_bases(self, overview: bool = False, access: bool = False) -> dict:
+        from pheasant.services import kb_access, knowledge_bases
 
-        if overview:
-            return knowledge_bases.overview(self.services)
-        return {"knowledge_bases": knowledge_bases.list_all(self.services)}
+        result = (
+            knowledge_bases.overview(self.services)
+            if overview
+            else {"knowledge_bases": knowledge_bases.list_all(self.services)}
+        )
+        if access:
+            result["access"] = kb_access.access_map(self.services)
+        return result
 
     def register_source(
         self,
@@ -815,6 +820,7 @@ class PheasantTools(
         source_names: list[str] | None = None,
         artifacts: Any = None,
         live: str | None = None,
+        web: Any = None,
     ) -> dict:
         """Retrieve passages for a query.
 
@@ -897,6 +903,7 @@ class PheasantTools(
                 source_names=source_names,
                 artifacts=artifacts,
                 live=live,
+                web=web,
                 snapshot_id=snapshot_id,
                 as_of=as_of,
                 expand=expand,

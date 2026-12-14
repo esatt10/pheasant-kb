@@ -89,8 +89,11 @@ class FleetTools:
         visibility: str | None = None,
         member: str | None = None,
         confirm: str | None = None,
+        owner: str | None = None,
+        add_members: list[str] | None = None,
+        remove_members: list[str] | None = None,
     ) -> dict:
-        from pheasant.services import kb_members
+        from pheasant.services import kb_access, kb_members
         from pheasant.services import knowledge_bases as kbs
 
         kb_id = self.services.knowledge_base(knowledge_base)
@@ -106,6 +109,17 @@ class FleetTools:
             "members": lambda: kb_members.list_members(self.services, kb_id),
             "add_member": lambda: kb_members.add_member(self.services, kb_id, member or ""),
             "remove_member": lambda: kb_members.remove_member(self.services, kb_id, member or ""),
+            "access": lambda: kb_access.access_of(self.services, kb_id),
+            "set_access": lambda: kb_access.set_access(
+                self.services,
+                kb_id,
+                kb_access.AccessChange(
+                    visibility=visibility,
+                    owner=owner,
+                    add_members=list(add_members or []),
+                    remove_members=list(remove_members or []),
+                ),
+            ),
             "update": lambda: kbs.update(
                 self.services,
                 kb_id,
@@ -185,6 +199,9 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         visibility: str | None = None,
         member: str | None = None,
         confirm: str | None = None,
+        owner: str | None = None,
+        add_members: list[str] | None = None,
+        remove_members: list[str] | None = None,
     ) -> dict:
         """Describe or change a knowledge base made on this region.
 
@@ -192,10 +209,21 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         grace period; cancel_removal undoes it); remove_now (admin, no grace,
         ``confirm`` its id); update (the other fields;
         ``visibility`` everyone, owner or members); members, add_member and
-        remove_member (``member``: a sign-in name or email) for a team space."""
+        remove_member (``member``: a sign-in name or email) for a team space;
+        access; set_access (visibility, owner, add_/remove_members at once)."""
 
         return tools.manage_knowledge_base(
-            knowledge_base, action, ttl_days, pinned, description, visibility, member, confirm
+            knowledge_base,
+            action,
+            ttl_days,
+            pinned,
+            description,
+            visibility,
+            member,
+            confirm,
+            owner,
+            add_members,
+            remove_members,
         )
 
     @mcp.tool()

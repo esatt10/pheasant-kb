@@ -90,7 +90,10 @@ CEILINGS: dict[str, int] = {
     # 820 on 2026-12-13 for Team ready's `withheld` count (the work is
     # `security/acl.withheld`).
     "search/hybrid.py": 820,
-    "services/retrieval.py": 850,
+    # Lowered from 850 on 2026-12-14: a search's live-source keying moved to
+    # `services/live_sources.for_search` beside the web arm's plumbing
+    # (`services/agentic_web.plan_search` / `finish_search`).
+    "services/retrieval.py": 835,
     "telemetry/metrics.py": 805,
     # Raised to 3206 for `backup`/`restore` refusing a Postgres region (whose
     # data is not under /state) with the refusal text `persistence/backup.py`
@@ -130,7 +133,10 @@ CEILINGS: dict[str, int] = {
     # module (`mcp_server/region_tools.py`) like every newer plane.
     # Raised from 1303 for register_source's `connection` argument; the
     # connection tools register from `mcp_server/connection_tools.py`.
-    "mcp_server/server.py": 1310,
+    # Raised from 1310 on 2026-12-14 for search_context's `web` and
+    # list_knowledge_bases' `access` (the work is `services/agentic_web.py`
+    # and `services/kb_access.py`).
+    "mcp_server/server.py": 1315,
     # Raised from 2050: the ConnectionTools mixin in the base list, and
     # register_source's `connection` (checked in `connection_tools.py`).
     "mcp_server/tools.py": 2059,

@@ -135,7 +135,8 @@ def _require_manager(row: dict[str, Any]) -> None:
 
     require_permission("sources.manage")
     actor = _actor()
-    if row.get("owner") and actor and actor != row["owner"] and not allowed("security.manage"):
+    owner = str(row.get("owner") or "")
+    if owner and actor and actor.lower() != owner.lower() and not allowed("security.manage"):
         from pheasant.security.authorization import PermissionDenied
 
         raise PermissionDenied("security.manage")
