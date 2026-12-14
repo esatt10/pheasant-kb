@@ -45,7 +45,7 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
 from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
-from pheasant.services import ServiceContext, kb_scope, source_guides, team
+from pheasant.services import ServiceContext, kb_scope, source_guides, stewardship, team
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 from pheasant.services.inventory import (
     ARTIFACT_SCOPE,
@@ -270,6 +270,8 @@ def document(
     # The file's health and data quality, every flag with its reason, so a
     # cleanup can be decided from the file's own metadata.
     detail["quality"] = document_quality(context, row)
+    # Who added it, who keeps it, and its owner where it came from.
+    detail.update(stewardship.block(context, str(row["source_id"]), str(row["relative_path"])))
     chunks = int(
         context.state.rows("SELECT COUNT(*) AS n FROM chunks WHERE artifact_id=?", (artifact_id,))[
             0

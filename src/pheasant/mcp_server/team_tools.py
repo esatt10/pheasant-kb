@@ -10,7 +10,9 @@ the operations behind ``/sources/{name}/owner``,
   Drive or SharePoint source, as a job (only sharing is rewritten);
 * ``verify_answer`` — vouch for a watched question's answer, or withdraw it;
 * ``list_verifications`` — verified answers, the ones needing a re-check first;
-* ``list_audit_events`` — who did what (Admins), as a page or one file.
+* ``list_audit_events`` — who did what (Admins), as a page or one file;
+* ``stewardship`` — who added a document, who keeps it, its owner where it came
+  from, and the suggested stewards a source's owner confirms or dismisses.
 
 A team space's members are ``manage_knowledge_base``'s ``members`` /
 ``add_member`` / ``remove_member`` actions, beside its visibility.
@@ -106,6 +108,32 @@ class TeamTools:
             return audit.export_events(self.services.state, format=format, **filters)
         return audit.list_events(self.services.state, limit=limit, before=before, **filters)
 
+    def stewardship(  # noqa: PLR0913 - one argument per action's input
+        self,
+        knowledge_base: str,
+        action: str = "suggestions",
+        source_name: str | None = None,
+        path: str | None = None,
+        suggestion_id: str | None = None,
+        status: str | None = "suggested",
+        principal: str | None = None,
+    ) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import stewardship
+        from pheasant.services.errors import InvalidRequest
+
+        if action == "document":
+            return stewardship.document(
+                self.services, source_name or "", path or "", knowledge_base, principal
+            )
+        if action == "source":
+            return stewardship.describe_source(self.services, source_name or "", knowledge_base)
+        if action == "suggestions":
+            return stewardship.list_suggestions(self.services, status, source_name, knowledge_base)
+        if action in {"confirm", "dismiss"}:
+            return stewardship.decide(self.services, suggestion_id or "", action, knowledge_base)
+        raise InvalidRequest("action is document, source, suggestions, confirm or dismiss")
+
 
 def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     """Register the Team ready tools; ``mcp`` and ``anticipated`` are handed in
@@ -193,4 +221,27 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             limit,
             before,
             format,
+        )
+
+    @mcp.tool()
+    @anticipated
+    def stewardship(  # noqa: PLR0913 - one argument per action's input
+        knowledge_base: str,
+        action: str = "suggestions",
+        source_name: str | None = None,
+        path: str | None = None,
+        suggestion_id: str | None = None,
+        status: str | None = "suggested",
+        principal: str | None = None,
+    ) -> dict:
+        """Who added, keeps and answers for documents. action "document"
+        (source_name, path): who added it and how, who last synced it, its owner
+        and link where it came from (Drive, SharePoint, a web page), and its
+        contributions. "source": the same for a whole source, with its stewards.
+        "suggestions": stewards suggested from origin owners (status suggested,
+        confirmed or dismissed). "confirm" / "dismiss" (suggestion_id): the
+        source's owner or an Admin decides. A steward grants no access."""
+
+        return tools.stewardship(
+            knowledge_base, action, source_name, path, suggestion_id, status, principal
         )

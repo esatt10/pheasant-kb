@@ -633,15 +633,23 @@ def for_answer(
         scoped=bool(getattr(request, "path_prefix", None)),
         keyed_sources=keyed_sources,
     )
-    return question, source_name, source_names, query
+    from pheasant.services import agentic_web  # the web joins the same slot
+
+    return (
+        question,
+        source_name,
+        source_names,
+        agentic_web.attach(context, request, question, query),
+    )
 
 
 def report(payload: dict[str, Any], query: LiveQuery | None) -> None:
     """What each live source was asked over the whole answer, added only when
     the answer asked one, so an answer with none is unchanged."""
 
-    if query is not None and isinstance(payload, dict):
-        payload["live"] = query.summary()
+    summary = query.summary() if query is not None else None
+    if summary is not None and isinstance(payload, dict):
+        payload["live"] = summary
 
 
 def keyword_rows(context: ServiceContext, kb_id: str | None = None) -> list[dict[str, Any]]:

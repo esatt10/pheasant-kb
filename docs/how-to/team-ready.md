@@ -75,6 +75,32 @@ knowledge base, surface, time) or MCP `list_audit_events`, and save it with
 `GET /audit/export?format=csv|jsonl`. An extension records into the same trail
 with `services.audit.record` and reads its own slice with `action_prefix`.
 
+## Who added it, and who looks after it
+
+Every indexed document records where it came from and who brought it in
+(`sync/provenance.py`, written after a sync commits, never on its path):
+
+- **Who added it and how** (set once: an upload, a sync, a page kept from an
+  answer), and **who last synced it**.
+- **What its system of origin says**: owners, creator, last editor, its
+  address, and for a repository the commit. Drive, OneDrive/SharePoint and
+  web pages supply what their APIs return. Ownership there is attribution; it
+  grants nothing in the region.
+- **Contributions**: an append-only record of each thing a person or the region
+  did to a document. A contribution's id is a digest of what it says, so the
+  same fact written twice (a retry, two processes) is one row.
+- **Stewards**: the people the origin metadata says look after a source are
+  *suggested* stewards until the source's owner or an Admin confirms or
+  dismisses each one. A steward is who a question about the source is routed to.
+
+Read it with `GET /sources/{name}/stewardship`, `GET /documents/stewardship`,
+`GET /stewardship/suggestions` and `POST /stewardship/suggestions/{id}`
+(`confirm` or `dismiss`), or MCP `stewardship` (`action`: `document`,
+`source`, `suggestions`, `confirm`, `dismiss`); `describe_document` carries the
+same block. Bounded so one sync cannot hold an indexer: a capped capture
+buffer, batched writes with a time limit, and a healing pass that fills in any
+document left without a record.
+
 ## Not built here
 
 Viewing an answer as another person, streaming audit events to an OTLP

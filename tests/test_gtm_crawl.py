@@ -143,20 +143,22 @@ def test_naics_routes_public_records_without_promoting_their_scope(
     )
     queries = []
 
-    def search(query, _key, **_kwargs):
-        queries.append(query)
-        if query.startswith("site:ferc.gov "):
-            return [spoof, docket, redirect, agency + "file.pdf"]
-        return [unrelated] if query.startswith("site:eia.gov ") else []
+    class Searcher:
+        name = "test"
 
-    monkeypatch.setattr(workflow, "search", search)
+        def search(self, query, **_kwargs):
+            queries.append(query)
+            if query.startswith("site:ferc.gov "):
+                return [spoof, docket, redirect, agency + "file.pdf"]
+            return [unrelated] if query.startswith("site:eia.gov ") else []
+
     request = Request(
         company="Example Power",
         website=SITE,
         naics_code="221121" if operator_code else None,
         job_limit=0,
     )
-    result = drive(workflow.initialize(request), env={"search_key": "test"})
+    result = drive(workflow.initialize(request), env={"searcher": Searcher()})
     plan = result["regulatory"]
     assert result["classification"]["code"] == plan["classification"]["code"] == "221121"
     assert plan["classification"]["source"] == ("operator" if operator_code else "reported")

@@ -168,6 +168,22 @@ def _fresh_usage_meter():
     reset()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_outbound_gate():
+    """Start every test with no destination cooling off.
+
+    ``pheasant.outbound.GATE`` is one per process, so a test that made a fake
+    search service fail three times would otherwise leave its breaker open for
+    the next test that searches.
+    """
+
+    from pheasant.outbound import GATE
+
+    GATE.reset()
+    yield
+    GATE.reset()
+
+
 # --------------------------------------------------------------------------
 # One PostgreSQL database per test
 # --------------------------------------------------------------------------

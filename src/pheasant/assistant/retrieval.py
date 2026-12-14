@@ -859,7 +859,7 @@ class PheasantRetriever:
             score=float(item.get("score") or 0.0),
             # An attachment's chunk is the whole of what is known of it until
             # it is indexed, so it is not cut to a search preview.
-            snippet=snippet[: 4000 if item.get("origin") in ("attachment", "live") else 900],
+            snippet=snippet[: 4000 if item.get("origin") in ("attachment", "live", "web") else 900],
             mode=mode,
             heading_path=(item.get("heading_path") or provenance.get("heading_path")) or None,
             source_type=(item.get("source_type") or provenance.get("source_type")) or None,

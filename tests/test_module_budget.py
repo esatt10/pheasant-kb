@@ -68,8 +68,9 @@ CEILINGS: dict[str, int] = {
     # 834 for ask-as-you-add's `UnknownAttachment` (#191) beside them; 835 on
     # 2026-12-12 for the re-export of live sources' `services/live_errors.py`,
     # 836 on 2026-12-13 for conflict review's `services/answer_errors.py`,
-    # 837 the same day for the content guard's `services/guard_errors.py`.
-    "services/errors.py": 837,
+    # 837 the same day for the content guard's `services/guard_errors.py`,
+    # 838 on 2026-12-14 for stewardship's `services/stewardship_errors.py`.
+    "services/errors.py": 838,
     # The one answer operation behind HTTP, the stream and MCP (rule 13), so
     # what every answer gets lands here. Crossed 800 with ask-as-you-add's
     # attachments and next questions; the work itself is in

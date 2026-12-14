@@ -22,7 +22,10 @@ logger = logging.getLogger(__name__)
 Hook = Callable[[Any, str, str, Any], None]
 
 #: ``module:function`` names of the hooks every region runs.
-BUILTIN: tuple[str, ...] = ("pheasant.artifacts.gap_recheck:after_sync",)
+BUILTIN: tuple[str, ...] = (
+    "pheasant.artifacts.gap_recheck:after_sync",
+    "pheasant.sync.provenance:after_sync",
+)
 
 _REGISTERED: list[Hook] = []
 
@@ -57,3 +60,18 @@ def run(engine: Any, source_name: str, mode: str, result: Any) -> None:
                 source_name,
                 exc_info=True,
             )
+
+
+def note(engine: Any, source_name: str, parsed: Any, metadata: Any) -> None:
+    """Hand one committed document's origin to `sync.provenance`. Never raises.
+
+    Here rather than in the engine so the commit loop holds one line for it
+    and an import that cannot fail it.
+    """
+
+    try:
+        from pheasant.sync import provenance
+
+        provenance.note(engine, source_name, parsed, metadata)
+    except Exception:  # noqa: BLE001 - attribution never fails a commit
+        logger.debug("provenance note for %s skipped", source_name, exc_info=True)

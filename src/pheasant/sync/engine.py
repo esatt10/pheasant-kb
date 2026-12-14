@@ -2272,7 +2272,7 @@ class SyncEngine:
                 if (parsed := guard.screen(parsed, artifacts)) is None:
                     continue  # held by the content guard: nothing of it is committed
                 now = utc_now()
-                from pheasant.security.acl import normalize_acl
+                post_sync.note(self, source.name, parsed, item.metadata)
 
                 acl_raw = (item.metadata or {}).get("acl")
                 acl_kind = connector.connector_type
@@ -2290,7 +2290,7 @@ class SyncEngine:
                     acl_raw = saved_acl(
                         self.state, self.config.knowledge_base_id, parsed.relative_path
                     )
-                acl_doc = normalize_acl(acl_kind, acl_raw)
+                acl_doc = permissions.normalize_acl(acl_kind, acl_raw)
                 artifact_row = {
                     "acl": json.dumps(acl_doc, sort_keys=True) if acl_doc else None,
                     "id": parsed.id,

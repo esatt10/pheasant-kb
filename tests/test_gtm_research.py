@@ -155,7 +155,7 @@ def test_deep_run_indexes_company_passages_and_reserves_a_supplement():
     phases = []
     while run["phase"] != "complete":
         phases.append(run["phase"])
-        workflow.advance(run, reader=read, env={"search_key": ""})
+        workflow.advance(run, reader=read, env={"searcher": None})
     result = workflow.profile(run)
     assert phases.count("research") == 2
     assert run["supplement_started"] and len(calls) == 10
@@ -269,18 +269,24 @@ def test_deep_company_statement_follows_a_short_purpose_subheading():
     )
 
 
-def test_deep_supplement_search_accepts_only_first_party_results(monkeypatch):
+def test_deep_supplement_search_accepts_only_first_party_results():
     run = workflow.initialize(Request(website=SITE, depth="deep", search=False))
     run["website"] = SITE
     industry_page = SITE + "company/industry"
-    monkeypatch.setattr(workflow, "search", lambda *_args, **_kwargs: [CANDIDATE, industry_page])
+
+    class Fixture:
+        name = "fixture"
+
+        def search(self, *_args, **_kwargs):
+            return [CANDIDATE, industry_page]
+
     query = {
         "query": "site:acme.example annual report",
         "kind": "external",
         "first_party": True,
         "attempts": 0,
     }
-    workflow._search(run, query, "fixture")
+    workflow._search(run, query, Fixture())
     assert query["done"]
     assert {task["url"] for task in run["tasks"]} == {SITE, industry_page}
 
@@ -856,7 +862,7 @@ def test_ambiguous_names_do_not_mix_profiles():
         Request(company="Acme Systems", urls=[ABOUT, CANDIDATE], search=False)
     )
     for _ in range(6):
-        workflow.advance(run, reader=sample_reader([]), env={"search_key": ""})
+        workflow.advance(run, reader=sample_reader([]), env={"searcher": None})
     report = workflow.profile(run)
     assert run["phase"] == "complete"
     assert report["identity"]["status"] == "ambiguous"

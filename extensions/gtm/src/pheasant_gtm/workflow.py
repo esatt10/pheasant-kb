@@ -88,7 +88,6 @@ from pheasant_gtm.sources import (
     node_types,
     root,
     same_site,
-    search,
     sitemap_directives,
     topic,
     url,
@@ -462,20 +461,15 @@ def _rate_limited(run: dict, address: str, error: Exception) -> bool:
 
 
 def _search(run: dict, query: dict, searcher: Any) -> None:
-    """Run one queued search: ``searcher`` is the region's web search
-    (``web_search.RegionSearch``) or, for a deployment that still sets one, a
-    Brave key."""
+    """Run one queued search with the region's web search
+    (``web_search.RegionSearch``, or a test's stand-in)."""
     query["attempts"] += 1
     try:
         since = until = None
         if query["kind"] == "news":
             until = date.fromisoformat(run["as_of"])
             since = until - timedelta(days=run["request"]["signal_days"])
-        if isinstance(searcher, str):
-            freshness = f"{since.isoformat()}to{until.isoformat()}" if since and until else None
-            results = search(query["query"], searcher, freshness=freshness)
-        else:
-            results = searcher.search(query["query"], since=since, until=until)
+        results = searcher.search(query["query"], since=since, until=until)
     except (FetchError, ValueError) as exc:
         web_search.record(run, searcher, query, None, str(exc))
         query["done"] = not (getattr(exc, "retryable", False) and query["attempts"] < 2)

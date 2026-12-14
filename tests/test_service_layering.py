@@ -94,6 +94,7 @@ LAYERS: dict[str, int] = {
     # consumer (git, connectors, model clients), above nothing but persistence.
     "connections": 1,
     "web": 1,
+    "outbound": 1,
     "sandbox": 1,
     "registry": 1,
     "deployment": 1,

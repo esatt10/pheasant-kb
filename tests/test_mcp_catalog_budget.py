@@ -65,7 +65,9 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: given no changes, list_sensitive_findings, resolve_finding,
 #: scan_for_sensitive_content; 2,486 bytes after folding a read tool and an
 #: erase tool into them). Measured then: core 144,293.
-OWNER_CEILINGS = {"core": 144_500, "harness": 22_200, "gtm": 20_000}
+#: core raised to 145,800 on 2026-12-14 for the `stewardship` tool (who added,
+#: keeps and answers for documents; one tool with an action): measured 145,327.
+OWNER_CEILINGS = {"core": 145_800, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

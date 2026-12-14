@@ -36,7 +36,7 @@ import {
   useStarterQuestions,
   type PendingAttachment,
 } from "./AskAsYouAdd";
-import { ConflictCard, ReceiptPopover, ReuseNote } from "./AnswerExtras";
+import { ConflictCard, ReceiptPopover, ResearchPlanCard, ReuseNote } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
@@ -1109,6 +1109,7 @@ function AnswerTurn({
         </p>
       ) : null}
       {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
+      <ResearchPlanCard plan={answer.research_plan} />
       <ReceiptPopover receipt={answer.receipt} />
       {answer.route?.intent !== "unwatch" && answer.question && (answer.mode === "llm" || watchedAlready) ? (
         <p className="msg__hint">

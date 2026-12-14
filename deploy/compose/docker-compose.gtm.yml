@@ -37,7 +37,6 @@ services:
     <<: *gtm-runtime
     environment:
       PHEASANT_GTM_PARSER_SOCKET: /run/pheasant-gtm/parser.sock
-      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
     volumes:
       - gtm-parser-socket:/run/pheasant-gtm:ro
     depends_on:
@@ -48,7 +47,6 @@ services:
     <<: *gtm-runtime
     environment:
       PHEASANT_GTM_PARSER_SOCKET: /run/pheasant-gtm/parser.sock
-      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
     volumes:
       - gtm-parser-socket:/run/pheasant-gtm:ro
     depends_on:

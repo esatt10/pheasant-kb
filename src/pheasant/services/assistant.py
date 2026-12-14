@@ -354,7 +354,7 @@ def answer(
             locate_all(payload)
             # Web research where the knowledge base could not answer, or @web.
             web_research.augment(
-                context, request, payload, config, answer_env, credential, on_step, routed
+                context, request, payload, config, answer_env, credential, on_step, routed, live
             )
             answer_extras.after(  # do the cited sources disagree (`services/conflicts.py`)
                 context, request, probe, payload, config, answer_env, credential, routed, on_step

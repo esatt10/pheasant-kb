@@ -89,6 +89,11 @@ def search_arguments(tool: dict[str, Any], query: str, limit: int, fixed: dict) 
     return arguments
 
 
+#: A source's own failures, which count toward its breaker (a refusal by
+#: policy or a rate limit is not the source failing).
+TRANSIENT_OUTCOMES = frozenset({"timeout", "unreachable", "error"})
+
+
 @dataclass
 class LiveQuery:
     """One search's live sources and limits (built by ``services/live_sources.plan``)."""
@@ -190,6 +195,52 @@ class LiveQuery:
             or [timeout]
         )
 
+    def _ask(
+        self, source: Any, query: str, limit: int, timeout: float, started: float
+    ) -> tuple[str, Any]:
+        """One search call, through the source's breaker and cap
+        (:mod:`pheasant.outbound`): a source that keeps failing is skipped for a
+        cool-off instead of holding every answer that names it to its timeout,
+        and secrets never leave in a query (:mod:`pheasant.security.egress`)."""
+
+        from pheasant import outbound
+        from pheasant.security import egress
+
+        decision = egress.check(query, destination=f"live:{source.name}", public=False)
+        if decision.held:  # a secret or identifier was cut; otherwise sent as asked
+            if not decision.allowed:
+                raise client.LiveCallFailed("nothing left to send", outcome="held")
+            query = decision.query
+        settings = client.settings_of(source)
+        adapter = client.adapter_of(source)
+
+        def ask(seconds: float) -> tuple[str, Any]:
+            if adapter == "api_search":
+                return "GET", client.api_search(source, query, seconds)
+            tool = search_tool(source, seconds)
+            if tool is None:
+                raise client.LiveCallFailed(
+                    "this server offers no read tool that searches", outcome="no_search_tool"
+                )
+            remaining = min(seconds, timeout - (time.monotonic() - started))
+            if remaining <= 0:
+                raise client.LiveCallFailed(f"no answer within {timeout:g}s", outcome="timeout")
+            arguments = search_arguments(tool, query, limit, settings.arguments)
+            return tool["name"], client.call_tool(source, tool["name"], arguments, remaining)
+
+        try:
+            return outbound.call(
+                f"live:{source.name}",
+                ask,
+                timeout=timeout,
+                retries=0,
+                transient=lambda e: getattr(e, "outcome", None) in TRANSIENT_OUTCOMES,
+            )
+        except outbound.OutboundRefused as refused:
+            raise client.LiveCallFailed(
+                f"not called ({refused.reason})", outcome=refused.reason
+            ) from refused
+
     def _one(self, source: Any, query: str, max_results: int) -> tuple[list[dict], dict]:
         from pheasant.telemetry.spans import span
 
@@ -210,28 +261,7 @@ class LiveQuery:
                         f"more than {self.settings.calls_per_minute} calls a minute",
                         outcome="rate_limited",
                     )
-                if adapter == "api_search":
-                    tool_name = "GET"
-                    result = client.api_search(source, query, timeout)
-                else:
-                    tool = search_tool(source, timeout)
-                    if tool is None:
-                        raise client.LiveCallFailed(
-                            "this server offers no read tool that searches",
-                            outcome="no_search_tool",
-                        )
-                    tool_name = tool["name"]
-                    remaining = timeout - (time.monotonic() - started)
-                    if remaining <= 0:
-                        raise client.LiveCallFailed(
-                            f"no answer within {timeout:g}s", outcome="timeout"
-                        )
-                    result = client.call_tool(
-                        source,
-                        tool_name,
-                        search_arguments(tool, query, limit, settings.arguments),
-                        remaining,
-                    )
+                tool_name, result = self._ask(source, query, limit, timeout, started)
                 hits = to_hits(
                     source.name,
                     result,
