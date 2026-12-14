@@ -3,11 +3,7 @@
 GTM research has always been search-driven where it can be: a company named
 without a website is found by searching its name, and a run queues searches for
 news, careers pages, SEC filings, regulators and, on a deep run, the fields its
-own pages left empty. All of that used to require ``BRAVE_SEARCH_API_KEY``,
-which no shipped deployment sets, so every one of those steps reported itself
-inactive.
-
-It now uses the search service the region's web research already uses
+own pages left empty. It uses the search service the region's web research already uses
 (``pheasant.web.search``: a SearXNG instance at ``assistant.web.search_url`` or
 ``PHEASANT_WEB_SEARCH_URL``), with the settings in force for the knowledge base
 the research belongs to (``services.web_research.current``). Three rules:
@@ -27,14 +23,15 @@ status and report under ``acquisition``) and in
 ``pheasant_gtm_web_searches_total{provider,outcome}``, and each step span
 carries ``pheasant.gtm.added.web_searches``.
 
-``BRAVE_SEARCH_API_KEY`` still works where the region has no search service
-connected, for a deployment that set it before; it is never preferred.
+There is no other search path: with no search service connected, or with web
+research off, every search step says why it is inactive. (A Brave key used to be
+a fallback; it was removed so that every search GTM makes is the one the
+region's web research governs and counts.)
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from datetime import date
@@ -111,10 +108,10 @@ def time_range(since: date | None, until: date | None) -> str | None:
 
 def for_knowledge_base(config: Any, state: Any, knowledge_base: str | None) -> Any:
     """The search GTM may use for ``knowledge_base``: a :class:`RegionSearch`,
-    the legacy Brave key, or :class:`Unavailable` with the reason."""
+    or :class:`Unavailable` with the reason."""
 
     if config is None or state is None:
-        return legacy()
+        return Unavailable()
     try:
         from pheasant.services import ServiceContext, web_research
         from pheasant.web.search import provider_for
@@ -124,40 +121,30 @@ def for_knowledge_base(config: Any, state: Any, knowledge_base: str | None) -> A
         provider = provider_for(settings)
     except Exception as exc:  # noqa: BLE001 - search is an enhancement, never a failure
         logger.warning("GTM could not read the web research settings: %s", exc)
-        return legacy()
+        return Unavailable()
     if provider is None:
-        return legacy()
+        return Unavailable()
     if settings.mode == "off":
         return Unavailable(TURNED_OFF)
     return RegionSearch(provider, knowledge_base)
-
-
-def legacy() -> Any:
-    """``BRAVE_SEARCH_API_KEY`` where a deployment still sets it, else unavailable."""
-
-    key = os.environ.get("BRAVE_SEARCH_API_KEY", "")
-    return key or Unavailable()
 
 
 def resolve(env: dict | None, searcher: Any) -> Any:
     """What a workflow step searches with.
 
     ``env`` is the tests' and the CLI's explicit environment: ``searcher`` in it
-    wins, then ``search_key`` (Brave). Otherwise the caller's ``searcher``, and
-    with none, the legacy key.
+    wins. Otherwise the caller's ``searcher``. Anything that cannot search (none,
+    or a bare string such as an old checkpoint's Brave key) is :class:`Unavailable`.
     """
 
-    if env is not None:
-        if env.get("searcher") is not None:
-            return env["searcher"]
-        return env.get("search_key") or Unavailable()
-    if searcher is not None:
-        return searcher
-    return legacy()
+    chosen = env.get("searcher") if env is not None else searcher
+    if chosen is None or isinstance(chosen, str):
+        return Unavailable()
+    return chosen
 
 
 def provider_name(searcher: Any) -> str:
-    return "brave" if isinstance(searcher, str) else str(getattr(searcher, "name", "search"))
+    return str(getattr(searcher, "name", "search"))
 
 
 def reason(searcher: Any) -> str:

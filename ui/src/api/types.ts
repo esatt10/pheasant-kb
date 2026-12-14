@@ -879,7 +879,39 @@ export interface AnswerReuseSettings {
   overrides?: string[];
 }
 
+/** One answer's research, as the chat expands it (`services.agentic_web.plan`):
+ * each step's time and calls, what was asked outside the region, and what was
+ * held back. Present only when web search ran inside the answer (`agentic`). */
+export interface ResearchPlan {
+  effort: "low" | "medium" | "high";
+  steps: {
+    name?: string | null;
+    detail?: string | null;
+    seconds?: number | null;
+    passages?: number | null;
+    model?: string | null;
+    calls?: number | null;
+    tokens: number;
+  }[];
+  outside: { name: string; detail?: string | null; seconds?: number | null }[];
+  live: { name: string; calls: number; results: number; outcomes: Record<string, number> }[];
+  web: { searches: number; pages_read: number; pages_refused: number };
+  budget: {
+    calls: number;
+    max_calls: number;
+    seconds: number;
+    max_seconds: number;
+    refused: Record<string, number>;
+  };
+  held_back: Record<string, number>;
+  cooling_off: string[];
+  degraded: string[];
+  cost?: { usd: number; priced_calls: number; unpriced_models: string[] };
+}
+
 export interface ChatAnswer {
+  /** The answer's research when web search ran inside it (`assistant.web.mode: agentic`). */
+  research_plan?: ResearchPlan;
   /** Disagreements among the cited sources (on when `assistant.conflicts.mode`). */
   conflicts?: { mode: string; checked: number; judged: number; reused: number; pairs: EvidenceConflict[]; skipped?: string };
   /** Whether this answer was served from a kept one (`answer_reuse`). */

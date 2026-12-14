@@ -36,8 +36,9 @@ DEFAULT_BASE_URL = "https://www.googleapis.com/drive/v3"
 DEFAULT_TOKEN_ENV = "GDRIVE_TOKEN"
 PAGE_SIZE = 100
 LIST_FIELDS = (
-    "nextPageToken,files(id,name,mimeType,modifiedTime,md5Checksum,shared,"
-    "owners(emailAddress),permissions(type,emailAddress,domain,role,deleted),webViewLink)"
+    "nextPageToken,files(id,name,mimeType,modifiedTime,createdTime,md5Checksum,shared,"
+    "owners(emailAddress,displayName),lastModifyingUser(emailAddress,displayName),"
+    "permissions(type,emailAddress,domain,role,deleted),webViewLink)"
 )
 EXPORTABLE = {"application/vnd.google-apps.document": "text/plain"}
 TEXT_MIMES = {"text/plain", "text/markdown", "text/csv", "text/html", "application/json"}
@@ -145,6 +146,14 @@ class GDriveConnector(SourceConnector):
                         "modified_time": modified,
                         # Phase 32 ACL capture (reserved).
                         "acl": _drive_acl(file),
+                        # Who owns and last edited it in Drive (`sync/provenance.py`).
+                        "origin": {
+                            "owners": file.get("owners") or [],
+                            "modified_by": file.get("lastModifyingUser"),
+                            "created_at": file.get("createdTime"),
+                            "modified_at": modified or None,
+                            "url": file.get("webViewLink"),
+                        },
                     },
                 )
             )

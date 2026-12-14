@@ -184,7 +184,7 @@ def _change(store: RunStore, run_id: str, operation) -> None:
 
 def _advance(store: RunStore, run: dict, config: Any) -> None:
     # The region's web search with this knowledge base's web research setting
-    # (or the legacy Brave key when no search service is connected).
+    # (or why there is none).
     searcher = web_search.for_knowledge_base(config, store.state, store.kb_id)
     if (
         config is None

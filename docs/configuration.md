@@ -2447,7 +2447,7 @@ them in the knowledge base. Nothing runs at indexing time.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `mode` | str | `off` | `off` \| `fallback` (only when the knowledge base's answer cited nothing) \| `always`. The region's default: an Admin or Contributor changes it at runtime with `PUT /research/settings`, MCP `configure_web_research` or `@web on` / `@web off` in the chat, and one question overrides it with `web` on `POST /assistant/chat` / MCP `ask_knowledge_base` (`auto`, `fallback`, `always`, `off`, or `true`/`false`) or `@web` / `@noweb` as its first word. |
+| `mode` | str | `off` | `off` \| `fallback` (only when the knowledge base's answer cited nothing) \| `always` \| `agentic` (the web is searched inside the answer's own search loop, beside the knowledge base and live sources, and the answer is written once). The region's default: an Admin or Contributor changes it at runtime with `PUT /research/settings`, MCP `configure_web_research` or `@web on` / `@web off` in the chat, and one question overrides it with `web` on `POST /assistant/chat` / MCP `ask_knowledge_base` (`auto`, `fallback`, `always`, `off`, or `true`/`false`) or `@web` / `@noweb` as its first word. |
 | `provider` | str | `searxng` | The search service. `searxng` (a free, open-source metasearch instance you run, no account or key) is the only one; `brave` was removed and is refused with this advice. |
 | `search_url` | str | (empty) | The SearXNG instance, e.g. `http://searxng:8080` (`/search` is added). The deployment's own setting: it may be a private address, it is never changeable at runtime, and `GET /research/settings` does not show it. |
 | `search_url_env` | str | `PHEASANT_WEB_SEARCH_URL` | Read when `search_url` is empty; `deploy/compose/docker-compose.web-search.yml` sets it. With neither, nothing is fetched and the answer says `WEB_SEARCH_NOT_CONNECTED`. |
@@ -2460,6 +2460,7 @@ them in the knowledge base. Nothing runs at indexing time.
 | `user_agent` | str | `PheasantResearch/1.0` | Sent with every request, and the name robots.txt is read for. |
 | `keep` | bool | `true` | Register the cited pages as a source. Changeable at runtime with `mode`. |
 | `keep_source` | str | `web-research` | The web collection they are kept in. |
+| `effort` | str | `medium` | `agentic` only: how much of the web one answer may use. `low` is 1 search and 2 pages, `medium` 3 and 4, `high` 6 and 10. One question overrides it with `options.web_effort`. |
 
 Pages are read only from public addresses (every redirect checked again),
 robots.txt is honoured, and a page that fails is skipped rather than failing

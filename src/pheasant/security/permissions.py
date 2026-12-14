@@ -259,6 +259,13 @@ HTTP_PERMISSIONS = {
     ("POST", "/watches/{watch_id}/verify"): "sources.manage",
     ("DELETE", "/watches/{watch_id}/verify"): "sources.manage",
     ("GET", "/verifications"): "knowledge.use",
+    # Who added a document and who looks after it: anyone may read it; deciding
+    # a suggested steward is the source owner's or an Admin's, which the
+    # service checks.
+    ("GET", "/sources/{name}/stewardship"): "knowledge.use",
+    ("GET", "/documents/stewardship"): "knowledge.use",
+    ("GET", "/stewardship/suggestions"): "knowledge.use",
+    ("POST", "/stewardship/suggestions/{suggestion_id}"): "sources.manage",
     ("GET", "/audit"): "security.manage",
     ("GET", "/audit/export"): "security.manage",
     # The sensitive content guard. Reading the policy is anyone's; findings,
@@ -453,4 +460,6 @@ MCP_PERMISSIONS = {
     "verify_answer": "sources.manage",
     "list_verifications": "knowledge.use",
     "list_audit_events": "security.manage",
+    # Reading is anyone's; confirm and dismiss require sources.manage in the service.
+    "stewardship": "knowledge.use",
 }

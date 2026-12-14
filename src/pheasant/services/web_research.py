@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 SECTION = "web_research"
 NOT_CONNECTED = "WEB_SEARCH_NOT_CONNECTED"
 #: What a person may change at runtime; the rest is the deployment's.
-CHANGEABLE = ("mode", "keep", "max_pages", "results_per_search")
+CHANGEABLE = ("mode", "keep", "max_pages", "results_per_search", "effort")
 #: Answers that are not answers to a question about the world.
 _SKIP_WORKFLOWS = frozenset({"unwatch", "web", "remove", "archive", "extension", "command"})
 _SKIP_INTENTS = frozenset({"inventory", "compose", "unwatch", "web", "remove", "command"})
@@ -172,6 +172,8 @@ def _coerce(name: str, value: Any, kind: str) -> Any:
         if mode is None:
             raise InvalidRequest(f"web research mode is one of {', '.join(MODES)}; got {value!r}")
         return mode
+    if kind == "str":
+        return str(value).strip().lower()
     if kind == "bool":
         if isinstance(value, bool):
             return value
@@ -222,7 +224,7 @@ def switcher(context: ServiceContext, request: Any):
         mode = "off" if word == "off" else None
         if mode is None:
             mode = current(context).mode
-            mode = mode if mode in {"fallback", "always"} else "fallback"
+            mode = mode if mode in {"fallback", "always", "agentic"} else "fallback"
         return update(
             context,
             {"mode": mode},
@@ -241,8 +243,9 @@ def mode_for(context: ServiceContext, request: Any) -> tuple[str, str]:
     settings = getattr(context.config, "assistant", None)
     if getattr(settings, "keywords", True) is not False:
         directives = first_words.read(getattr(request, "question", "") or "")
-        if directives.web:
-            return directives.web, "keyword"
+        if directives.web:  # `@web` in an agentic region keeps the loop's web
+            agentic = directives.web == "always" and current(context).mode == "agentic"
+            return ("agentic" if agentic else directives.web), "keyword"
     asked = request_mode(getattr(request, "web", None))
     if asked is not None:
         return asked, "request"
@@ -334,11 +337,16 @@ def augment(
     credential: Any = None,
     on_step: Any = None,
     routed: bool = False,
+    outside: Any = None,
     *,
     provider: Any = None,
     reader: Any = None,
 ) -> dict[str, Any]:
     """Add web research to a finished answer, in place; the ``web`` block.
+
+    ``outside``: the answer's outside query. Under ``agentic`` the web was
+    searched inside the answer's loop (``services.agentic_web``), so this only
+    reports what it did and keeps what the answer cited.
 
     ``routed``: the answer's model was chosen by routing, which carries its own
     credential in ``env``. ``provider`` and ``reader`` stand in for the network
@@ -370,6 +378,10 @@ def augment(
         "sync": None,
     }
     payload["web"] = block
+    if mode == "agentic":
+        from pheasant.services import agentic_web
+
+        return agentic_web.finish(context, request, payload, block, outside, settings, _keep)
     run, why = should_run(mode, payload)
     narrowed = scoped(request) if run and decided_by == "region" else None
     if narrowed:
@@ -585,8 +597,9 @@ def _keep(
     if not settings.keep:
         block["keep"] = "keeping pages is off"
         return
-    from pheasant.security.identity import bind_identity, reset_identity
+    from pheasant.security.identity import bind_identity, current_identity, reset_identity
 
+    asker = current_identity()
     # Kept as the region, not the asker: the operator's ``keep`` switch is the
     # consent, and a Reader's question may add what its answer cited (public
     # addresses only) without being able to edit sources.
@@ -599,7 +612,17 @@ def _keep(
     finally:
         reset_identity(token)
     block["kept"] = helped
-    point_at_kept(context, payload, result.get("source_name"))
+    paths = point_at_kept(context, payload, result.get("source_name"))
+    if paths:  # the page is the region's, the credit is whoever asked
+        from pheasant.sync import provenance
+
+        provenance.kept(
+            context.state,
+            context.knowledge_base(getattr(request, "knowledge_base", None)),
+            str(result.get("source_name")),
+            paths,
+            asker.principal if asker is not None else None,
+        )
     block["source"] = result.get("source_name")
     block["sync"] = result.get("sync")
     block["keep"] = "kept"
@@ -642,17 +665,19 @@ def cited_passage(text: str, answer: str, index: int, limit: int = 500) -> str:
     return best[:limit] if best_score >= 2 else text[:limit]
 
 
-def point_at_kept(context: ServiceContext, payload: dict[str, Any], name: str | None) -> None:
+def point_at_kept(
+    context: ServiceContext, payload: dict[str, Any], name: str | None
+) -> dict[str, str]:
     """Point each kept page's citation at the document its sync is writing.
 
     Without this a web citation names only its URL, so it opens nowhere in the
     taxonomy view even once the page is indexed. The path is the one the web
     connector will give it (``seed_paths``); the viewer waits the seconds the
-    sync takes.
+    sync takes. Returns each kept page's URL and path.
     """
 
     if not name:
-        return
+        return {}
     from pheasant.services.source_urls import _source
     from pheasant.sync.web_connector import seed_paths
 
@@ -660,13 +685,16 @@ def point_at_kept(context: ServiceContext, payload: dict[str, Any], name: str | 
         paths = seed_paths(_source(context, name))
     except Exception:  # pointing is a convenience; the answer stands without it
         logger.debug("could not name the kept pages' documents", exc_info=True)
-        return
+        return {}
+    pointed: dict[str, str] = {}
     for citation in payload.get("citations") or []:
         if citation.get("type") == "web_page" and citation.get("used"):
             path = paths.get(citation.get("url") or "")
             if path:
                 citation["source_id"] = name
                 citation["relative_path"] = path
+                pointed[str(citation["url"])] = path
+    return pointed
 
 
 def keep_pages(

@@ -18,7 +18,7 @@ from typing import Any
 from pheasant.registry import source_owners
 from pheasant.security.authorization import PermissionDenied, allowed, require_permission
 from pheasant.security.identity import current_identity
-from pheasant.services import ServiceContext, audit, kb_scope
+from pheasant.services import ServiceContext, audit, kb_scope, stewardship
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync import permissions
 
@@ -31,6 +31,8 @@ def source_block(context: ServiceContext, name: str, source_type: str) -> dict[s
     found = permissions.describe(context.state, context.config, name, source_type)
     if found is not None:
         block["permissions"] = found
+    # Who added its documents, where they came from, and its stewards.
+    block["stewardship"] = stewardship.source_summary(context, name)
     return block
 
 

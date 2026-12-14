@@ -1,4 +1,4 @@
-import type { AnswerReceipt, ChatAnswer, ConflictSide, EvidenceConflict } from "../api/types";
+import type { AnswerReceipt, ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan } from "../api/types";
 
 /** "3 minutes", "2 hours": how long ago a kept answer was written. */
 export function ageText(seconds: number): string {
@@ -132,6 +132,99 @@ export function ReceiptPopover({ receipt }: { receipt?: AnswerReceipt }) {
           ))}
         </ol>
       ) : null}
+    </details>
+  );
+}
+
+function secondsText(value?: number | null): string {
+  return value == null ? "" : `${value.toFixed(value < 10 ? 2 : 1)} s`;
+}
+
+function counted(entries: Record<string, number>): string {
+  return Object.entries(entries)
+    .filter(([, n]) => n)
+    .map(([why, n]) => `${why} (${n})`)
+    .join(", ");
+}
+
+/**
+ * The answer's research in one expandable line: the searches and pages the web
+ * gave it, the live sources asked, each step's time and calls, and anything
+ * held back or cooling off. Shown only when the web was searched inside the
+ * answer; the same object is `research_plan` over HTTP and MCP.
+ */
+export function ResearchPlanCard({ plan }: { plan?: ResearchPlan }) {
+  if (!plan) return null;
+  const liveCalls = plan.live.reduce((sum, source) => sum + source.calls, 0);
+  const held = [counted(plan.held_back), counted(plan.budget.refused)].filter(Boolean).join(", ");
+  return (
+    <details className="msg__research small">
+      <summary className="muted">
+        Research: {plan.web.searches} web search{plan.web.searches === 1 ? "" : "es"} ·{" "}
+        {plan.web.pages_read} page{plan.web.pages_read === 1 ? "" : "s"} read
+        {plan.live.length ? ` · ${liveCalls} live source call${liveCalls === 1 ? "" : "s"}` : ""}
+        {` · ${plan.effort} effort`}
+        {plan.cost ? ` · $${plan.cost.usd.toFixed(4)}` : ""}
+      </summary>
+      <ol className="msg__research-steps">
+        {plan.steps.map((step, index) => (
+          <li key={`s${index}`}>
+            {step.name ?? "step"}
+            {step.detail ? `: ${step.detail}` : ""}
+            {step.seconds != null ? ` · ${secondsText(step.seconds)}` : ""}
+            {step.calls ? ` · ${step.calls} call${step.calls === 1 ? "" : "s"}` : ""}
+            {step.tokens ? ` · ${step.tokens.toLocaleString()} tokens` : ""}
+          </li>
+        ))}
+        {plan.outside.map((step, index) => (
+          <li key={`o${index}`}>
+            {step.name}
+            {step.detail ? `: ${step.detail}` : ""}
+            {step.seconds != null ? ` · ${secondsText(step.seconds)}` : ""}
+          </li>
+        ))}
+      </ol>
+      <dl className="msg__receipt-body">
+        <dt>Outside calls</dt>
+        <dd>
+          {plan.budget.calls} of {plan.budget.max_calls} in {secondsText(plan.budget.seconds)} of{" "}
+          {secondsText(plan.budget.max_seconds)}
+        </dd>
+        {plan.live.length ? (
+          <>
+            <dt>Live sources</dt>
+            <dd>
+              {plan.live
+                .map((source) => `${source.name}: ${source.results} result${source.results === 1 ? "" : "s"}`)
+                .join(", ")}
+            </dd>
+          </>
+        ) : null}
+        {plan.web.pages_refused ? (
+          <>
+            <dt>Pages not read</dt>
+            <dd>{plan.web.pages_refused}</dd>
+          </>
+        ) : null}
+        {held ? (
+          <>
+            <dt>Held back</dt>
+            <dd>{held}</dd>
+          </>
+        ) : null}
+        {plan.cooling_off.length ? (
+          <>
+            <dt>Cooling off</dt>
+            <dd>{plan.cooling_off.join(", ")}</dd>
+          </>
+        ) : null}
+        {plan.degraded.length ? (
+          <>
+            <dt>Degraded</dt>
+            <dd>{plan.degraded.join("; ")}</dd>
+          </>
+        ) : null}
+      </dl>
     </details>
   );
 }

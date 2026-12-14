@@ -35,10 +35,11 @@ GRAPH = "https://graph.microsoft.com/v1.0"
 TIMEOUT_SECONDS = 60
 MAX_RETRIES = 5
 #: The fields a listing needs from a drive item, so a large folder is read
-#: without its thumbnails, permissions and activity.
+#: without its thumbnails, permissions and activity. ``createdBy`` and
+#: ``lastModifiedBy`` attribute it (`sync/provenance.py`).
 ITEM_SELECT = (
-    "id,name,size,eTag,cTag,webUrl,lastModifiedDateTime,file,folder,package,"
-    "remoteItem,parentReference,deleted"
+    "id,name,size,eTag,cTag,webUrl,createdDateTime,lastModifiedDateTime,createdBy,"
+    "lastModifiedBy,file,folder,package,remoteItem,parentReference,deleted"
 )
 
 

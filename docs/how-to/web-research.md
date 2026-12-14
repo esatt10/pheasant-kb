@@ -68,6 +68,42 @@ A question can override the default, whoever asks it (`knowledge.use`):
   follows the region, and `fallback`, `off`, `true` and `false` also work.
 - **HTTP:** the same `web` field on `POST /assistant/chat` and its stream.
 
+## Agentic: the web inside the answer
+
+With `mode: agentic` the web is not a second pass. Every search the answer's
+loop makes, a follow-up round's included, also asks the web, beside the
+knowledge base and any live sources, and the answer is written once from all
+of it:
+
+- **Parallel and passage level.** Pages are read at once (four at a time, two
+  per host) and each is cut to the passage that answers the question, so a long
+  page costs its relevant part, not its whole text.
+- **Bounded per answer.** `effort` (`low`, `medium`, `high`) caps searches and
+  pages; one question sets it with `options.web_effort`. `options.web_recency`
+  (`day`, `week`, `month`, `year`) and `options.web_domains` (a list of sites)
+  narrow the search.
+- **One check on everything that leaves.** Every outside call, web search or
+  live source, passes one egress check (`security/egress.py`): secrets,
+  identifiers and custom patterns are never sent, contact and personal details
+  never go to a public search, and a public search gets only words from the
+  question, the conversation and what outside results already said, so a term
+  only your documents hold is held back (counted in the plan, never stored).
+  `options.outbound: "off"` keeps one question private: nothing leaves the
+  region.
+- **One slow service cannot hold the region.** Each outside destination has a
+  circuit breaker and a concurrency cap, and each answer a call and time budget
+  (`pheasant/outbound.py`). A destination that keeps failing cools off and is
+  skipped, said in the answer, rather than waited on by every question.
+- **What it did, in one place.** The answer carries `research_plan`: each step
+  with its time, passages, model calls and tokens, the searches made, pages read
+  and refused, live source calls, what was held back, and the answer's cost
+  where the caller may see it. The chat shows it as one **Research** line that
+  opens.
+
+Kept pages work as in the other modes: only the pages the answer cites, and
+each records who kept it and from which answer (see
+[team ready](team-ready.md#who-added-it-and-who-looks-after-it)).
+
 ## What happens
 
 1. The knowledge base answers first, exactly as it would without web research.

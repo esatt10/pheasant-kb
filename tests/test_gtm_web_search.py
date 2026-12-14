@@ -85,8 +85,7 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
 # ------------------------------------------------------------ which search
 
 
-def test_the_knowledge_base_setting_decides_whether_gtm_searches(region, monkeypatch) -> None:
-    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
+def test_the_knowledge_base_setting_decides_whether_gtm_searches(region) -> None:
     configured = region.config.knowledge_base_id
     # The standalone default is off: no query leaves the region.
     off = web_search.for_knowledge_base(region.config, region.state, configured)
@@ -107,24 +106,26 @@ def test_the_knowledge_base_setting_decides_whether_gtm_searches(region, monkeyp
     assert web_search.for_knowledge_base(region.config, region.state, configured)
 
 
-def test_with_no_search_service_the_legacy_key_or_the_reason(region, monkeypatch) -> None:
+def test_with_no_search_service_only_the_reason(region, monkeypatch) -> None:
     from pheasant.web import search
 
     monkeypatch.setattr(search, "provider_for", lambda *_a, **_k: None)
-    monkeypatch.delenv("BRAVE_SEARCH_API_KEY", raising=False)
     missing = web_search.for_knowledge_base(region.config, region.state, None)
     assert not missing and "PHEASANT_WEB_SEARCH_URL" in web_search.reason(missing)
+    # The Brave fallback is gone: a key in the environment searches nothing.
     monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "legacy")
-    assert web_search.for_knowledge_base(region.config, region.state, None) == "legacy"
-    assert web_search.for_knowledge_base(None, None, None) == "legacy"
+    assert not web_search.for_knowledge_base(region.config, region.state, None)
+    assert not web_search.for_knowledge_base(None, None, None)
 
 
 def test_resolve_prefers_an_explicit_environment() -> None:
     region_search = web_search.RegionSearch(FakeProvider())
     assert web_search.resolve({"searcher": region_search}, None) is region_search
-    assert web_search.resolve({"search_key": "k"}, region_search) == "k"
-    assert not web_search.resolve({"search_key": ""}, region_search)
+    assert not web_search.resolve({}, region_search)
     assert web_search.resolve(None, region_search) is region_search
+    # An old checkpoint's Brave key is not a searcher.
+    assert not web_search.resolve(None, "brave-key")
+    assert not web_search.resolve({"searcher": "brave-key"}, None)
 
 
 # ----------------------------------------------------------- what is asked

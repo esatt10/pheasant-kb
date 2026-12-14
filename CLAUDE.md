@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 291 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 293 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -840,7 +840,7 @@ off the company's site is attributed only from a known or credible host
 ones left out of a field's first ask (`native_description.secondary_pages`)
 and read only by its research re-ask. Counted on
 the run (`acquisition.web_search`) and in GTM's own counter, pheasant_gtm_web_searches_total;
-`BRAVE_SEARCH_API_KEY` is a fallback only where no service is connected.
+There is no Brave fallback: no service connected means no search, said on the run.
 `tests/test_gtm_web_search.py`.
 
 **An extension can run beside the writer rather than inside it**
@@ -1964,6 +1964,27 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
 Off by default; `docs/how-to/hosted-regions.md`. Two halves, one idea: the
 operator provisions, the users decide.
 
+- **Where a document came from and who looks after it**
+  (`sync/provenance.py`, `services/stewardship.py`; tables
+  `document_stewardship`, `document_contributions` (append-only),
+  `steward_suggestions`; `/sources/{name}/stewardship`,
+  `/documents/stewardship`, `/stewardship/suggestions*`, MCP `stewardship`).
+  A `post_sync` hook records who added each document and how, who last synced
+  it, and its origin's owners, creator, editor, address and commit (Drive,
+  SharePoint, web); contributions are ids digested from what they say, so a
+  retry writes one row. Origin owners are suggested stewards an owner or
+  Admin confirms; attribution grants nothing. Bounded (capture cap, batched
+  timed flush, a healing pass), and a failure never fails a sync.
+  `tests/test_stewardship.py`.
+- **Web search can run inside the answer's loop** (`assistant.web.mode:
+  agentic`; `services/agentic_web.py`, `web/arm.py`, `federation/outside.py`,
+  `security/egress.py`, `outbound.py`). Every search of the loop also asks the
+  web and live sources, pages are read in parallel and cut to their answering
+  passage, the answer is written once, and `research_plan` reports each step's
+  time, calls, tokens and cost. Every outside call passes one egress check and
+  one gate: a breaker and cap per destination, a call and time budget per
+  answer, `options.outbound: "off"` for a private question. GTM searches the
+  same service, with no Brave fallback. `tests/test_agentic_web.py`.
 - **Team ready: sharing, team spaces, verified answers, an audit trail**
   (`docs/how-to/team-ready.md`; `api/team_routes.py`, `mcp_server/team_tools.py`,
   tables in `persistence/team_schema.py`). Drive and SharePoint record each

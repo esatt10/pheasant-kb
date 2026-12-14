@@ -19,7 +19,7 @@ from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 from io import BytesIO
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup
@@ -32,7 +32,6 @@ from pheasant_gtm.guard import suspicious
 from pheasant_gtm.robots import ROBOTS_LIMIT
 from pheasant_gtm.robots import USER_AGENT as _USER_AGENT
 from pheasant_gtm.robots import allowed as _allowed
-from pheasant_gtm.runtime import parse_in_sandbox
 from pheasant_gtm.technology import technical_link, website_markers
 
 _LIMIT = 3_000_000
@@ -1235,31 +1234,3 @@ def _board_entries(provider: str, jobs: list, limit: int) -> list[Document]:
             ).screened()
         )
     return sorted(docs, key=lambda doc: (doc.published or "", doc.url), reverse=True)[:limit]
-
-
-def search(query: str, key: str, *, freshness: str | None = None) -> list[str]:
-    params = {"q": query, "count": "8", "safesearch": "strict"}
-    if freshness:
-        params["freshness"] = freshness
-    target = "https://api.search.brave.com/res/v1/web/search?" + urlencode(params)
-    status, _, data = _request(
-        target, time.monotonic() + 12, {"X-Subscription-Token": key, "Accept": "application/json"}
-    )
-    if status != 200:
-        raise FetchError(f"web search HTTP {status}", retryable=status == 429 or status >= 500)
-    return parse_in_sandbox("search", body=data.decode("utf-8", errors="replace"))
-
-
-def search_links(body: str) -> list[str]:
-    try:
-        results = json.loads(body).get("web", {}).get("results", [])
-        return [
-            item["url"]
-            for item in results
-            if isinstance(item, dict)
-            and isinstance(item.get("url"), str)
-            and len(item["url"]) <= 2048
-            and not suspicious(item["url"])
-        ][:8]
-    except (ValueError, TypeError, AttributeError, RecursionError) as exc:
-        raise FetchError("web search returned no usable results") from exc

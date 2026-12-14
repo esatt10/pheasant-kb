@@ -1,11 +1,11 @@
-"""Team ready, over HTTP: source owners, sharing refresh, members, verification, audit.
+"""Team ready, over HTTP: owners, stewards, sharing refresh, members, verification, audit.
 
 One router per plane, as `api/app.py`'s ceiling comment asks. Each handler
 parses a request and calls one service (`services.team`, `kb_members`,
 `verification`, `audit`); the MCP tools ``set_source_owner`` /
 ``refresh_source_permissions`` / ``verify_answer`` / ``list_verifications`` /
-``list_audit_events`` and ``manage_knowledge_base``'s member actions call the
-same functions. Starting the sharing pass is the transport's, as starting any
+``list_audit_events`` / ``stewardship`` and ``manage_knowledge_base``'s member
+actions call the same functions. Starting the sharing pass is the transport's, as starting any
 sync is, so the app hands in ``start_sync``.
 """
 
@@ -14,10 +14,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Query, Response
 from pydantic import BaseModel
 
-from pheasant.services import audit, kb_members, team, verification
+from pheasant.services import audit, kb_members, stewardship, team, verification
 
 
 class OwnerBody(BaseModel):
@@ -29,6 +29,12 @@ class OwnerBody(BaseModel):
 class MemberBody(BaseModel):
     member: str
     display_name: str | None = None
+
+
+class StewardDecision(BaseModel):
+    #: confirm or dismiss
+    action: str
+    knowledge_base: str | None = None
 
 
 class VerifyBody(BaseModel):
@@ -49,6 +55,43 @@ def register_team_routes(
         """Hand a source to someone (its current owner, or an Admin)."""
 
         return team.set_owner(services, name, body.owner, body.knowledge_base)
+
+    @app.get("/sources/{name}/stewardship")
+    def source_stewardship(name: str, knowledge_base: str | None = None) -> dict:
+        """Who added the source's documents, their owners where they came from,
+        and its stewards (suggested, confirmed, dismissed)."""
+
+        return stewardship.describe_source(services, name, knowledge_base)
+
+    @app.get("/documents/stewardship")
+    def document_stewardship(
+        source_name: str,
+        path: str,
+        knowledge_base: str | None = None,
+        principal: str | None = None,
+        principal_groups: list[str] | None = Query(default=None),
+    ) -> dict:
+        """One document's attribution and its newest contributions."""
+
+        return stewardship.document(
+            services, source_name, path, knowledge_base, principal, principal_groups
+        )
+
+    @app.get("/stewardship/suggestions")
+    def steward_suggestions(
+        status: str | None = "suggested",
+        source_name: str | None = None,
+        knowledge_base: str | None = None,
+        limit: int = 100,
+    ) -> dict:
+        return stewardship.list_suggestions(services, status, source_name, knowledge_base, limit)
+
+    @app.post("/stewardship/suggestions/{suggestion_id}")
+    def decide_steward(suggestion_id: str, body: StewardDecision) -> dict:
+        """Confirm or dismiss a suggested steward (the source's owner, or an
+        Admin). A steward is who questions are routed to; it grants nothing."""
+
+        return stewardship.decide(services, suggestion_id, body.action, body.knowledge_base)
 
     @app.post("/sources/{name}/permissions/refresh")
     def refresh_permissions(name: str, knowledge_base: str | None = None) -> dict:

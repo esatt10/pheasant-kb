@@ -32,8 +32,6 @@ def _dispatch(request: dict):
         return sources.posting_data(target, body)
     if operation == "registry":
         return registries.parse(body, request["source"], request["expected"], request["as_of"])
-    if operation == "search":
-        return sources.search_links(body)
     raise ValueError("unknown parser operation")
 
 

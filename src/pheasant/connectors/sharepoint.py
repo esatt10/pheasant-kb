@@ -79,6 +79,18 @@ def _slug(text: str, limit: int = 60) -> str:
     return slug[:limit].strip("-") or "item"
 
 
+def _origin(entry: dict[str, Any]) -> dict[str, Any]:
+    """Who made and last changed a drive item, list item or page, and where it lives."""
+
+    return {
+        "created_by": entry.get("createdBy"),
+        "modified_by": entry.get("lastModifiedBy"),
+        "created_at": entry.get("createdDateTime"),
+        "modified_at": entry.get("lastModifiedDateTime"),
+        "url": entry.get("webUrl"),
+    }
+
+
 def _version(*parts: Any) -> str:
     return ":".join(str(part or "") for part in parts)
 
@@ -398,6 +410,7 @@ class SharePointConnector(SourceConnector):
                 "item_id": item_id,
                 "version": version,
                 "title": str(entry.get("name") or ""),
+                "origin": _origin(entry),
             },
         )
 
@@ -470,6 +483,7 @@ class SharePointConnector(SourceConnector):
                     "created": row.get("createdDateTime"),
                     "modified": row.get("lastModifiedDateTime"),
                     "attachments": [relative for relative, _file in attached],
+                    "origin": _origin(row),
                     "attachments_error": (
                         attachments_failed if fields.get("Attachments") and not files else None
                     ),
@@ -530,6 +544,7 @@ class SharePointConnector(SourceConnector):
                     "site_id": site_id,
                     "page_id": str(page.get("id")),
                     "title": str(page.get("title") or stem),
+                    "origin": _origin(page),
                 },
             )
         if wanted is not None and not matched:
