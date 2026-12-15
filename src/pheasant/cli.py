@@ -622,11 +622,13 @@ class _QueueDrainer:
 
         def handle(task):
             # A lane stamped these already; the one-task loop stamps them here.
-            now = timing_stamp()
-            timing = dict((task.payload or {}).get("_timing") or {})
-            timing.setdefault("claimed_at", now)
-            timing.setdefault("started_at", now)
-            task.payload = {**(task.payload or {}), "_timing": timing}
+            payload = getattr(task, "payload", None)
+            if isinstance(payload, dict):
+                now = timing_stamp()
+                timing = dict(payload.get("_timing") or {})
+                timing.setdefault("claimed_at", now)
+                timing.setdefault("started_at", now)
+                task.payload = {**payload, "_timing": timing}
             job = jobs.create(
                 "sync",
                 f"Indexing {task.source_id}",
