@@ -389,6 +389,41 @@ def test_refusals_read_the_same_on_both_surfaces(
     assert over_http.json()["detail"] == str(refused.value)
 
 
+def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
+    """The entities a cited document mentions and the answer's text uses, in
+    the order the text first uses them, each opening its card."""
+
+    from pheasant.services.answer_entities import named
+
+    payload = {
+        "answer": "The kestrel gateway rotates credentials through Azure Key Vault [1].",
+        "citations": [
+            {"source_id": "notes", "relative_path": "gateway.md"},
+            {"source_id": "wiki", "relative_path": "logic.md"},
+        ],
+    }
+    chips = named(region["tools"].services, payload)
+    assert [chip["text"] for chip in chips] == ["kestrel gateway", "Azure Key Vault"]
+    for chip in chips:
+        card = region["tools"].get_entity(region["kb"], entity_id=chip["id"])
+        assert card["entity"]["id"] == chip["id"]
+    # Nothing cited, or a name the cited documents do not mention: no chip.
+    assert named(region["tools"].services, {**payload, "citations": []}) == []
+    other = {**payload, "citations": [{"source_id": "wiki", "relative_path": "logic.md"}]}
+    assert [chip["text"] for chip in named(region["tools"].services, other)] == ["Azure Key Vault"]
+
+
+def test_an_answer_carries_the_same_chips_on_both_surfaces(region: dict[str, Any]) -> None:
+    question = "What does the Kestrel Gateway do?"
+    over_http = region["client"].post("/assistant/chat", json={"question": question})
+    assert over_http.status_code == 200, over_http.text
+    over_mcp = region["tools"].ask_knowledge_base(region["kb"], question)
+    assert "entities" in over_http.json()
+    assert over_http.json()["entities"] == over_mcp["entities"]
+    for chip in over_mcp["entities"]:
+        assert chip["text"] in over_mcp["answer"]
+
+
 def test_a_lookup_is_fast(region: dict[str, Any]) -> None:
     """Lookup p95 under 150 ms (the phase's target), by name, through HTTP."""
 

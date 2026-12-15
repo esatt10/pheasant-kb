@@ -768,13 +768,22 @@ at its `REVISION` links every mention on its next commit, then only what
 each commit changes (`owes_whole`, recorded in `sync_fingerprints` after the
 graph is saved): prod's sources predated it, and an incremental pass left
 their cards empty. A mention with no `refers_to` yet opens the entity of its
-label. `tests/fixtures/entity/pairs.json` is author-labelled;
+label. An answer carries `entities` (`services/answer_entities.py`, set in
+`answer_extras.finish`, so HTTP, the stream and MCP alike): canonical
+entities a cited document mentions whose spelling the answer's text uses, in
+text order, read from those documents' mentions and never the canonical
+label (which a withheld document may have spelled). The UI draws them as
+chips under the answer that open the card in place.
+`tests/fixtures/entity/pairs.json` is author-labelled;
 `tests/test_entity_registry.py`.
 
 **The ingest monitor says what each source is doing and how to fix what did
 not read** (`services/ingest_monitor.py`; MCP `get_ingest_monitor`, `GET
 /ingest/monitor`, Activity -> Ingest). Per source: lane (partition, owner),
-freshness, links catching up, and unreadable items with the fixes that apply:
+freshness with its target beside the last day's measured p50/p95
+(`target_for`: pushed content "usually under 5 s", a connector such as
+SharePoint "about a minute", a repository or web collection "on its sync
+schedule"), links catching up, and unreadable items with the fixes that apply:
 `retry_now` and `retry_tonight` (`recheck_documents` `when`, 02:00 UTC, web
 only, starts nothing), `use_rendered` (`sources[].sync.fetch: rendered`, which
 re-reads a script shell through `Extension.page_renderer`; GTM's renderer,

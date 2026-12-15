@@ -1117,3 +1117,8 @@
 .entity-chips {
   margin: calc(6px * var(--sp)) 0;
 }
+
+/* The entities an answer names, under its text (`chat/ChatPanel.tsx`). */
+.msg__entities {
+  margin: calc(4px * var(--sp)) 0 calc(8px * var(--sp));
+}

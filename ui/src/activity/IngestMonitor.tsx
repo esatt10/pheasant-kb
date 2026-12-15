@@ -64,6 +64,31 @@ export function IngestMonitor() {
   );
 }
 
+/** The source's freshness target, and the last day's median beside it. */
+function Target({ freshness }: { freshness: Source["freshness"] }) {
+  const { target, measured } = freshness;
+  if (!target) return null; // a server from before targets
+  const median = measured?.p50_seconds;
+  const missed = target.seconds != null && median != null && median > target.seconds;
+  return (
+    <div
+      className="muted small ingest__target"
+      title={
+        measured
+          ? `Change to searchable over the last day: p50 ${median ?? "–"} s, p95 ${measured.p95_seconds ?? "–"} s, ${measured.documents} documents`
+          : "Nothing committed in the last day"
+      }
+    >
+      Target {target.label}
+      {median != null ? (
+        <span className={missed ? "state-chip state-chip--warn ingest__chip" : "ingest__measured"}>
+          {missed ? `p50 ${median} s` : ` · p50 ${median} s`}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function latest(items: readonly ActivityItem[], source: string): ActivityItem | undefined {
   return items.find((item) => item.kind === "sync" && item.active && (item.source === source || item.targets.includes(source)));
 }
@@ -94,6 +119,7 @@ function SourceRow({ source, item, renderer }: { source: Source; item?: Activity
         </td>
         <td className="small">
           {source.freshness.seconds != null ? `${age(source.freshness.seconds)} ago` : <span className="muted">not yet</span>}
+          <Target freshness={source.freshness} />
           {source.links.catching_up ? (
             <span className="state-chip state-chip--busy ingest__chip" title="Searchable; links to other sources are still being drawn">
               links catching up

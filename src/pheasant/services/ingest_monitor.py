@@ -43,6 +43,16 @@ FIX_LABELS = {
     "upload_as_files": "Upload as files",
 }
 
+#: How soon a change should be searchable, by how a source's changes arrive.
+#: Pushed content (an upload, a submission, a save, a watched folder) is
+#: committed as it lands; a connector reads its service's change feed on the
+#: beat; a repository and a web collection are read on their own schedule.
+#: Each is stated beside what the last day measured (`document_timings`).
+PUSHED = (5, "usually under 5 s")
+CONNECTOR = (60, "about a minute")
+CONNECTOR_TYPES = frozenset({"sharepoint", "gdrive", "google_drive", "onedrive"})
+SCHEDULED_TYPES = frozenset({"repository", *WEB_TYPES})
+
 #: Words in a read failure that say the server sent no readable page.
 _SHELL_WORDS = ("script shell", "javascript", "no text", "no_text", "little text")
 #: Words that say the server refused or was busy: worth asking again later.
@@ -59,6 +69,7 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
     lag = reconcile_outbox.lag(context.state, configured)
     owed = set(lag["sources"])
     renderer = _renderer_available()
+    measured = _measured(context, configured)
     now = datetime.now(UTC)
     rows = []
     for name in sorted(kb_scope.sources_of(context.state, kb_id, configured)):
@@ -76,7 +87,11 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
                     "owner": owners.get(partition),
                     "reserved": partition in partitions.RESERVED,
                 },
-                "freshness": _freshness(mark, now),
+                "freshness": {
+                    **_freshness(mark, now),
+                    "target": target_for(source),
+                    "measured": measured.get(name),
+                },
                 "links": {"catching_up": name in owed},
                 "unreadable": _unreadable(context, source, renderer),
             }
@@ -96,6 +111,46 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
         "renderer": renderer,
         "sources": rows,
     }
+
+
+def target_for(source: dict[str, Any]) -> dict[str, Any]:
+    """How soon a change to ``source`` should be searchable, in words and seconds."""
+
+    kind = str(source.get("type") or "")
+    if kind in CONNECTOR_TYPES:
+        seconds, label = CONNECTOR
+        return {"kind": "connector", "seconds": seconds, "label": label}
+    if kind in SCHEDULED_TYPES:
+        return {"kind": "scheduled", "seconds": None, "label": "on its sync schedule"}
+    seconds, label = PUSHED
+    return {"kind": "pushed", "seconds": seconds, "label": label}
+
+
+def _measured(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]]:
+    """Change-to-searchable over the last day, per source: p50, p95, documents."""
+
+    from pheasant.persistence import document_timings
+
+    try:
+        summary = document_timings.summary(context.state, kb_id, hours=24.0)
+    except Exception:  # noqa: BLE001 - a label beside the target, never the monitor's failure
+        logger.debug("indexing timings unavailable for the monitor", exc_info=True)
+        return {}
+    found = {}
+    for row in summary.get("sources") or []:
+        total = (row.get("stages") or {}).get("total_ms") or {}
+        if not total.get("count"):
+            continue
+        found[str(row["source"])] = {
+            "p50_seconds": _seconds(total.get("p50")),
+            "p95_seconds": _seconds(total.get("p95")),
+            "documents": int(total["count"]),
+        }
+    return found
+
+
+def _seconds(ms: Any) -> float | None:
+    return None if ms is None else round(float(ms) / 1000.0, 1)
 
 
 def fixes_for(source_type: str | None, error: str | None, *, renderer: bool) -> list[dict]:

@@ -163,6 +163,25 @@ def test_each_source_says_its_lane_and_freshness(region: dict[str, Any]) -> None
     assert view["renderer"] is False
 
 
+def test_each_source_states_its_freshness_target_beside_what_was_measured(
+    region: dict[str, Any],
+) -> None:
+    from pheasant.services.ingest_monitor import target_for
+
+    view = region["tools"].get_ingest_monitor(region["kb"])
+    notes, web = _row(view, "notes"), _row(view, "web")
+    assert notes["freshness"]["target"] == {
+        "kind": "pushed",
+        "seconds": 5,
+        "label": "usually under 5 s",
+    }
+    assert web["freshness"]["target"]["kind"] == "scheduled"
+    assert target_for({"type": "sharepoint"})["label"] == "about a minute"
+    # Both syncs committed documents today, so the median is measured.
+    measured = notes["freshness"]["measured"]
+    assert measured and measured["documents"] >= 1 and measured["p50_seconds"] is not None
+
+
 def test_a_member_past_its_lease_is_gone_not_standing_by(region: dict[str, Any]) -> None:
     """Found on prod: the revision a rollout replaced read "standby" for good."""
 

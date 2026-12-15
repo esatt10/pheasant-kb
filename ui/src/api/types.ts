@@ -931,6 +931,8 @@ export interface ChatAnswer {
     /** Cited passages read live (in no index yet), when no cited document is indexed. */
     live?: number;
   } | null;
+  /** Entities the answer's text names, from its cited documents (`services/answer_entities.py`). */
+  entities?: { id: string; label: string; text: string }[];
   /** Documents the asker may not read that would have been searched (a count, never names). */
   withheld?: number;
   /** A watched answer to this question that someone vouched for. */
@@ -2461,7 +2463,15 @@ export interface IngestMonitor {
     source: string;
     type: string | null;
     lane: { partition: number; owner: string | null; reserved: boolean };
-    freshness: { committed_at: string | null; seconds: number | null; seq: number | null };
+    freshness: {
+      committed_at: string | null;
+      seconds: number | null;
+      seq: number | null;
+      /** How soon a change should be searchable, by how the source's changes arrive. */
+      target: { kind: "pushed" | "connector" | "scheduled"; seconds: number | null; label: string };
+      /** Change-to-searchable over the last day, when anything was committed. */
+      measured: { p50_seconds: number | null; p95_seconds: number | null; documents: number } | null;
+    };
     links: { catching_up: boolean };
     unreadable: {
       total: number;

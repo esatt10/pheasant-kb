@@ -42,6 +42,7 @@ import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
 import { ModelRoutingSettings, routingSummary } from "./ModelRoutingSettings";
+import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
 import { settingsLabel } from "./trustModel";
 import { useLiveSources } from "../sources/LiveSources";
@@ -1038,6 +1039,8 @@ function AnswerTurn({
     onSuccess: onDrawn,
   });
   const cited = answer.citations.filter((citation) => citation.used);
+  // The entities the answer names: chips that open their card in place.
+  const [entityId, setEntityId] = useState<string | null>(null);
   const chosen = drawn?.visual ?? answer.visual ?? null;
   // An image gallery repeats nothing the answer already shows inline: the
   // figures the text names are drawn in place, so only the rest belong here.
@@ -1102,6 +1105,18 @@ function AnswerTurn({
           />
         )}
       </div>
+      {answer.entities?.length ? (
+        <div className="msg__entities">
+          <EntityChips entities={answer.entities} onPick={(id) => setEntityId(id === entityId ? null : id)} />
+          {entityId ? (
+            <EntityCard
+              id={entityId}
+              onOpenFile={(source, path) => openFile({ source, path })}
+              onClose={() => setEntityId(null)}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {answer.artifact ? (
         <ArtifactCard
           artifact={answer.artifact}
