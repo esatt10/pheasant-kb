@@ -58,12 +58,15 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
 def complete(state: Any, kb_id: str, source_id: str, upto: int | None = None) -> int:
     """Close the source's owed rows (up to ``upto``); returns how many closed."""
 
+    from pheasant.persistence import commit_fence
+
     params: list[Any] = [_now(), kb_id, source_id]
     clause = ""
     if upto is not None:
         clause = " AND seq<=?"
         params.append(int(upto))
     with state.conn:
+        commit_fence.check(state)
         cursor = state.conn.execute(
             "UPDATE reconcile_outbox SET done_at=? WHERE kb_id=? AND source_id=?"
             f" AND done_at IS NULL{clause}",

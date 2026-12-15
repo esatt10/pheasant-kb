@@ -27,6 +27,9 @@ class Maintenance:
         self._lock = threading.Lock()
         self._queued: Future[bool] | None = None
 
+    def close(self) -> None:
+        self._pool.shutdown()
+
     def request(self) -> Future[bool]:
         with self._lock:
             if self._queued is None or self._queued.running() or self._queued.done():

@@ -55,6 +55,7 @@ from pheasant.search.vector_store import (
 from pheasant.security import corpus_policy
 from pheasant.sync import (
     archived,
+    commit_mutex,
     enrich_passes,
     follow_up,
     graph_flush,
@@ -242,7 +243,7 @@ class SyncEngine:
         # In-process serialization across all writers (watcher, scheduler,
         # API startup executor, HTTP /sync). Preparation may run concurrently;
         # only state/graph/vector commits take this mutex.
-        self._sync_mutex = threading.RLock()
+        self._sync_mutex = commit_mutex.CommitMutex()
         SourceRegistry(self.config, self.state).initialize()
         self.manifests = ManifestStore(self.paths.manifests, self.state)
         self.graph_store = GraphStore(
@@ -332,11 +333,7 @@ class SyncEngine:
         self.node_index = NodeIndex(self.state)
 
     def close(self) -> None:
-        """Persist in-flight graph work and close the store.
-
-        Called from the server's shutdown path, so `docker compose stop`
-        keeps whatever the running sync had built instead of discarding it.
-        """
+        """Persist in-flight graph work and drain maintenance before closing the store."""
         try:
             self.checkpoint_graph()
         except Exception as exc:  # pragma: no cover - shutdown must not raise
@@ -344,6 +341,8 @@ class SyncEngine:
         if self.vectors is not None:
             try:
                 self.vectors.flush()
+                if actor := getattr(self.vectors.store, "maintenance", None):
+                    actor.close()
             except Exception as exc:  # pragma: no cover - shutdown must not raise
                 logger.warning("Could not flush vector store on shutdown: %s", exc)
         usage_meter.unbind(self.state)
@@ -1793,9 +1792,10 @@ class SyncEngine:
             manifest["last_indexed_at"] = utc_now()
             manifest["connector"] = {"type": connector.connector_type}
             early = linking and graph_changed and reconcile.links_later(self)
+            link_cut = max((row["seq"] for row in owed), default=None)
             if early:
                 report("saving", total_items, total_items, "making the change searchable")
-                reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
+                link_cut = reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
             if enrich == "deferred":
                 # The whole-graph walk (similarity + cross-source + memory
                 # bridge) never runs on a deferred call, regardless of any
@@ -1834,7 +1834,7 @@ class SyncEngine:
                 visible=not early,
             )
             if linking:
-                reconcile.linked(self, source.name, owed)
+                reconcile.linked(self, source.name, link_cut)
             self.reconcile_node_index(source.name)
             return pruned_vectors
 

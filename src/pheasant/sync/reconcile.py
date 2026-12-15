@@ -63,12 +63,12 @@ def save_source_graph(engine: Any, source_name: str) -> None:
 
 def make_visible(
     engine: Any, source_name: str, manifest: dict[str, Any], mode: str, changed_ids: Any
-) -> None:
+) -> int | None:
     """Commit the source's own rows and move its watermark, owing its links."""
 
     kb = engine.config.knowledge_base_id
     save_source_graph(engine, source_name)
-    commit_fence.finish_source(
+    return commit_fence.finish_source(
         engine.state,
         kb,
         source_name,
@@ -82,18 +82,15 @@ def make_visible(
     )
 
 
-def linked(engine: Any, source_name: str, owed_rows: list[dict[str, Any]]) -> None:
+def linked(engine: Any, source_name: str, upto: int | None) -> None:
     """The passes for ``source_name`` have run and saved: close what was owed.
 
-    Up to this commit's sequence, or everything when it also linked what an
-    earlier commit owed (its rows are stale inputs now: a no-op)."""
+    A whole-source pass still covers only the cut observed before linking."""
 
     if source_name in engine._entities_linked_whole:
         engine._entities_linked_whole.discard(source_name)
         scope = entity_registry.linked_scope(engine.config.knowledge_base_id, source_name)
         engine.state.set_fingerprint(scope, entity_registry.REVISION, utc_now())
-    if not links_later(engine):
+    if upto is None or not links_later(engine):
         return
-    mark = commit_fence.MARK.get()
-    upto = mark.seq if mark is not None and not owed_rows else None
     reconcile_outbox.complete(engine.state, engine.config.knowledge_base_id, source_name, upto)

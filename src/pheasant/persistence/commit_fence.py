@@ -368,7 +368,7 @@ def finish_source(
     lance_version: int | None = None,
     visible: bool = True,
     outbox: dict[str, Any] | None = None,
-) -> None:
+) -> int | None:
     """Commit a source's manifest and advance its watermark, fenced, in one transaction.
 
     The manifest is what an incremental pass trusts and the watermark is what
@@ -401,7 +401,8 @@ def finish_source(
         if outbox is not None:
             from pheasant.persistence import reconcile_outbox
 
-            reconcile_outbox.enqueue(state, kb_id, source_id, mark, outbox)
+            return reconcile_outbox.enqueue(state, kb_id, source_id, mark, outbox)
+    return None
 
 
 def lance_version(vectors: Any) -> int | None:

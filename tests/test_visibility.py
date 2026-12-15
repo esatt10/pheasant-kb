@@ -343,3 +343,20 @@ def test_links_owed_by_a_failed_pass_show_as_catching_up_until_the_next(
         assert visibility.status(context, token)["links"]["catching_up"] is False
     finally:
         engine.close()
+
+
+def test_link_replay_leaves_newer_publication_pending(tmp_path: Path) -> None:
+    from pheasant.sync import reconcile
+
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    try:
+        kb = engine.config.knowledge_base_id
+        for seq in (41, 42, 43):
+            with engine.state.conn:
+                reconcile_outbox.enqueue(engine.state, kb, "notes", commit_fence.Mark(seq, 0), {})
+        reconcile.linked(engine, "notes", 42)
+        reconcile.linked(engine, "notes", 42)
+        pending = reconcile_outbox.owed(engine.state, kb, "notes")
+        assert [row["seq"] for row in pending] == [43]
+    finally:
+        engine.close()
