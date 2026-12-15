@@ -112,7 +112,18 @@ class GroupCommit:
         if uncovered is None or uncovered <= self.backlog_limit:
             return
         started = time.monotonic()
-        self.store.flush()  # compaction + index refresh: the writer waits
+        actor = getattr(self.store, "maintenance", None)
+        if actor is None:
+            self.store.flush()
+        elif not actor.request().result():
+            return
+        try:
+            remaining = backlog()
+        except Exception:  # noqa: BLE001 - the group was already committed
+            logger.debug("vector refresh coverage unavailable", exc_info=True)
+            return
+        if remaining is None or remaining > self.backlog_limit:
+            return
         self.refreshes += 1
         logger.info(
             "Vector index covered %d uncovered rows before more writes (%.1fs)",
