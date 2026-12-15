@@ -1770,17 +1770,16 @@ class SyncEngine:
                 f"embedded {embedded_chunks} changed chunk(s)",
             )
         graph_flush.flush_source(self, source.name)  # the bulk, between other commits
+        pruned_vectors = 0  # outside the mutex: the vector store has its own lock
+        if self.vectors is not None:
+            live_chunk_ids = {
+                str(row["id"])
+                for row in self.state.rows(
+                    "SELECT id FROM chunks WHERE source_id=?", (source.name,)
+                )
+            }
+            pruned_vectors = self.vectors.prune_source(source.name, live_chunk_ids)
         with self._sync_mutex:
-            pruned_vectors = 0
-            if self.vectors is not None:
-                live_chunk_ids = {
-                    str(row["id"])
-                    for row in self.state.rows(
-                        "SELECT id FROM chunks WHERE source_id=?", (source.name,)
-                    )
-                }
-                pruned_vectors = self.vectors.prune_source(source.name, live_chunk_ids)
-
             self._project_memory_records(source)
             dirty_scope = self._ENRICH_DIRTY_SCOPE.format(name=source.name)
             kb = self.config.knowledge_base_id

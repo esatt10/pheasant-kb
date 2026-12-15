@@ -505,7 +505,7 @@ class SimpleMultiDiGraph:
         return source is None or self._owner.get(key) in (source, None)
 
     def take_index_delta(
-        self, source: str | None = None
+        self, source: str | None = None, limit: int | None = None
     ) -> tuple[list[tuple[str, str, str]], list[str]]:
         """Claim what the search index still owes: ``(upserts, removals)``.
 
@@ -518,6 +518,9 @@ class SimpleMultiDiGraph:
         with self._lock:
             dirty = [node for node in self._dirty_nodes if self._mine(node, source)]
             removed = [node for node in self._removed_nodes if self._mine(node, source)]
+            if limit is not None:  # a bounded share (`sync/graph_flush.py`)
+                removed = sorted(removed)[:limit]
+                dirty = sorted(dirty)[: max(0, limit - len(removed))]
             upserts = [
                 (
                     node_id,
@@ -551,10 +554,7 @@ class SimpleMultiDiGraph:
         edge another source has since drawn to it in memory rides along, or
         that source's earlier commit would be cascaded away by this one.
 
-        ``limit`` bounds the keys taken, removals first, so a full sync's
-        delta reaches the store as several short transactions rather than one
-        that holds the knowledge base's write lock for minutes
-        (`sync/graph_flush.py`).
+        ``limit`` bounds the keys taken, removals first (`sync/graph_flush.py`).
         """
 
         with self._lock:
@@ -594,20 +594,19 @@ class SimpleMultiDiGraph:
             }
 
     def pending_for(self, source: str | None) -> int:
-        """How many keys ``source``'s share of the delta holds."""
+        """How many keys ``source``'s share of the graph delta holds."""
 
+        sets = (self._pending_nodes, self._pending_removed_nodes, self._pending_pairs)
+        return self._count_mine((*sets, self._pending_removed_pairs), source)
+
+    def index_pending_for(self, source: str | None) -> int:
+        """How many node-index writes ``source``'s share still owes."""
+
+        return self._count_mine((self._dirty_nodes, self._removed_nodes), source)
+
+    def _count_mine(self, sets: tuple, source: str | None) -> int:
         with self._lock:
-            return sum(
-                1
-                for keys in (
-                    self._pending_nodes,
-                    self._pending_removed_nodes,
-                    self._pending_pairs,
-                    self._pending_removed_pairs,
-                )
-                for key in keys
-                if self._mine(key, source)
-            )
+            return sum(1 for keys in sets for key in keys if self._mine(key, source))
 
     def owes_graph_delta(self) -> bool:
         """Whether anything at all is still owed to the store."""

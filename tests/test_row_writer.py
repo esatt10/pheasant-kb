@@ -379,6 +379,10 @@ def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
             return _save(kb, graph, source, limit=limit)
 
         writer.graph_store.save = bounded
+        # Nor may the node search index be rebuilt whole: past the threshold
+        # pending, a flush re-read every node of the knowledge base (137 s).
+        writer._INDEX_REBUILD_THRESHOLD = 20
+        writer.rebuild_node_index = lambda: pytest.fail("the whole node index was rebuilt")
         try:
             writer.sync_source("docs", "full")
         finally:
@@ -390,3 +394,47 @@ def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
         reader.close()
     assert len(holds) >= 4  # the clear and the rebuild each took several
     assert all(depth == 1 and keys <= 5 for depth, keys in holds), holds
+
+
+def test_a_commit_waiting_on_a_long_flush_gets_in_between_batches(tmp_path, monkeypatch):
+    """A lock is not fair: the flushing thread took it back at once after each
+    batch, and an edit beside a full sync waited 48 s to commit on the hosted
+    region. Each batch now hands the lock to whoever is waiting. Linux is where
+    it starves (a waiter there sat out all 100 batches of a bare loop, 2.99 s,
+    and got in within one with the pause); Windows hands over either way."""
+
+    import threading
+    import time
+
+    from pheasant.sync import graph_flush
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    for index in range(8):
+        (workspace / f"note{index}.md").write_text(f"# Note {index}\n\nText {index}.\n")
+    writer = SyncEngine(_config(tmp_path / "rows", workspace), defer_persisted_graph_load=True)
+    try:
+        writer.sync_source("docs", "full")
+        writer.graph_builder.remove_source_content("docs")  # a large delta owed
+        monkeypatch.setattr(graph_flush, "BATCH", 1)
+        save = writer.graph_store.save
+
+        def slow(*args, **kwargs):
+            time.sleep(0.03)  # a batch's round trips
+            return save(*args, **kwargs)
+
+        writer.graph_store.save = slow
+        flusher = threading.Thread(target=graph_flush.flush_source, args=(writer, "docs"))
+        flusher.start()
+        waits = []
+        time.sleep(0.05)
+        while flusher.is_alive() and len(waits) < 5:
+            started = time.monotonic()
+            with writer._sync_mutex:
+                waits.append(time.monotonic() - started)
+            time.sleep(0.02)
+        flusher.join()
+    finally:
+        writer.close()
+    assert len(waits) >= 3, waits
+    assert max(waits) < 0.5, waits  # one batch, not the flush

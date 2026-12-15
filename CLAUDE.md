@@ -705,7 +705,14 @@ knowledge base, and its removal and its rebuilt delta reach the rows
 hold, with the mutex released between them (`graph_delta(limit=)`); the
 checkpoint and finalize flush outside the per-item hold, and entity linking
 reads in batches (`entity_registry._warm`: 1,612 statements per full pass
-became 12). On the hosted region an edit beside a full sync waited 124 s
+became 12). The node search index is flushed the same way: past
+`_INDEX_REBUILD_THRESHOLD` pending, a full sync's flush rebuilt the whole
+knowledge base's index under the mutex (137 s on the hosted region). Each
+batch is followed by `YIELD_SECONDS`, because a lock is not fair on Linux: a
+loop that releases and retakes it starved a waiting commit for the whole
+flush (48 s on prod; 2.99 s for 100 bare batches in a container, one batch
+with the pause). Vector pruning runs outside the mutex (the store has its own
+lock). On the hosted region an edit beside a full sync waited 124 s
 before this. `tests/test_row_writer.py` (every limited save at depth 1, same
 graph as the resident writer) and `tests/test_entity_registry.py` (statements
 flat in the mention count) each fail without their half.

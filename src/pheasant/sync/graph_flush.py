@@ -21,7 +21,17 @@ a source's watermark moves only when its sync finishes
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
+
+#: A pause after each batch. A lock is not fair: a thread that releases one
+#: and takes it again at once nearly always wins, so a waiting commit got in
+#: only now and then -- 48 s for an edit beside a full sync's flush on the
+#: hosted region. A few milliseconds hand the lock to whoever is waiting.
+YIELD_SECONDS = 0.005
 
 #: Keys (nodes, removals, endpoint pairs) a batch takes, a few rows each
 #: and a few round trips: 2,000 measured 2-3 s locally, so well under a second.
@@ -42,9 +52,25 @@ def flush_source(engine: Any, source_name: str, *, batch: int | None = None) -> 
         with engine._sync_mutex:
             graph = engine.graph_builder.graph
             if graph.pending_for(source_name) <= batch:
-                return written
+                break
             engine.graph_store.save(kb, graph, source_name, limit=batch)
             written += 1
+        time.sleep(YIELD_SECONDS)
+    # The node search index too: past `_INDEX_REBUILD_THRESHOLD` pending, a
+    # flush rebuilt the whole knowledge base's index from every node, which
+    # held the mutex 137 s after a full sync on the hosted region.
+    while True:
+        with engine._sync_mutex:
+            graph = engine.graph_builder.graph
+            if graph.index_pending_for(source_name) <= batch:
+                return written
+            upserts, removals = graph.take_index_delta(source_name, batch)
+            try:
+                engine.node_index.apply(upserts, removals)
+            except Exception:  # noqa: BLE001 - a cache: the next rebuild restores it
+                logger.warning("Could not update the graph node index", exc_info=True)
+            written += 1
+        time.sleep(YIELD_SECONDS)
 
 
 def clear_source(
@@ -75,6 +101,7 @@ def clear_source(
             builder.graph.remove_nodes_from(ids[start : start + batch])
             if engine.graph_store.rows is not None:
                 engine.graph_store.save(kb, builder.graph, source_name, limit=batch)
+        time.sleep(YIELD_SECONDS)
     with engine._sync_mutex:
         builder.prune_orphan_source_type_hubs()
     flush_source(engine, source_name, batch=batch)
