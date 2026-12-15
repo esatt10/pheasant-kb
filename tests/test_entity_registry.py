@@ -312,6 +312,20 @@ def test_a_card_lists_what_names_the_entity(region: dict[str, Any]) -> None:
     assert by_mention == card, "a mention id opens its entity's card"
 
 
+def test_a_mention_not_yet_linked_opens_the_entity_of_its_name(region: dict[str, Any]) -> None:
+    # A source synced before the registry existed has mentions with no
+    # refers_to edge until its next full sync; clicking one still opens a card.
+    tools, kb = region["tools"], region["kb"]
+    graph = tools.engine.graph_builder.graph
+    stray = "entity:notes:unlinked-kestrel"
+    graph.add_node(stray, type=entity_registry.MENTION_TYPE, label="Kestrel Gateway")
+    try:
+        by_stray = tools.get_entity(kb, entity_id=stray, principal="user:alice")
+    finally:
+        graph.remove_nodes_from([stray])
+    assert by_stray == tools.get_entity(kb, name="Kestrel Gateway", principal="user:alice")
+
+
 def test_a_hidden_spelling_is_not_on_the_card(region: dict[str, Any]) -> None:
     card = region["tools"].get_entity(region["kb"], name="Kestrel Gateway")
 

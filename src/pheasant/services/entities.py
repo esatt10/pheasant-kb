@@ -135,7 +135,11 @@ def _canonical(context: ServiceContext, graph: Any, wanted: str, asked: str) -> 
         for _src, tgt, types in _outgoing(graph, [wanted]):
             if REFERS_TO in types:
                 return tgt
-        return None
+        # A mention its source has not linked yet (the registry links a
+        # source on its next full sync) still opens the entity of its name.
+        asked = str(node.get("label") or "").strip()
+        if not asked:
+            return None
     configured = context.config.knowledge_base_id
     seeds = entity_registry.seeds_for(context.state, configured)
     match = entity_registry.resolve(asked, {}, seeds)
