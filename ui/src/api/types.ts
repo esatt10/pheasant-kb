@@ -2450,7 +2450,7 @@ export interface IngestFix {
 export interface IngestMonitor {
   knowledge_base: string;
   indexers: {
-    members: { owner: string; heartbeat_at: string | null; partitions: number }[];
+    members: { owner: string; heartbeat_at: string | null; partitions: number; live: boolean }[];
     active: number;
     standby: number;
     partitions: { total: number; owned: number };

@@ -163,6 +163,35 @@ def test_each_source_says_its_lane_and_freshness(region: dict[str, Any]) -> None
     assert view["renderer"] is False
 
 
+def test_a_member_past_its_lease_is_gone_not_standing_by(region: dict[str, Any]) -> None:
+    """Found on prod: the revision a rollout replaced read "standby" for good."""
+
+    from datetime import UTC, datetime, timedelta
+
+    state = region["tools"].engine.state
+    now = datetime.now(UTC)
+    rows = [("monitor-live", now), ("monitor-gone", now - timedelta(minutes=2))]
+    for owner, beat in rows:
+        state.conn.execute(
+            "INSERT INTO indexer_members(owner,started_at,heartbeat_at) VALUES(?,?,?)",
+            (owner, beat.isoformat(), beat.isoformat()),
+        )
+    state.conn.commit()
+    try:
+        view = region["tools"].get_ingest_monitor(region["kb"])["indexers"]
+        live = {member["owner"]: member["live"] for member in view["members"]}
+        assert live["monitor-live"] is True and live["monitor-gone"] is False
+        assert view["standby"] == sum(
+            1 for member in view["members"] if member["live"] and not member["partitions"]
+        )
+        assert view["standby"] >= 1
+    finally:
+        state.conn.execute(
+            "DELETE FROM indexer_members WHERE owner IN ('monitor-live','monitor-gone')"
+        )
+        state.conn.commit()
+
+
 def test_unreadable_items_offer_only_the_fixes_that_can_work(region: dict[str, Any]) -> None:
     web = _row(region["tools"].get_ingest_monitor(region["kb"]), "web")
     items = {item["path"].rsplit("/", 1)[-1]: item for item in web["unreadable"]["items"]}

@@ -178,6 +178,9 @@ def test_a_dead_members_partitions_are_taken_over_and_its_run_is_fenced(queue, s
     successor = PartitionOwnership(state, "indexer-next", lease_seconds=30)
     successor.step()
     assert partition in successor.held()
+    # Silent for ten leases and more: the row itself is forgotten.
+    members = {row["owner"] for row in state.rows("SELECT owner FROM indexer_members")}
+    assert "indexer-dead" not in members and "indexer-next" in members
     assert successor.fence(partition).epoch == dead.fence(partition).epoch + 1
 
     # The dead member's run reaches its commit and is refused.

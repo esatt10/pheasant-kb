@@ -53,6 +53,8 @@ RESERVED = range(SOURCE_PARTITIONS, PARTITIONS)
 #: How often a member heartbeats and rebalances, and when it is presumed dead.
 HEARTBEAT_SECONDS = 5.0
 LEASE_SECONDS = 30.0
+#: Leases a member may be silent before its row is forgotten.
+PRUNE_LEASES = 10
 
 
 def fnv1a(text: str) -> int:
@@ -103,7 +105,9 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _stale(stamp: Any, now: datetime, seconds: float) -> bool:
+def stale(stamp: Any, now: datetime, seconds: float) -> bool:
+    """Whether a heartbeat stamp is older than ``seconds`` (or missing)."""
+
     if not stamp:
         return True
     try:
@@ -208,6 +212,12 @@ class PartitionOwnership:
             " ON CONFLICT(owner) DO UPDATE SET heartbeat_at=excluded.heartbeat_at",
             (self.owner, self._started_at, now.isoformat()),
         )
+        # Every restart is a new owner, and a killed one releases nothing: forget
+        # members silent for ten leases, so the table is the live fleet.
+        self.state.conn.execute(
+            "DELETE FROM indexer_members WHERE heartbeat_at < ?",
+            ((now - timedelta(seconds=self.lease_seconds * PRUNE_LEASES)).isoformat(),),
+        )
         self.state.conn.commit()
         with self._lock:
             mine = list(self._held.values())
@@ -219,7 +229,7 @@ class PartitionOwnership:
         members = sorted(
             str(row["owner"])
             for row in self.state.rows("SELECT owner, heartbeat_at FROM indexer_members")
-            if not _stale(row["heartbeat_at"], now, self.lease_seconds)
+            if not stale(row["heartbeat_at"], now, self.lease_seconds)
         )
         if self.owner not in members:
             members = sorted({*members, self.owner})
@@ -246,7 +256,7 @@ class PartitionOwnership:
             row = rows.get(partition)
             current = row["owner"] if row else None
             if current and current != self.owner and current in members:
-                if not _stale(row["updated_at"], now, self.lease_seconds):
+                if not stale(row["updated_at"], now, self.lease_seconds):
                     continue  # its live owner hands it over when idle
             taken.append(partition)
         if taken:

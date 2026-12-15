@@ -86,8 +86,10 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
         "knowledge_base": kb_id,
         "indexers": {
             "members": members,
-            "active": sum(1 for member in members if member["partitions"]),
-            "standby": sum(1 for member in members if not member["partitions"]),
+            # A member past its lease is gone, not standing by: on prod the
+            # revision a rollout replaced was counted "standby" for good.
+            "active": sum(1 for member in members if member["live"] and member["partitions"]),
+            "standby": sum(1 for member in members if member["live"] and not member["partitions"]),
             "partitions": {"total": commit_fence.PARTITIONS, "owned": len(owners)},
         },
         "links": {"pending": lag["pending"], "oldest_seconds": lag["oldest_seconds"]},
@@ -185,6 +187,7 @@ def _members(context: ServiceContext, owners: dict[int, str]) -> list[dict[str, 
         # Said, never silent: on prod an empty answer here read as "no indexer".
         logger.warning("ingest monitor could not read indexer members", exc_info=True)
         rows = []
+    now = datetime.now(UTC)
     counts: dict[str, int] = {}
     for owner in owners.values():
         counts[owner] = counts.get(owner, 0) + 1
@@ -194,12 +197,13 @@ def _members(context: ServiceContext, owners: dict[int, str]) -> list[dict[str, 
             "owner": str(row["owner"]),
             "heartbeat_at": row["heartbeat_at"],
             "partitions": counts.get(str(row["owner"]), 0),
+            "live": not partitions.stale(row["heartbeat_at"], now, partitions.LEASE_SECONDS),
         }
         for row in rows
     ]
     # A partition held by an owner whose membership row is gone is still held.
     members.extend(
-        {"owner": owner, "heartbeat_at": None, "partitions": count}
+        {"owner": owner, "heartbeat_at": None, "partitions": count, "live": False}
         for owner, count in sorted(counts.items())
         if owner not in seen
     )
