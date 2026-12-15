@@ -752,8 +752,13 @@ Lance writes from the background embedder commit in groups
 (`search/graph_search.py`: on `SqlGraph` they scored until it did). Extensions
 seed canonical names (`entity_seeds`; GTM's companies). A card lists only
 documents the caller may read, and an entity with none is 404
-`UNKNOWN_ENTITY`, as an unknown one is. `tests/fixtures/entity/pairs.json` is
-author-labelled; `tests/test_entity_registry.py`.
+`UNKNOWN_ENTITY`, as an unknown one is. A source the registry has not linked
+at its `REVISION` links every mention on its next commit, then only what
+each commit changes (`owes_whole`, recorded in `sync_fingerprints` after the
+graph is saved): prod's sources predated it, and an incremental pass left
+their cards empty. A mention with no `refers_to` yet opens the entity of its
+label. `tests/fixtures/entity/pairs.json` is author-labelled;
+`tests/test_entity_registry.py`.
 
 **The ingest monitor says what each source is doing and how to fix what did
 not read** (`services/ingest_monitor.py`; MCP `get_ingest_monitor`, `GET

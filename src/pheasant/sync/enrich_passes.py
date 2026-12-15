@@ -35,15 +35,20 @@ def link(engine: Any, source_name: str, mode: str, changed_ids: Any) -> None:
         engine.graph_builder.add_cross_source_edges()
     with timed("enrich.entities_seconds"):
         try:  # the entity registry (graph/entity_registry.py); fail-soft too
+            kb = engine.config.knowledge_base_id
+            whole = mode == "full" or entity_registry.owes_whole(engine.state, kb, source_name)
             entity_registry.link_source(
                 engine.graph_builder,
                 source_name,
                 # A pass that owes a whole source (`reconcile.link_mode`) reads
                 # every mention; otherwise only what this commit changed, and
-                # a commit that changed nothing reads none.
-                artifact_ids=None if mode == "full" else sorted(changed_ids or ()),
-                seeds=entity_registry.seeds_for(engine.state, engine.config.knowledge_base_id),
+                # a commit that changed nothing reads none. A source this
+                # revision never linked reads every mention once.
+                artifact_ids=None if whole else sorted(changed_ids or ()),
+                seeds=entity_registry.seeds_for(engine.state, kb),
             )
+            if whole:  # recorded by reconcile.linked, once the graph is saved
+                engine._entities_linked_whole.add(source_name)
         except Exception:
             logger.warning("Entity registry linking failed for %s", source_name, exc_info=True)
     with timed("enrich.okf_seconds"):

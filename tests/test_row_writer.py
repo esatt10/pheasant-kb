@@ -79,6 +79,9 @@ def test_cold_changed_files_match_resident_graph_without_whole_graph_reads(
         for engine in (resident, row):
             engine.sync_source("docs", "incremental")
         assert _content(row) == _content(resident)
+        # The first sync reads the catalogue, and links every mention once
+        # (`entity_registry.owes_whole`); the edits below read neither again.
+        first = len(catalog_reads)
         for name in ("iter_nodes", "iter_edges"):
             monkeypatch.setattr(RowWorkingSet, name, lambda *_: pytest.fail("whole graph walked"))
         changes = [
@@ -99,7 +102,7 @@ def test_cold_changed_files_match_resident_graph_without_whole_graph_reads(
         row.reload_graph()  # another producer's generation invalidates only the cache
         row.sync_source("docs", "incremental")
         assert row.graph_store.published_generation("parity")["generation_id"] == generation
-        assert len(catalog_reads) == 1, "a warm file edit reread the catalogue"
+        assert first <= 3 and len(catalog_reads) == first, "a warm file edit reread the catalogue"
     finally:
         resident.close()
         row.close()

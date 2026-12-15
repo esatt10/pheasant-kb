@@ -47,6 +47,7 @@ from pheasant.graph.entity_registry import (
 from pheasant.graph.provenance import REFERS_TO
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.services.errors import EntityNotFound
+from pheasant.sync import enrich_passes
 from pheasant.sync.engine import SyncEngine
 
 PAIRS = Path(__file__).parent / "fixtures" / "entity" / "pairs.json"
@@ -449,6 +450,49 @@ def test_an_edit_settles_entities_as_a_full_sync_would(
         assert _stored(rows) == incremental
     finally:
         resident.close()
+        rows.close()
+
+
+def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_change(
+    tmp_path: Path, database_variable: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Prod's sources were indexed before the registry shipped, so an
+    # incremental pass that linked only what changed left every other mention
+    # unlinked until a full sync, which for a web or GTM source is a re-read.
+    workspace = tmp_path / "workspace"
+    _write(workspace, CORPUS)
+    rows = SyncEngine(
+        PheasantConfig.model_validate(
+            _raw(tmp_path / "rows", workspace, storage={"dsn_env": database_variable()})
+        ),
+        defer_persisted_graph_load=True,
+    )
+    kb = rows.config.knowledge_base_id
+    try:
+        real = enrich_passes.entity_registry.link_source
+        monkeypatch.setattr(enrich_passes.entity_registry, "link_source", lambda *a, **k: {})
+        for source in ("notes", "wiki"):
+            rows.sync_source(source, "incremental")
+        for source in ("notes", "wiki"):  # as a region built before the registry
+            rows.state.clear_fingerprint(entity_registry.linked_scope(kb, source))
+        monkeypatch.setattr(enrich_passes.entity_registry, "link_source", real)
+        assert not _stored(rows)[1]
+
+        _write(workspace, {"notes/added.md": "# Added\n\nA short note.\n"})
+        rows.sync_source("notes", "incremental")
+
+        linked = {mention for mention, _target in _stored(rows)[1]}
+        mentions = {
+            str(key): attrs.get("source_id")
+            for key, attrs in rows.graph_store.rows.iter_nodes(kb)
+            if attrs.get("type") == entity_registry.MENTION_TYPE
+        }
+        notes = {key for key, source in mentions.items() if source == "notes"}
+        assert notes and notes <= linked, "every mention of the changed source"
+        assert not linked & {key for key, source in mentions.items() if source == "wiki"}
+        assert not entity_registry.owes_whole(rows.state, kb, "notes")
+        assert entity_registry.owes_whole(rows.state, kb, "wiki"), "until wiki changes"
+    finally:
         rows.close()
 
 

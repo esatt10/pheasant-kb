@@ -14,6 +14,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from pheasant.graph import entity_registry
+from pheasant.ingestion.pipeline import utc_now
 from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.sync.partitions import partition_of
 
@@ -76,6 +78,10 @@ def linked(engine: Any, source_name: str, owed_rows: list[dict[str, Any]]) -> No
     Up to this commit's sequence, or everything when it also linked what an
     earlier commit owed (its rows are stale inputs now: a no-op)."""
 
+    if source_name in engine._entities_linked_whole:
+        engine._entities_linked_whole.discard(source_name)
+        scope = entity_registry.linked_scope(engine.config.knowledge_base_id, source_name)
+        engine.state.set_fingerprint(scope, entity_registry.REVISION, utc_now())
     if not links_later(engine):
         return
     mark = commit_fence.MARK.get()

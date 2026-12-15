@@ -52,6 +52,11 @@ from pheasant.graph.provenance import REFERS_TO
 CANONICAL_TYPE = "canonical_entity"
 MENTION_TYPE = "entity"
 PASS_NAME = "entity_registry"
+#: Recorded per source once every one of its mentions has been linked. A
+#: source indexed before the registry existed (or under an older revision)
+#: links all of its mentions on its next sync, of any mode, then only what
+#: each commit changes.
+REVISION = "1"
 
 #: Dropped from the front of a name: they are how a sentence led into it.
 LEADING_WORDS = frozenset(
@@ -411,6 +416,16 @@ def settle(builder: Any, candidates: Iterable[str]) -> int:
                 target, CANONICAL_TYPE, label, {"entity_key": key, "enrichment_pass": PASS_NAME}
             )
     return len(orphans)
+
+
+def linked_scope(kb_id: str, source_name: str) -> str:
+    return f"entity-registry:{kb_id}:{source_name}"
+
+
+def owes_whole(state: Any, kb_id: str, source_name: str) -> bool:
+    """Whether ``source_name`` has mentions this revision never linked."""
+
+    return state.get_fingerprint(linked_scope(kb_id, source_name)) != REVISION
 
 
 def seeds_for(state: Any, kb_id: str) -> Seeds:

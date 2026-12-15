@@ -323,6 +323,7 @@ class SyncEngine:
         self.extractor = extractor_from_config(config) if initialize_indexing_components else None
         # Space periodic checkpoint attempts from the last attempt's end.
         self._graph_dirty = False
+        self._entities_linked_whole: set[str] = set()  # enrich_passes -> reconcile
         self._last_checkpoint = time.monotonic()
         self._last_save_seconds = 0.0
         # Derived full-text index over graph nodes, so graph search does not
