@@ -814,6 +814,7 @@ def test_sync_source_with_wait_false_does_not_start_a_second_overlapping_sync(
     second = client.post("/sync/pasted-notes-bg4", json={"wait": False})
 
     assert first.json()["status"] == "syncing"
+    assert first.json()["visibility"]["token"].startswith("pasted-notes-bg4:")
     assert second.json() == {
         "status": "already_syncing",
         # No second job was created — the refusal is the point.
@@ -823,6 +824,9 @@ def test_sync_source_with_wait_false_does_not_start_a_second_overlapping_sync(
         # no local job to report and returns its queue task ids here instead.
         "queued_tasks": [],
         "source_id": "pasted-notes-bg4",
+        # No token either: the pass already running took its write sequence
+        # when it began, so it could never make a token numbered now visible.
+        "visibility": None,
     }
     settled = _wait_until_not_syncing(client, "pasted-notes-bg4")
     assert settled["sync_error"] is None

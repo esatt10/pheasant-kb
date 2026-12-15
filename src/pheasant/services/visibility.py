@@ -70,6 +70,17 @@ def issue(state: Any, source_id: str) -> dict[str, Any]:
         return {"source_id": str(source_id), "seq": None, "token": None}
 
 
+def started(token: dict[str, Any] | None, job_id: Any, queued: Any) -> dict[str, Any] | None:
+    """``token`` only when a sync was started or published for it.
+
+    A trigger that lands on a sync already running starts nothing, and that
+    pass took its sequence when it began, so it can never pass a token
+    numbered now: returning one would leave a receipt at "Received" for good.
+    """
+
+    return token if (job_id or queued) else None
+
+
 def parse(token: Any) -> Token:
     """``{"source_id", "seq"}`` or ``"<source>:<seq>"``, refused otherwise."""
 

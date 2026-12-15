@@ -302,6 +302,7 @@ def register_ingestion_routes(
                     # published: a sync claimed earlier cannot pass it.
                     token = visibility.issue(state, name)
                     job_id, queued = start_background_sync(name, "incremental")
+                    token = visibility.started(token, job_id, queued)
                     syncing = job_id is not None or bool(queued)
             return {
                 "status": "stored" if stored else "unchanged",

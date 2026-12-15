@@ -343,11 +343,6 @@ class NatsQueue(TaskQueue):
             self._js = self._run(setup())
             return self._js
 
-    @instrument(
-        "nats.publish",
-        kind="PRODUCER",
-        attributes={"messaging.system": "nats", "messaging.operation": "publish"},
-    )
     def _stream_subjects(self) -> list[str]:
         """Every subject the stream carries (`sync/partitioned_queue.py` adds its own)."""
 
@@ -356,6 +351,11 @@ class NatsQueue(TaskQueue):
     def _publish_subject(self, task: IndexTask) -> str:
         return self.subject
 
+    @instrument(
+        "nats.publish",
+        kind="PRODUCER",
+        attributes={"messaging.system": "nats", "messaging.operation": "publish"},
+    )
     def publish(self, task: IndexTask) -> IndexTask:
         js = self._connect()
         subject = self._publish_subject(task)

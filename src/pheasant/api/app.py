@@ -2251,6 +2251,7 @@ def create_app(
             else:
                 token = visibility.issue(state, source.name)
                 job_id, queued = _start_background_sync(source.name, req.sync_mode)
+                token = visibility.started(token, job_id, queued)
                 syncing = True
         return {
             "status": "registered",
@@ -2572,7 +2573,11 @@ def create_app(
         """
 
         token = visibility.issue(state, name)
-        return {**_sync_started(*_start_background_sync(name, mode)), "visibility": token}
+        job_id, queued = _start_background_sync(name, mode)
+        return {
+            **_sync_started(job_id, queued),
+            "visibility": visibility.started(token, job_id, queued),
+        }
 
     def _publish_background_sync(
         names: list[str],
@@ -2680,6 +2685,7 @@ def create_app(
                 raise HTTPException(status_code=404, detail=f"Unknown source: {source_id}")
             token = visibility.issue(state, source_id)
             job_id, queued = _start_background_sync(source_id, mode)
+            token = visibility.started(token, job_id, queued)
             return {
                 "status": _background_status(job_id, queued),
                 "job_id": job_id,
