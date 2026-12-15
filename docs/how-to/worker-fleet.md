@@ -25,7 +25,7 @@ pheasant worker --transport grpc  # preparation only
 ```
 
 `api` replicas scale with request traffic and never index; `graph` replicas
-serve graph reads from the rows; one `indexer` per shard does the indexing;
+serve graph reads from the rows. Indexers own source partitions within a shard;
 `worker` containers do the parsing. The hand-off between api and indexer is
 the [queue](#queue-the-backlog), which is why `--role api`
 refuses to start without it — a sync request that is accepted and then goes
@@ -230,13 +230,12 @@ docker compose --env-file .env -f deploy/compose/docker-compose.scale.yml up -d 
   --scale indexer=1 --scale worker=4
 ```
 
-Either way: Postgres, NATS JetStream, one API, one graph service, one elected
-indexer, gRPC workers and the logger. The indexer owns the watcher, the
-scheduler, the queue drain and the commit stream; those producers share one
-lock, while a `sync --all` child can still prepare several sources
-concurrently. Extra indexers are hot standbys: one database lease elects the
-leader and promotes a standby after failure. They do not add write
-throughput, because the graph, manifests and vectors must reach one end state.
+The default fleet has Postgres, NATS JetStream, an API, a graph service,
+one indexer, gRPC workers and a logger. With partitioned queue work, live
+indexers divide 256 partitions by rendezvous hashing. Sources use 0–239.
+The remaining 16 are reserved. Each partition has one owner and a database
+epoch that fences a former owner after takeover. A member with no partitions
+is on standby. Graph writes still serialize within a knowledge base.
 The gRPC coordinator keeps one multiplexed channel to Docker's scaled service
 name and selects `round_robin`, so concurrent preparation batches reach
 distinct worker replicas instead of gRPC's `pick_first` default pinning the
@@ -326,11 +325,9 @@ ingestion throughput, not answer latency.
 ## The ceiling, and knowing when you have reached it
 
 Scale preparation workers only when preparation backlog is the constrained
-stage. Extra indexers for one shard are elected hot standbys, because the
-graph, the vectors and the full-text indexes are one coordinated commit stream. That
-is a real consequence of a globally consistent graph, and it is fine right up
-until a team scales workers, watches ingest stop
-improving, and has nothing to tell them which of the two problems they have:
+stage. Additional indexers can own different partitions, but they still
+share storage and contend for the same knowledge base's graph lock.
+When preparation scales and ingestion stalls, distinguish two possibilities:
 the commit authority is full, or retrieval is mistuned. Those look identical
 from outside — the queue drains more slowly than work arrives, and adding
 workers changes nothing.
@@ -341,7 +338,7 @@ So the ceiling is a number:
 pheasant_commit_authority_saturation   # 0..1, five-minute rolling window
 ```
 
-The fraction of the window the sole commit authority spent indexing. Sustained
+The fraction of the window the measured indexer spent indexing. Sustained
 **above 0.8** means more workers will not help and the region should be split
 (`pheasant shard plan`). Below it, a slow queue is a tuning problem — take it
 to [retrieval tuning](../retrieval-tuning.md), not to the scaler.

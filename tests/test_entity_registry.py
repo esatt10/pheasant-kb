@@ -424,6 +424,13 @@ def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
     assert [chip["text"] for chip in named(region["tools"].services, other)] == ["Azure Key Vault"]
 
 
+def test_sentence_pronouns_are_not_names() -> None:
+    from pheasant.services.answer_entities import _first_use
+
+    assert _first_use("Nothing changed.", "Nothing") is None
+    assert _first_use("Nothing Technology shipped.", "Nothing Technology") == 0
+
+
 def test_an_answer_carries_the_same_chips_on_both_surfaces(region: dict[str, Any]) -> None:
     question = "What does the Kestrel Gateway do?"
     over_http = region["client"].post("/assistant/chat", json={"question": question})

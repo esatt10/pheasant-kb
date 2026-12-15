@@ -45,11 +45,10 @@ FIX_LABELS = {
 
 #: How soon a change should be searchable, by how a source's changes arrive.
 #: Pushed content (an upload, a submission, a save, a watched folder) is
-#: committed as it lands; a connector reads its service's change feed on the
-#: beat; a repository, a web collection and a GTM catalog run on a schedule.
+#: committed as it lands; connectors poll on the scheduler beat.
+#: A repository, a web collection and a GTM catalog run on a schedule.
 #: Each is stated beside what the last day measured (`document_timings`).
 PUSHED = (5, "usually under 5 s")
-CONNECTOR = (60, "about a minute")
 CONNECTOR_TYPES = frozenset({"sharepoint", "gdrive", "google_drive", "onedrive"})
 SCHEDULED_TYPES = frozenset({"repository", "gtm_research", *WEB_TYPES})
 
@@ -89,7 +88,7 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
                 },
                 "freshness": {
                     **_freshness(mark, now),
-                    "target": target_for(source),
+                    "target": target_for(source, context),
                     "measured": measured.get(name),
                 },
                 "links": {"catching_up": name in owed},
@@ -113,13 +112,25 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
     }
 
 
-def target_for(source: dict[str, Any]) -> dict[str, Any]:
+def target_for(source: dict[str, Any], context: ServiceContext | None = None) -> dict[str, Any]:
     """How soon a change to ``source`` should be searchable, in words and seconds."""
 
     kind = str(source.get("type") or "")
     if kind in CONNECTOR_TYPES:
-        seconds, label = CONNECTOR
-        return {"kind": "connector", "seconds": seconds, "label": label}
+        label = "Scheduled checks"
+        if context is not None:
+            from pheasant.services.sync_pipelines import _schedule, _source_config
+
+            scheduler = context.config.sync.scheduler
+            config = _source_config(context, source["name"])
+            if not scheduler.enabled or scheduler.interval_seconds <= 0:
+                label = "Scheduled checks disabled"
+            elif config is not None:
+                schedule = _schedule(context, config, kind)
+                label = schedule["label"]
+                if schedule["mode"] == "triggers":
+                    label = f"Scheduled checks: {label.lower()}"
+        return {"kind": "scheduled", "seconds": None, "label": label}
     if kind in SCHEDULED_TYPES:
         return {"kind": "scheduled", "seconds": None, "label": "on its sync schedule"}
     seconds, label = PUSHED

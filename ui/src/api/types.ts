@@ -914,6 +914,8 @@ export interface ResearchPlan {
 }
 
 export interface ChatAnswer {
+  termination_reason?: string;
+  insufficient_evidence?: boolean;
   /** The answer's research when web search ran inside it (`assistant.web.mode: agentic`). */
   research_plan?: ResearchPlan;
   /** Disagreements among the cited sources (on when `assistant.conflicts.mode`). */

@@ -2519,9 +2519,9 @@ pheasant-kb is already split by role. Four independent axes:
 | Corpus size | `pheasant shard plan` packs **whole sources** per region | graph nodes |
 | Observation volume | `--role logger` draining its **own** JetStream stream, never the index queue's | `pheasant_log_queue_depth` |
 
-The second axis has a ceiling the others do not: one indexer is the sole commit
-authority per shard, so extra indexers are elected hot standbys and the third
-axis is the only way past it. What 35.10 changed is *where* that ceiling sits:
+Queued work has one fenced owner per partition. Live indexers divide 256
+partitions (240–255 reserved), and only members holding none are standbys.
+Graph commits still serialize per KB. What 35.10 changed is where that ceiling sits:
 publishing a generation used to cost O(total graph) per commit, so the ceiling
 moved down as the corpus grew. With the graph in rows a commit costs what the
 change costs, and the third axis is a decision about the indexer's own working

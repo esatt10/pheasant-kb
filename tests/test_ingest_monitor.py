@@ -176,7 +176,30 @@ def test_each_source_states_its_freshness_target_beside_what_was_measured(
         "label": "usually under 5 s",
     }
     assert web["freshness"]["target"]["kind"] == "scheduled"
-    assert target_for({"type": "sharepoint"})["label"] == "about a minute"
+    from types import SimpleNamespace
+
+    scheduler = SimpleNamespace(enabled=True, interval_seconds=900)
+    source = SimpleNamespace(
+        name="remote",
+        sync=SimpleNamespace(
+            min_interval_seconds=None, pipeline=True, schedule="auto", paused=False
+        ),
+    )
+    context = SimpleNamespace(
+        config=SimpleNamespace(sync=SimpleNamespace(scheduler=scheduler), sources=[source]),
+        state=None,
+    )
+    for kind in ("sharepoint", "onedrive", "gdrive", "google_drive"):
+        assert target_for({"type": kind, "name": "remote"}, context) == {
+            "kind": "scheduled",
+            "label": "Scheduled checks: every 15 min",
+            "seconds": None,
+        }
+    source.sync.min_interval_seconds = 3600
+    remote = {"type": "sharepoint", "name": "remote"}
+    assert "1 h" in target_for(remote, context)["label"]
+    scheduler.enabled = False
+    assert "disabled" in target_for(remote, context)["label"]
     assert target_for({"type": "gtm_research"})["kind"] == "scheduled"
     # Both syncs committed documents today, so the median is measured.
     measured = notes["freshness"]["measured"]

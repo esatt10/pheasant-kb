@@ -35,10 +35,10 @@ test("evidence that is in no index yet is labelled, not left unlabelled", () => 
   assert.equal(unknown.find((c) => c.key === "freshness")?.label, "Index time unknown");
 });
 
-test("a gap chip appears only when retrieval found nothing", () => {
-  assert.deepEqual(trustChips(answer({}), now).map((c) => c.key), ["gap"]);
+test("empty retrieval has a single gap and unknown freshness", () => {
+  assert.deepEqual(trustChips(answer({}), now).map((c) => c.key), ["gap", "freshness"]);
   assert.ok(!trustChips(answer({ citations: [cite(1, "a.md")] }), now).some((c) => c.key === "gap"));
-  assert.deepEqual(trustChips(answer({ mode: "inventory" }), now).map((c) => c.key), ["index"]);
+  assert.deepEqual(trustChips(answer({ mode: "inventory" }), now).map((c) => c.key), ["index", "freshness"]);
   assert.deepEqual(trustChips(answer({ mode: "remove" }), now), []);
 });
 
@@ -48,9 +48,22 @@ test("verification and disagreements are named, in that order", () => {
     verification: { by: "Dana", at: "", until: null, state: "verified", version: 1, lapsed_at: null, reason: null },
     conflicts: { mode: "on", checked: 2, judged: 2, reused: 0, pairs: [{}, {}] },
   }), now);
-  assert.deepEqual(chips.map((c) => c.label), ["1 passage · 1 source", "Verified by Dana", "2 disagreements"]);
-  assert.equal(chips[2].tone, "warn");
+  assert.deepEqual(chips.map((c) => c.label), ["1 passage · 1 source", "Index time unknown", "Verified by Dana", "2 disagreements"]);
+  assert.equal(chips[3].tone, "warn");
   assert.ok(chips.length <= MOBILE_TRUST_CHIPS + 1);
+});
+
+test("partial citations and material gaps stay together on phones", () => {
+  for (const flag of [{ counts: { insufficient_evidence: true } }, { termination_reason: "insufficient_evidence" }, { insufficient_evidence: true }]) {
+    const chips = trustChips(answer({
+      ...flag, citations: [cite(1, "a"), cite(2, "b")],
+      verification: { state: "verified", by: "Dana" }, conflicts: { pairs: [{}] },
+    }), now);
+    assert.deepEqual(chips.slice(0, MOBILE_TRUST_CHIPS).map(c => c.key),
+      ["evidence", "gap", "freshness", "disagreements"]);
+    assert.equal(chips[4].key, "verified");
+    assert.equal(trustChips(answer(flag), now).filter(c => c.key === "gap").length, 1);
+  }
 });
 
 test("ages read in words", () => {

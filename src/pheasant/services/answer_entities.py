@@ -94,6 +94,21 @@ def _outermost(found: list[tuple[str, tuple[int, str]]]) -> list[tuple[str, tupl
 
 
 def _first_use(text: str, label: str) -> int | None:
+    # Sentence-initial pronouns are often extracted as title-case names.
+    if label.casefold() in {
+        "nothing",
+        "something",
+        "anything",
+        "everything",
+        "someone",
+        "everyone",
+        "anyone",
+        "nobody",
+        "these",
+        "those",
+        "there",
+    }:
+        return None
     if len(label) < MIN_NAME:
         return None
     match = re.search(rf"(?<![\w-]){re.escape(label)}(?![\w-])", text, re.IGNORECASE)

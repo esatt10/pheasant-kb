@@ -217,14 +217,12 @@ more memory for that region or a narrower `include`/`exclude`.
 
 ### One commit authority per knowledge-base shard
 
-The graph's enrichment passes (cross-source references, OKF bundles, record
-bridging) read and rewrite edges across sources, and the published generation
-id folds every row. Several indexers committing different sources from
-different views of the graph would overwrite one another's edges even though
-the relational rows are source-scoped. Pheasant therefore
-elects one indexer to own watcher, scheduler, queue drain and graph commits per
-shard. Extra indexers are hot standbys. Parallelism stays in multi-source
-preparation inside that authority and in the stateless worker tier.
+Each queued source belongs to one partition. Live indexers share ownership
+of 256 partitions, including 16 reserved for future use. The database checks
+the owner's epoch at commit. Standbys hold no partitions. More owners can
+prepare and commit different sources concurrently, but graph deltas still
+serialize per knowledge base and vector maintenance shares storage.
+Measure lock wait and storage latency before adding owners.
 
 That ceiling used to be prose, which made it useless at the moment it mattered:
 a team scales workers, watches ingest stop improving, and cannot tell "the
