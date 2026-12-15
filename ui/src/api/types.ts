@@ -1,3 +1,7 @@
+import type { VisibilityToken } from "../activity/receipt";
+
+export type { VisibilityAnswer, VisibilityToken } from "../activity/receipt";
+
 // Shapes returned by the pheasant HTTP API. Graph node/edge payloads are
 // intentionally open (Record) because enrichment attaches type-specific fields.
 
@@ -1215,6 +1219,8 @@ export interface QuickAddResponse {
   sync_results: SyncResult[];
   /** Names of sources whose first sync was handed off to a background thread (wait: false). */
   syncing: string[];
+  /** One token per source whose sync was started (`GET /visibility/wait`). */
+  visibility?: VisibilityToken[];
 }
 
 /** One node of a document's extracted outline (`GET /taxonomy`). */
@@ -1340,6 +1346,8 @@ export interface UploadResponse {
   rejected: { filename: string; error: string }[];
   syncing: boolean;
   job_id: string | null;
+  /** The write's token (`GET /visibility/wait`); null when nothing was synced. */
+  visibility?: VisibilityToken | null;
 }
 
 /** `POST /sources/upload` with `background=true`: the job that lands the files. */
@@ -2428,6 +2436,52 @@ export interface PipelineSettings {
   min_interval_seconds: number | null;
   /** Wait while other sources sync. */
   yield_to_content: boolean;
+  /** Web: "rendered" reads a script-shell page through a page renderer. */
+  fetch?: "direct" | "rendered";
+}
+
+/** One fix an unreadable item offers (`services/ingest_monitor.py`). */
+export interface IngestFix {
+  action: "retry_now" | "retry_tonight" | "use_rendered" | "upload_as_files";
+  label: string;
+}
+
+/** `GET /ingest/monitor`: each source's lane, freshness, links and unreadable items. */
+export interface IngestMonitor {
+  knowledge_base: string;
+  indexers: {
+    members: { owner: string; heartbeat_at: string | null; partitions: number }[];
+    active: number;
+    standby: number;
+    partitions: { total: number; owned: number };
+  };
+  links: { pending: number; oldest_seconds: number | null };
+  renderer: boolean;
+  sources: {
+    source: string;
+    type: string | null;
+    lane: { partition: number; owner: string | null; reserved: boolean };
+    freshness: { committed_at: string | null; seconds: number | null; seq: number | null };
+    links: { catching_up: boolean };
+    unreadable: {
+      total: number;
+      items: { path: string; error: string | null; reason: "unreadable" | "script_shell"; fixes: IngestFix[] }[];
+    };
+  }[];
+}
+
+/** `GET /entities`: one entity as the caller may see it. */
+export interface EntityCard {
+  knowledge_base: string;
+  entity: {
+    id: string;
+    label: string;
+    aliases: { items: string[]; total: number };
+    mentions: number;
+    sources: { source: string; documents: number }[];
+    catching_up: string[];
+  };
+  documents: { items: { id: string; source: string; path: string }[]; total: number };
 }
 
 /** The region's default cadence, and the choices the Syncs page offers. */

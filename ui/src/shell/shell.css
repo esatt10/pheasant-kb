@@ -924,3 +924,196 @@
   justify-content: center;
   gap: 8px;
 }
+
+/* A write's two-step receipt (`components/WriteReceipts.tsx`): fixed at the
+   corner, above the bottom navigation on a phone. */
+.receipt-stack {
+  position: fixed;
+  right: calc(16px * var(--sp));
+  bottom: calc(16px * var(--sp));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--sp));
+  max-width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.receipt {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "stage label actions" "meta meta meta";
+  align-items: center;
+  gap: calc(2px * var(--sp)) calc(8px * var(--sp));
+  padding: calc(8px * var(--sp)) calc(10px * var(--sp));
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: calc(13px * var(--fs));
+}
+
+.receipt__stage {
+  grid-area: stage;
+  text-transform: none;
+}
+
+.receipt__label {
+  grid-area: label;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.receipt__meta {
+  grid-area: meta;
+}
+
+.receipt__actions {
+  grid-area: actions;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--sp));
+}
+
+@media (max-width: 599px) {
+  .receipt-stack {
+    bottom: calc(72px * var(--sp));
+    left: calc(12px * var(--sp));
+    right: calc(12px * var(--sp));
+    max-width: none;
+  }
+}
+
+/* Activity's ingest monitor (`activity/IngestMonitor.tsx`). */
+.ingest__summary {
+  margin: 0 0 calc(10px * var(--sp));
+}
+
+.ingest__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(13px * var(--fs));
+}
+
+.ingest__table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-soft);
+  padding: calc(6px * var(--sp)) calc(8px * var(--sp));
+  border-bottom: 1px solid var(--border);
+}
+
+.ingest__table td {
+  padding: calc(8px * var(--sp));
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.ingest__source {
+  font-weight: 500;
+}
+
+.ingest__now {
+  min-width: 160px;
+}
+
+.ingest__chip {
+  margin-left: calc(6px * var(--sp));
+  text-transform: none;
+}
+
+.ingest__detail td {
+  background: var(--bg-sunken);
+}
+
+.ingest__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--sp));
+}
+
+.ingest__item-head {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--sp));
+  min-width: 0;
+}
+
+.ingest__path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--fs));
+}
+
+.ingest__upload {
+  margin-top: calc(6px * var(--sp));
+}
+
+@media (max-width: 599px) {
+  .ingest__table thead {
+    display: none;
+  }
+
+  .ingest__table tr,
+  .ingest__table td {
+    display: block;
+    border: 0;
+  }
+
+  .ingest__row {
+    border-top: 1px solid var(--border);
+    padding: calc(6px * var(--sp)) 0;
+  }
+}
+
+/* The entity card and the chips that open it (`graph/EntityCard.tsx`). */
+.entity-card {
+  margin: calc(8px * var(--sp)) 0;
+  padding: calc(10px * var(--sp));
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.entity-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--sp));
+}
+
+.entity-card__title {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.entity-card__meta {
+  margin: calc(4px * var(--sp)) 0;
+}
+
+.entity-card__chip {
+  margin-left: calc(6px * var(--sp));
+  text-transform: none;
+}
+
+.entity-card__aliases {
+  margin: calc(4px * var(--sp)) 0;
+}
+
+.entity-card__docs {
+  margin: calc(6px * var(--sp)) 0 0;
+  padding-left: calc(16px * var(--sp));
+}
+
+.entity-chips {
+  margin: calc(6px * var(--sp)) 0;
+}

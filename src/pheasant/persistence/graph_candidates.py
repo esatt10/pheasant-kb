@@ -12,13 +12,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
+from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.persistence.graph_codec import edge_attrs
 
 #: Never scored (`graph/provenance.py`), so never read: left in, a chunk's
 #: `next_chunk` edges would match every query naming its file and fill the
 #: `limit` below with edges the scorer then throws away.
-_UNSCORED = tuple(sorted(PROVENANCE_EDGE_TYPES))
+_UNSCORED = tuple(sorted(UNRANKED_EDGE_TYPES))
 _UNSCORED_CLAUSE = f" AND e.type NOT IN ({','.join('?' for _ in _UNSCORED)})"
 
 
@@ -57,7 +57,7 @@ def candidate_edges(
     matched = [
         edge_type
         for edge_type in edge_types(store, kb_id)
-        if edge_type not in PROVENANCE_EDGE_TYPES
+        if edge_type not in UNRANKED_EDGE_TYPES
         and any(token in edge_type.lower() for token in tokens)
     ]
     sql, params = "", []

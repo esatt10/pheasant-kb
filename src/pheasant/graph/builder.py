@@ -5,7 +5,7 @@ from typing import Any
 
 from pheasant.config.schema import PheasantConfig, SourceConfig
 from pheasant.extensions import extension_sources
-from pheasant.graph import document_structure
+from pheasant.graph import document_structure, entity_registry
 from pheasant.graph.document_structure import chunk_node_id, heading_node_id  # noqa: F401
 from pheasant.graph.enrichment import (
     ArtifactEnrichment,
@@ -54,6 +54,9 @@ class GraphBuilder:
         #: walk can answer, so it is asked once, in the cross-source pass that
         #: already makes that walk (see `graph.retraction`).
         self._detached: set[str] = set()
+        #: Canonical entities a removed mention pointed at, to prune if that
+        #: was their last mention (`graph/entity_registry.py`).
+        self._canonical_candidates: set[str] = set()
         self.upsert_node(self.kb_id, "knowledge_base", self.kb_id, {})
         self.enrichment_passes = [
             CodeEnrichmentPass(),
@@ -603,6 +606,7 @@ class GraphBuilder:
                     referrers[source] = dict(node_map.get(source) or {})
         orphans = detached - still_linked
         if orphans:
+            entity_registry.note_removed(self, orphans)
             self.graph.remove_nodes_from(orphans)
             nodes = [(node_id, attrs) for node_id, attrs in nodes if node_id not in orphans]
         resolved = self._resolve_cross_source_edges(nodes, ref_edges)

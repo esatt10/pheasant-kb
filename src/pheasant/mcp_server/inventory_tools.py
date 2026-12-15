@@ -113,6 +113,26 @@ class InventoryTools:
             self.services, path, source_name, knowledge_base, principal, principal_groups
         )
 
+    def get_entity(
+        self,
+        knowledge_base: str,
+        entity_id: str | None = None,
+        name: str | None = None,
+        principal: str | None = None,
+        principal_groups: list[str] | None = None,
+    ) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import entities
+
+        return entities.card(
+            self.services,
+            entity_id=entity_id,
+            name=name,
+            knowledge_base=knowledge_base,
+            principal=principal,
+            principal_groups=principal_groups,
+        )
+
     def list_quality_issues(  # noqa: PLR0913 - one argument per filter
         self,
         knowledge_base: str,
@@ -368,6 +388,24 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         return tools.describe_document(
             knowledge_base, path, source_name, principal, principal_groups
         )
+
+    @mcp.tool()
+    @anticipated
+    def get_entity(
+        knowledge_base: str,
+        entity_id: str | None = None,
+        name: str | None = None,
+        principal: str | None = None,
+        principal_groups: list[str] | None = None,
+    ) -> dict:
+        """One entity's card, by entity_id (an entity or mention node) or name.
+
+        The spellings it goes by, its sources, and the documents mentioning it,
+        counted only from documents the caller may read; none readable is an
+        UNKNOWN_ENTITY refusal.
+        """
+
+        return tools.get_entity(knowledge_base, entity_id, name, principal, principal_groups)
 
     @mcp.tool()
     @anticipated

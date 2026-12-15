@@ -74,7 +74,12 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: core raised to 147,400 on 2026-12-14 for write visibility (Phase 2 of the
 #: unified proposal): wait_for_visible and search_context's `visible_after`,
 #: the MCP twin of the UI's "Searchable now". Measured 147,109.
-OWNER_CEILINGS = {"core": 147_400, "harness": 22_200, "gtm": 20_000}
+#: core raised to 148,100 on 2026-12-15 for the entity registry's get_entity,
+#: the MCP twin of the UI's entity card. Measured 147,863.
+#: core raised to 149,200 on 2026-12-15 for the ingest monitor's twins
+#: (get_ingest_monitor, recheck_documents' `when`, configure_sync_pipeline's
+#: `fetch`). Measured 148,922.
+OWNER_CEILINGS = {"core": 149_200, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).

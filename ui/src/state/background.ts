@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, uploadPath } from "../api/client";
+import { trackWrite } from "./receipts";
 
 /**
  * Background work that outlives the panel that started it.
@@ -68,6 +69,8 @@ export function startUpload(files: File[], source: string): boolean {
     .uploadInBackground(files, source, (loaded, sent) => update(id, { loaded, total: sent }))
     .then((accepted) => {
       update(id, { status: "accepted", loaded: total, jobId: accepted.job_id });
+      // "Received" now; "Searchable now" once the job's token is passed.
+      trackWrite({ label: describeFiles(files), source, jobId: accepted.job_id });
       // The server's job carries it from here; the tray lists that instead.
       setTimeout(() => {
         transfers = transfers.filter((t) => t.id !== id);
@@ -76,6 +79,10 @@ export function startUpload(files: File[], source: string): boolean {
     })
     .catch((error: Error) => update(id, { status: "failed", error: error.message }));
   return true;
+}
+
+function describeFiles(files: File[]): string {
+  return files.length === 1 ? uploadPath(files[0]) : `${files.length} files`;
 }
 
 export function dismissTransfer(id: string): void {

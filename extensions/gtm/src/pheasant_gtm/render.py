@@ -20,11 +20,12 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import time
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from pheasant_gtm import telemetry
-from pheasant_gtm.sources import _LIMIT, FetchError, _allowed, host, root, url
+from pheasant_gtm.sources import _LIMIT, FetchError, _allowed, host, read_robots, root, url
 
 RENDERER_URL = "PHEASANT_GTM_RENDERER_URL"
 RENDERER_TOKEN = "PHEASANT_GTM_RENDERER_TOKEN"
@@ -47,6 +48,22 @@ def renderer() -> Renderer | None:
     if not address:
         return None
     return lambda target, robots: render_page(target, robots, address=address)
+
+
+def page_renderer() -> Callable[[str], tuple[str, str, str]] | None:
+    """Pheasant's page renderer (`Extension.page_renderer`): web sources set to
+    ``sync.fetch: rendered`` read a script-shell page through the same
+    renderer, robots.txt and host rules GTM research uses. None without one."""
+    render = renderer()
+    if render is None:
+        return None
+    robots: dict[str, str] = {}
+
+    def read(target: str) -> tuple[str, str, str]:
+        read_robots(root(target), robots, time.monotonic() + 14)
+        return render(target, robots)
+
+    return read
 
 
 def render_page(

@@ -61,6 +61,7 @@ POLL_TOOLS = frozenset(
         "list_activity",
         "get_region_status",
         "get_ingest_status",
+        "get_ingest_monitor",
         "get_sync_status",
         "get_evaluation_status",
         "get_retrieval_tuning_status",

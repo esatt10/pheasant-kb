@@ -15,6 +15,8 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from pheasant.search.vector_group_commit import MAX_ROWS, GroupCommit
+
 if TYPE_CHECKING:
     from pheasant.search.vector_store import Embedder, VectorStore
 
@@ -101,6 +103,12 @@ class VectorIndexer:
         self._outstanding: set[int] = set()
         self._error: BaseException | None = None
         self._executor: concurrent.futures.ThreadPoolExecutor | None = None
+        #: Batches held for one store write per window (`vector_group_commit.py`);
+        #: a synchronous indexer writes each batch as it is embedded, as before.
+        self._group = self._new_group()
+
+    def _new_group(self) -> GroupCommit:
+        return GroupCommit(self.store, max_rows=MAX_ROWS if self.background else 1)
 
     def index_artifact(
         self,
@@ -147,7 +155,8 @@ class VectorIndexer:
             if self.background:
                 self._submit_background(on_progress)
             else:
-                self.flush_pending(on_progress=on_progress)
+                # A full queue embeds; the group decides when to write.
+                self.flush_pending(on_progress=on_progress, store=False)
         return len(pending)
 
     def _reuse(
@@ -162,7 +171,7 @@ class VectorIndexer:
             if not reused:
                 return pending
             hits = [chunk for chunk in pending if str(chunk["id"]) in reused]
-            self.store.upsert(
+            self._group.add(
                 [str(chunk["id"]) for chunk in hits],
                 [reused[str(chunk["id"])] for chunk in hits],
                 [
@@ -185,7 +194,9 @@ class VectorIndexer:
         with self._state:
             return self._reused.pop(source_id, 0)
 
-    def flush_pending(self, on_progress: Callable[[int], None] | None = None) -> None:
+    def flush_pending(
+        self, on_progress: Callable[[int], None] | None = None, *, store: bool = True
+    ) -> None:
         """Embed and upsert everything queued so far, across every file
         `index_artifact` has touched since the last flush.
 
@@ -196,23 +207,32 @@ class VectorIndexer:
 
         Returns only once every chunk outstanding when it was called is
         stored: it embeds what is still queued and waits for whatever another
-        thread has in flight, and raises a background batch's error.
+        thread has in flight, and raises a background batch's error. With
+        ``store=False`` (a full queue) it only embeds: the group commits when
+        its window closes or at the next flush.
         """
         with self._state:
             mine = set(self._outstanding)
         while True:
             with self._state:
-                while True:
+                batch: list[dict[str, Any]] | None = None
+                while batch is None:
                     if self._error is not None:
                         error, self._error = self._error, None
                         raise error
                     if not mine & self._outstanding:
-                        return
+                        break
                     if self._pending:
                         batch, self._pending = self._pending, []
                         break
                     # The rest of ours is in another thread's batch.
                     self._state.wait()
+            if batch is None:
+                if store:
+                    with self._store_lock:
+                        # Ours are embedded; some may still be in the group.
+                        self._group.commit()
+                return
             try:
                 self._embed_and_store(batch, on_progress)
             except BaseException:
@@ -265,7 +285,7 @@ class VectorIndexer:
 
         vectors = [vector for group in grouped_vectors for vector in (group or [])]
         with self._store_lock:
-            self.store.upsert(
+            self._group.add(
                 [item["id"] for item in batch],
                 vectors,
                 [
@@ -348,6 +368,7 @@ class VectorIndexer:
         """
 
         with self._store_lock:
+            self._group.commit()
             stale = sorted(self.store.source_chunk_ids(source_id) - set(live_chunk_ids))
             if not stale:
                 return 0
@@ -365,6 +386,7 @@ class VectorIndexer:
             self._pending = []
             self._outstanding.clear()
         with self._store_lock:
+            self._group = self._new_group()  # held rows are of the old space
             return self.store.reset()
 
     def flush(self, on_progress: Callable[[int], None] | None = None) -> None:

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pheasant.api.app import create_app
 from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_server.tools import PheasantTools
-from pheasant.persistence import commit_fence
+from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.search.vector_resident import ResidentVectors, reading_at_least
 from pheasant.services import ServiceContext, visibility
 from pheasant.services.errors import InvalidRequest, SourceNotFound
@@ -233,3 +233,113 @@ def test_a_search_can_carry_a_token(region: dict) -> None:
     assert hits["results"]
     response = region["client"].post("/search", json={"query": "alpha", "visible_after": token})
     assert response.status_code == 200, response.text
+
+
+# ---------------------------------------------------------------------------
+# Searchable first, linked after (`sync/reconcile.py`)
+# ---------------------------------------------------------------------------
+
+
+def _watching_links(engine: SyncEngine, monkeypatch: pytest.MonkeyPatch, token: Any) -> list:
+    """Record, at each enrichment pass, whether the token was already searchable."""
+
+    from pheasant.sync import enrich_passes
+
+    seen: list[tuple[bool, list]] = []
+    original = enrich_passes.link
+
+    def link(engine_: Any, source: str, mode: str, changed: Any) -> None:
+        kb = engine_.config.knowledge_base_id
+        mark = commit_fence.watermark(engine_.state, kb, source)
+        owed = reconcile_outbox.owed(engine_.state, kb, source)
+        seen.append((bool(mark and mark["seq"] >= token["seq"]), owed))
+        original(engine_, source, mode, changed)
+
+    monkeypatch.setattr(enrich_passes, "link", link)
+    return seen
+
+
+def test_with_the_queue_a_change_is_searchable_before_it_is_linked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    try:
+        token = visibility.issue(engine.state, "notes")
+        seen = _watching_links(engine, monkeypatch, token)
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+
+        assert seen and seen[0][0] is True, "searchable before the links were drawn"
+        assert [row["seq"] for row in seen[0][1]] == [token["seq"]], "and owing them"
+        kb = engine.config.knowledge_base_id
+        assert reconcile_outbox.owed(engine.state, kb, "notes") == [], "closed once linked"
+        status = visibility.status(_context(engine), token)
+        assert status["visible"] and status["links"] == {
+            "catching_up": False,
+            "oldest_seconds": None,
+        }
+    finally:
+        engine.close()
+
+
+def test_without_the_queue_links_come_first_and_nothing_is_owed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = SyncEngine(_config(tmp_path))
+    try:
+        token = visibility.issue(engine.state, "notes")
+        seen = _watching_links(engine, monkeypatch, token)
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+
+        assert seen == [(False, [])], "standalone links, then publishes once"
+        assert _wait(engine, token)["visible"] is True
+        rows = engine.state.rows("SELECT COUNT(*) AS n FROM reconcile_outbox")
+        assert int(rows[0]["n"]) == 0
+    finally:
+        engine.close()
+
+
+def test_links_owed_by_a_failed_pass_show_as_catching_up_until_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.services import inventory_detail
+    from pheasant.sync import enrich_passes
+
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    context = _context(engine)
+    kb = engine.config.knowledge_base_id
+    try:
+        token = visibility.issue(engine.state, "notes")
+        original = enrich_passes.link
+
+        def broken(*_args: Any) -> None:
+            raise RuntimeError("linking died")
+
+        monkeypatch.setattr(enrich_passes, "link", broken)
+        with commit_fence.source_pass(engine.state), pytest.raises(RuntimeError):
+            engine.sync_source("notes", "incremental")
+
+        status = visibility.status(context, token)
+        assert status["visible"] is True, "the text is searchable"
+        assert status["links"]["catching_up"] is True, "and says its links are not all in"
+        detail = inventory_detail.document(context, "a.md")
+        assert detail["links_catching_up"] == ["notes"]
+        assert inventory_detail.links(context, inventory_detail.LinksRequest())["catching_up"] == [
+            "notes"
+        ]
+
+        modes: list[str] = []
+
+        def recorded(engine_: Any, source: str, mode: str, changed: Any) -> None:
+            modes.append(mode)
+            original(engine_, source, mode, changed)
+
+        monkeypatch.setattr(enrich_passes, "link", recorded)
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+        assert modes == ["incremental"], "the owed pass runs, though nothing changed"
+        assert reconcile_outbox.owed(engine.state, kb, "notes") == []
+        assert visibility.status(context, token)["links"]["catching_up"] is False
+    finally:
+        engine.close()

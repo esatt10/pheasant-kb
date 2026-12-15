@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import FastAPI, Query
 from pydantic import BaseModel, Field
 
-from pheasant.services import sync_ledger, sync_pipelines
+from pheasant.services import ingest_monitor, sync_ledger, sync_pipelines
 
 
 class PipelineSettings(BaseModel):
@@ -32,12 +32,16 @@ class PipelineSettings(BaseModel):
     on_startup: bool | None = None
     on_file_change: str | bool | None = None
     on_git_commit: bool | None = None
+    #: Web: "rendered" reads a script-shell page through a page renderer.
+    fetch: str | None = None
     #: Start a sync once the change is saved.
     sync_now: bool = False
 
 
 class Recheck(BaseModel):
     paths: list[str] = Field(default_factory=list)
+    #: "now", or "tonight" (a web page: due at 02:00 UTC, nothing starts now).
+    when: str = "now"
 
 
 def register_sync_pipeline_routes(app: FastAPI, *, services: Any) -> None:
@@ -131,4 +135,10 @@ def register_sync_pipeline_routes(app: FastAPI, *, services: Any) -> None:
     def recheck_documents(source_name: str, req: Recheck) -> dict:
         """Make these pages due now and start a sync."""
 
-        return sync_ledger.recheck(services, source_name, req.paths)
+        return sync_ledger.recheck(services, source_name, req.paths, when=req.when)
+
+    @app.get("/ingest/monitor")
+    def ingest_monitor_view(knowledge_base: str | None = None) -> dict:
+        """Each source's lane, freshness, link lag and unreadable items with fixes."""
+
+        return ingest_monitor.monitor(services, knowledge_base)

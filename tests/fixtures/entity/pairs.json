@@ -1,0 +1,1667 @@
+{
+ "about": "Labelled entity pairs for tests/test_entity_registry.py. 'corpus' pairs are real entity labels from a pheasant region indexing this repository's docs and Azure deployment notes (pairs the registry merges, and near misses found by shared words, number and case); 'forms' are organization, domain and address spellings. 'same' was labelled by hand by the author of the registry, which is a limitation: it is not an independent judgement.",
+ "pairs": [
+  {
+   "a": "An Admin",
+   "b": "Every Admin",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Admin",
+   "b": "The Admin",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Azure",
+   "b": "For Azure",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Azure",
+   "b": "The Azure",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Azure",
+   "b": "With Azure",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Entra",
+   "b": "The Entra",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Entra",
+   "b": "Their Entra",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "App Insights",
+   "b": "AppInsights",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Application Insights",
+   "b": "The Application Insights",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "AzAPI",
+   "b": "AzApi",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Active Directory",
+   "b": "The Azure Active Directory",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Blob",
+   "b": "AzureBlob",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Container Apps",
+   "b": "On Azure Container Apps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Container Apps",
+   "b": "The Azure Container Apps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Key Vault",
+   "b": "AzureKeyVault",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Region",
+   "b": "AzureRegion",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Region",
+   "b": "The Azure Region",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Resource Manager",
+   "b": "The Azure Resource Manager",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Services",
+   "b": "AzureServices",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Storage Account",
+   "b": "AzureStorageAccount",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "AzureRegion",
+   "b": "The Azure Region",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Backend Properties",
+   "b": "BackendProperties",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Bot Framework",
+   "b": "The Bot Framework",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "CIDR",
+   "b": "CIDRs",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Claude Code",
+   "b": "For Claude Code",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Client Secret",
+   "b": "ClientSecret",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Client Secret",
+   "b": "The Client Secret",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "ClientSecret",
+   "b": "The Client Secret",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Service",
+   "b": "Cognitive Services",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Service",
+   "b": "CognitiveService",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Service",
+   "b": "CognitiveServices",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Services",
+   "b": "CognitiveService",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Services",
+   "b": "CognitiveServices",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "CognitiveService",
+   "b": "CognitiveServices",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Container App",
+   "b": "Container Apps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Container App",
+   "b": "ContainerApps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Container Apps",
+   "b": "ContainerApps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Container Registry",
+   "b": "ContainerRegistry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Container Registry",
+   "b": "The Container Registry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "ContainerRegistry",
+   "b": "The Container Registry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Content Filters",
+   "b": "ContentFilter",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Content Safety",
+   "b": "ContentSafety",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Custom Keys",
+   "b": "CustomKeys",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Custom Search",
+   "b": "CustomSearch",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Environment Variable",
+   "b": "Environment Variables",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Every Admin",
+   "b": "The Admin",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Every Parquet",
+   "b": "The Parquet",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Flexible Server",
+   "b": "On Flexible Server",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "For Azure",
+   "b": "The Azure",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "For Azure",
+   "b": "With Azure",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "For Google Drive",
+   "b": "Google Drive",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Hub",
+   "b": "Foundry Hubs",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Project",
+   "b": "Foundry Projects",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Function App",
+   "b": "Function Apps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Harness",
+   "b": "The Harness",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "In Foundry",
+   "b": "On Foundry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "In Foundry",
+   "b": "The Foundry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "In Foundry",
+   "b": "With Foundry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "In Terraform",
+   "b": "The Terraform",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "In Terraform",
+   "b": "This Terraform",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Key Vault",
+   "b": "The Key Vault",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Logic App",
+   "b": "Logic Apps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Managed Identity",
+   "b": "ManagedIdentity",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Metrics Advisor",
+   "b": "MetricsAdvisor",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "ModelPrice",
+   "b": "ModelPrices",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "On Azure Container Apps",
+   "b": "The Azure Container Apps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "On Foundry",
+   "b": "The Foundry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "On Foundry",
+   "b": "With Foundry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "On Postgres",
+   "b": "The Postgres",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "PostgreSQL",
+   "b": "PostgreSql",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Refresh Token",
+   "b": "RefreshToken",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "RunOutput",
+   "b": "RunOutputs",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Service Principal",
+   "b": "ServicePrincipal",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "SettingScope",
+   "b": "SettingScopes",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Site Pages",
+   "b": "SitePages",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Terraform Registry",
+   "b": "The Terraform Registry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "The Artifacts",
+   "b": "_Artifacts",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "The Azure",
+   "b": "With Azure",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "The Entra",
+   "b": "Their Entra",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "The Foundry",
+   "b": "With Foundry",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "The Terraform",
+   "b": "This Terraform",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "The User Assigned Identity",
+   "b": "User Assigned Identity",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "TuningObjective",
+   "b": "TuningObjectives",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "TuningTrial",
+   "b": "TuningTrials",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "UUID",
+   "b": "UUIDs",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "UsageSession",
+   "b": "UsageSessions",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "WatchChange",
+   "b": "WatchChanges",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "WebSocket",
+   "b": "WebSockets",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Workload Identity",
+   "b": "WorkloadIdentity",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "AccessKey",
+   "b": "ConnectionAccessKey",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Account Owner",
+   "b": "Foundry Account Owner",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AccountKey",
+   "b": "ConnectionAccountKey",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Agent Service",
+   "b": "Foundry Agent Service",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "An Admin",
+   "b": "Its Admins",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "AnswerNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AnswerTrace",
+   "b": "AnswerTraceStep",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ApiKey",
+   "b": "ConnectionApiKey",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Application Insights",
+   "b": "Azure Application Insights",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Application Insights",
+   "b": "Enable Application Insights",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Application Insights",
+   "b": "Set Application Insights",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "ArchiveDocumentsRequest",
+   "b": "DocumentsRequest",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Arm Resource Id",
+   "b": "ResourceId",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Artifact",
+   "b": "The Artifacts",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "ArtifactLearningSettings",
+   "b": "ArtifactSettings",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ArtifactNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ArtifactSettings",
+   "b": "ArtifactSettingsView",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AssistantConflictSettings",
+   "b": "AssistantSettings",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AssistantProvider",
+   "b": "AssistantProviderId",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AssistantReuseSettings",
+   "b": "AssistantSettings",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AssistantSettings",
+   "b": "AssistantVoiceSettings",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Blob",
+   "b": "Azure Blob Storage",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Cognitive Services",
+   "b": "Azure Services",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Cognitive Services",
+   "b": "AzureServices",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Cognitive Services",
+   "b": "CognitiveServices",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Container",
+   "b": "Azure Container Apps",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Container Apps",
+   "b": "ContainerApps",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Function App",
+   "b": "Function App",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Key Vault",
+   "b": "Key Vault",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Key Vault",
+   "b": "VaultKey",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Machine Learning",
+   "b": "Machine Learning",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Monitor",
+   "b": "Check Azure Monitor",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Policy",
+   "b": "Custom Azure Policy",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Azure Resource Id",
+   "b": "ResourceId",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AzureMariaDb",
+   "b": "MariaDb",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AzureMySqlDb",
+   "b": "AzureSqlDb",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "AzureOpenAI",
+   "b": "OpenAI",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Backend Pool",
+   "b": "BackendPoolItem",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Backend Properties",
+   "b": "BackendTlsProperties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Backend Service Fabric Cluster",
+   "b": "BackendServiceFabricClusterProperties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendCircuitBreaker",
+   "b": "Backend Circuit Breaker Configuration",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendContractProperties",
+   "b": "Backend Credentials Contract Properties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendContractProperties",
+   "b": "Backend Properties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendContractProperties",
+   "b": "BackendProperties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendContractProperties",
+   "b": "Contract Properties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendCredentialsContract",
+   "b": "Backend Credentials Contract Properties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendCredentialsContract",
+   "b": "BackendCredentialsContractHeader",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendCredentialsContract",
+   "b": "BackendCredentialsContractQuery",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BackendProperties",
+   "b": "BackendTlsProperties",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BatchSearchRequest",
+   "b": "SearchRequest",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "BigQuery",
+   "b": "GoogleBigQuery",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "CHECK",
+   "b": "Check",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "CancelSyncResult",
+   "b": "SyncResult",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ChatCommand",
+   "b": "ChatCommandRequest",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Claude Code",
+   "b": "Give Claude Code",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Client Certificate",
+   "b": "Client Certificate Ids",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Client Certificate",
+   "b": "Client Certificate Thumbprints",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Account",
+   "b": "Cognitive Service Account",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Service",
+   "b": "Cognitive Service Account",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Cognitive Service Account",
+   "b": "Service Account",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "CognitiveServices",
+   "b": "Cognitive Services User",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ConfigSection",
+   "b": "ConfigSectionResult",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ConnectionManagedIdentity",
+   "b": "Managed Identity",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ConnectionNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ConnectionPolicy",
+   "b": "ConnectionPolicyRequest",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ConnectionServicePrincipal",
+   "b": "Service Principal",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ConnectionUsernamePassword",
+   "b": "UsernamePassword",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Container Registry",
+   "b": "GenericContainerRegistry",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "DeploymentNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "DocumentNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Download Microsoft Edge",
+   "b": "Microsoft Edge",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "EDIT",
+   "b": "Edit",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "EvaluationMetricResult",
+   "b": "MetricResult",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "EvaluationMetricStatus",
+   "b": "EvaluationStatus",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "EvaluationRunSummary",
+   "b": "RunSummary",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ExtensionCommandUi",
+   "b": "UiExtension",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ExtensionNav",
+   "b": "ExtensionNavUi",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ExtensionNavUi",
+   "b": "UiExtension",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ExtractPages",
+   "b": "ExtractPagesRequest",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ExtractPages",
+   "b": "ExtractPagesResponse",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Flexible Server",
+   "b": "Postgres Flexible Server",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "For Registry",
+   "b": "REGISTRY",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Account Owner",
+   "b": "Foundry Owner",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Agent Service",
+   "b": "Microsoft Foundry Agent Service",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Hub",
+   "b": "Microsoft Foundry Hub",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Models",
+   "b": "Microsoft Foundry Models",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Project",
+   "b": "Foundry Project Manager",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Foundry Project Manager",
+   "b": "Project Manager",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "GapNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Google Cloud",
+   "b": "GoogleCloudPlatform",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Google Cloud",
+   "b": "GoogleCloudStorage",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "GraphLink",
+   "b": "NodeLinkGraph",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "GraphNode",
+   "b": "NodeLinkGraph",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "GraphRowStore",
+   "b": "GraphStore",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "GuardFinding",
+   "b": "GuardFindingPage",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "IdentityService",
+   "b": "Managed Service Identity",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "ImportMeta",
+   "b": "ImportMetaEnv",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "InventoryListingPage",
+   "b": "InventoryPage",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "KnowledgeBaseAccess",
+   "b": "KnowledgeBaseAccessEntry",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "KnowledgeBaseAccessEntry",
+   "b": "KnowledgeBaseEntry",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "KnowledgeGap",
+   "b": "KnowledgeGapDetail",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "KnowledgeGap",
+   "b": "KnowledgeGapList",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Landing Zone",
+   "b": "LandingZoneUnwritable",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Landing Zone",
+   "b": "LocalLandingZone",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "LandingServiceUnavailable",
+   "b": "Service Unavailable",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Machine Learning",
+   "b": "MachineLearningServices",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Managed Identity",
+   "b": "Managed Service Identity",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Managed Identity",
+   "b": "ProjectManagedIdentity",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Managed Identity",
+   "b": "Should Managed Identity",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "Managed Identity",
+   "b": "User Managed Identity",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "MediaNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "MemoryCandidate",
+   "b": "MemoryCandidateEvidence",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "MemoryCandidateListResponse",
+   "b": "MemoryListResponse",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Microsoft Entra",
+   "b": "Microsoft Entra Workload",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Microsoft Foundry",
+   "b": "Microsoft Foundry Hub",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Microsoft Foundry",
+   "b": "Microsoft Foundry Models",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "MuPDF",
+   "b": "PyMuPDF",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "MultiDiGraph",
+   "b": "SimpleMultiDiGraph",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "NatsLogQueue",
+   "b": "NatsQueue",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "NodeNotFound",
+   "b": "NotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "NotFound",
+   "b": "RunNotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "NotFound",
+   "b": "SnapshotNotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "NotFound",
+   "b": "SourceNotFound",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Our Services",
+   "b": "SERVICES",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "PluginSourceType",
+   "b": "SourceType",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "QueueTask",
+   "b": "QueueTaskState",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "RegionControls",
+   "b": "RegionControlsChange",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "SiteAdapter",
+   "b": "SiteAdapterError",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "SourceConnector",
+   "b": "SourceConnectorSettings",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "SourceType",
+   "b": "SourceTypeCatalog",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "SourceType",
+   "b": "SourceTypeInfo",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "StateStore",
+   "b": "StateStoreUnavailable",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "SyncEngine",
+   "b": "Sync Engine Architecture",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "TelemetryDestination",
+   "b": "TelemetryDestinationRow",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Terraform Registry",
+   "b": "TerraformRegistryAdapter",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "TestSandboxedStaticDirConformance",
+   "b": "TestStaticDirConformance",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "The Default",
+   "b": "The Default Action",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "The Default",
+   "b": "DEFAULTS",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "TuningLineage",
+   "b": "TuningLineageEntry",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "TuningPoint",
+   "b": "TuningSweepPoint",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "TuningTrial",
+   "b": "TuningTrialRow",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "UsageSession",
+   "b": "UsageSessionSummary",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "User Assigned Managed Identity",
+   "b": "User Managed Identity",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "WatchChange",
+   "b": "WatchDocumentChange",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "_Source",
+   "b": "The Sources",
+   "same": true,
+   "from": "corpus"
+  },
+  {
+   "a": "HTTP",
+   "b": "HTTPS",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "LINE",
+   "b": "Lines",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "SERVICE",
+   "b": "Our Services",
+   "same": false,
+   "from": "corpus"
+  },
+  {
+   "a": "Microsoft Corporation",
+   "b": "Microsoft",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Apple Inc.",
+   "b": "Apple",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Republic Services, Inc.",
+   "b": "Republic Services",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Delta Air Lines, Inc.",
+   "b": "Delta Air Lines",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "The Home Depot",
+   "b": "Home Depot",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "AT&T Inc.",
+   "b": "AT&T",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Google LLC",
+   "b": "Google",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "J.P. Morgan",
+   "b": "JP Morgan",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Siemens AG",
+   "b": "Siemens",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Deutsche Bank AG",
+   "b": "Deutsche Bank",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Nestlé S.A.",
+   "b": "Nestlé",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Unilever PLC",
+   "b": "Unilever",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Salesforce, Inc.",
+   "b": "Salesforce",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "ServiceNow",
+   "b": "Service Now",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Procter & Gamble",
+   "b": "Procter and Gamble",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Meta Platforms, Inc.",
+   "b": "Meta",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Amazon Web Services",
+   "b": "AWS",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Midcontinent Independent System Operator",
+   "b": "MISO",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Ford Motor Company",
+   "b": "Ford",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "International Business Machines",
+   "b": "IBM",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "Delta Air Lines",
+   "b": "Delta Dental",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Apple",
+   "b": "Apple Records",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Home Depot",
+   "b": "Home Depot Supply",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Johnson & Johnson",
+   "b": "Johnson Controls",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Alphabet Inc.",
+   "b": "Google",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "General Electric",
+   "b": "General Motors",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "American Express",
+   "b": "American Airlines",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Republic Services",
+   "b": "Republic Airways",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Microsoft",
+   "b": "Microsoft Teams",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Oracle",
+   "b": "Oracle Cloud",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "MISO",
+   "b": "Miso Robotics",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Bank of America",
+   "b": "America",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "microsoft.com",
+   "b": "https://www.microsoft.com/en-us/",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "www.republicservices.com",
+   "b": "republicservices.com",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "misoenergy.org",
+   "b": "https://www.misoenergy.org/about/",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "learn.microsoft.com",
+   "b": "microsoft.com",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "delta.com",
+   "b": "deltadental.com",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "Jane.Doe@Example.com",
+   "b": "jane.doe@example.com",
+   "same": true,
+   "from": "forms"
+  },
+  {
+   "a": "jane.doe@example.com",
+   "b": "john.doe@example.com",
+   "same": false,
+   "from": "forms"
+  },
+  {
+   "a": "ops@contoso.com",
+   "b": "contoso.com",
+   "same": false,
+   "from": "forms"
+  }
+ ]
+}

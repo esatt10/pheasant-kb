@@ -740,6 +740,9 @@ CONFORMED = {
     "documents": ("GET /documents", "list_documents"),
     "source": ("GET /sources/{name}/overview", "describe_source"),
     "document": ("GET /documents/detail", "describe_document"),
+    # Driven through both surfaces in tests/test_entity_registry.py, refusal
+    # text included: its corpus is built with entity extraction and an ACL.
+    "entity": ("GET /entities", "get_entity"),
     "links": ("GET /documents/links", "list_document_links"),
     # Driven through both surfaces in tests/test_source_browser.py, refusal
     # text included: its corpus holds the folders, images and overlapping

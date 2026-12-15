@@ -53,7 +53,15 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, enrich_passes, follow_up, limits, permissions, post_sync
+from pheasant.sync import (
+    archived,
+    enrich_passes,
+    follow_up,
+    limits,
+    permissions,
+    post_sync,
+    reconcile,
+)
 from pheasant.sync import doc_timing as timings
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
@@ -1770,6 +1778,18 @@ class SyncEngine:
 
             self._project_memory_records(source)
             dirty_scope = self._ENRICH_DIRTY_SCOPE.format(name=source.name)
+            kb = self.config.knowledge_base_id
+            owed = reconcile.owed(self, source.name)
+            deferred_dirty = bool(self.state.get_fingerprint(dirty_scope))
+            pending_enrich = deferred_dirty or bool(owed)
+            linking = enrich != "deferred" and bool(indexed or mode == "full" or pending_enrich)
+            graph_changed = bool(indexed or mode == "full")
+            manifest["last_indexed_at"] = utc_now()
+            manifest["connector"] = {"type": connector.connector_type}
+            early = linking and graph_changed and reconcile.links_later(self)
+            if early:
+                report("saving", total_items, total_items, "making the change searchable")
+                reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
             if enrich == "deferred":
                 # The whole-graph walk (similarity + cross-source + memory
                 # bridge) never runs on a deferred call, regardless of any
@@ -1779,30 +1799,21 @@ class SyncEngine:
                 # has nothing new for enrichment to pick up.
                 if indexed:
                     self.state.set_fingerprint(dirty_scope, "1", utc_now())
-            else:
-                pending_enrich = bool(self.state.get_fingerprint(dirty_scope))
-                if indexed or mode == "full" or pending_enrich:
-                    report("enriching", total_items, total_items, "linking the graph")
-                    enrich_passes.link(self, source.name, mode, changed_ids)
-                    if pending_enrich:
-                        self.state.clear_fingerprint(dirty_scope)
+            elif linking:
+                report("enriching", total_items, total_items, "linking the graph")
+                link_mode = reconcile.link_mode(mode, owed, deferred_dirty)
+                enrich_passes.link(self, source.name, link_mode, changed_ids)
+                if pending_enrich:
+                    self.state.clear_fingerprint(dirty_scope)
 
-            graph_changed = bool(indexed or mode == "full")
             report(
                 "saving",
                 total_items,
                 total_items,
                 "writing the graph and index" if graph_changed else "recording source checkpoint",
             )
-            manifest["last_indexed_at"] = utc_now()
-            manifest["connector"] = {"type": connector.connector_type}
             if graph_changed:
-                self.flush_node_index(source.name)
-                self.graph_store.save(
-                    self.config.knowledge_base_id, self.graph_builder.graph, source.name
-                )
-                self._graph_dirty = self.graph_builder.graph.owes_graph_delta()
-                self._last_checkpoint = time.monotonic()
+                reconcile.save_source_graph(self, source.name)
             else:
                 logger.debug("Skipping unchanged graph save for source %s", source.name)
             # See checkpoint_graph: manifests may lag a published generation,
@@ -1810,11 +1821,14 @@ class SyncEngine:
             # The watermark moves with it (`persistence/commit_fence.py`).
             commit_fence.finish_source(
                 self.state,
-                self.config.knowledge_base_id,
+                kb,
                 source.name,
                 manifest,
                 lance_version=commit_fence.lance_version(self.vectors),
+                visible=not early,
             )
+            if linking:
+                reconcile.linked(self, source.name, owed)
             self.reconcile_node_index(source.name)
             return pruned_vectors
 

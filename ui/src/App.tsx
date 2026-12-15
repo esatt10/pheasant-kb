@@ -13,6 +13,7 @@ import { ActivityProvider } from "./activity/ActivityProvider";
 import { AppNav } from "./shell/AppNav";
 import { CommandBar } from "./shell/CommandBar";
 import { RegionNotice } from "./shell/RegionNotice";
+import { WriteReceipts } from "./components/WriteReceipts";
 import "./shell/shell.css";
 
 // Ask, Sources and Activity are where a session starts and what it comes back
@@ -53,6 +54,7 @@ export function App() {
               <AppNav />
               <div className="shell__content">
                 <RegionNotice />
+                <WriteReceipts />
                 <main className="app__main" id="main">
                   <Suspense fallback={<PageLoading />}>
                     <Routes>

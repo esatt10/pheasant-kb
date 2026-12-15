@@ -8,7 +8,9 @@ from pheasant.extensions import (
     SourceContribution,
     source_settings,
 )
+from pheasant_gtm.entity_seeds import entity_seeds
 from pheasant_gtm.permissions import HTTP, MCP
+from pheasant_gtm.render import page_renderer
 from pheasant_gtm.schema import MIGRATIONS
 
 SOURCE_TYPE = "gtm_research"
@@ -101,4 +103,6 @@ def extension() -> Extension:
         mcp_profiles={"agent": ("query_gtm_catalog", "get_gtm_company", "get_gtm_report")},
         skills=(Skill("gtm-research", __package__, "skills/gtm-research/SKILL.md"),),
         background=background,
+        entity_seeds=entity_seeds,
+        page_renderer=page_renderer,
     )

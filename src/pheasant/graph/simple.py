@@ -10,6 +10,11 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_ATTRIBUTES
 
+#: Nodes the graph arm never matches: a canonical entity names what its
+#: mentions already name, so matching it too would only duplicate them
+#: (`graph/entity_registry.py`). An empty blob is "cannot match".
+UNSEARCHED_NODE_TYPES = frozenset({"canonical_entity"})
+
 
 def _search_blob(attrs: dict[str, Any]) -> str:
     """Every attribute value of a node, lowercased into one searchable string.
@@ -19,6 +24,8 @@ def _search_blob(attrs: dict[str, Any]) -> str:
     only cost a little scoring work, never a missed hit.
     """
 
+    if attrs.get("type") in UNSEARCHED_NODE_TYPES:
+        return ""
     parts = []
     for key, value in attrs.items():
         if value is None or isinstance(value, bool) or key in PROVENANCE_ATTRIBUTES:

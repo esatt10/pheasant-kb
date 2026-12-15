@@ -37,7 +37,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from pheasant.graph import okf_index
-from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
+from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.search.criteria import (
     apply_retrieval_criteria,
     criteria_active,
@@ -65,7 +65,7 @@ MAX_EXPANSION_SEEDS = 25
 #: shortcut the canvas leaves out for the same reason. The provenance edges
 #: (`graph/provenance.py`) too: ``section_has_chunk`` would bring a file's own
 #: passages back two hops later. Name them in ``edge_types`` to walk them.
-DEFAULT_EXPANSION_EXCLUDES = ("has_chunk", "indexes", *sorted(PROVENANCE_EDGE_TYPES))
+DEFAULT_EXPANSION_EXCLUDES = ("has_chunk", "indexes", *sorted(UNRANKED_EDGE_TYPES))
 
 
 @dataclass(frozen=True)

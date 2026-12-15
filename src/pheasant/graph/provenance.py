@@ -45,6 +45,13 @@ NEXT_HEADING = "next_heading"
 #: The edge types this module draws. Structural: never scored, never a fact.
 PROVENANCE_EDGE_TYPES = frozenset({NEXT_CHUNK, SECTION_HAS_CHUNK, NEXT_HEADING})
 
+#: An entity mention to its canonical entity (`graph/entity_registry.py`).
+REFERS_TO = "refers_to"
+#: Edges ranking never reads: the structure above, and the registry's
+#: bookkeeping, whose two ends name one thing and so would only ever echo a
+#: hit the mention already is.
+UNRANKED_EDGE_TYPES = PROVENANCE_EDGE_TYPES | {REFERS_TO}
+
 #: The attributes it adds. Numbers with no search value, which is exactly why
 #: node search must not read them: a query for "2024" would otherwise match
 #: page 2024 of every long PDF.

@@ -56,6 +56,7 @@ from pheasant.services.inventory import (
 )
 from pheasant.services.quality import document_quality, source_quality
 from pheasant.services.sync_wait import last_sync
+from pheasant.services.visibility import catching_up
 from pheasant.sync.health import scored_status
 
 #: Edges that describe where a document sits rather than what it points at.
@@ -285,6 +286,9 @@ def document(
         "outline": _outline(context, artifact_id),
         "symbols": _symbols(context, artifact_id),
         **_document_links(context, artifact_id, principal, principal_groups),
+        # Its links to other sources are still being drawn: the listing is
+        # what the region holds so far (`persistence/reconcile_outbox.py`).
+        "links_catching_up": catching_up(context, [str(row["source_id"])]),
     }
 
 
@@ -515,6 +519,7 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
             "total": 0,
             "pagination": _pagination(limit, offset, 0, 0),
             "filters": filters,
+            "catching_up": catching_up(context, None, kb_id),
         }
 
     everything = _artifacts(context, request.principal, request.principal_groups)
@@ -588,6 +593,8 @@ def links(context: ServiceContext, request: LinksRequest) -> dict[str, Any]:
         "total": len(kept),
         "pagination": _pagination(limit, offset, len(page), len(kept)),
         "filters": filters,
+        # Sources whose links are still being drawn: this listing is partial for them.
+        "catching_up": catching_up(context, None, kb_id),
     }
 
 

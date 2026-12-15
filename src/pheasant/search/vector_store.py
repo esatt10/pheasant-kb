@@ -898,8 +898,19 @@ class LanceDBVectorStore:
         table = self._table()
         return table is None or self._resident.catch_up(table, int(version))
 
+    def index_backlog(self) -> int | None:
+        """Rows the ANN index does not cover yet; None without one."""
+
+        from pheasant.search import vector_ann
+
+        table = self._table()
+        index = vector_ann._vector_index(table) if table is not None else None
+        stats = table.index_stats(index.name) if index is not None else None
+        return int(getattr(stats, "num_unindexed_rows", 0) or 0) if stats else None
+
     def flush(self) -> None:
-        """`upsert`/`delete` already write through, so nothing is buffered.
+        """`upsert`/`delete` write through (`VectorIndexer` groups them first:
+        `vector_group_commit.py`), so nothing is buffered here.
 
         This is the end-of-sync hook, and the one place compaction and the
         optional ANN index (`vector_ann.reconcile`, once per process even with

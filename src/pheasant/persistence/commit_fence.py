@@ -66,6 +66,18 @@ CREATE TABLE IF NOT EXISTS source_watermark (
   PRIMARY KEY (kb_id, source_id)
 );
 CREATE SEQUENCE IF NOT EXISTS pheasant_write_seq;
+-- A commit made visible before its cross-source links were drawn, until
+-- they are (`persistence/reconcile_outbox.py`).
+CREATE TABLE IF NOT EXISTS reconcile_outbox (
+  kb_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  seq BIGINT NOT NULL,
+  partition INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  done_at TEXT,
+  PRIMARY KEY (kb_id, source_id, seq)
+);
 -- Every indexer that can own index partitions (`sync/partitions.py`).
 CREATE TABLE IF NOT EXISTS indexer_members (
   owner TEXT PRIMARY KEY,
@@ -80,6 +92,7 @@ REQUIRED_COLUMNS = {
     "source_watermark": "lance_version",
     "graph_generations": "source_seqs",
     "indexer_members": "heartbeat_at",
+    "reconcile_outbox": "done_at",
 }
 
 
@@ -354,6 +367,7 @@ def finish_source(
     *,
     lance_version: int | None = None,
     visible: bool = True,
+    outbox: dict[str, Any] | None = None,
 ) -> None:
     """Commit a source's manifest and advance its watermark, fenced, in one transaction.
 
@@ -361,6 +375,9 @@ def finish_source(
     a reader trusts, so they move together or not at all. With no mark (a
     pass nobody asked to make visible) it is the manifest write alone, and so
     is a mid-sync checkpoint (``visible=False``): half a pass covers nothing.
+    ``outbox`` (a commit made visible before its links were drawn) records the
+    reconciliation it still owes in the same transaction, so a crash between
+    the two leaves it owed, never forgotten.
     """
 
     mark = MARK.get() if visible else None
@@ -381,6 +398,10 @@ def finish_source(
                 stream_seq=mark.stream_seq,
                 lance_version=lance_version,
             )
+        if outbox is not None:
+            from pheasant.persistence import reconcile_outbox
+
+            reconcile_outbox.enqueue(state, kb_id, source_id, mark, outbox)
 
 
 def lance_version(vectors: Any) -> int | None:

@@ -1191,6 +1191,7 @@ class SourceSyncSettings(ModelMixin):
     #: queued, so this source never delays the content it sits beside;
     #: after four intervals of giving way it runs anyway.
     yield_to_content: bool = False
+    fetch: str = "direct"  # web: "rendered" re-reads script shells via a renderer
 
 
 @dataclass

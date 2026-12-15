@@ -29,11 +29,11 @@ this is the narrower question a caller holding a token actually has.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from pheasant.persistence import commit_fence
+from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 
@@ -108,7 +108,10 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
     parsed = parse(token)
     kb_id = context.knowledge_base(knowledge_base)
     _require_source(context, kb_id, parsed.source_id)
-    mark = commit_fence.watermark(context.state, kb_id, parsed.source_id)
+    # The writer keys a watermark by the region's own knowledge base; a pooled
+    # one's sources are ``<kb>~<name>`` under it (`registry/kb_names.py`).
+    writer_kb = context.config.knowledge_base_id
+    mark = commit_fence.watermark(context.state, writer_kb, parsed.source_id)
     committed = mark is not None and mark["seq"] >= parsed.seq
     lance = mark.get("lance_version") if mark else None
     store = _vector_store(context) if committed else None
@@ -121,7 +124,35 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
         "visible": visible,
         "watermark": mark,
         "vectors": {"lance_version": lance, "ready": vectors_ready},
+        # Searchable, and its links to the rest of the region still being
+        # drawn (`persistence/reconcile_outbox.py`): say so, never hide it.
+        "links": links(context, parsed.source_id),
     }
+
+
+def links(context: ServiceContext, source_id: str) -> dict[str, Any]:
+    """``{catching_up, pending}`` for one source's cross-source links."""
+
+    owed = reconcile_outbox.lag(context.state, context.config.knowledge_base_id)
+    catching_up = source_id in owed["sources"]
+    return {
+        "catching_up": catching_up,
+        "oldest_seconds": owed["oldest_seconds"] if catching_up else None,
+    }
+
+
+def catching_up(
+    context: ServiceContext, sources: Iterable[str] | None, kb_id: str | None = None
+) -> list[str]:
+    """Which of ``sources`` (None: every source of ``kb_id``) owe a pass that
+    draws their cross-source links."""
+
+    configured = context.config.knowledge_base_id
+    owed = set(reconcile_outbox.lag(context.state, configured)["sources"])
+    if sources is None:
+        kb = kb_id or configured
+        return sorted(s for s in owed if kb_scope.owns(context.state, kb, s, configured))
+    return sorted(owed.intersection(sources))
 
 
 def wait_for_visible(
@@ -194,8 +225,8 @@ def search_floor(
     if not token:
         return None
     parsed = parse(token)
-    kb_id = context.knowledge_base(knowledge_base)
-    mark = commit_fence.watermark(context.state, kb_id, parsed.source_id)
+    context.knowledge_base(knowledge_base)
+    mark = commit_fence.watermark(context.state, context.config.knowledge_base_id, parsed.source_id)
     if mark is None or mark["seq"] < parsed.seq:
         return None
     return mark.get("lance_version")

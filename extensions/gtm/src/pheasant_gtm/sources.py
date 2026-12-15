@@ -252,6 +252,34 @@ def _request(target: str, deadline: float, headers: dict | None = None) -> tuple
         connection.close()
 
 
+def read_robots(base: str, robots_cache: dict[str, str], deadline: float) -> str:
+    """``base``'s robots.txt, read once into ``robots_cache``; raises when unavailable."""
+    if base in robots_cache:
+        return robots_cache[base]
+    robots_url = url("/robots.txt", base)
+    for _redirect in range(3):
+        code, metadata, body = _request(robots_url, deadline)
+        if code not in _REDIRECTS or not metadata.get("location"):
+            break
+        destination = url(metadata["location"], robots_url)
+        if host(destination) != host(base):
+            break
+        robots_url = destination
+    if code == 200:
+        robots_cache[base] = body[:ROBOTS_LIMIT].decode("utf-8-sig", errors="replace")
+    elif 400 <= code < 500 and code != 429:
+        # RFC 9309 2.3.1.3: an unavailable robots.txt (any 4xx, 401 and
+        # 403 included) means no rules. A bot wall answering 403 for
+        # robots.txt says nothing about the pages; if it blocks them
+        # too, each page fetch is refused on its own.
+        robots_cache[base] = ""
+    else:
+        raise _http_error(
+            code, metadata, message="robots.txt unavailable", publisher_url=robots_url
+        )
+    return robots_cache[base]
+
+
 def fetch(
     target: str,
     robots_cache: dict[str, str],
@@ -271,28 +299,7 @@ def fetch(
         if allowed_site is not None and not same_site(target, allowed_site):
             raise FetchError("redirect left the verified company site")
         base = root(target)
-        if base not in robots_cache:
-            robots_url = url("/robots.txt", base)
-            for _redirect in range(3):
-                code, metadata, body = _request(robots_url, deadline)
-                if code not in _REDIRECTS or not metadata.get("location"):
-                    break
-                destination = url(metadata["location"], robots_url)
-                if host(destination) != host(base):
-                    break
-                robots_url = destination
-            if code == 200:
-                robots_cache[base] = body[:ROBOTS_LIMIT].decode("utf-8-sig", errors="replace")
-            elif 400 <= code < 500 and code != 429:
-                # RFC 9309 2.3.1.3: an unavailable robots.txt (any 4xx, 401 and
-                # 403 included) means no rules. A bot wall answering 403 for
-                # robots.txt says nothing about the pages; if it blocks them
-                # too, each page fetch is refused on its own.
-                robots_cache[base] = ""
-            else:
-                raise _http_error(
-                    code, metadata, message="robots.txt unavailable", publisher_url=robots_url
-                )
+        read_robots(base, robots_cache, deadline)
         if not _allowed(robots_cache[base], target):
             raise FetchError("robots.txt disallows this page")
         code, metadata, body = (

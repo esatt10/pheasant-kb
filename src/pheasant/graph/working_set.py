@@ -194,13 +194,18 @@ class RowWorkingSet(SimpleMultiDiGraph):
         the commit deletes them. Read alone, they kept each shared node that
         document detached, where the resident graph drops it."""
 
+        return set(self.linked_sources(targets))
+
+    def linked_sources(self, targets) -> dict[str, set[str]]:
+        """``{target: sources}`` of the edges into ``targets``, as the delta leaves them."""
+
         targets = set(targets)
         if not targets:
-            return set()
+            return {}
         gone = self._deleted | self._pending_removed_nodes
         changed = self._pending_pairs | self._pending_removed_pairs
         clause, params = self.rows.state.dialect.in_clause("target", sorted(targets))
-        linked: set[str] = set()
+        linked: dict[str, set[str]] = {}
         for row in self.rows.state.rows(
             f"SELECT DISTINCT source, target FROM graph_edges WHERE kb_id=? AND {clause}",
             (self.kb_id, *params),
@@ -208,12 +213,10 @@ class RowWorkingSet(SimpleMultiDiGraph):
             pair = (str(row["source"]), str(row["target"]))
             if gone.intersection(pair) or (pair in changed and not self._edges.get(pair)):
                 continue
-            linked.add(pair[1])
-        linked.update(
-            target
-            for (_source, target) in self._pending_pairs
-            if target in targets and self._edges.get((_source, target))
-        )
+            linked.setdefault(pair[1], set()).add(pair[0])
+        for source, target in self._pending_pairs:
+            if target in targets and self._edges.get((source, target)):
+                linked.setdefault(target, set()).add(source)
         return linked
 
     def node_map(self):
