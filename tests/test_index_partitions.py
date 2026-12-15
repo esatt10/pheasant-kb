@@ -23,7 +23,7 @@ from pheasant.sync.partitions import (
     fnv1a,
     partition_of,
 )
-from pheasant.sync.queue import IndexTask
+from pheasant.sync.queue import IndexTask, NatsQueue
 from tests.conftest import make_nats_queue_settings
 
 
@@ -97,6 +97,45 @@ def test_a_task_is_published_to_its_partition_and_claimed_with_its_fence(queue, 
     queue.ack(task)
     assert not queue.busy(expected)
     assert queue.claim("indexer-a") is None
+
+
+def test_a_stream_made_before_partitioning_gains_their_subjects_and_keeps_its_retention(state):
+    """Found on prod: the subjects were added with a fresh config, whose `limits`
+    retention a work-queue stream refuses, so every partitioned publish failed."""
+
+    settings = make_nats_queue_settings()
+    names = dict(
+        stream=settings["nats_stream"],
+        subject=settings["nats_subject"],
+        durable=settings["nats_durable"],
+        state=state,
+    )
+    old = NatsQueue(settings["nats_servers"], **names)
+    try:
+        old._connect()  # noqa: SLF001 - the stream exactly as a pre-partition region made it
+    finally:
+        old.close()
+
+    made = PartitionedNatsQueue(settings["nats_servers"], kb_id="kb", **names)
+    try:
+        made._connect()  # noqa: SLF001
+
+        async def config():
+            return (await made._client.jetstream().stream_info(made.stream)).config  # noqa: SLF001
+
+        stream = made._run(config())  # noqa: SLF001
+        assert f"{settings['nats_subject']}.p.*" in stream.subjects
+        assert "workqueue" in str(stream.retention).lower()
+
+        ownership = PartitionOwnership(state, "indexer-a", busy=made.busy)
+        ownership.step()
+        made.ownership = ownership
+        made.publish(_task("docs"))
+        task = made.claim("indexer-a")
+        assert task is not None and task.payload[PARTITION_KEY] == partition_of("kb", "docs")
+        made.ack(task)
+    finally:
+        made.close()
 
 
 def test_an_indexer_claims_only_the_partitions_it_owns(queue, state):

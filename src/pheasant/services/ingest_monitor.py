@@ -22,6 +22,7 @@ Read-only, several indexed reads per source; no model, no queue call.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,6 +30,8 @@ from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.sync_pipelines import WEB_TYPES
 from pheasant.sync import partitions
+
+logger = logging.getLogger(__name__)
 
 #: Unreadable items listed per source; the total is always said.
 MAX_ITEMS = 25
@@ -161,6 +164,8 @@ def _watermarks(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]
     try:
         return commit_fence.watermarks(context.state, kb_id)
     except Exception:  # noqa: BLE001 - a region before the fence has none
+        # Said, never silent: on prod an empty answer here read as "no indexer".
+        logger.warning("ingest monitor could not read watermarks", exc_info=True)
         return {}
 
 
@@ -168,6 +173,8 @@ def _owners(context: ServiceContext) -> list[dict[str, Any]]:
     try:
         return [row for row in commit_fence.owners(context.state) if row["owner"]]
     except Exception:  # noqa: BLE001 - no partitions: one indexer, unfenced
+        # Said, never silent: on prod an empty answer here read as "no indexer".
+        logger.warning("ingest monitor could not read partition owners", exc_info=True)
         return []
 
 
@@ -175,6 +182,8 @@ def _members(context: ServiceContext, owners: dict[int, str]) -> list[dict[str, 
     try:
         rows = context.state.rows("SELECT owner, heartbeat_at FROM indexer_members ORDER BY owner")
     except Exception:  # noqa: BLE001 - no members table before the fence
+        # Said, never silent: on prod an empty answer here read as "no indexer".
+        logger.warning("ingest monitor could not read indexer members", exc_info=True)
         rows = []
     counts: dict[str, int] = {}
     for owner in owners.values():

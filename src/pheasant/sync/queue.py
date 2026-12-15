@@ -327,14 +327,18 @@ class NatsQueue(TaskQueue):
                         subjects = set(getattr(info.config, "subjects", None) or [])
                         wanted = set(self._stream_subjects())
                         if not wanted.issubset(subjects):
-                            await js.update_stream(
-                                name=self.stream,
-                                subjects=sorted(subjects | wanted),
-                            )
+                            # From the stream's own config: keyword arguments build
+                            # a fresh one with `limits` retention, which a
+                            # work-queue stream refuses, so the subjects were
+                            # never added (found on prod when partitioning added
+                            # `<subject>.p.*` to a stream made before it).
+                            config = info.config
+                            config.subjects = sorted(subjects | wanted)
+                            await js.update_stream(config)
                     except Exception:
                         logger.warning(
-                            "Could not add explicit dead-letter subject %s to stream %s",
-                            self.dead_subject,
+                            "Could not add subjects %s to stream %s",
+                            sorted(set(self._stream_subjects())),
                             self.stream,
                             exc_info=True,
                         )
