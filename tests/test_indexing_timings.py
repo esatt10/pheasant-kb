@@ -165,3 +165,26 @@ def test_an_answer_is_labelled_with_its_newest_cited_document(region: PheasantTo
     assert label is not None and label["documents"] == 2
     assert label["newest_source"] == "docs" and label["newest_visible_at"]
     assert service.freshness(context, []) is None
+
+
+def test_an_answer_from_unindexed_evidence_still_says_how_fresh(region: PheasantTools) -> None:
+    context = SimpleNamespace(config=region.config, state=region.state)
+    # Every used passage is a page read live; an indexed one was cited too.
+    label = service.freshness(
+        context,
+        [
+            {"relative_path": "https://example.com/live", "used": True, "web": True},
+            {"source_id": "docs", "relative_path": "n0.md", "used": False},
+        ],
+    )
+    assert label is not None and label["documents"] == 1 and label["newest_path"] == "n0.md"
+    # Nothing indexed at all: no time, and how many passages were read live.
+    live = service.freshness(context, [{"relative_path": "https://example.com/a", "used": True}])
+    assert live == {
+        "newest_visible_at": None,
+        "newest_source": None,
+        "newest_path": None,
+        "oldest_visible_at": None,
+        "documents": 0,
+        "live": 1,
+    }

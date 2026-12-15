@@ -27,6 +27,14 @@ test("freshness reads the newest cited document", () => {
   assert.deepEqual(chips.map((c) => c.label), ["1 passage · 1 source", "Indexed 12 s ago"]);
 });
 
+test("evidence that is in no index yet is labelled, not left unlabelled", () => {
+  const blank = { newest_visible_at: null, newest_source: null, newest_path: null, oldest_visible_at: null, documents: 0 };
+  const live = trustChips(answer({ citations: [cite(1, "https://example.com/a")], freshness: { ...blank, live: 1 } }), now);
+  assert.equal(live.find((c) => c.key === "freshness")?.label, "Read live");
+  const unknown = trustChips(answer({ citations: [cite(1, "a.md")], freshness: { ...blank, live: 0 } }), now);
+  assert.equal(unknown.find((c) => c.key === "freshness")?.label, "Index time unknown");
+});
+
 test("a gap chip appears only when retrieval found nothing", () => {
   assert.deepEqual(trustChips(answer({}), now).map((c) => c.key), ["gap"]);
   assert.ok(!trustChips(answer({ citations: [cite(1, "a.md")] }), now).some((c) => c.key === "gap"));

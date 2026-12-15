@@ -94,6 +94,13 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       title: `The newest cited document${fresh.newest_path ? ` (${fresh.newest_path})` : ""} became searchable ${when}`,
       tone: "plain",
     });
+  } else if (fresh) {
+    // Cited, but nothing cited is in the index yet: say so rather than go quiet.
+    chips.push(
+      fresh.live
+        ? { key: "freshness", label: "Read live", title: `${plural(fresh.live, "passage")} read from the web as asked, not yet indexed`, tone: "plain" }
+        : { key: "freshness", label: "Index time unknown", title: "No cited document has a recorded index time", tone: "plain" },
+    );
   }
   const verification = answer.verification;
   if (verification) {

@@ -919,11 +919,13 @@ export interface ChatAnswer {
   receipt?: AnswerReceipt;
   /** When the newest cited document became searchable (`services/indexing_timings.py`). */
   freshness?: {
-    newest_visible_at: string;
-    newest_source: string;
-    newest_path: string;
-    oldest_visible_at: string;
+    newest_visible_at: string | null;
+    newest_source: string | null;
+    newest_path: string | null;
+    oldest_visible_at: string | null;
     documents: number;
+    /** Cited passages read live (in no index yet), when no cited document is indexed. */
+    live?: number;
   } | null;
   /** Documents the asker may not read that would have been searched (a count, never names). */
   withheld?: number;

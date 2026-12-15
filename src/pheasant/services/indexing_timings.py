@@ -87,22 +87,55 @@ def freshness(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[
     """When the newest cited document became searchable: the answer's freshness.
 
     From the timing rows where a document has one, else its artifact row's
-    ``last_indexed_at``. ``None`` when nothing was cited.
+    ``last_indexed_at``; the passages the answer used first, every cited one
+    when none of those is indexed. Evidence that is in no index yet (a page
+    read live from the web) is counted as ``live`` with no time. ``None``
+    only when nothing was cited, which the trust line already calls a gap.
     """
 
-    cited = [c for c in citations or [] if c.get("used") is not False] or list(citations or [])
-    pairs = []
-    for citation in cited:
+    citations = list(citations or [])
+    if not citations:
+        return None
+    used = [c for c in citations if c.get("used") is not False]
+    found = _visible(context, used) or _visible(context, citations)
+    if not found:
+        live = sum(1 for c in citations if c.get("web") or _is_url(c.get("relative_path")))
+        return {
+            "newest_visible_at": None,
+            "newest_source": None,
+            "newest_path": None,
+            "oldest_visible_at": None,
+            "documents": 0,
+            "live": live,
+        }
+    (source, path), newest = max(found.items(), key=lambda item: store.parse(item[1]) or _EPOCH)
+    oldest = min(found.values(), key=lambda value: store.parse(value) or _EPOCH)
+    return {
+        "newest_visible_at": newest,
+        "newest_source": source,
+        "newest_path": path,
+        "oldest_visible_at": oldest,
+        "documents": len(found),
+    }
+
+
+def _is_url(value: Any) -> bool:
+    return str(value or "").startswith(("http://", "https://"))
+
+
+def _visible(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[tuple, str]:
+    pairs = set()
+    for citation in citations:
         source = citation.get("source_id") or citation.get("source")
         path = citation.get("relative_path")
         if source and path:
-            pairs.append((str(source), str(path)))
+            pairs.add((str(source), str(path)))
     if not pairs:
-        return None
+        return {}
     region_kb = str(context.config.knowledge_base_id)
     try:
-        found = store.visible_at_for(context.state, region_kb, pairs)
-        missing = [pair for pair in set(pairs) if pair not in found]
+        found = store.visible_at_for(context.state, region_kb, list(pairs))
+        missing = [pair for pair in pairs if pair not in found]
         for start in range(0, len(missing), 100):
             chunk = missing[start : start + 100]
             clause = " OR ".join("(source_id = ? AND relative_path = ?)" for _ in chunk)
@@ -116,15 +149,5 @@ def freshness(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[
                 if row["last_indexed_at"]:
                     found[(row["source_id"], row["relative_path"])] = str(row["last_indexed_at"])
     except Exception:  # noqa: BLE001 - freshness is a label; an answer never fails for it
-        return None
-    if not found:
-        return None
-    (source, path), newest = max(found.items(), key=lambda item: store.parse(item[1]) or _EPOCH)
-    oldest = min(found.values(), key=lambda value: store.parse(value) or _EPOCH)
-    return {
-        "newest_visible_at": newest,
-        "newest_source": source,
-        "newest_path": path,
-        "oldest_visible_at": oldest,
-        "documents": len(found),
-    }
+        return {}
+    return found
