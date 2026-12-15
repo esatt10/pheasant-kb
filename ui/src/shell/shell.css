@@ -1113,7 +1113,10 @@
   margin: calc(6px * var(--sp)) 0 0;
   padding-left: calc(16px * var(--sp));
   overflow-wrap: anywhere; /* a document named by its URL */
-  text-align: left;
+}
+
+.entity-card__docs .link-button {
+  text-align: left; /* a wrapped name reads from its start, not centred */
 }
 
 .entity-chips {
