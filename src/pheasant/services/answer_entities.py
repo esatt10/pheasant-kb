@@ -60,15 +60,35 @@ def named(context: ServiceContext, payload: dict[str, Any]) -> list[dict[str, st
                 continue
             at, label = hit
             spelled = text[at : at + len(label)]
+            if not any(ch.isupper() for ch in spelled):
+                continue  # "token", "references": a word, not a name
             if target not in found or at < found[target][0]:
                 found[target] = (at, spelled)
     except Exception:  # noqa: BLE001 - chips are a convenience; the answer stands
         return []
-    ordered = sorted(found.items(), key=lambda item: item[1][0])[:MAX_ENTITIES]
+    ordered = _outermost(sorted(found.items(), key=lambda item: item[1][0]))[:MAX_ENTITIES]
     return [
         {"id": target, "label": entity_registry.display_label(spelled), "text": spelled}
         for target, (_at, spelled) in ordered
     ]
+
+
+def _outermost(found: list[tuple[str, tuple[int, str]]]) -> list[tuple[str, tuple[int, str]]]:
+    """Drop a name whose first use sits inside a longer one's: "Azure" and
+    "Service" are not chips of their own where the text says "Azure Container
+    Apps" and "App Service"."""
+
+    spans = [(at, at + len(spelled)) for _target, (at, spelled) in found]
+    kept = []
+    for index, item in enumerate(found):
+        start, end = spans[index]
+        inside = any(
+            other != index and s <= start and end <= e and (e - s) > (end - start)
+            for other, (s, e) in enumerate(spans)
+        )
+        if not inside:
+            kept.append(item)
+    return kept
 
 
 def _first_use(text: str, label: str) -> int | None:

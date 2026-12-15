@@ -396,17 +396,25 @@ def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
     from pheasant.services.answer_entities import named
 
     payload = {
-        "answer": "The kestrel gateway rotates credentials through Azure Key Vault [1].",
+        "answer": "The Kestrel gateway rotates credentials through Azure Key Vault [1].",
         "citations": [
             {"source_id": "notes", "relative_path": "gateway.md"},
             {"source_id": "wiki", "relative_path": "logic.md"},
         ],
     }
     chips = named(region["tools"].services, payload)
-    assert [chip["text"] for chip in chips] == ["kestrel gateway", "Azure Key Vault"]
+    assert [chip["text"] for chip in chips] == ["Kestrel gateway", "Azure Key Vault"]
     for chip in chips:
         card = region["tools"].get_entity(region["kb"], entity_id=chip["id"])
         assert card["entity"]["id"] == chip["id"]
+    # A name inside a longer one is not a chip of its own, and a lower-case
+    # word is not a name.
+    from pheasant.services.answer_entities import _outermost
+
+    nested = [("a", (0, "Azure Key Vault")), ("b", (6, "Key Vault")), ("c", (20, "Key Vault"))]
+    assert [target for target, _ in _outermost(nested)] == ["a", "c"]
+    lower = {**payload, "answer": "the kestrel gateway rotates credentials"}
+    assert named(region["tools"].services, lower) == []
     # Nothing cited, or a name the cited documents do not mention: no chip.
     assert named(region["tools"].services, {**payload, "citations": []}) == []
     other = {**payload, "citations": [{"source_id": "wiki", "relative_path": "logic.md"}]}
