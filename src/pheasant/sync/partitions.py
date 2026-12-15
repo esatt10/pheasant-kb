@@ -4,12 +4,14 @@
 source (FNV-1a, the function NATS's own ``partition()`` subject transform
 uses), so every task of a source lands in one partition and is applied in
 order by one owner. 256 is fixed; partitions 0-239 take sources, 240-255 are
-reserved for document-scoped work of a source above
-``sync.queue.large_source_documents`` (`partition_of`'s ``document``), so a
-very large source's per-document tasks spread instead of queueing behind its
-syncs. Its whole-source syncs stay in its own partition, and the source's
-write lease still keeps two writers off one source. To grow, double: a key in
-bucket b moves to b or b + N, one bucket drained and fenced at a time.
+reserved for document-scoped work of a very large source (a task whose
+payload sets ``large_source`` and ``partition_document``; `partition_of`'s
+``document``), so its per-document tasks can spread instead of queueing behind
+its syncs. Nothing publishes such a task yet: the range is held so adding one
+moves no existing source. Whole-source syncs stay in the source's own
+partition, and the source's write lease still keeps two writers off one
+source. To grow, double: a key in bucket b moves to b or b + N, one bucket
+drained and fenced at a time.
 
 The publisher computes the partition rather than a stream transform because
 the fence needs it too: a claim records the partition's epoch, and a commit

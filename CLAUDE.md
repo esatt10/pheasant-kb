@@ -711,6 +711,60 @@ the newest `visible_at` among the documents it cited, else
 `artifacts.last_indexed_at`), which the UI's trust line shows as "Indexed 12 s
 ago". `tests/test_indexing_timings.py`.
 
+**Index work is 256 partitions, each owned and fenced** (`sync/partitions.py`,
+`sync/partitioned_queue.py`, `persistence/commit_fence.py`; tables
+`indexer_members`, `partition_epoch`, `source_watermark`). A task's partition
+is FNV-1a of (kb, source), computed by the publisher (0-239; 240-255 held for
+a large source's document-scoped work, which nothing publishes yet), on
+`<subject>.p.NNN` with a consumer each. Indexers heartbeat (5 s) and split the
+partitions by rendezvous hashing; taking one bumps its epoch, and a run's
+manifest, graph delta and watermark commit in one transaction that checks the
+epoch it claimed under, so a paused or replaced indexer cannot commit after its
+successor (`tests/test_indexer_failover.py`). On NATS 2.11+ each consumer is a
+`pinned_client` group and `close()` unpins what it pulled -- without that, a
+`pheasant queue drain` after another drainer waited out the 30 s pin and
+claimed nothing, found by running the suite on 2.11. The shipped stacks run
+2.11; CI and the test commands stay on 2.10, where the fence alone holds.
+Log-tier batches are keyed apart from index tasks. Prod runs one indexer.
+
+**A write is "Received", then "Searchable now", and only the watermark says
+which** (`services/visibility.py`; MCP `wait_for_visible`, `GET
+/visibility/wait`, `search_context`'s `visible_after`). Every write that
+starts a sync returns `visibility: {source_id, seq, token}`, `seq` from one
+Postgres sequence (pheasant_write_seq, not a metric) taken after the bytes land and before the
+publish; a claim reads the sequence, so a pass claimed earlier cannot pass a
+later token. Visible = `source_watermark.seq >= token.seq` and this replica's
+resident vectors cover the commit's Lance version. Cross-source links are owed
+as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
+documents are visible, reported as `links.catching_up` and a "catching up"
+pill. The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
+`components/WriteReceipts.tsx`) move to searchable only on a `visible` answer
+for that exact token, never on a job's state; `tests/test_receipt_browser.py`
+lies to the UI in Chromium and fails a rule that trusts `visible` alone.
+Lance writes from the background embedder commit in groups
+(`search/vector_group_commit.py`: 2,048 rows or 250 ms), with backpressure at
+50,000 rows behind an ANN index and none without one.
+
+**Entities are a registry beside the mentions** (`graph/entity_registry.py`,
+`services/entities.py`; MCP `get_entity`, `GET /entities`). A
+`canonical_entity` node joins mention nodes by `refers_to`; both are in
+`UNRANKED_EDGE_TYPES` / `UNSEARCHED_NODE_TYPES`, and the graph arm skips them
+(`search/graph_search.py`: on `SqlGraph` they scored until it did). Extensions
+seed canonical names (`entity_seeds`; GTM's companies). A card lists only
+documents the caller may read, and an entity with none is 404
+`UNKNOWN_ENTITY`, as an unknown one is. `tests/fixtures/entity/pairs.json` is
+author-labelled; `tests/test_entity_registry.py`.
+
+**The ingest monitor says what each source is doing and how to fix what did
+not read** (`services/ingest_monitor.py`; MCP `get_ingest_monitor`, `GET
+/ingest/monitor`, Activity -> Ingest). Per source: lane (partition, owner),
+freshness, links catching up, and unreadable items with the fixes that apply:
+`retry_now` and `retry_tonight` (`recheck_documents` `when`, 02:00 UTC, web
+only, starts nothing), `use_rendered` (`sources[].sync.fetch: rendered`, which
+re-reads a script shell through `Extension.page_renderer`; GTM's renderer,
+same host, public, robots honoured) and `upload_as_files`.
+`tests/test_ingest_monitor.py`; `docs/how-to/index-partitions.md`.
+
 **Site furniture is not an entity** (`graph/boilerplate.py`, `RULES_REVISION`).
 "Your Privacy Choices", cookie banners and footer lines were the top entities
 of a web source's guide. Per document and deterministic (so incremental still

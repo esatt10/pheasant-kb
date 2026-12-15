@@ -13,7 +13,7 @@ Azure Container Apps.
 | `worker` | `worker --transport grpc` | Parses and chunks files for the indexer. Holds no database credential, no model key and no source list. Scales on queue depth. |
 | `logger` | `serve --role logger` | Drains the observation queue into the interaction ledger, rolls it to Parquet. |
 | `postgres` | `deploy/postgres` | PostgreSQL 17 with pg_textsearch preloaded: all state, the full-text index and the graph's rows. |
-| `nats` | `nats:2.10-alpine -js` | JetStream: the index and log work queues, and graph-commit announcements. |
+| `nats` | `nats:2.11-alpine -js` | JetStream: the index and log work queues, and graph-commit announcements. |
 
 The roles' invariants are startup refusals, not conventions: an `api` without a
 queue, a non-`all` role on a routable bind with no token, a worker holding a

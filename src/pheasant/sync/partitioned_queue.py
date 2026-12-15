@@ -147,6 +147,17 @@ class PartitionedNatsQueue(NatsQueue):
 
         self._run(unpin())
 
+    def close(self) -> None:
+        # A pin outlives its client by LEASE_SECONDS, so a process that pulled
+        # (`pheasant queue drain`, an indexer stopping) hands on every
+        # partition it touched, or the next process waits out the pin.
+        if self._client is not None and self._partition_subs:
+            try:
+                self.release(sorted(self._partition_subs))
+            except Exception:  # noqa: BLE001 - the pin expires on its own
+                logger.debug("could not unpin on close", exc_info=True)
+        super().close()
+
     # -- work ------------------------------------------------------------
 
     def subject_counts(self) -> dict[str, int]:
