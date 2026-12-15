@@ -46,12 +46,12 @@ FIX_LABELS = {
 #: How soon a change should be searchable, by how a source's changes arrive.
 #: Pushed content (an upload, a submission, a save, a watched folder) is
 #: committed as it lands; a connector reads its service's change feed on the
-#: beat; a repository and a web collection are read on their own schedule.
+#: beat; a repository, a web collection and a GTM catalog run on a schedule.
 #: Each is stated beside what the last day measured (`document_timings`).
 PUSHED = (5, "usually under 5 s")
 CONNECTOR = (60, "about a minute")
 CONNECTOR_TYPES = frozenset({"sharepoint", "gdrive", "google_drive", "onedrive"})
-SCHEDULED_TYPES = frozenset({"repository", *WEB_TYPES})
+SCHEDULED_TYPES = frozenset({"repository", "gtm_research", *WEB_TYPES})
 
 #: Words in a read failure that say the server sent no readable page.
 _SHELL_WORDS = ("script shell", "javascript", "no text", "no_text", "little text")

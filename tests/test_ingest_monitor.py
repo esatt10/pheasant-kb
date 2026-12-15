@@ -177,6 +177,7 @@ def test_each_source_states_its_freshness_target_beside_what_was_measured(
     }
     assert web["freshness"]["target"]["kind"] == "scheduled"
     assert target_for({"type": "sharepoint"})["label"] == "about a minute"
+    assert target_for({"type": "gtm_research"})["kind"] == "scheduled"
     # Both syncs committed documents today, so the median is measured.
     measured = notes["freshness"]["measured"]
     assert measured and measured["documents"] >= 1 and measured["p50_seconds"] is not None
