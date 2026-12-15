@@ -415,6 +415,9 @@ def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
     assert [target for target, _ in _outermost(nested)] == ["a", "c"]
     lower = {**payload, "answer": "the kestrel gateway rotates credentials"}
     assert named(region["tools"].services, lower) == []
+    # Nor a phrase that only contains a capital ("use Key Vault references").
+    phrase = {**payload, "answer": "the kestrel Gateway rotates credentials"}
+    assert named(region["tools"].services, phrase) == []
     # Nothing cited, or a name the cited documents do not mention: no chip.
     assert named(region["tools"].services, {**payload, "citations": []}) == []
     other = {**payload, "citations": [{"source_id": "wiki", "relative_path": "logic.md"}]}

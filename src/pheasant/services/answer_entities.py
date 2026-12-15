@@ -60,8 +60,10 @@ def named(context: ServiceContext, payload: dict[str, Any]) -> list[dict[str, st
                 continue
             at, label = hit
             spelled = text[at : at + len(label)]
-            if not any(ch.isupper() for ch in spelled):
-                continue  # "token", "references": a word, not a name
+            if not any(ch.isupper() for ch in spelled) or not (
+                spelled[0].isupper() or spelled[0].isdigit()
+            ):
+                continue  # "token", "use Key Vault references": words, not a name
             if target not in found or at < found[target][0]:
                 found[target] = (at, spelled)
     except Exception:  # noqa: BLE001 - chips are a convenience; the answer stands
