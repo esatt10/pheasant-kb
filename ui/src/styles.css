@@ -7486,6 +7486,23 @@ select.text-input {
   font-size: max(12px, calc(12px * var(--fs)));
 }
 
+/* The rest of an answer's furniture, which sized itself in em below the floor. */
+.msg .msg__bubble,
+.msg .cite-chip,
+.msg .source-chip__n,
+.msg .source-chip__label,
+.msg .source-chip__memory,
+.msg .source-chip__visualize,
+.msg .sources-strip__toggle,
+.msg .suggestion,
+.msg .trace__toggle {
+  font-size: max(12px, calc(12px * var(--fs)));
+}
+
+.msg code {
+  font-size: max(12px, 0.9em);
+}
+
 .msg .btn--small {
   min-height: 24px;
   font-size: max(12px, calc(12.5px * var(--fs)));
