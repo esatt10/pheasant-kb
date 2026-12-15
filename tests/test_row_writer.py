@@ -438,3 +438,56 @@ def test_a_commit_waiting_on_a_long_flush_gets_in_between_batches(tmp_path, monk
         writer.close()
     assert len(waits) >= 3, waits
     assert max(waits) < 0.5, waits  # one batch, not the flush
+
+
+def test_another_lanes_cross_source_pass_mid_full_sync_keeps_every_import(tmp_path):
+    """Another source's commit can run between a full sync's items now, and
+    its cross-source pass refreshed the reference catalog from the committed
+    rows: a re-added file and its import stubs, still pending, read as
+    absent, and the pass cleared their dirty marks. The full sync's own pass
+    then saw nothing to redraw, and the clear's cascade had taken every
+    resolved import: one full sync on the hosted region lost 2,316 of 7,602
+    `imports` edges. The catalog reads through the working set now."""
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    for index in range(6):
+        (workspace / f"mod{index}.py").write_text(
+            f"import mod{(index + 1) % 6}\ndef f{index}():\n    return {index}\n"
+        )
+    config = _config(tmp_path / "rows", workspace)
+    resident = SyncEngine(_config(tmp_path / "resident", workspace))
+    try:
+        resident.sync_source("docs", "full")
+        resident.sync_source("docs", "full")
+        expected = _content(resident)
+    finally:
+        resident.close()
+    for _ in range(2):
+        writer = SyncEngine(config, defer_persisted_graph_load=True)
+        builder = writer.graph_builder
+        add_artifact = builder.add_artifact
+        added = []
+
+        def interleaved(*args, _add=add_artifact, _builder=builder, _added=added, **kwargs):
+            result = _add(*args, **kwargs)
+            _added.append(1)
+            if len(_added) in (2, 4):  # another lane's enrichment, mid-sync
+                _builder.add_cross_source_edges()
+            return result
+
+        builder.add_artifact = interleaved
+        try:
+            writer.sync_source("docs", "full")
+        finally:
+            writer.close()
+    reader = SyncEngine(config, defer_persisted_graph_load=True)
+    try:
+        kept = _content(reader)
+    finally:
+        reader.close()
+    imports = lambda content: sorted(  # noqa: E731
+        (a, b) for a, b, attrs in content[1] if json.loads(attrs).get("type") == "imports"
+    )
+    assert imports(kept) == imports(expected)
+    assert kept == expected

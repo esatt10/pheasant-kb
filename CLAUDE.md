@@ -4171,6 +4171,16 @@ they stay for the lesson, not as a description of the code.
   search runs at once rather than after a 30 s beat. Found by timing each arm
   alone on prod and reading the spans per `OperationId`.
 
+- **A cache refreshed from committed rows is wrong while another writer's
+  delta is pending.** Once a full sync released the commit lock between
+  batches, another source's commit could run its cross-source pass mid-sync,
+  and `ReferenceCatalog.refresh` read the dirty nodes and their out-edges from
+  the rows: a re-added file and its import stubs, still pending, read as
+  absent, and the pass cleared their dirty marks, so the full sync's own pass
+  redrew nothing the clear's cascade had taken. One full sync on the hosted
+  region lost 2,316 of 7,602 `imports` edges, every other type intact, found
+  by comparing the graph baseline before and after. The catalog reads through
+  the working set now; `tests/test_row_writer.py` interleaves the pass.
 - **A logging handler's `flush` can run under `logging`'s own module lock.**
   `logging.config.dictConfig` shuts every handler down holding that lock, and
   uvicorn calls it at start. `telemetry/log_export.LogExport.flush` waited for
