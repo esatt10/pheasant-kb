@@ -656,12 +656,16 @@ class GraphBuilder:
         """
 
         source_node = f"source:{self.kb_id}:{source_name}"
-        with self.graph.reading():
-            nodes = [
-                node_id
-                for node_id, attrs in self.graph.iter_nodes()
-                if attrs.get("source_id") == source_name or node_id == source_node
-            ]
+        by_source = getattr(self.graph, "source_node_ids", None)
+        if by_source is not None:  # the row working set reads its source index
+            nodes = [*by_source(source_name), source_node]
+        else:
+            with self.graph.reading():
+                nodes = [
+                    node_id
+                    for node_id, attrs in self.graph.iter_nodes()
+                    if attrs.get("source_id") == source_name or node_id == source_node
+                ]
         self.graph.remove_nodes_from(nodes)
         self.prune_orphan_source_type_hubs()
 
@@ -674,10 +678,14 @@ class GraphBuilder:
         from leaving a misleading graph fragment behind.
         """
 
+        typed = getattr(self.graph, "typed_nodes", None)
         with self.graph.reading():
             active_types: set[str] = set()
             hubs: list[tuple[str, str | None]] = []
-            for node_id, attrs in self.graph.iter_nodes():
+            candidates = (
+                typed({"source", "source_type"}) if typed is not None else self.graph.iter_nodes()
+            )
+            for node_id, attrs in candidates:
                 node_type = attrs.get("type")
                 source_type = attrs.get("source_type")
                 if node_type == "source" and source_type:

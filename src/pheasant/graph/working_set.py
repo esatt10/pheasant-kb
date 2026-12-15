@@ -219,6 +219,26 @@ class RowWorkingSet(SimpleMultiDiGraph):
                 linked.setdefault(target, set()).add(source)
         return linked
 
+    def source_node_ids(self, source_id: str) -> list[str]:
+        """A source's node ids as the delta leaves them, read by the source
+        index rather than by walking the knowledge base: a full sync's clear
+        held the commit mutex for minutes walking every other source's nodes
+        to find its own."""
+
+        found = {
+            str(row["node_id"])
+            for row in self.rows.state.rows(
+                "SELECT node_id FROM graph_nodes WHERE kb_id=? AND source_id=?",
+                (self.kb_id, source_id),
+            )
+        }
+        for key in self._pending_nodes:
+            if (self._nodes.get(key) or {}).get("source_id") == source_id:
+                found.add(key)
+            else:
+                found.discard(key)
+        return sorted(found - self._deleted)
+
     def node_map(self):
         return self.nodes
 

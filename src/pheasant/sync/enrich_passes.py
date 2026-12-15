@@ -26,7 +26,7 @@ def link(engine: Any, source_name: str, mode: str, changed_ids: Any) -> None:
         # Persist this batch's delta first, without advancing its manifest
         # ahead of successful enrichment.
         with timed("enrich.checkpoint_seconds"):
-            engine.checkpoint_graph()
+            engine.checkpoint_graph(source_name)  # its own share; other lanes save theirs
     engine.graph_builder.add_similarity_edges(
         source_name,
         changed_ids=None if mode == "full" else changed_ids,

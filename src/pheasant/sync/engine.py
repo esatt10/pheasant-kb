@@ -57,6 +57,7 @@ from pheasant.sync import (
     archived,
     enrich_passes,
     follow_up,
+    graph_flush,
     limits,
     permissions,
     post_sync,
@@ -661,7 +662,9 @@ class SyncEngine:
             on_attempt()
         started = time.monotonic()
         try:
-            self.checkpoint_graph(source_name, manifest)
+            graph_flush.flush_source(self, source_name)  # releases the mutex between batches
+            with self._sync_mutex:
+                self.checkpoint_graph(source_name, manifest)
         except Exception as exc:  # a checkpoint hiccup must not fail the sync
             # Keep the delta dirty for the next save. Retrying on every
             # subsequent item would put the same growing delta on the hot path.
@@ -1766,6 +1769,7 @@ class SyncEngine:
                 embedded_chunks,
                 f"embedded {embedded_chunks} changed chunk(s)",
             )
+        graph_flush.flush_source(self, source.name)  # the bulk, between other commits
         with self._sync_mutex:
             pruned_vectors = 0
             if self.vectors is not None:
@@ -2206,14 +2210,10 @@ class SyncEngine:
             # 35.7: 500 → 8,000 files went 1.9s → 164.7s). Telling the writer
             # the rows cannot exist skips the question entirely.
             cleared = mode == "full"
-            if cleared:
-                with self._sync_mutex:
-                    resume_scope = FULL_RESUME_SCOPE.format(name=source.name)
-                    self.state.set_fingerprint(resume_scope, "starting", utc_now())
-                    self._ensure_persisted_graph_loaded()
-                    self.state.delete_source_artifacts(source.name)
-                    self.graph_builder.remove_source_content(source.name)
-                    self.state.set_fingerprint(resume_scope, "cleared", utc_now())
+            if cleared:  # in batches, so other sources commit meanwhile
+                graph_flush.clear_source(
+                    self, source.name, FULL_RESUME_SCOPE.format(name=source.name)
+                )
                 manifest = {"source_id": source.name, "artifacts": {}}
                 artifacts = manifest["artifacts"]
             # Archived documents are never read, on any mode (`sync/archived.py`).
@@ -2408,21 +2408,21 @@ class SyncEngine:
                         "git_commit": parsed.git_commit,
                     }
                     changed_ids.add(parsed.id)
-                    self._maybe_checkpoint(
-                        source.name,
-                        manifest,
-                        on_attempt=partial(
-                            report,
-                            "checkpointing",
-                            position,
-                            total_items,
-                            "saving indexed progress",
-                            indexed=indexed,
-                            skipped=skipped,
-                            bytes_done=indexed_bytes,
-                        ),
-                    )
                 timings.committed(parsed.relative_path, prepared_at)
+                self._maybe_checkpoint(  # outside the mutex: it writes in batches
+                    source.name,
+                    manifest,
+                    on_attempt=partial(
+                        report,
+                        "checkpointing",
+                        position,
+                        total_items,
+                        "saving indexed progress",
+                        indexed=indexed,
+                        skipped=skipped,
+                        bytes_done=indexed_bytes,
+                    ),
+                )
                 if self.vectors is not None:
                     # Chunk ids are content-addressed (text_hash in the id),
                     # so only new/changed chunk text reaches the embedder.

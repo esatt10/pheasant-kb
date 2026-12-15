@@ -320,11 +320,13 @@ def link_source(
         # A full pass rebuilt the source's mentions: any canonical entity may
         # have lost its last one, or the spelling it was named by.
         touched |= _canonicals(graph)
-    for node_id, attrs in _mentions(graph, source_name, artifact_ids).items():
-        label = str(attrs.get("label") or "")
-        match = resolve(label, attrs, seeds)
-        if match is None:
-            continue
+    matches = {
+        node_id: (str(attrs.get("label") or ""), match)
+        for node_id, attrs in _mentions(graph, source_name, artifact_ids).items()
+        if (match := resolve(str(attrs.get("label") or ""), attrs, seeds)) is not None
+    }
+    _warm(graph, builder.kb_id, matches)
+    for node_id, (label, match) in matches.items():
         target = canonical_id(builder.kb_id, match.key)
         for _source, old, edges in list(graph.out_edges(node_id)):
             values = edges.values() if hasattr(edges, "values") else edges
@@ -345,6 +347,21 @@ def link_source(
         touched.add(target)
         linked += 1
     return {"linked": linked, "moved": moved, "pruned": settle(builder, touched)}
+
+
+def _warm(graph: Any, kb_id: str, matches: dict[str, tuple[str, Match]]) -> None:
+    """Read what the loop below asks of the row working set in a few batched
+    statements, not three per mention: 1,612 statements for one full sync's
+    pass, about 50 s at the hosted region's round trips, under the commit mutex."""
+
+    if not callable(getattr(graph, "prefetch_pairs", None)):
+        return  # the resident graph holds it all already
+    mentions = sorted(matches)
+    targets = {node: canonical_id(kb_id, match.key) for node, (_label, match) in matches.items()}
+    for start in range(0, len(mentions), 1_000):
+        graph.out_edges_batch(mentions[start : start + 1_000])
+    graph.prefetch_nodes(sorted(set(targets.values())))
+    graph.prefetch_pairs(targets.items())
 
 
 def _canonicals(graph: Any) -> set[str]:
@@ -392,7 +409,10 @@ def settle(builder: Any, candidates: Iterable[str]) -> int:
     """
 
     graph = builder.graph
-    wanted = {str(c) for c in candidates if graph.has_node(c)}
+    candidates = sorted({str(c) for c in candidates})
+    if callable(getattr(graph, "prefetch_nodes", None)):
+        graph.prefetch_nodes(candidates)  # one read, not one per candidate
+    wanted = {c for c in candidates if graph.has_node(c)}
     if not wanted:
         return 0
     referrers = _referrers(graph, wanted)

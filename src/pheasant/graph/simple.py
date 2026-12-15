@@ -532,7 +532,7 @@ class SimpleMultiDiGraph:
             self._forget_owners(dirty + removed)
             return upserts, list(removed)
 
-    def graph_delta(self, source: str | None = None) -> dict[str, Any]:
+    def graph_delta(self, source: str | None = None, limit: int | None = None) -> dict[str, Any]:
         """What the persisted graph still owes, without claiming it.
 
         Deliberately split from :meth:`clear_graph_delta`, where
@@ -550,17 +550,29 @@ class SimpleMultiDiGraph:
         removes takes with it, in the store, every edge on that node; so any
         edge another source has since drawn to it in memory rides along, or
         that source's earlier commit would be cascaded away by this one.
+
+        ``limit`` bounds the keys taken, removals first, so a full sync's
+        delta reaches the store as several short transactions rather than one
+        that holds the knowledge base's write lock for minutes
+        (`sync/graph_flush.py`).
         """
 
         with self._lock:
-            node_ids = [node for node in self._pending_nodes if self._mine(node, source)]
             removed = sorted(
                 node for node in self._pending_removed_nodes if self._mine(node, source)
             )
+            node_ids = [node for node in self._pending_nodes if self._mine(node, source)]
             pairs = {pair for pair in self._pending_pairs if self._mine(pair, source)}
             removed_pairs = {
                 pair for pair in self._pending_removed_pairs if self._mine(pair, source)
             }
+            if limit is not None:
+                removed = removed[:limit]
+                node_ids = sorted(node_ids)[: max(0, limit - len(removed))]
+                room = max(0, limit - len(removed) - len(node_ids))
+                pairs = set(sorted(pairs)[:room])
+                room = max(0, room - len(pairs))
+                removed_pairs = set(sorted(removed_pairs)[:room])
             if source is not None and removed:
                 gone = set(removed)
                 pairs.update(pair for pair in self._edges if gone.intersection(pair))
@@ -580,6 +592,22 @@ class SimpleMultiDiGraph:
                 "edge_upserts": edge_upserts,
                 "edge_removals": sorted(pairs | removed_pairs),
             }
+
+    def pending_for(self, source: str | None) -> int:
+        """How many keys ``source``'s share of the delta holds."""
+
+        with self._lock:
+            return sum(
+                1
+                for keys in (
+                    self._pending_nodes,
+                    self._pending_removed_nodes,
+                    self._pending_pairs,
+                    self._pending_removed_pairs,
+                )
+                for key in keys
+                if self._mine(key, source)
+            )
 
     def owes_graph_delta(self) -> bool:
         """Whether anything at all is still owed to the store."""

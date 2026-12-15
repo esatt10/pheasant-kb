@@ -697,7 +697,18 @@ source (`lanes.publish_sources`, task id `idx-{sha256(kb, source, mode)}`, so
 a repeat folds) instead of draining in the writer child. The test that holds
 it is `tests/test_index_lanes.py`'s real-engine one: an edit in source A
 commits while a slowed full sync of B runs, and with `index_lanes: 1` it
-fails.
+fails. **Lanes share one commit mutex and one graph write lock, so no hold
+may be long** (`sync/graph_flush.py`). A full sync's clear finds the source's
+nodes by its index (`RowWorkingSet.source_node_ids`), never by walking the
+knowledge base, and its removal and its rebuilt delta reach the rows
+`BATCH` (500) keys at a time, each captured, written and cleared under one
+hold, with the mutex released between them (`graph_delta(limit=)`); the
+checkpoint and finalize flush outside the per-item hold, and entity linking
+reads in batches (`entity_registry._warm`: 1,612 statements per full pass
+became 12). On the hosted region an edit beside a full sync waited 124 s
+before this. `tests/test_row_writer.py` (every limited save at depth 1, same
+graph as the resident writer) and `tests/test_entity_registry.py` (statements
+flat in the mention count) each fail without their half.
 
 **Every committed document has stage timings** (`persistence/document_timings.py`,
 `sync/doc_timing.py`, table `document_timings`, 14 days; `GET

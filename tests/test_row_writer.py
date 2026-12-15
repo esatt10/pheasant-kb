@@ -337,3 +337,56 @@ def test_a_source_without_okf_output_is_not_walked_document_by_document(
     finally:
         resident.close()
         row.close()
+
+
+def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
+    """A full sync's clear and rebuild held the commit mutex, and the graph's
+    write lock, for minutes on the hosted region: a one-file edit to another
+    source waited 124 s. Its delta is written a batch at a time now, each
+    under one hold of the mutex released between batches, and the graph it
+    leaves is the resident writer's."""
+
+    from pheasant.sync import graph_flush
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    for index in range(6):
+        (workspace / f"mod{index}.py").write_text(
+            f"import mod{(index + 1) % 6}\ndef f{index}():\n    return {index}\n"
+        )
+        (workspace / f"note{index}.md").write_text(f"# Note {index}\n\nSee [mod](mod{index}.py).\n")
+    config = _config(tmp_path / "rows", workspace)
+    resident = SyncEngine(_config(tmp_path / "resident", workspace))
+    try:
+        resident.sync_source("docs", "full")
+        resident.sync_source("docs", "full")
+        expected = _content(resident)
+    finally:
+        resident.close()
+    monkeypatch.setattr(graph_flush, "BATCH", 5)
+    holds: list[tuple[int, int]] = []
+    for _ in range(2):
+        writer = SyncEngine(config, defer_persisted_graph_load=True)
+        save = writer.graph_store.save
+
+        def bounded(kb, graph, source=None, *, limit=None, _writer=writer, _save=save):
+            if limit is not None:
+                depth = int(repr(_writer._sync_mutex).split("count=")[1].split()[0].rstrip(">"))
+                keys = len(graph.graph_delta(source, limit)["node_removals"]) + len(
+                    graph.graph_delta(source, limit)["node_upserts"]
+                )
+                holds.append((depth, keys))
+            return _save(kb, graph, source, limit=limit)
+
+        writer.graph_store.save = bounded
+        try:
+            writer.sync_source("docs", "full")
+        finally:
+            writer.close()
+    reader = SyncEngine(config, defer_persisted_graph_load=True)
+    try:
+        assert _content(reader) == expected
+    finally:
+        reader.close()
+    assert len(holds) >= 4  # the clear and the rebuild each took several
+    assert all(depth == 1 and keys <= 5 for depth, keys in holds), holds

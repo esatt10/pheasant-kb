@@ -512,3 +512,62 @@ def _stored(engine: SyncEngine) -> tuple[list, list]:
         if attrs.get("type") == REFERS_TO
     )
     return nodes, edges
+
+
+def test_linking_reads_in_batches_whatever_the_mention_count(
+    tmp_path: Path, database_variable: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full pass read each mention's edges, its target and the pair one
+    statement at a time: 1,612 statements for one source, about 50 s at the
+    hosted region's round trips, under the commit mutex. Batched, the count
+    does not grow with the mentions."""
+
+    import pheasant.persistence.pg_driver as pg_driver
+
+    counting = {"on": False, "statements": 0}
+    for cls in [c for c in vars(pg_driver).values() if isinstance(c, type)]:
+        for name in ("execute", "executemany"):
+            if name in vars(cls):
+                original = vars(cls)[name]
+
+                def counted(self, *args, _original=original, **kwargs):
+                    counting["statements"] += counting["on"]
+                    return _original(self, *args, **kwargs)
+
+                monkeypatch.setattr(cls, name, counted)
+    link_source = entity_registry.link_source
+    measured: list[tuple[int, int]] = []
+
+    def measuring(*args: Any, **kwargs: Any) -> dict[str, int]:
+        counting.update(on=True, statements=0)
+        try:
+            result = link_source(*args, **kwargs)
+        finally:
+            counting["on"] = False
+        measured.append((result["linked"], counting["statements"]))
+        return result
+
+    monkeypatch.setattr(entity_registry, "link_source", measuring)
+    names = ["Kestrel", "Orion", "Vega", "Lyra", "Atlas", "Nimbus", "Corvid", "Pallas"]
+    seen: dict[int, tuple[int, int]] = {}
+    for size in (2, 8):
+        workspace = tmp_path / f"ws{size}"
+        _write(
+            workspace,
+            {
+                f"notes/n{i}.md": f"# Note {i}\n\nThe {names[i]} Gateway talks to SharePoint.\n"
+                for i in range(size)
+            }
+            | {"wiki/w.md": "# Wiki\n\nNothing here.\n"},
+        )
+        raw = _raw(tmp_path / f"r{size}", workspace, storage={"dsn_env": database_variable()})
+        engine = SyncEngine(PheasantConfig.model_validate(raw), defer_persisted_graph_load=True)
+        try:
+            measured.clear()
+            engine.sync_source("notes", "full")
+            seen[size] = measured[0]
+        finally:
+            engine.close()
+    small, large = seen[2], seen[8]
+    assert large[0] > small[0], (small, large)  # more mentions were linked
+    assert large[1] <= small[1] + 2, (small, large)  # in no more statements
