@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useActivity } from "../activity/ActivityProvider";
 import { IndexingTimings } from "../activity/IndexingTimings";
+import { IngestMonitor } from "../activity/IngestMonitor";
 import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
@@ -31,7 +32,8 @@ type Filter = "all" | "active" | "attention";
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
-  const view = requested === "history" || requested === "timings" ? requested : "now";
+  const view =
+    requested === "history" || requested === "timings" || requested === "ingest" ? requested : "now";
   const { items, listing, connection, refresh } = useActivity();
   const { transfers } = useBackground();
   const { can } = usePermissions();
@@ -67,7 +69,7 @@ export function ActivityPage() {
     onSettled: refresh,
   });
 
-  const setView = (next: "now" | "history" | "timings") => {
+  const setView = (next: "now" | "ingest" | "history" | "timings") => {
     const nextParams = new URLSearchParams(params);
     if (next !== "now") nextParams.set("view", next);
     else nextParams.delete("view");
@@ -90,6 +92,9 @@ export function ActivityPage() {
           <button type="button" role="tab" aria-selected={view === "now"} className="segmented__item" onClick={() => setView("now")}>
             Now
           </button>
+          <button type="button" role="tab" aria-selected={view === "ingest"} className="segmented__item" onClick={() => setView("ingest")}>
+            Ingest
+          </button>
           <button type="button" role="tab" aria-selected={view === "history"} className="segmented__item" onClick={() => setView("history")}>
             Pipelines &amp; history
           </button>
@@ -105,6 +110,8 @@ export function ActivityPage() {
         </Suspense>
       ) : view === "timings" ? (
         <IndexingTimings />
+      ) : view === "ingest" ? (
+        <IngestMonitor />
       ) : (
         <>
           <div className="activity__tools">

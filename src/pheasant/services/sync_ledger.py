@@ -14,10 +14,11 @@ over numbers rather than a rebuild of every row.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pheasant.services import ServiceContext, kb_scope
@@ -131,18 +132,48 @@ def document(
     }
 
 
+#: "Retry tonight" makes a page due at this hour, UTC, the next time it comes.
+TONIGHT_HOUR_UTC = 2
+WHENS = ("now", "tonight")
+
+
+def tonight(now: datetime | None = None) -> datetime:
+    """The next ``TONIGHT_HOUR_UTC`` o'clock, UTC, strictly after ``now``."""
+
+    now = now or datetime.now(UTC)
+    at = now.replace(hour=TONIGHT_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return at if at > now else at + timedelta(days=1)
+
+
 def recheck(
-    context: ServiceContext, name: str, paths: list[str], knowledge_base: str | None = None
+    context: ServiceContext,
+    name: str,
+    paths: list[str],
+    knowledge_base: str | None = None,
+    when: str = "now",
 ) -> dict[str, Any]:
-    """Make the named pages due now (a web pipeline) and start a sync."""
+    """Make the named pages due (a web pipeline) and read them.
+
+    ``now``: due now, and a sync starts. ``tonight``: due at the next
+    ``TONIGHT_HOUR_UTC`` o'clock UTC, read by the first scheduled sync after
+    it -- a host that refused or was busy by day is asked once more at night,
+    and nothing starts now. Only a web page has a schedule of its own, so
+    ``tonight`` is refused for anything else.
+    """
 
     kb_id = context.knowledge_base(knowledge_base)
     source = _registered(context, name)
     kb_scope.require_source(context, kb_id, str(source["name"]))
     if not paths:
         raise InvalidRequest("name at least one document to recheck")
+    if when not in WHENS:
+        raise InvalidRequest(f"when must be one of {', '.join(WHENS)}; got {when!r}")
+    web = str(source.get("type")) in WEB_TYPES
+    if when == "tonight" and not web:
+        raise InvalidRequest("only a web page can be retried tonight; retry it now instead")
+    due_at = tonight() if when == "tonight" else None
     marked = 0
-    if str(source.get("type")) in WEB_TYPES:
+    if web:
         checkpoint = context.state.get_source_checkpoint(name)
         if checkpoint:
             cursor = dict(checkpoint.get("cursor") or {})
@@ -150,8 +181,16 @@ def recheck(
             wanted = set(paths)
             for url, entry in validators.items():
                 if url in wanted or _url_path(url) in wanted:
-                    validators[url] = {**entry, "checked_at": 0}
+                    validators[url] = {**entry, **_due(entry, due_at)}
                     marked += 1
+            if due_at is not None:
+                # A page that never read has no entry, and with none it is due
+                # on every run: tonight needs one. Only the source's own URLs.
+                listed = json.loads(source.get("config_json") or "{}").get("urls") or []
+                for url in listed:
+                    if url not in validators and (url in wanted or _url_path(url) in wanted):
+                        validators[url] = _due({}, due_at)
+                        marked += 1
             cursor["validators"] = validators
             context.state.set_source_checkpoint(
                 name,
@@ -161,8 +200,25 @@ def recheck(
                 datetime.now(UTC).isoformat(),
                 checkpoint.get("status") or "healthy",
             )
-    started = context.indexing.start_sync(name) if context.indexing is not None else None
-    return {"source_name": name, "marked_due": marked, "sync": started}
+    started = None
+    if due_at is None and context.indexing is not None:
+        started = context.indexing.start_sync(name)
+    return {
+        "source_name": name,
+        "marked_due": marked,
+        "when": when,
+        "due_at": due_at.isoformat() if due_at else None,
+        "sync": started,
+    }
+
+
+def _due(entry: dict[str, Any], at: datetime | None) -> dict[str, Any]:
+    """A validator entry due now, or due at ``at`` (the connector's `_due` rule)."""
+
+    if at is None:
+        return {"checked_at": 0}
+    interval = float(entry.get("interval") or 3600)
+    return {"checked_at": at.timestamp() - interval, "interval": interval}
 
 
 # -- the ledger ----

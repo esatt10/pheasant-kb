@@ -876,8 +876,41 @@ class LanceDBVectorStore:
             self._id_cache = set()
         return removed
 
+    def version(self) -> int | None:
+        """The table's current version, or None while it does not exist."""
+
+        table = self._table()
+        return None if table is None else int(table.version)
+
+    def covers(self, version: int | None) -> bool:
+        """Whether a search here reads vectors at least as new as ``version``.
+
+        The table itself always does (``read_consistency_interval=0``); a
+        resident copy does once it has loaded that version, and is asked to
+        load it now if it has not (`ResidentVectors.catch_up`).
+        """
+
+        if version is None or self._resident is None:
+            return True
+        held = self._resident.held_version()
+        if held is None:
+            return True  # nothing held: searches read the table
+        table = self._table()
+        return table is None or self._resident.catch_up(table, int(version))
+
+    def index_backlog(self) -> int | None:
+        """Rows the ANN index does not cover yet; None without one."""
+
+        from pheasant.search import vector_ann
+
+        table = self._table()
+        index = vector_ann._vector_index(table) if table is not None else None
+        stats = table.index_stats(index.name) if index is not None else None
+        return int(getattr(stats, "num_unindexed_rows", 0) or 0) if stats else None
+
     def flush(self) -> None:
-        """`upsert`/`delete` already write through, so nothing is buffered.
+        """`upsert`/`delete` write through (`VectorIndexer` groups them first:
+        `vector_group_commit.py`), so nothing is buffered here.
 
         This is the end-of-sync hook, and the one place compaction and the
         optional ANN index (`vector_ann.reconcile`, once per process even with

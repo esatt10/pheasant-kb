@@ -1,5 +1,8 @@
 import { browserTraceparent } from "../telemetry";
 import type {
+  EntityCard,
+  IngestMonitor,
+  VisibilityAnswer,
   Watch,
   AuditFilters,
   AuditPage,
@@ -1552,11 +1555,15 @@ export const api = {
     ),
   pipelineDocument: (name: string, path: string) =>
     request<LedgerDetail>(`/sync/pipelines/${encodeURIComponent(name)}/documents/detail${qs({ path })}`),
-  recheckDocuments: (name: string, paths: string[]) =>
-    request<{ marked_due: number }>(`/sync/pipelines/${encodeURIComponent(name)}/documents/recheck`, {
-      method: "POST",
-      body: JSON.stringify({ paths }),
-    }),
+  recheckDocuments: (name: string, paths: string[], when: "now" | "tonight" = "now") =>
+    request<{ marked_due: number; due_at: string | null }>(
+      `/sync/pipelines/${encodeURIComponent(name)}/documents/recheck`,
+      { method: "POST", body: JSON.stringify({ paths, when }) },
+    ),
+  /** Activity's ingest monitor: lanes, freshness, link lag, unreadable items with fixes. */
+  ingestMonitor: () => request<IngestMonitor>("/ingest/monitor"),
+  /** An entity's card, filtered by the caller; 404 when none of it is visible. */
+  entity: (params: { id?: string; name?: string }) => request<EntityCard>(`/entities${qs(params)}`),
   /** Live sources: other systems (an MCP server, a search API) asked at question time. */
   liveSources: () => request<LiveSourceList>("/live-sources"),
   registerLiveSource: (body: {
@@ -1780,6 +1787,10 @@ export const api = {
       xhr.onerror = () => reject(new Error("The upload could not reach the server."));
       xhr.send(form);
     }),
+
+  // A write's second receipt: searchable once its source's watermark passes it.
+  waitVisible: (token: string, timeoutSeconds = 10) =>
+    request<VisibilityAnswer>(`/visibility/wait${qs({ token, timeout_seconds: timeoutSeconds })}`),
 
   // Host paths — "can pheasant see this, and if not, exactly how do I fix it".
   hostPath: (path: string) => request<HostPathReport>(`/fs/host-path${qs({ path })}`),

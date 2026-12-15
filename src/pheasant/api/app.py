@@ -96,7 +96,14 @@ from pheasant.security.service_auth import (
     inbound_configured,
     inbound_method,
 )
-from pheasant.services import ServiceContext, ServiceError, graph_views, kb_scope, live_sources
+from pheasant.services import (
+    ServiceContext,
+    ServiceError,
+    graph_views,
+    kb_scope,
+    live_sources,
+    visibility,
+)
 from pheasant.services import assistant as assistant_service
 from pheasant.services import graph as graph_service
 from pheasant.services import retrieval as retrieval_service
@@ -1043,7 +1050,7 @@ def create_app(
         # published to an indexer where it does not (`services.archive`).
         indexing=Indexing(
             local=role_policy.indexes_locally,
-            start_sync=lambda name: _sync_started(*_start_background_sync(name, "incremental")),
+            start_sync=lambda name: _start_sync_receipt(name),
             remove_documents=lambda name: {
                 "queued_tasks": _publish_background_sync(
                     [name], "incremental", task_payload={"operation": "prune_documents"}
@@ -2234,6 +2241,7 @@ def create_app(
         syncing = False
         job_id = None
         queued: list[str] = []
+        token: dict[str, Any] | None = None
         if req.sync_now:
             if req.wait:
                 try:
@@ -2241,7 +2249,9 @@ def create_app(
                 except (KeyError, ValueError) as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
             else:
+                token = visibility.issue(state, source.name)
                 job_id, queued = _start_background_sync(source.name, req.sync_mode)
+                token = visibility.started(token, job_id, queued)
                 syncing = True
         return {
             "status": "registered",
@@ -2251,6 +2261,7 @@ def create_app(
             "syncing": syncing,
             "job_id": job_id,
             "queued_tasks": queued,
+            "visibility": token,
             "config_update_required": True,
         }
 
@@ -2554,6 +2565,20 @@ def create_app(
         status = "queued" if queued else "syncing" if job_id else "already_syncing"
         return {"status": status, "job_id": job_id, "queued_tasks": queued}
 
+    def _start_sync_receipt(name: str, mode: str = "incremental") -> dict[str, Any]:
+        """Start ``name``'s sync, with the write token numbered *before* it is published.
+
+        Numbered first so that whichever pass claims the sync started after
+        it, and its commit's watermark covers it (`services/visibility.py`).
+        """
+
+        token = visibility.issue(state, name)
+        job_id, queued = _start_background_sync(name, mode)
+        return {
+            **_sync_started(job_id, queued),
+            "visibility": visibility.started(token, job_id, queued),
+        }
+
     def _publish_background_sync(
         names: list[str],
         mode: str,
@@ -2658,12 +2683,15 @@ def create_app(
             )
             if not known:
                 raise HTTPException(status_code=404, detail=f"Unknown source: {source_id}")
+            token = visibility.issue(state, source_id)
             job_id, queued = _start_background_sync(source_id, mode)
+            token = visibility.started(token, job_id, queued)
             return {
                 "status": _background_status(job_id, queued),
                 "job_id": job_id,
                 "queued_tasks": queued,
                 "source_id": source_id,
+                "visibility": token,
             }
         try:
             report = _index(
@@ -5127,6 +5155,7 @@ def create_app(
         results = []
         syncing: list[str] = []
         job_ids: list[str] = []
+        tokens: list[dict[str, Any]] = []
         queued_tasks: list[str] = []
         if req.sync_now:
             if req.wait:
@@ -5145,6 +5174,7 @@ def create_app(
                 # background; the caller gets sources back already
                 # registered and polls GET /sources' `syncing` field.
                 for entry in created:
+                    tokens.append(visibility.issue(state, entry["name"]))
                     job_id, queued = _start_background_sync(entry["name"], req.sync_mode)
                     if job_id:
                         job_ids.append(job_id)
@@ -5158,6 +5188,7 @@ def create_app(
             "syncing": syncing,
             "job_ids": job_ids,
             "queued_tasks": queued_tasks,
+            "visibility": tokens,
         }
 
     # Register static artifact operations above before the artifact-id route.
@@ -5170,7 +5201,7 @@ def create_app(
     register_team_routes(
         app,
         services=services,
-        start_sync=lambda name: _sync_started(*_start_background_sync(name, "incremental")),
+        start_sync=lambda name: _start_sync_receipt(name),
     )
     register_knowledge_base_routes(app, services=services, remove_source=remove_source)
 

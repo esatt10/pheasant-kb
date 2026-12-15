@@ -176,6 +176,17 @@ class Extension:
     #: Receives context, knowledge base and an unqualified entry id (or None
     #: for all finished entries visible to the caller). Returns the count.
     clear_activity: Callable[[Any, str | None, str | None], int] | None = None
+    #: Entities this extension knows by identity, for the entity registry
+    #: (`graph/entity_registry.py`): called with the state store and a
+    #: knowledge base, it yields mappings with ``id``, ``label`` and any of
+    #: ``names``, ``domains`` and ``emails``. A mention spelled like one joins
+    #: its entry. Read on the sync path, so it must be a few indexed reads.
+    entity_seeds: Callable[[Any, str], Iterable[Mapping[str, Any]]] | None = None
+    #: A page renderer for web sources set to ``sync.fetch: rendered``: called
+    #: with no arguments, it returns ``render(url) -> (final_url, content_type,
+    #: html)``, or None when this region runs no renderer. It must refuse a
+    #: result that left the requested host and run nothing in this process.
+    page_renderer: Callable[[], Callable[[str], tuple[str, str, str]] | None] | None = None
     #: Routes that prove their caller themselves (a chat platform's signed
     #: webhook), under ``/<id>/``. The front door asks no bearer token for them,
     #: so their handlers run with no identity bound and must verify the request
@@ -261,6 +272,21 @@ def extension_sources() -> dict[str, SourceContribution]:
     if collision:
         raise RuntimeError(f"Extensions cannot replace built-in sources: {sorted(collision)}")
     return sources
+
+
+def page_renderer() -> Callable[[str], tuple[str, str, str]] | None:
+    """The first installed extension's page renderer, or None (`sync.fetch: rendered`)."""
+    for extension in installed_extensions():
+        factory = getattr(extension, "page_renderer", None)
+        if factory is None:
+            continue
+        try:
+            render = factory()
+        except Exception:  # noqa: BLE001 - a broken renderer reads as none
+            continue
+        if render is not None:
+            return render
+    return None
 
 
 @cache

@@ -116,6 +116,10 @@ def finish(
     from pheasant.services.indexing_timings import freshness
 
     payload["freshness"] = freshness(context, payload.get("citations") or [])
+    # The entities it names, as chips that open their card (`answer_entities`).
+    from pheasant.services.answer_entities import named
+
+    payload["entities"] = named(context, payload)
     payload["receipt"] = receipt(context.config, payload, cost)
     if probe.hit is None:
         answer_reuse.keep(context, kb_id, probe, payload)

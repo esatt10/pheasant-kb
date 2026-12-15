@@ -1,0 +1,345 @@
+"""Write tokens and ``wait_for_visible`` (`services/visibility.py`).
+
+A write that starts a sync returns ``{source_id, seq}``, numbered before the
+sync is published; the source's watermark passes it only when a pass that
+started after the write has committed. These hold that ordering on the
+in-process path and through the partitioned queue, the read floor a token
+puts under the resident vector copy, and the operation on both surfaces.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pheasant.api.app import create_app
+from pheasant.config.schema import PheasantConfig
+from pheasant.mcp_server.tools import PheasantTools
+from pheasant.persistence import commit_fence, reconcile_outbox
+from pheasant.search.vector_resident import ResidentVectors, reading_at_least
+from pheasant.services import ServiceContext, visibility
+from pheasant.services.errors import InvalidRequest, SourceNotFound
+from pheasant.sync.engine import SyncEngine
+from pheasant.sync.partitioned_queue import PartitionedNatsQueue
+from pheasant.sync.partitions import PartitionOwnership
+from pheasant.sync.queue import IndexTask, drain, queue_from_config
+from tests.conftest import make_nats_queue_settings
+
+
+def _config(root: Path, *, queue: bool = False) -> PheasantConfig:
+    notes = root / "notes"
+    notes.mkdir(parents=True, exist_ok=True)
+    (notes / "a.md").write_text("# Alpha\n\nThe alpha note.\n", encoding="utf-8")
+    raw: dict[str, Any] = {
+        "pheasant": {
+            "name": "visible",
+            "defaults": "standalone",
+            "state_path": str(root / "state"),
+            "exports_path": str(root / "exports"),
+            "workspace_root": str(root),
+        },
+        "sources": [{"name": "notes", "type": "document_folder", "path": str(notes)}],
+    }
+    if queue:
+        raw["sync"] = {"queue": make_nats_queue_settings()}
+    return PheasantConfig.model_validate(raw)
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _context(engine: SyncEngine) -> ServiceContext:
+    return ServiceContext(config=engine.config, state=engine.state, searcher=None, engine=engine)
+
+
+def _wait(engine: SyncEngine, token: Any, timeout: float = 0) -> dict[str, Any]:
+    clock = _Clock()
+    return visibility.wait_for_visible(
+        _context(engine), token, timeout_seconds=timeout, clock=clock, sleep=clock.sleep
+    )
+
+
+def test_a_write_is_received_until_a_pass_started_after_it_commits(tmp_path: Path) -> None:
+    engine = SyncEngine(_config(tmp_path))
+    try:
+        engine.sync_source("notes", "incremental")
+        token = visibility.issue(engine.state, "notes")
+        assert token["token"] == f"notes:{token['seq']}"
+        (tmp_path / "notes" / "b.md").write_text("# Beta\n\nNew.\n", encoding="utf-8")
+
+        before = _wait(engine, token, timeout=5)
+        assert before["visible"] is False and before["state"] == "received"
+        assert before["timed_out"] is True
+        # It says why: nothing is running or queued for the source.
+        assert before["sync"]["state"] == "not_started"
+
+        engine.sync_source("notes", "incremental")
+        after = _wait(engine, token["token"])
+        assert after["visible"] is True and after["state"] == "searchable"
+        assert after["watermark"]["seq"] >= token["seq"]
+        assert after["timed_out"] is False
+    finally:
+        engine.close()
+
+
+def test_a_checkpoint_mid_pass_does_not_make_a_write_searchable(tmp_path: Path) -> None:
+    engine = SyncEngine(_config(tmp_path))
+    try:
+        token = visibility.issue(engine.state, "notes")
+        commit_fence.finish_source(
+            engine.state, engine.config.knowledge_base_id, "notes", {}, visible=False
+        )
+        with commit_fence.source_pass(engine.state):
+            commit_fence.finish_source(
+                engine.state, engine.config.knowledge_base_id, "notes", {}, visible=False
+            )
+        assert _wait(engine, token)["visible"] is False
+    finally:
+        engine.close()
+
+
+def test_a_queued_sync_covers_the_token_numbered_before_it_was_published(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, queue=True)
+    engine = SyncEngine(config)
+    try:
+        queue = queue_from_config(config, engine.state)
+        assert isinstance(queue, PartitionedNatsQueue)
+        ownership = PartitionOwnership(engine.state, "indexer-t", busy=queue.busy)
+        ownership.step()
+        queue.ownership = ownership
+        token = visibility.issue(engine.state, "notes")
+        queue.publish(IndexTask(id="idx-notes", source_id="notes"))
+        assert _wait(engine, token)["visible"] is False
+        later = None
+
+        def handle(task: Any) -> Any:
+            nonlocal later
+            # Numbered after the claim: this pass does not cover it.
+            later = visibility.issue(engine.state, "notes")
+            return engine.apply_index_task(task)
+
+        drain(queue, handle, max_tasks=1)
+        queue.close()
+        answer = _wait(engine, token)
+        assert answer["visible"] is True
+        assert answer["watermark"]["stream_seq"] >= 1
+        assert _wait(engine, later)["visible"] is False
+    finally:
+        engine.close()
+
+
+def test_tokens_are_refused_when_they_name_nothing(tmp_path: Path) -> None:
+    engine = SyncEngine(_config(tmp_path))
+    try:
+        for bad in ("notes", "notes:x", "notes:0", {"source_id": "notes"}, 7):
+            with pytest.raises(InvalidRequest):
+                _wait(engine, bad)
+        with pytest.raises(SourceNotFound):
+            _wait(engine, "elsewhere:3")
+    finally:
+        engine.close()
+
+
+class _Snapshot:
+    def __init__(self, version: int) -> None:
+        self.version = version
+        self.live = 1
+
+
+class _Table:
+    def __init__(self, version: int) -> None:
+        self.version = version
+
+
+def test_a_search_holding_a_token_never_answers_from_an_older_resident_copy() -> None:
+    resident = ResidentVectors(1 << 20, background=True)
+    resident._snapshot = _Snapshot(3)  # type: ignore[assignment]
+    resident._last_load = 0.0
+    with reading_at_least(5):
+        assert resident.search(_Table(3), [1.0, 0.0], 3) is None
+    assert resident.held_version() == 3
+    assert resident.catch_up(_Table(3), 3) is True
+
+
+def test_catching_up_loads_out_of_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    loaded: list[int] = []
+    resident = ResidentVectors(1 << 20, background=True)
+    resident._snapshot = _Snapshot(3)  # type: ignore[assignment]
+    monkeypatch.setattr(resident, "_load", lambda table, version: loaded.append(version))
+    import time
+
+    resident._last_load = time.monotonic()  # inside the throttle window
+    assert resident.catch_up(_Table(6), 6) is False
+    deadline = time.monotonic() + 5
+    while not loaded and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert loaded == [6]
+
+
+# ---------------------------------------------------------------------------
+# Both surfaces
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def region(tmp_path: Path) -> dict:
+    config = _config(tmp_path)
+    tools = PheasantTools(config)
+    client = TestClient(create_app(config=_config(tmp_path)))
+    return {"tools": tools, "client": client, "kb": config.knowledge_base_id}
+
+
+def test_both_surfaces_answer_a_token_alike(region: dict) -> None:
+    tools = region["tools"]
+    synced = tools.sync_source(region["kb"], "notes")
+    token = synced["visibility"]["token"]
+    over_mcp = tools.wait_for_visible(region["kb"], token, timeout_seconds=0)
+    response = region["client"].get(
+        "/visibility/wait", params={"token": token, "timeout_seconds": 0}
+    )
+    assert response.status_code == 200, response.text
+    over_http = response.json()
+    for answer in (over_mcp, over_http):
+        answer.pop("waited_seconds")
+    assert over_mcp == over_http
+    assert over_mcp["visible"] is True
+
+
+def test_both_surfaces_refuse_a_bad_token_in_the_same_words(region: dict) -> None:
+    with pytest.raises(InvalidRequest) as refused:
+        region["tools"].wait_for_visible(region["kb"], "notes:none")
+    response = region["client"].get("/visibility/wait", params={"token": "notes:none"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == str(refused.value)
+
+
+def test_a_search_can_carry_a_token(region: dict) -> None:
+    tools = region["tools"]
+    token = tools.sync_source(region["kb"], "notes")["visibility"]["token"]
+    hits = tools.search_context(region["kb"], "alpha", visible_after=token)
+    assert hits["results"]
+    response = region["client"].post("/search", json={"query": "alpha", "visible_after": token})
+    assert response.status_code == 200, response.text
+
+
+# ---------------------------------------------------------------------------
+# Searchable first, linked after (`sync/reconcile.py`)
+# ---------------------------------------------------------------------------
+
+
+def _watching_links(engine: SyncEngine, monkeypatch: pytest.MonkeyPatch, token: Any) -> list:
+    """Record, at each enrichment pass, whether the token was already searchable."""
+
+    from pheasant.sync import enrich_passes
+
+    seen: list[tuple[bool, list]] = []
+    original = enrich_passes.link
+
+    def link(engine_: Any, source: str, mode: str, changed: Any) -> None:
+        kb = engine_.config.knowledge_base_id
+        mark = commit_fence.watermark(engine_.state, kb, source)
+        owed = reconcile_outbox.owed(engine_.state, kb, source)
+        seen.append((bool(mark and mark["seq"] >= token["seq"]), owed))
+        original(engine_, source, mode, changed)
+
+    monkeypatch.setattr(enrich_passes, "link", link)
+    return seen
+
+
+def test_with_the_queue_a_change_is_searchable_before_it_is_linked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    try:
+        token = visibility.issue(engine.state, "notes")
+        seen = _watching_links(engine, monkeypatch, token)
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+
+        assert seen and seen[0][0] is True, "searchable before the links were drawn"
+        assert [row["seq"] for row in seen[0][1]] == [token["seq"]], "and owing them"
+        kb = engine.config.knowledge_base_id
+        assert reconcile_outbox.owed(engine.state, kb, "notes") == [], "closed once linked"
+        status = visibility.status(_context(engine), token)
+        assert status["visible"] and status["links"] == {
+            "catching_up": False,
+            "oldest_seconds": None,
+        }
+    finally:
+        engine.close()
+
+
+def test_without_the_queue_links_come_first_and_nothing_is_owed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = SyncEngine(_config(tmp_path))
+    try:
+        token = visibility.issue(engine.state, "notes")
+        seen = _watching_links(engine, monkeypatch, token)
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+
+        assert seen == [(False, [])], "standalone links, then publishes once"
+        assert _wait(engine, token)["visible"] is True
+        rows = engine.state.rows("SELECT COUNT(*) AS n FROM reconcile_outbox")
+        assert int(rows[0]["n"]) == 0
+    finally:
+        engine.close()
+
+
+def test_links_owed_by_a_failed_pass_show_as_catching_up_until_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.services import inventory_detail
+    from pheasant.sync import enrich_passes
+
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    context = _context(engine)
+    kb = engine.config.knowledge_base_id
+    try:
+        token = visibility.issue(engine.state, "notes")
+        original = enrich_passes.link
+
+        def broken(*_args: Any) -> None:
+            raise RuntimeError("linking died")
+
+        monkeypatch.setattr(enrich_passes, "link", broken)
+        with commit_fence.source_pass(engine.state), pytest.raises(RuntimeError):
+            engine.sync_source("notes", "incremental")
+
+        status = visibility.status(context, token)
+        assert status["visible"] is True, "the text is searchable"
+        assert status["links"]["catching_up"] is True, "and says its links are not all in"
+        detail = inventory_detail.document(context, "a.md")
+        assert detail["links_catching_up"] == ["notes"]
+        assert inventory_detail.links(context, inventory_detail.LinksRequest())["catching_up"] == [
+            "notes"
+        ]
+
+        modes: list[str] = []
+
+        def recorded(engine_: Any, source: str, mode: str, changed: Any) -> None:
+            modes.append(mode)
+            original(engine_, source, mode, changed)
+
+        monkeypatch.setattr(enrich_passes, "link", recorded)
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+        assert modes == ["incremental"], "the owed pass runs, though nothing changed"
+        assert reconcile_outbox.owed(engine.state, kb, "notes") == []
+        assert visibility.status(context, token)["links"]["catching_up"] is False
+    finally:
+        engine.close()

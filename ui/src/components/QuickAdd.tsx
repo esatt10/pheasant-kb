@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { CopyLine } from "./CopyLine";
 import { UploadDrop } from "./UploadDrop";
 import { SourceSignIn } from "../sources/Connections";
+import { trackWrite } from "../state/receipts";
 
 const EXAMPLES = [
   { label: "A folder", value: "/workspace/notes" },
@@ -45,7 +46,12 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
         wait: false,
         connection: connection ?? undefined,
       }),
-    onSuccess: onAdded,
+    onSuccess: (data) => {
+      for (const token of data.visibility ?? []) {
+        if (token?.source_id) trackWrite({ label: `Add ${token.source_id}`, source: token.source_id, token });
+      }
+      onAdded();
+    },
   });
 
   // Check a filesystem-looking target against the container's mount table

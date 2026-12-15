@@ -84,14 +84,28 @@ class LogTask:
         }
 
 
+#: A log batch's source key. ``__`` opens no name a source can be registered
+#: under (``__readiness__probe``, ``__gtm_research__`` are internal too).
+LOG_SOURCE_PREFIX = "__logs__:"
+
+
+def log_source(kb_id: Any) -> str:
+    """The reserved source key of a knowledge base's log batches."""
+
+    return f"{LOG_SOURCE_PREFIX}{kb_id or 'default'}"
+
+
 class NatsLogQueue(NatsQueue):
     """JetStream for the log tier.
 
     :class:`~pheasant.sync.queue.NatsQueue` is reused whole rather than
     subclassed deeply: its wire format already carries an opaque ``payload``,
     which is all a batch is. The one thing it requires that a batch does not
-    naturally have is a ``source``, so the knowledge base fills that slot --
-    honest rather than clever, and it keeps the requeue path (which also
+    naturally have is a ``source``, so :data:`LOG_SOURCE_PREFIX` plus the
+    knowledge base fills that slot. A reserved key rather than the bare
+    knowledge-base id, which a real source may share: the index queue keys its
+    partitions, its request ledger and its fences by source, and a batch must
+    never be mistaken for one. It keeps the requeue path (which also
     reconstructs a task from a message) working unchanged.
 
     :func:`handle_batch` reads only ``.payload``.
@@ -105,7 +119,7 @@ class NatsLogQueue(NatsQueue):
         return self.publish(
             IndexTask(
                 id=task_id,
-                source_id=str(payload.get("kb_id") or "logs"),
+                source_id=log_source(payload.get("kb_id")),
                 mode="logs",
                 payload=payload,
                 max_attempts=self.max_attempts,

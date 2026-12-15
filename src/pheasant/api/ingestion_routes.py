@@ -31,6 +31,7 @@ from typing import Annotated, Any
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 
 from pheasant.ingestion.landing_service import LANDING_PATH
+from pheasant.services import visibility
 
 
 def register_ingestion_routes(
@@ -288,6 +289,7 @@ def register_ingestion_routes(
             job_id = None
             queued: list[str] = []
             sync_result = None
+            token: dict[str, Any] | None = None
             # Nothing new landed: the source already holds these exact files.
             if sync_now and stored:
                 if wait:
@@ -296,7 +298,11 @@ def register_ingestion_routes(
                     except (KeyError, ValueError) as exc:
                         raise HTTPException(status_code=400, detail=str(exc)) from exc
                 else:
+                    # Numbered after the files landed, before their sync is
+                    # published: a sync claimed earlier cannot pass it.
+                    token = visibility.issue(state, name)
                     job_id, queued = start_background_sync(name, "incremental")
+                    token = visibility.started(token, job_id, queued)
                     syncing = job_id is not None or bool(queued)
             return {
                 "status": "stored" if stored else "unchanged",
@@ -309,6 +315,7 @@ def register_ingestion_routes(
                 "job_id": job_id,
                 "queued_tasks": queued,
                 "sync_result": sync_result,
+                "visibility": token,
             }
 
         if not background or jobs is None:

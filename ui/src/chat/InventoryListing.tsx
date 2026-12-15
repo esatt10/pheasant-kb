@@ -42,6 +42,8 @@ export function InventoryListing({
     pagination?: { offset?: number };
   };
   const isLinks = page.endpoint === "/documents/links";
+  // Sources whose cross-source links are still being drawn (`catching_up`).
+  const catchingUp = new Set((inventory.result as { catching_up?: string[] }).catching_up ?? []);
   const [documents, setDocuments] = useState<InventoryDocument[]>(first.documents ?? []);
   const [links, setLinks] = useState<InventoryLink[]>(first.links ?? []);
   const [loading, setLoading] = useState(false);
@@ -108,6 +110,11 @@ export function InventoryListing({
                     <td className="inv__edge">
                       {link.edge_types.join(", ")}
                       {link.cross_source ? <span className="pill">cross-source</span> : null}
+                      {link.cross_source && catchingUp.has(link.from.source) ? (
+                        <span className="pill" title="Searchable; its links to other sources are still being drawn">
+                          catching up
+                        </span>
+                      ) : null}
                     </td>
                     <td>
                       <PathButton doc={link.to} onSelect={onSelect} onOpen={onOpen} />

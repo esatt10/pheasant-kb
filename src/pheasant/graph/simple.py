@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import contextvars
 import json
 import threading
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_ATTRIBUTES
+
+#: Nodes the graph arm never matches: a canonical entity names what its
+#: mentions already name, so matching it too would only duplicate them
+#: (`graph/entity_registry.py`). An empty blob is "cannot match".
+UNSEARCHED_NODE_TYPES = frozenset({"canonical_entity"})
 
 
 def _search_blob(attrs: dict[str, Any]) -> str:
@@ -16,6 +24,8 @@ def _search_blob(attrs: dict[str, Any]) -> str:
     only cost a little scoring work, never a missed hit.
     """
 
+    if attrs.get("type") in UNSEARCHED_NODE_TYPES:
+        return ""
     parts = []
     for key, value in attrs.items():
         if value is None or isinstance(value, bool) or key in PROVENANCE_ATTRIBUTES:
@@ -29,6 +39,31 @@ def _search_blob(attrs: dict[str, Any]) -> str:
         elif isinstance(value, dict):
             parts.extend(str(item) for item in value.values())
     return " ".join(parts).lower()
+
+
+#: The source this thread is writing, so a checkpoint writes its own delta.
+#:
+#: Lanes (`sync/lanes.py`) run several sources' syncs in one writer, over one
+#: working set. A checkpoint used to write everything pending, so a small
+#: source's save paid for another source's full sync in flight -- 109 s for
+#: a one-file edit beside a 1,456-file rebuild, measured on the hosted region.
+#: Each pending node and endpoint pair now remembers the source that last
+#: wrote it, and `graph_delta(source=...)` takes that source's share plus
+#: anything nobody claimed.
+WRITING_SOURCE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "pheasant_graph_writing_source", default=None
+)
+
+
+@contextmanager
+def writing_source(name: str | None) -> Iterator[None]:
+    """Attribute every graph write on this thread to ``name`` until the block ends."""
+
+    token = WRITING_SOURCE.set(name)
+    try:
+        yield
+    finally:
+        WRITING_SOURCE.reset(token)
 
 
 class NodeView:
@@ -113,6 +148,9 @@ class SimpleMultiDiGraph:
         self._pending_removed_nodes: set[str] = set()
         self._pending_pairs: set[tuple[str, str]] = set()
         self._pending_removed_pairs: set[tuple[str, str]] = set()
+        #: Which source last wrote each pending node id or endpoint pair
+        #: (`WRITING_SOURCE`); None, or absent, is everybody's.
+        self._owner: dict[Any, str | None] = {}
         self.nodes = NodeView(self)
 
     def reading(self):
@@ -144,6 +182,7 @@ class SimpleMultiDiGraph:
             self._dirty_nodes.add(node)
             self._removed_nodes.discard(node)
             self._pending_nodes.add(node)
+            self._owner[node] = WRITING_SOURCE.get()
             # Deliberately *not* discarded from `_pending_removed_nodes`. A
             # node removed and re-added in one delta (a full sync drops a
             # source and rebuilds it) still owes the row writer the cascade
@@ -161,6 +200,7 @@ class SimpleMultiDiGraph:
             self._out.setdefault(source, {})[target] = None
             self._pending_pairs.add((source, target))
             self._pending_removed_pairs.discard((source, target))
+            self._owner[(source, target)] = WRITING_SOURCE.get()
 
     def touch_edge(self, source, target):
         """Mark an endpoint pair as owing a write.
@@ -177,6 +217,7 @@ class SimpleMultiDiGraph:
             if (source, target) in self._edges:
                 self._pending_pairs.add((source, target))
                 self._pending_removed_pairs.discard((source, target))
+                self._owner[(source, target)] = WRITING_SOURCE.get()
 
     def _retype(self, old: Any, new: Any) -> None:
         """Keep the per-type tally in step with a node write. Lock held."""
@@ -209,6 +250,7 @@ class SimpleMultiDiGraph:
                     # indexed statement. Listing every pair here would rebuild
                     # in Python the work the reverse index exists to do in SQL.
                     self._pending_removed_nodes.add(node)
+                    self._owner[node] = WRITING_SOURCE.get()
                 self._out.pop(node, None)
             # One walk of the edge table, because an edge is dropped when
             # *either* endpoint goes and only the outgoing half is indexed.
@@ -241,6 +283,7 @@ class SimpleMultiDiGraph:
                 self._pending_pairs.discard((source, target))
                 if dropped:
                     self._pending_removed_pairs.add((source, target))
+                    self._owner[(source, target)] = WRITING_SOURCE.get()
 
     def remove_edges_where(self, source, target, predicate) -> int:
         """Remove only the edges between one pair that ``predicate(attrs)`` accepts.
@@ -263,6 +306,7 @@ class SimpleMultiDiGraph:
             if not removed:
                 return 0
             self._edge_count -= removed
+            self._owner[(source, target)] = WRITING_SOURCE.get()
             if kept:
                 self._edges[(source, target)] = dict(enumerate(kept))
                 self._pending_pairs.add((source, target))
@@ -455,30 +499,43 @@ class SimpleMultiDiGraph:
                 if node_id in self._nodes
             ]
 
-    def take_index_delta(self) -> tuple[list[tuple[str, str, str]], list[str]]:
+    def _mine(self, key: Any, source: str | None) -> bool:
+        """Whether a pending key is ``source``'s to write. Lock held."""
+
+        return source is None or self._owner.get(key) in (source, None)
+
+    def take_index_delta(
+        self, source: str | None = None, limit: int | None = None
+    ) -> tuple[list[tuple[str, str, str]], list[str]]:
         """Claim what the search index still owes: ``(upserts, removals)``.
 
         Claiming clears the pending sets, so a failed flush loses updates
         rather than repeating them — acceptable because the index is a cache
-        and a rebuild restores it exactly.
+        and a rebuild restores it exactly. With ``source``, only that source's
+        share (see `WRITING_SOURCE`) is claimed.
         """
 
         with self._lock:
+            dirty = [node for node in self._dirty_nodes if self._mine(node, source)]
+            removed = [node for node in self._removed_nodes if self._mine(node, source)]
+            if limit is not None:  # a bounded share (`sync/graph_flush.py`)
+                removed = sorted(removed)[:limit]
+                dirty = sorted(dirty)[: max(0, limit - len(removed))]
             upserts = [
                 (
                     node_id,
                     str((self._nodes.get(node_id) or {}).get("source_id") or ""),
                     self._search_blobs.get(node_id, ""),
                 )
-                for node_id in self._dirty_nodes
+                for node_id in dirty
                 if node_id in self._nodes
             ]
-            removals = list(self._removed_nodes)
-            self._dirty_nodes.clear()
-            self._removed_nodes.clear()
-            return upserts, removals
+            self._dirty_nodes.difference_update(dirty)
+            self._removed_nodes.difference_update(removed)
+            self._forget_owners(dirty + removed)
+            return upserts, list(removed)
 
-    def graph_delta(self) -> dict[str, Any]:
+    def graph_delta(self, source: str | None = None, limit: int | None = None) -> dict[str, Any]:
         """What the persisted graph still owes, without claiming it.
 
         Deliberately split from :meth:`clear_graph_delta`, where
@@ -491,25 +548,88 @@ class SimpleMultiDiGraph:
 
         Edge upserts carry every parallel edge of a touched pair, because the
         writer replaces a pair wholesale — see ``_pending_pairs``.
+
+        ``source`` takes one source's share (`WRITING_SOURCE`). A node it
+        removes takes with it, in the store, every edge on that node; so any
+        edge another source has since drawn to it in memory rides along, or
+        that source's earlier commit would be cascaded away by this one.
+
+        ``limit`` bounds the keys taken, removals first (`sync/graph_flush.py`).
         """
 
         with self._lock:
+            removed = sorted(
+                node for node in self._pending_removed_nodes if self._mine(node, source)
+            )
+            node_ids = [node for node in self._pending_nodes if self._mine(node, source)]
+            pairs = {pair for pair in self._pending_pairs if self._mine(pair, source)}
+            removed_pairs = {
+                pair for pair in self._pending_removed_pairs if self._mine(pair, source)
+            }
+            if limit is not None:
+                removed = removed[:limit]
+                node_ids = sorted(node_ids)[: max(0, limit - len(removed))]
+                room = max(0, limit - len(removed) - len(node_ids))
+                pairs = set(sorted(pairs)[:room])
+                room = max(0, room - len(pairs))
+                removed_pairs = set(sorted(removed_pairs)[:room])
+            if source is not None and removed:
+                gone = set(removed)
+                pairs.update(pair for pair in self._edges if gone.intersection(pair))
             node_upserts = [
                 (node_id, dict(self._nodes[node_id]))
-                for node_id in self._pending_nodes
+                for node_id in node_ids
                 if node_id in self._nodes
             ]
             edge_upserts = [
-                (source, target, seq, dict(attrs))
-                for (source, target) in self._pending_pairs
-                for seq, attrs in enumerate(self._edges.get((source, target), {}).values())
+                (pair_source, target, seq, dict(attrs))
+                for (pair_source, target) in pairs
+                for seq, attrs in enumerate(self._edges.get((pair_source, target), {}).values())
             ]
             return {
                 "node_upserts": node_upserts,
-                "node_removals": sorted(self._pending_removed_nodes),
+                "node_removals": removed,
                 "edge_upserts": edge_upserts,
-                "edge_removals": sorted(self._pending_pairs | self._pending_removed_pairs),
+                "edge_removals": sorted(pairs | removed_pairs),
             }
+
+    def pending_for(self, source: str | None) -> int:
+        """How many keys ``source``'s share of the graph delta holds."""
+
+        sets = (self._pending_nodes, self._pending_removed_nodes, self._pending_pairs)
+        return self._count_mine((*sets, self._pending_removed_pairs), source)
+
+    def index_pending_for(self, source: str | None) -> int:
+        """How many node-index writes ``source``'s share still owes."""
+
+        return self._count_mine((self._dirty_nodes, self._removed_nodes), source)
+
+    def _count_mine(self, sets: tuple, source: str | None) -> int:
+        with self._lock:
+            return sum(1 for keys in sets for key in keys if self._mine(key, source))
+
+    def owes_graph_delta(self) -> bool:
+        """Whether anything at all is still owed to the store."""
+
+        with self._lock:
+            return bool(
+                self._pending_nodes
+                or self._pending_pairs
+                or self._pending_removed_nodes
+                or self._pending_removed_pairs
+            )
+
+    def _forget_owners(self, keys: Any) -> None:
+        """Drop attribution for keys nothing owes any more. Lock held."""
+
+        for key in keys:
+            if key in self._pending_nodes or key in self._pending_removed_nodes:
+                continue
+            if key in self._pending_pairs or key in self._pending_removed_pairs:
+                continue
+            if key in self._dirty_nodes or key in self._removed_nodes:
+                continue
+            self._owner.pop(key, None)
 
     def clear_graph_delta(self, delta: dict[str, Any]) -> None:
         """Forget a delta that is now durable.
@@ -529,6 +649,11 @@ class SimpleMultiDiGraph:
                 (source, target) for source, target, _seq, _attrs in delta.get("edge_upserts", ())
             )
             self._pending_removed_pairs.difference_update(delta.get("edge_removals", ()))
+            self._forget_owners(
+                [node_id for node_id, _attrs in delta.get("node_upserts", ())]
+                + list(delta.get("node_removals", ()))
+                + list(delta.get("edge_removals", ()))
+            )
 
     def settled_node_link(self) -> dict[str, Any] | None:
         """:meth:`to_node_link`, or ``None`` while the store is owed a delta.
@@ -563,6 +688,7 @@ class SimpleMultiDiGraph:
             self._pending_pairs = set(self._edges)
             self._pending_removed_nodes = set()
             self._pending_removed_pairs = set()
+            self._owner = {}
 
     def node_map(self):
         """The live id→attrs mapping. Caller MUST hold ``reading()``.

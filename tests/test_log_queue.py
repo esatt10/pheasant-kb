@@ -505,3 +505,19 @@ def test_a_batch_published_by_one_process_is_drained_by_another(
     finally:
         queue.close()
         store.close()
+
+
+def test_a_log_batch_never_shares_a_source_key_with_a_real_source() -> None:
+    """The index queue keys partitions, the request ledger and fences by
+    source; a batch keyed by the bare knowledge-base id would collide with a
+    source of that name."""
+
+    from pheasant.sync.log_queue import LOG_SOURCE_PREFIX, NatsLogQueue, log_source
+
+    published: list = []
+    queue = NatsLogQueue.__new__(NatsLogQueue)
+    queue.max_attempts = 3
+    queue.publish = published.append  # type: ignore[method-assign]
+    queue.publish_batch("b-1", {"kb_id": "docs"})
+    assert published[0].source_id == log_source("docs") == f"{LOG_SOURCE_PREFIX}docs"
+    assert published[0].source_id != "docs"

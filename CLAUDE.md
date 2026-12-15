@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 299 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 307 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -697,7 +697,25 @@ source (`lanes.publish_sources`, task id `idx-{sha256(kb, source, mode)}`, so
 a repeat folds) instead of draining in the writer child. The test that holds
 it is `tests/test_index_lanes.py`'s real-engine one: an edit in source A
 commits while a slowed full sync of B runs, and with `index_lanes: 1` it
-fails.
+fails. **Lanes share one commit mutex and one graph write lock, so no hold
+may be long** (`sync/graph_flush.py`). A full sync's clear finds the source's
+nodes by its index (`RowWorkingSet.source_node_ids`), never by walking the
+knowledge base, and its removal and its rebuilt delta reach the rows
+`BATCH` (500) keys at a time, each captured, written and cleared under one
+hold, with the mutex released between them (`graph_delta(limit=)`); the
+checkpoint and finalize flush outside the per-item hold, and entity linking
+reads in batches (`entity_registry._warm`: 1,612 statements per full pass
+became 12). The node search index is flushed the same way: past
+`_INDEX_REBUILD_THRESHOLD` pending, a full sync's flush rebuilt the whole
+knowledge base's index under the mutex (137 s on the hosted region). Each
+batch is followed by `YIELD_SECONDS`, because a lock is not fair on Linux: a
+loop that releases and retakes it starved a waiting commit for the whole
+flush (48 s on prod; 2.99 s for 100 bare batches in a container, one batch
+with the pause). Vector pruning runs outside the mutex (the store has its own
+lock). On the hosted region an edit beside a full sync waited 124 s
+before this. `tests/test_row_writer.py` (every limited save at depth 1, same
+graph as the resident writer) and `tests/test_entity_registry.py` (statements
+flat in the mention count) each fail without their half.
 
 **Every committed document has stage timings** (`persistence/document_timings.py`,
 `sync/doc_timing.py`, table `document_timings`, 14 days; `GET
@@ -710,6 +728,74 @@ path. An answer carries `freshness` (`services/indexing_timings.freshness`:
 the newest `visible_at` among the documents it cited, else
 `artifacts.last_indexed_at`), which the UI's trust line shows as "Indexed 12 s
 ago". `tests/test_indexing_timings.py`.
+
+**Index work is 256 partitions, each owned and fenced** (`sync/partitions.py`,
+`sync/partitioned_queue.py`, `persistence/commit_fence.py`; tables
+`indexer_members`, `partition_epoch`, `source_watermark`). A task's partition
+is FNV-1a of (kb, source), computed by the publisher (0-239; 240-255 held for
+a large source's document-scoped work, which nothing publishes yet), on
+`<subject>.p.NNN` with a consumer each. Indexers heartbeat (5 s) and split the
+partitions by rendezvous hashing; taking one bumps its epoch, and a run's
+manifest, graph delta and watermark commit in one transaction that checks the
+epoch it claimed under, so a paused or replaced indexer cannot commit after its
+successor (`tests/test_indexer_failover.py`). On NATS 2.11+ each consumer is a
+`pinned_client` group and `close()` unpins what it pulled -- without that, a
+`pheasant queue drain` after another drainer waited out the 30 s pin and
+claimed nothing, found by running the suite on 2.11. The shipped stacks run
+2.11; CI and the test commands stay on 2.10, where the fence alone holds.
+Log-tier batches are keyed apart from index tasks. Prod runs one indexer.
+
+**A write is "Received", then "Searchable now", and only the watermark says
+which** (`services/visibility.py`; MCP `wait_for_visible`, `GET
+/visibility/wait`, `search_context`'s `visible_after`). Every write that
+starts a sync returns `visibility: {source_id, seq, token}`, `seq` from one
+Postgres sequence (pheasant_write_seq, not a metric) taken after the bytes land and before the
+publish; a claim reads the sequence, so a pass claimed earlier cannot pass a
+later token. Visible = `source_watermark.seq >= token.seq` and this replica's
+resident vectors cover the commit's Lance version. Cross-source links are owed
+as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
+documents are visible, reported as `links.catching_up` and a "catching up"
+pill. The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
+`components/WriteReceipts.tsx`) move to searchable only on a `visible` answer
+for that exact token, never on a job's state; `tests/test_receipt_browser.py`
+lies to the UI in Chromium and fails a rule that trusts `visible` alone.
+Lance writes from the background embedder commit in groups
+(`search/vector_group_commit.py`: 2,048 rows or 250 ms), with backpressure at
+50,000 rows behind an ANN index and none without one.
+
+**Entities are a registry beside the mentions** (`graph/entity_registry.py`,
+`services/entities.py`; MCP `get_entity`, `GET /entities`). A
+`canonical_entity` node joins mention nodes by `refers_to`; both are in
+`UNRANKED_EDGE_TYPES` / `UNSEARCHED_NODE_TYPES`, and the graph arm skips them
+(`search/graph_search.py`: on `SqlGraph` they scored until it did). Extensions
+seed canonical names (`entity_seeds`; GTM's companies). A card lists only
+documents the caller may read, and an entity with none is 404
+`UNKNOWN_ENTITY`, as an unknown one is. A source the registry has not linked
+at its `REVISION` links every mention on its next commit, then only what
+each commit changes (`owes_whole`, recorded in `sync_fingerprints` after the
+graph is saved): prod's sources predated it, and an incremental pass left
+their cards empty. A mention with no `refers_to` yet opens the entity of its
+label. An answer carries `entities` (`services/answer_entities.py`, set in
+`answer_extras.finish`, so HTTP, the stream and MCP alike): canonical
+entities a cited document mentions whose spelling the answer's text uses, in
+text order, read from those documents' mentions and never the canonical
+label (which a withheld document may have spelled). The UI draws them as
+chips under the answer that open the card in place.
+`tests/fixtures/entity/pairs.json` is author-labelled;
+`tests/test_entity_registry.py`.
+
+**The ingest monitor says what each source is doing and how to fix what did
+not read** (`services/ingest_monitor.py`; MCP `get_ingest_monitor`, `GET
+/ingest/monitor`, Activity -> Ingest). Per source: lane (partition, owner),
+freshness with its target beside the last day's measured p50/p95
+(`target_for`: pushed content "usually under 5 s", a connector such as
+SharePoint "about a minute", a repository or web collection "on its sync
+schedule"), links catching up, and unreadable items with the fixes that apply:
+`retry_now` and `retry_tonight` (`recheck_documents` `when`, 02:00 UTC, web
+only, starts nothing), `use_rendered` (`sources[].sync.fetch: rendered`, which
+re-reads a script shell through `Extension.page_renderer`; GTM's renderer,
+same host, public, robots honoured) and `upload_as_files`.
+`tests/test_ingest_monitor.py`; `docs/how-to/index-partitions.md`.
 
 **Site furniture is not an entity** (`graph/boilerplate.py`, `RULES_REVISION`).
 "Your Privacy Choices", cookie banners and footer lines were the top entities
@@ -4085,6 +4171,16 @@ they stay for the lesson, not as a description of the code.
   search runs at once rather than after a 30 s beat. Found by timing each arm
   alone on prod and reading the spans per `OperationId`.
 
+- **A cache refreshed from committed rows is wrong while another writer's
+  delta is pending.** Once a full sync released the commit lock between
+  batches, another source's commit could run its cross-source pass mid-sync,
+  and `ReferenceCatalog.refresh` read the dirty nodes and their out-edges from
+  the rows: a re-added file and its import stubs, still pending, read as
+  absent, and the pass cleared their dirty marks, so the full sync's own pass
+  redrew nothing the clear's cascade had taken. One full sync on the hosted
+  region lost 2,316 of 7,602 `imports` edges, every other type intact, found
+  by comparing the graph baseline before and after. The catalog reads through
+  the working set now; `tests/test_row_writer.py` interleaves the pass.
 - **A logging handler's `flush` can run under `logging`'s own module lock.**
   `logging.config.dictConfig` shuts every handler down holding that lock, and
   uvicorn calls it at start. `telemetry/log_export.LogExport.flush` waited for

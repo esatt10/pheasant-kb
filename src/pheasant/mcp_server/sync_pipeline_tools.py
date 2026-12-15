@@ -94,6 +94,22 @@ class SyncPipelineTools:
             ),
         )
 
+    def recheck_documents(
+        self, knowledge_base: str, source_name: str, paths: list[str], when: str = "now"
+    ) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import sync_ledger
+
+        return sync_ledger.recheck(
+            self.services, source_name, list(paths or []), knowledge_base, when
+        )
+
+    def get_ingest_monitor(self, knowledge_base: str) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import ingest_monitor
+
+        return ingest_monitor.monitor(self.services, knowledge_base)
+
 
 def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
@@ -149,7 +165,8 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
         ``on_file_change``, ``on_git_commit``, ``min_interval_seconds`` (how often
         the scheduler syncs it, e.g. 3600 hourly or 86400 daily; null follows
         the region default, configure_sync_defaults), ``yield_to_content``
-        (wait while other sources sync). ``sync_now`` starts a sync after
+        (wait while other sources sync), ``fetch`` (web: "rendered" reads a
+        script-shell page through a page renderer). ``sync_now`` starts a sync after
         saving. Returns the pipeline as describe_sync_pipeline does.
         """
 
@@ -219,3 +236,24 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
             principal,
             principal_groups,
         )
+
+    @mcp.tool()
+    @anticipated
+    def recheck_documents(
+        knowledge_base: str, source_name: str, paths: list[str], when: str = "now"
+    ) -> dict:
+        """Read pages that did not read again. ``when``: "now" (a sync starts)
+        or "tonight" (web pages only: due at 02:00 UTC, read by the next
+        scheduled sync). ``paths``: paths or URLs from get_ingest_monitor."""
+
+        return tools.recheck_documents(knowledge_base, source_name, paths, when)
+
+    @mcp.tool()
+    @anticipated
+    def get_ingest_monitor(knowledge_base: str) -> dict:
+        """Per source: its lane (index partition, owning indexer), freshness
+        (when its last write became searchable), whether its cross-source
+        links are catching up, and what did not read with the fixes that apply
+        (recheck_documents; configure_sync_pipeline ``fetch: rendered``)."""
+
+        return tools.get_ingest_monitor(knowledge_base)

@@ -740,6 +740,9 @@ CONFORMED = {
     "documents": ("GET /documents", "list_documents"),
     "source": ("GET /sources/{name}/overview", "describe_source"),
     "document": ("GET /documents/detail", "describe_document"),
+    # Driven through both surfaces in tests/test_entity_registry.py, refusal
+    # text included: its corpus is built with entity extraction and an ACL.
+    "entity": ("GET /entities", "get_entity"),
     "links": ("GET /documents/links", "list_document_links"),
     # Driven through both surfaces in tests/test_source_browser.py, refusal
     # text included: its corpus holds the folders, images and overlapping
@@ -757,6 +760,9 @@ CONFORMED = {
     # Driven through both surfaces in tests/test_sync_cancellation.py, refusal
     # text included: a cancel needs a sync running to accept it.
     "cancel_sync": ("POST /sources/{name}/cancel", "cancel_sync"),
+    # Driven through both surfaces in tests/test_visibility.py, refusal text
+    # included: a token needs a sync to have numbered it.
+    "wait_for_visible": ("GET /visibility/wait", "wait_for_visible"),
     # Driven through both surfaces in tests/test_activity.py, refusal text
     # included, over a queue-enabled region with tasks waiting.
     "list_activity": ("GET /activity", "list_activity"),

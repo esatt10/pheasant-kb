@@ -139,13 +139,32 @@ class GraphStore:
             raise ValueError("the published graph lives in the state database; pass state=")
         return self.rows
 
-    def save(self, kb_id: str, graph: SimpleMultiDiGraph) -> None:
-        """Publish the graph: write its delta to the rows and name the result."""
+    def save(
+        self,
+        kb_id: str,
+        graph: SimpleMultiDiGraph,
+        source: str | None = None,
+        *,
+        limit: int | None = None,
+    ) -> None:
+        """Publish the graph: write its delta to the rows and name the result.
+
+        ``source`` writes only that source's share of the delta
+        (`graph.simple.WRITING_SOURCE`), so one lane's checkpoint does not
+        carry another lane's sync in flight. ``limit`` writes a bounded part
+        of it and publishes nothing (`sync/graph_flush.py`).
+        """
 
         self._require_rows()
-        self._save_rows(kb_id, graph)
+        self._save_rows(kb_id, graph, source, limit)
 
-    def _save_rows(self, kb_id: str, graph: SimpleMultiDiGraph) -> None:
+    def _save_rows(
+        self,
+        kb_id: str,
+        graph: SimpleMultiDiGraph,
+        source: str | None = None,
+        limit: int | None = None,
+    ) -> None:
         """Write what changed, then name the result.
 
         The delta is read, written and only then cleared — never claimed up
@@ -156,7 +175,7 @@ class GraphStore:
         why ``take_index_delta`` and ``graph_delta`` are shaped differently.
         """
 
-        delta = graph.graph_delta()
+        delta = graph.graph_delta(source) if limit is None else graph.graph_delta(source, limit)
         self.rows.apply_delta(
             kb_id,
             node_upserts=delta["node_upserts"],
@@ -165,6 +184,8 @@ class GraphStore:
             edge_removals=delta["edge_removals"],
         )
         graph.clear_graph_delta(delta)
+        if limit is not None:
+            return
         metadata = self.rows.publish(kb_id)
         self._announce(kb_id, metadata)
 

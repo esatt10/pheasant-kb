@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 
 from pheasant.services import (
+    entities,
     inventory,
     inventory_detail,
     quality,
@@ -192,6 +193,23 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
 
         return inventory_detail.document(
             services, path, source_name, None, principal, principal_groups
+        )
+
+    @app.get("/entities")
+    def get_entity(
+        id: str | None = None,  # noqa: A002 - the query parameter's name
+        name: str | None = None,
+        principal: str | None = None,
+        principal_groups: list[str] | None = Query(default=None),
+    ) -> dict:
+        """One entity's card: its names, sources and the documents mentioning it."""
+
+        return entities.card(
+            services,
+            entity_id=id,
+            name=name,
+            principal=principal,
+            principal_groups=principal_groups,
         )
 
     @app.get("/quality")

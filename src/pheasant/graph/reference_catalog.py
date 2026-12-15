@@ -45,14 +45,41 @@ class ReferenceCatalog:
                 self.references.setdefault(a, []).append(
                     (a, b, attrs["type"], attrs.get("reference_type"))
                 )
+        # What the pending delta changed is not in those rows yet.
+        pending = graph.catalog_dirty_origins | graph.catalog_dirty_nodes
+        for key in pending:
+            self.references.pop(key, None)
+        self._read_references(graph, pending)
+
+    def _read_references(self, graph: Any, origins: set[str]) -> None:
+        """``origins``' reference edges as the working set holds them.
+
+        Never from the committed rows alone: between a full sync's items,
+        another lane's cross-source pass runs this, and a re-added file's
+        import stubs are still pending there. Read from the rows they were
+        absent, the pass cleared their dirty marks, and the full sync's own
+        pass found nothing to redraw: 2,316 of 7,602 resolved `imports`
+        lost on the hosted region."""
+
+        for origin, entries in graph.out_edges_batch(sorted(origins)).items():
+            for a, b, parallel in entries:
+                if self.nodes.get(b, {}).get("type") != "external_reference":
+                    continue
+                for attrs in parallel.values():
+                    if attrs.get("type") in {"imports", "references", "embeds"}:
+                        self.references.setdefault(origin, []).append(
+                            (a, b, attrs["type"], attrs.get("reference_type"))
+                        )
 
     def refresh(self, graph: Any) -> set[str]:
         dirty_nodes, dirty_origins = graph.catalog_dirty_nodes, graph.catalog_dirty_origins
-        found = graph.rows.get_nodes(graph.kb_id, sorted(dirty_nodes), materialized=True)
+        # The working set, not the rows: a node re-added and not yet flushed
+        # is there, and one removed and not yet flushed is not.
+        found = graph.prefetch_nodes(sorted(dirty_nodes))
         changed_targets = []
         for key in dirty_nodes:
             before = self.nodes.pop(key, None)
-            attrs = found.get(key) if key not in graph._deleted else None
+            attrs = found.get(key)
             after = _compact(attrs) if attrs and attrs.get("type") in _KINDS else None
             if after is not None:
                 self.nodes[key] = after
@@ -69,15 +96,7 @@ class ReferenceCatalog:
         }
         for key in refresh_origins:
             self.references.pop(key, None)
-        for origin, groups in graph.rows.out_edges(graph.kb_id, sorted(refresh_origins)).items():
-            for a, b, parallel in groups:
-                if self.nodes.get(b, {}).get("type") != "external_reference":
-                    continue
-                for attrs in parallel.values():
-                    if attrs.get("type") in {"imports", "references", "embeds"}:
-                        self.references.setdefault(origin, []).append(
-                            (a, b, attrs["type"], attrs.get("reference_type"))
-                        )
+        self._read_references(graph, refresh_origins)
         affected = set(refresh_origins)
         affected.update(a for (a, b, _), _attrs in self.resolved.items() if b in dirty_nodes)
         by_path: dict[str, list] = {}

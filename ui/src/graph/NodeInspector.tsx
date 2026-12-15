@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
@@ -6,6 +6,10 @@ import { api } from "../api/client";
 import { mathExtension, renderMath } from "../util/math";
 import type { GraphLink, GraphNode } from "../api/types";
 import { colorForNode } from "./graphStyles";
+import { EntityCard, EntityChips } from "./EntityCard";
+
+/** Node types the entity card answers for: a mention, or the canonical entity. */
+const ENTITY_TYPES = new Set(["entity", "canonical_entity"]);
 
 interface NodeInspectorProps {
   selectedId: string | null;
@@ -59,6 +63,8 @@ export function NodeInspector({
 }: NodeInspectorProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const [view, setView] = useState<View>("rich");
+  const [entityId, setEntityId] = useState<string | null>(null);
+  useEffect(() => setEntityId(null), [selectedId]);
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const node = selectedId ? nodeById.get(selectedId) : undefined;
 
@@ -84,6 +90,15 @@ export function NodeInspector({
       .map((l) => ({ other: l.source, type: l.type ?? "related" }));
     return { outgoing, incoming };
   }, [links, selectedId]);
+
+  // The entities this node mentions that the canvas holds, as chips.
+  const mentioned = useMemo(
+    () =>
+      relationships.outgoing
+        .filter((rel) => rel.type === "mentions" && ENTITY_TYPES.has(nodeById.get(rel.other)?.type ?? ""))
+        .map((rel) => ({ id: rel.other, label: String(nodeById.get(rel.other)?.label ?? rel.other) })),
+    [relationships, nodeById],
+  );
 
   const body = contentQuery.data?.content || (node?.summary ? String(node.summary) : "");
   // Markdown by node type, or by extension for plain `file` artifacts.
@@ -152,6 +167,12 @@ export function NodeInspector({
           Content
         </button>
       </div>
+
+      {ENTITY_TYPES.has(node.type ?? "") ? <EntityCard id={selectedId} onOpenFile={onOpenFile} /> : null}
+      <EntityChips entities={mentioned} onPick={setEntityId} />
+      {entityId && entityId !== selectedId ? (
+        <EntityCard id={entityId} onOpenFile={onOpenFile} onClose={() => setEntityId(null)} />
+      ) : null}
 
       {tab === "overview" && (
         <div className="kv">

@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from pheasant.services import sync_wait
+from pheasant.services import sync_wait, visibility
 
 
 def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
@@ -33,3 +33,17 @@ def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
                 source_name=source_name, since=since, timeout_seconds=timeout_seconds
             ),
         )
+
+    @app.get("/visibility/wait")
+    def wait_for_visible(
+        token: str,
+        timeout_seconds: float = visibility.DEFAULT_WAIT_SECONDS,
+    ) -> dict:
+        """Wait (up to 55 s) until the write a token names is searchable.
+
+        ``token`` is the ``visibility.token`` a write returned
+        (``<source>:<seq>``). ``visible`` is true once the source's watermark
+        has passed it; call again while ``timed_out``, whose ``sync`` says
+        what the source's sync is doing."""
+
+        return visibility.wait_for_visible(services, token, timeout_seconds=timeout_seconds)

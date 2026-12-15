@@ -137,6 +137,8 @@ class WebCollectionConnector(SourceConnector):
         self._seen_validators: dict[str, dict[str, Any]] = {}
         self.revalidated = 0
         self.deferred = 0
+        #: Pages read through a page renderer (`sync.fetch: rendered`), this sync.
+        self.rendered = 0
         #: Pages whose server sent a JavaScript shell and no content, this sync.
         self.script_shells: list[str] = []
         #: What site adapters fetched once and share across pages, this sync.
@@ -152,6 +154,7 @@ class WebCollectionConnector(SourceConnector):
         self._seen_validators = {}
         self.revalidated = 0
         self.deferred = 0
+        self.rendered = 0
         self.script_shells = []
         self._adapter_cache = {}
         self._crawl = None
@@ -360,6 +363,11 @@ class WebCollectionConnector(SourceConnector):
         if self._crawl is not None and _served_html(response):
             self._crawl.discover(normalized(item.uri), response["url"], content)
         if adapter is None and _served_html(response) and looks_like_script_shell(content):
+            rendered = self._rendered(item.uri)
+            if rendered is not None:
+                response = {**response, **rendered}
+                content = response["content"]
+        if adapter is None and _served_html(response) and looks_like_script_shell(content):
             # Indexed anyway -- it is what the server sent -- but said, so a
             # page that holds "please enable JavaScript" is not mistaken for
             # one that was read.
@@ -398,6 +406,38 @@ class WebCollectionConnector(SourceConnector):
                 **({"adapter": adapter.name, "api_url": response["api_url"]} if adapter else {}),
             },
         )
+
+    def _rendered(self, url: str) -> dict[str, Any] | None:
+        """``url`` run by a page renderer when this source asks for one.
+
+        Only for ``sync.fetch: rendered``, only for a page the server sent as
+        a script shell, and only through an extension's renderer, which runs
+        the page in its own container: nothing here executes page scripts. A
+        result for another address, or a renderer that fails, leaves the
+        shell the server sent, said as it always was.
+        """
+
+        if getattr(self.source.sync, "fetch", "direct") != "rendered":
+            return None
+        from pheasant.extensions import page_renderer
+
+        render = page_renderer()
+        if render is None:
+            return None
+        try:
+            final_url, content_type, html = render(url)
+            require_fetchable_url(final_url)
+        except Exception as exc:  # noqa: BLE001 - the fetched page stands
+            logger.warning("source %s: rendering %s failed: %s", self.source.name, url, exc)
+            return None
+        if urlparse(final_url).hostname != urlparse(url).hostname:
+            return None
+        self.rendered += 1
+        return {
+            "content": html.encode("utf-8"),
+            "mime_type": (content_type or "text/html").split(";")[0].strip() or "text/html",
+            "url": final_url,
+        }
 
     def _fetch(self, url: str) -> dict[str, Any]:
         """An unconditional GET with this source's headers and timeout, for adapters."""

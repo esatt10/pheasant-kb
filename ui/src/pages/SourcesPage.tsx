@@ -2,7 +2,8 @@ import { Fragment, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
-import type { SourceRecord } from "../api/types";
+import type { SourceRecord, VisibilityToken } from "../api/types";
+import { trackWrite } from "../state/receipts";
 import { SourceSyncProgress, formatDuration } from "../components/SyncProgress";
 import { OverflowMenu, type OverflowItem } from "../components/OverflowMenu";
 import { useActivity } from "../activity/ActivityProvider";
@@ -86,8 +87,10 @@ export function SourcesPage() {
   const sync = useMutation({
     mutationFn: ({ name, mode }: { name: string; mode: string }) => api.syncSource(name, mode),
     onMutate: ({ name, mode }) => noteRequested(name, mode === "incremental" ? `Sync ${name}` : `Sync ${name} (${mode})`),
-    onSuccess: (data, { name }) => {
+    onSuccess: (data, { name, mode }) => {
       const status = (data as { status?: string }).status;
+      const token = (data as { visibility?: VisibilityToken | null }).visibility;
+      if (token?.token) trackWrite({ label: mode === "incremental" ? `Sync ${name}` : `Sync ${name} (${mode})`, source: name, token });
       const tasks = (data as { queued_tasks?: string[] }).queued_tasks ?? [];
       if (status === "queued") {
         setNotice({

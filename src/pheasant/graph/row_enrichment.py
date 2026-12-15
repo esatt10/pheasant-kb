@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.graph import entity_registry
 from pheasant.graph.enrichment import ARTIFACT_NODE_TYPES
 from pheasant.graph.media_links import MEDIA_NODE_TYPES, resolve_image_edges
 from pheasant.graph.reference_catalog import ReferenceCatalog
@@ -13,7 +14,9 @@ def cross_source(builder: Any) -> int:
     graph = builder.graph
     detached, builder._detached = builder._detached, set()
     if detached:
-        graph.remove_nodes_from(detached - graph.linked_targets(detached))
+        orphans = detached - graph.linked_targets(detached)
+        entity_registry.note_removed(builder, orphans)
+        graph.remove_nodes_from(orphans)
     if graph.reference_catalog is None:
         graph.reference_catalog = ReferenceCatalog(graph)
         affected = set(graph.reference_catalog.references)

@@ -21,6 +21,7 @@ from pheasant.capacity import GRAPH_SHARE_OF_RSS, RSS_BYTES_PER_NODE
 from pheasant.capacity import project as project_capacity
 from pheasant.config.schema import FILESYSTEM_SOURCE_TYPES, PheasantConfig, SourceConfig
 from pheasant.graph.builder import GraphBuilder
+from pheasant.graph.simple import writing_source as writing
 from pheasant.ingestion.captioner import captioner_from_config, source_includes_images
 from pheasant.ingestion.content_types import DOCUMENT_EXTENSIONS
 from pheasant.ingestion.extractor import extractor_from_config, source_includes_documents
@@ -38,6 +39,7 @@ from pheasant.ingestion.walk import (
     aggregate_depth_counts,
     walk_source,
 )
+from pheasant.persistence import commit_fence
 from pheasant.persistence.graph_store import GraphStore
 from pheasant.persistence.manifest import ManifestStore
 from pheasant.persistence.paths import StatePaths
@@ -51,7 +53,16 @@ from pheasant.search.vector_store import (
     vector_indexer_from_config,
 )
 from pheasant.security import corpus_policy
-from pheasant.sync import archived, enrich_passes, follow_up, limits, permissions, post_sync
+from pheasant.sync import (
+    archived,
+    enrich_passes,
+    follow_up,
+    graph_flush,
+    limits,
+    permissions,
+    post_sync,
+    reconcile,
+)
 from pheasant.sync import doc_timing as timings
 from pheasant.sync import health as read_health
 from pheasant.sync import request_ledger as sync_requests
@@ -313,6 +324,7 @@ class SyncEngine:
         self.extractor = extractor_from_config(config) if initialize_indexing_components else None
         # Space periodic checkpoint attempts from the last attempt's end.
         self._graph_dirty = False
+        self._entities_linked_whole: set[str] = set()  # enrich_passes -> reconcile
         self._last_checkpoint = time.monotonic()
         self._last_save_seconds = 0.0
         # Derived full-text index over graph nodes, so graph search does not
@@ -358,20 +370,21 @@ class SyncEngine:
 
         if not self._graph_dirty:
             return False
-        self.flush_node_index()
+        self.flush_node_index(source_name)
         started = time.monotonic()
-        self.graph_store.save(self.config.knowledge_base_id, self.graph_builder.graph)
+        self.graph_store.save(self.config.knowledge_base_id, self.graph_builder.graph, source_name)
         # Publish the content-addressed graph generation before advancing the
         # source manifest.  A crash in between causes harmless reprocessing;
         # the inverse order could make an incremental scan skip content whose
         # graph generation was never published.
         if source_name and manifest is not None:
-            self.manifests.save(source_name, manifest)
+            kb = self.config.knowledge_base_id
+            commit_fence.finish_source(self.state, kb, source_name, manifest, visible=False)
             resume_scope = FULL_RESUME_SCOPE.format(name=source_name)
             if self.state.get_fingerprint(resume_scope) in {"starting", "cleared"}:
                 self.state.set_fingerprint(resume_scope, "checkpointed", utc_now())
         self._last_save_seconds = time.monotonic() - started
-        self._graph_dirty = False
+        self._graph_dirty = self.graph_builder.graph.owes_graph_delta()
         self._last_checkpoint = time.monotonic()
         return True
 
@@ -557,7 +570,7 @@ class SyncEngine:
     #: DELETE + bulk INSERT) is the cheap way to apply a change this size.
     _INDEX_REBUILD_THRESHOLD = 20_000
 
-    def flush_node_index(self) -> int:
+    def flush_node_index(self, source: str | None = None) -> int:
         """Push pending node writes into the search index. Never fatal.
 
         The index is derived from the graph, so a failure here costs query
@@ -566,7 +579,7 @@ class SyncEngine:
         """
 
         try:
-            upserts, removals = self.graph_builder.graph.take_index_delta()
+            upserts, removals = self.graph_builder.graph.take_index_delta(source)
             if not upserts and not removals:
                 return 0
             if len(upserts) + len(removals) > self._INDEX_REBUILD_THRESHOLD:
@@ -649,7 +662,9 @@ class SyncEngine:
             on_attempt()
         started = time.monotonic()
         try:
-            self.checkpoint_graph(source_name, manifest)
+            graph_flush.flush_source(self, source_name)  # releases the mutex between batches
+            with self._sync_mutex:
+                self.checkpoint_graph(source_name, manifest)
         except Exception as exc:  # a checkpoint hiccup must not fail the sync
             # Keep the delta dirty for the next save. Retrying on every
             # subsequent item would put the same growing delta on the hot path.
@@ -1754,19 +1769,33 @@ class SyncEngine:
                 embedded_chunks,
                 f"embedded {embedded_chunks} changed chunk(s)",
             )
+        graph_flush.flush_source(self, source.name)  # the bulk, between other commits
+        pruned_vectors = 0  # outside the mutex: the vector store has its own lock
+        if self.vectors is not None:
+            live_chunk_ids = {
+                str(row["id"])
+                for row in self.state.rows(
+                    "SELECT id FROM chunks WHERE source_id=?", (source.name,)
+                )
+            }
+            pruned_vectors = self.vectors.prune_source(source.name, live_chunk_ids)
         with self._sync_mutex:
-            pruned_vectors = 0
-            if self.vectors is not None:
-                live_chunk_ids = {
-                    str(row["id"])
-                    for row in self.state.rows(
-                        "SELECT id FROM chunks WHERE source_id=?", (source.name,)
-                    )
-                }
-                pruned_vectors = self.vectors.prune_source(source.name, live_chunk_ids)
-
             self._project_memory_records(source)
             dirty_scope = self._ENRICH_DIRTY_SCOPE.format(name=source.name)
+            kb = self.config.knowledge_base_id
+            owed = reconcile.owed(self, source.name)
+            deferred_dirty = bool(self.state.get_fingerprint(dirty_scope))
+            pending_enrich = (
+                deferred_dirty or bool(owed) or reconcile.unlinked(self, kb, source.name)
+            )
+            linking = enrich != "deferred" and bool(indexed or mode == "full" or pending_enrich)
+            graph_changed = bool(indexed or mode == "full")
+            manifest["last_indexed_at"] = utc_now()
+            manifest["connector"] = {"type": connector.connector_type}
+            early = linking and graph_changed and reconcile.links_later(self)
+            if early:
+                report("saving", total_items, total_items, "making the change searchable")
+                reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
             if enrich == "deferred":
                 # The whole-graph walk (similarity + cross-source + memory
                 # bridge) never runs on a deferred call, regardless of any
@@ -1776,33 +1805,36 @@ class SyncEngine:
                 # has nothing new for enrichment to pick up.
                 if indexed:
                     self.state.set_fingerprint(dirty_scope, "1", utc_now())
-            else:
-                pending_enrich = bool(self.state.get_fingerprint(dirty_scope))
-                if indexed or mode == "full" or pending_enrich:
-                    report("enriching", total_items, total_items, "linking the graph")
-                    enrich_passes.link(self, source.name, mode, changed_ids)
-                    if pending_enrich:
-                        self.state.clear_fingerprint(dirty_scope)
+            elif linking:
+                report("enriching", total_items, total_items, "linking the graph")
+                link_mode = reconcile.link_mode(mode, owed, deferred_dirty)
+                enrich_passes.link(self, source.name, link_mode, changed_ids)
+                if pending_enrich:
+                    self.state.clear_fingerprint(dirty_scope)
 
-            graph_changed = bool(indexed or mode == "full")
             report(
                 "saving",
                 total_items,
                 total_items,
                 "writing the graph and index" if graph_changed else "recording source checkpoint",
             )
-            manifest["last_indexed_at"] = utc_now()
-            manifest["connector"] = {"type": connector.connector_type}
-            if graph_changed:
-                self.flush_node_index()
-                self.graph_store.save(self.config.knowledge_base_id, self.graph_builder.graph)
-                self._graph_dirty = False
-                self._last_checkpoint = time.monotonic()
+            if graph_changed or linking:  # what linking drew is saved too
+                reconcile.save_source_graph(self, source.name)
             else:
                 logger.debug("Skipping unchanged graph save for source %s", source.name)
             # See checkpoint_graph: manifests may lag a published generation,
             # but must never claim a graph generation that did not commit.
-            self.manifests.save(source.name, manifest)
+            # The watermark moves with it (`persistence/commit_fence.py`).
+            commit_fence.finish_source(
+                self.state,
+                kb,
+                source.name,
+                manifest,
+                lance_version=commit_fence.lance_version(self.vectors),
+                visible=not early,
+            )
+            if linking:
+                reconcile.linked(self, source.name, owed)
             self.reconcile_node_index(source.name)
             return pruned_vectors
 
@@ -1830,6 +1862,7 @@ class SyncEngine:
             adopt_trace(payload.get("traceparent")),
             acting_for(payload.get(PAYLOAD_KEY)),
             timings.for_task(task),
+            commit_fence.adopt(payload),
         ):
             return self._apply_index_task(task, on_progress=on_progress)
 
@@ -2178,14 +2211,10 @@ class SyncEngine:
             # 35.7: 500 → 8,000 files went 1.9s → 164.7s). Telling the writer
             # the rows cannot exist skips the question entirely.
             cleared = mode == "full"
-            if cleared:
-                with self._sync_mutex:
-                    resume_scope = FULL_RESUME_SCOPE.format(name=source.name)
-                    self.state.set_fingerprint(resume_scope, "starting", utc_now())
-                    self._ensure_persisted_graph_loaded()
-                    self.state.delete_source_artifacts(source.name)
-                    self.graph_builder.remove_source_content(source.name)
-                    self.state.set_fingerprint(resume_scope, "cleared", utc_now())
+            if cleared:  # in batches, so other sources commit meanwhile
+                graph_flush.clear_source(
+                    self, source.name, FULL_RESUME_SCOPE.format(name=source.name)
+                )
                 manifest = {"source_id": source.name, "artifacts": {}}
                 artifacts = manifest["artifacts"]
             # Archived documents are never read, on any mode (`sync/archived.py`).
@@ -2380,21 +2409,21 @@ class SyncEngine:
                         "git_commit": parsed.git_commit,
                     }
                     changed_ids.add(parsed.id)
-                    self._maybe_checkpoint(
-                        source.name,
-                        manifest,
-                        on_attempt=partial(
-                            report,
-                            "checkpointing",
-                            position,
-                            total_items,
-                            "saving indexed progress",
-                            indexed=indexed,
-                            skipped=skipped,
-                            bytes_done=indexed_bytes,
-                        ),
-                    )
                 timings.committed(parsed.relative_path, prepared_at)
+                self._maybe_checkpoint(  # outside the mutex: it writes in batches
+                    source.name,
+                    manifest,
+                    on_attempt=partial(
+                        report,
+                        "checkpointing",
+                        position,
+                        total_items,
+                        "saving indexed progress",
+                        indexed=indexed,
+                        skipped=skipped,
+                        bytes_done=indexed_bytes,
+                    ),
+                )
                 if self.vectors is not None:
                     # Chunk ids are content-addressed (text_hash in the id),
                     # so only new/changed chunk text reaches the embedder.
@@ -2574,7 +2603,11 @@ class SyncEngine:
         lease = SourceLease(self.state, source_name)
         lease.acquire(wait_timeout_s=timeout)
         try:
-            with source_lock(self.paths.locks, source_name, timeout_s=timeout):
+            with (
+                source_lock(self.paths.locks, source_name, timeout_s=timeout),
+                writing(source_name),
+                commit_fence.source_pass(self.state),
+            ):
                 yield lease.owner
         finally:
             lease.release()

@@ -37,7 +37,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from pheasant.graph import okf_index
-from pheasant.graph.provenance import PROVENANCE_EDGE_TYPES
+from pheasant.graph.provenance import UNRANKED_EDGE_TYPES
 from pheasant.search.criteria import (
     apply_retrieval_criteria,
     criteria_active,
@@ -65,7 +65,7 @@ MAX_EXPANSION_SEEDS = 25
 #: shortcut the canvas leaves out for the same reason. The provenance edges
 #: (`graph/provenance.py`) too: ``section_has_chunk`` would bring a file's own
 #: passages back two hops later. Name them in ``edge_types`` to walk them.
-DEFAULT_EXPANSION_EXCLUDES = ("has_chunk", "indexes", *sorted(PROVENANCE_EDGE_TYPES))
+DEFAULT_EXPANSION_EXCLUDES = ("has_chunk", "indexes", *sorted(UNRANKED_EDGE_TYPES))
 
 
 @dataclass(frozen=True)
@@ -217,6 +217,9 @@ class SearchRequest:
     #: stands there and *refuses* if it does not — see `services.snapshots` for
     #: why that is a refusal rather than time travel.
     snapshot_id: str | None = None
+    #: A write token (``<source>:<seq>``, `services/visibility.py`): vectors
+    #: are read no older than the commit that made that write searchable.
+    visible_after: str | None = None
     #: The instant memory validity is evaluated at. Carried here as well as on
     #: the memory policy so it reaches the lineage block even when the region
     #: holds no memory at all, which is the case where a caller most needs to
@@ -302,9 +305,12 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     # attribute whatever comes back to the snapshot it named, so the only safe
     # order is to establish that the name is still true first.
     snapshot = _require_snapshot(context, request.snapshot_id)
+    from pheasant.search.vector_resident import reading_at_least
+    from pheasant.services import visibility
     from pheasant.telemetry import usage as metering
 
-    with metering.METER.timed(metering.SEARCH):
+    floor = visibility.search_floor(context, request.visible_after, kb_id)
+    with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
     return agentic_web.finish_search(payload, web)
 

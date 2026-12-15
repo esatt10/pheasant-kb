@@ -51,13 +51,33 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+#: The oldest table version a search may answer from: a reader holding a
+#: write token (`services/visibility.py`) sets it to the Lance version that
+#: write's commit recorded, and a held copy older than that is not used --
+#: the store reads the table itself, which is always current.
+READ_AT_LEAST: ContextVar[int | None] = ContextVar("pheasant_vectors_at_least", default=None)
+
+
+@contextmanager
+def reading_at_least(version: int | None) -> Iterator[None]:
+    """Searches inside read vectors no older than ``version``."""
+
+    token = READ_AT_LEAST.set(int(version) if version is not None else None)
+    try:
+        yield
+    finally:
+        READ_AT_LEAST.reset(token)
+
 
 #: The columns a resident copy holds. Never ``payload_json``'s parse: payloads
 #: are ~180 bytes and only the top k are decoded per query.
@@ -324,12 +344,43 @@ class ResidentVectors:
         )
         self._refresher.start()
 
+    def held_version(self) -> int | None:
+        """The table version the held copy answers from, or None."""
+
+        with self._lock:
+            return None if self._snapshot is None else self._snapshot.version
+
+    def catch_up(self, table: Any, version: int) -> bool:
+        """Start loading now if the held copy is older than ``version``.
+
+        The reload throttle exists for an indexing burst; a reader who has
+        just been told a write is searchable is the one case worth one load
+        out of turn. True when the held copy already covers ``version``.
+        """
+
+        with self._lock:
+            held = self._snapshot
+            if held is not None and held.version >= version:
+                return True
+            if self._loading is not None or held is None:
+                return False
+            current = int(table.version)
+            self._loading = current
+            self._last_load = time.monotonic()
+        threading.Thread(
+            target=self._load, args=(table, current), name="resident-vectors", daemon=True
+        ).start()
+        return False
+
     def search(
         self, table: Any, query_vec: list[float], k: int, scope: Any = None
     ) -> list[tuple[str, float, dict[str, Any]]] | None:
         snapshot = self._ensure(table)
         if snapshot is None or not snapshot.live:
             return None
+        floor = READ_AT_LEAST.get()
+        if floor is not None and snapshot.version < floor:
+            return None  # older than a write the caller holds a token for
         rows = snapshot.matrix[: snapshot.n]
         query = np.asarray(query_vec, dtype=np.float32)
         if query.shape[0] != rows.shape[1]:

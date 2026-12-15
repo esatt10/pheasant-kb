@@ -14,7 +14,8 @@ pheasant uses a directed multi-graph model, compatible with `networkx.MultiDiGra
 | `memory_record` | One agent-memory record (Step 33.7). Still an ordinary Markdown artifact indexed by the ordinary pipeline — the type exists because the graph previously could not say which of its notes an agent had *remembered*. Attributes: `scope`, `subject`, `asserted_at`, `kind`. Its stable ID is unchanged (`file:{source}:{relpath}:branch=none`); only the type attribute is new, so a graph written before 2026-08-11 types these `markdown_note` until its next sync. |
 | `heading`, `chunk` | Retrieval and document structure units. `heading` carries a document's structural outline (chapter/section/§ code) and is emitted when a source sets `taxonomy.enabled` — **note it went unemitted from the initial build until 2026-08-06**, so a graph written before then contains none. Attributes: `level`, `number`, `title`, `kind`, `heading_path`, `start_line`, and since 2026-11-21 `order` (its position among the document's sections, from 0) and `page` (when the document has pages). A `chunk` carries `chunk_index`, `start_line`, `end_line` and, for a document read with its pages (a PDF read by PDFium), `page_start` and `page_end`; the `chunks` table has the same two columns. See [Document structure](#document-structure). |
 | `symbol` | Code symbols, constants, and call targets extracted from language-aware passes. |
-| `entity` | Named systems, products, people, or CamelCase/Title Case mentions. |
+| `entity` | Named systems, products, people, or CamelCase/Title Case mentions. One node per (source, spelling): a **mention**. |
+| `canonical_entity` | The registry entry several mentions share (`graph/entity_registry.py`, since 2026-12-15): ``The Kestrel Gateway`` in one source and ``KestrelGateway`` in another refer to one. Matched by rule, strongest signal first: an extension's id (`company_id`, GTM's catalog), an email, a web domain, then the normalized name. Attributes: `entity_key` (`name:` \| `domain:` \| `email:` \| `company:` \| `seed:` + the value) and its label, the best spelling of everything that refers to it now. Bookkeeping, not content: no search returns one. See [Entity registry](#entity-registry). |
 | ~~`concept`~~ | **Retired 2026-08-03.** Concept extraction produced 87.2% of a 162k-node graph and 98.6% of its edges while contributing nothing measurable: the retrieval expansion path never fired, the facts panel filled every slot with terms like "limit" and "request info", and the similarity pass it fed emitted zero edges. See `graph.enrichment._add_concept`. |
 | `external_reference` | Imported modules, URLs, wiki links, document links, and citations. The OKF pass adds stubs for provenance and computation targets the region does not hold (`reference_type` `okf_source` / `okf_executor` / `okf_attester` / `okf_computation`, `resource_kind` `url` \| `scope` \| `unresolved_path`), so two concepts derived from one wiki page meet at one node. |
 | `okf_bundle` | An [Open Knowledge Format](how-to/okf-bundles.md) bundle **detected** inside a source (`graph/okf.py`); emitted since 2026-10-03. Hung off its source by `contains`. Attributes: `okf_root`, `detection` (`explicit` \| `index` \| `conformant_tree`), `okf_version`, `concept_count`, `type_counts`, `trust_counts`, `status_counts`, `attested_computations`, `broken_links`. ID `okf_bundle:{source}:{root or .}`. |
@@ -41,6 +42,7 @@ pheasant uses a directed multi-graph model, compatible with `networkx.MultiDiGra
 | `subsumes` | A near-duplicate cluster's medoid to the records it absorbed (compaction Phase 3): the canonical record to each demoted (`tier=cold`) member. Attributes: `enrichment_pass`. Drawn straight from `memory_records.subsumed_by`, **not** through the `about` ladder — that ladder is corpus-only by design (a memory must not be matched against symbols/headings/entities extracted from *another* memory), and a subsumption is memory-to-memory by definition. Deliberately distinct from `supersedes`: a subsumed record is redundant but still *true*, so `subsumed_by` never feeds `effective_valid_until` — conflating the two would silently expire facts that are still valid. See `docs/artifact-records.md` §8 and `pheasant.artifacts.compaction`. |
 | ~~`generated_note`~~ | **Retired 2026-08-16** with the Obsidian projection it described. Like `heading`/`has_heading` before 2026-08-06, it was documented from the initial build and **never emitted** — no graph written by any release contains one. |
 | `retrieved_by`, `modified_by` | Agent audit. |
+| `refers_to` | A mention (`entity`) to its `canonical_entity`, one per mention. Attributes: `signal` (`company_id` \| `email` \| `domain` \| `name`, or `seed:<signal>` when a seed matched) and `enrichment_pass: entity_registry`. Never ranked (`graph.provenance.UNRANKED_EDGE_TYPES`), like the provenance edges. |
 
 ## Document structure
 
@@ -139,6 +141,52 @@ is owed (rule 3).
 ## Required provenance
 
 Nodes and search results should record source ID, knowledge base ID, relative path, content hash, indexed timestamp, branch, commit, and parser/rule provenance when available.
+
+**Decision (2026-12-15): canonical entities.** Mention ids are unchanged:
+`entity:<kb>:<source>:<slug>` stays one node per source and spelling, and a
+new `canonical_entity:<kb>:<kind>:<value>` node joins them through
+`refers_to`. The value is the key's own text when the id slug would leave it
+as it is (`canonical_entity:<kb>:name:kestrelgateway`), and otherwise the slug
+plus ten hex characters of the value's sha256
+(`canonical_entity:<kb>:name:check-7e4d47c411` for `^CHECK`), because the
+slug lowercases and dashes characters and two keys must never share a node.
+Nothing existing changes id, so no migration is owed; a region gains the
+nodes on its next sync of each source.
+
+## Entity registry
+
+`graph/entity_registry.py` runs after the cross-source pass on every sync
+(`enrich.entities_seconds` on the sync's span): over every mention of the
+source on a `full` sync, over the mentions its changed documents name
+otherwise. The name rule folds what is spelling and keeps what is meaning:
+
+- folded: a leading article, preposition or determiner (``The``, ``On``,
+  ``Every``), a possessive, CamelCase against spacing (``ServicePrincipal``),
+  case, punctuation, dotted initials (``J.P.``), a trailing legal suffix
+  (``Inc``, ``GmbH`` ...), an acronym's plural (``APIs``), and the number of
+  the last word of a name of several words (``Logic Apps``);
+- kept: a one-word name's number (``Window`` is not ``Windows``) and one word
+  in capitals (``CHECK`` is a keyword or a heading, ``Check`` a word).
+
+Extensions contribute **seeds** (`Extension.entity_seeds`: GTM's catalog
+companies with their names and websites), so ``microsoft.com`` and
+``Microsoft`` meet at the catalog's company; an alias two seeds share joins
+neither. Measured on 277 hand-labelled pairs (`tests/fixtures/entity/pairs.json`,
+from a real region's labels plus company, domain and address forms):
+precision 107/107, and 107 of 139 true duplicates merged (77%). What it
+misses is written down there: vendor prefixes (``Key Vault`` / ``Azure Key
+Vault``), verbs extraction left on (``Enable Application Insights``),
+abbreviations (``AWS``), and ``&`` against ``and``.
+
+Every canonical entity a pass touches is *settled*: named by the best
+spelling among everything that refers to it now (words before run-together,
+shortest, then alphabetical, so not by sync order) and removed once nothing
+does, so an incremental sync leaves what a full one would
+(`tests/test_entity_registry.py`). The card (`services/entities.py`; HTTP
+`GET /entities`, MCP `get_entity`) is read through the caller: a mention
+counts only when a document the caller may read mentions it, the spellings
+come from those alone, and an entity with none is `UNKNOWN_ENTITY` (404,
+never 403).
 
 ## Enrichment passes
 

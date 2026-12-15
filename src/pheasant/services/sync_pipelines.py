@@ -58,7 +58,10 @@ SYNC_FIELDS = (
     "on_git_commit",
     "min_interval_seconds",
     "yield_to_content",
+    "fetch",
 )
+#: ``sync.fetch``: ``rendered`` reads a script-shell page through a page renderer.
+FETCH_MODES = ("direct", "rendered")
 CONNECTOR_FIELDS = ("max_refresh_seconds",)
 
 RECENT_RUNS = 10
@@ -262,6 +265,8 @@ def restore(
 
 
 def _check(key: str, value: Any) -> None:
+    if key == "fetch" and value not in FETCH_MODES:
+        raise InvalidRequest(f"fetch must be one of {', '.join(FETCH_MODES)}; got {value!r}")
     if key == "schedule" and value not in SCHEDULES:
         raise InvalidRequest(f"schedule must be one of {', '.join(SCHEDULES)}; got {value!r}")
     if key in (

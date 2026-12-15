@@ -72,6 +72,8 @@ class SearchCriteria(BaseModel):
     # one version of its corpus, so the guarantee is that two runs naming one
     # snapshot cannot silently have seen different corpora.
     snapshot_id: str | None = None
+    # A write token: read vectors no older than the commit that made it searchable.
+    visible_after: str | None = None
     # The instant memory validity is evaluated at, echoed into the lineage
     # even where the region holds no memory — an arm that ran with memory off
     # has to be able to record that it did.
@@ -115,6 +117,7 @@ class SearchCriteria(BaseModel):
             source_types=self.source_types,
             exclude_source_types=self.exclude_source_types,
             snapshot_id=self.snapshot_id,
+            visible_after=self.visible_after,
             as_of=self.as_of,
             trace_id=self.trace_id,
             expand=self.expand,

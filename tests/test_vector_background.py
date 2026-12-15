@@ -327,3 +327,116 @@ def test_a_flush_waits_for_its_own_chunks_in_another_sources_batch(tmp_path: Pat
         GatedEmbedder(), NumpyVectorStore(tmp_path / "vectors"), queue_size=4, background=True
     )
     assert flush_with_another_source_in_the_gap(indexer) == set()
+
+
+# ---------------------------------------------------------------------------
+# One store write per window (`search/vector_group_commit.py`)
+# ---------------------------------------------------------------------------
+
+
+class _CountingStore(NumpyVectorStore):
+    def __init__(self, directory: Path) -> None:
+        super().__init__(directory)
+        self.writes: list[list[str]] = []
+        self.backlog: int | None = None
+        self.refreshed = 0
+
+    def upsert(self, chunk_ids: list[str], vectors: Any, payloads: Any) -> None:
+        self.writes.append(list(chunk_ids))
+        super().upsert(chunk_ids, vectors, payloads)
+
+    def index_backlog(self) -> int | None:
+        return self.backlog
+
+    def flush(self) -> None:
+        self.refreshed += 1
+        self.backlog = 0
+
+
+def _group(store: Any, **kwargs: Any) -> Any:
+    from pheasant.search.vector_group_commit import GroupCommit
+
+    clock = [0.0]
+    group = GroupCommit(store, clock=lambda: clock[0], **kwargs)
+    return group, clock
+
+
+def _add(group: Any, ids: list[str]) -> None:
+    group.add(ids, [[1.0, 0.0] for _ in ids], [{"source_id": "s"} for _ in ids])
+
+
+def test_a_group_writes_once_for_many_batches(tmp_path: Path) -> None:
+    store = _CountingStore(tmp_path)
+    group, _clock = _group(store, max_rows=100)
+    for batch in range(5):
+        _add(group, [f"c{batch}-{i}" for i in range(10)])
+    assert store.writes == [], "held while the window is open"
+    assert group.commit() == 50
+    assert len(store.writes) == 1 and len(store.writes[0]) == 50
+    assert group.commit() == 0, "an empty group writes nothing"
+
+
+def test_a_group_commits_when_full_or_old(tmp_path: Path) -> None:
+    store = _CountingStore(tmp_path)
+    group, clock = _group(store, max_rows=20, max_delay=0.25)
+    _add(group, [f"a{i}" for i in range(20)])
+    assert [len(w) for w in store.writes] == [20], "full"
+    _add(group, ["b0"])
+    clock[0] += 0.3
+    _add(group, ["b1"])
+    assert [len(w) for w in store.writes] == [20, 2], "its oldest row waited the window"
+
+
+def test_the_last_write_of_a_chunk_wins_and_a_failed_write_keeps_the_group(tmp_path: Path) -> None:
+    store = _CountingStore(tmp_path)
+    group, _clock = _group(store)
+    group.add(["x", "y"], [[1.0, 0.0], [0.0, 1.0]], [{"v": 1}, {"v": 1}])
+    group.add(["x"], [[0.5, 0.5]], [{"v": 2}])
+    failing = store.upsert
+    store.upsert = lambda *_a: (_ for _ in ()).throw(RuntimeError("disk"))  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        group.commit()
+    assert len(group) == 2, "nothing reached the store, nothing was lost"
+    store.upsert = failing  # type: ignore[method-assign]
+    group.commit()
+    assert store.writes == [["y", "x"]]
+    assert store.vectors_for(["x"])["x"] == pytest.approx([0.5, 0.5])
+
+
+def test_an_index_backlog_makes_the_writer_wait_for_a_refresh(tmp_path: Path) -> None:
+    store = _CountingStore(tmp_path)
+    group, _clock = _group(store, backlog_limit=100)
+    store.backlog = 50
+    _add(group, ["a"])
+    group.commit()
+    assert store.refreshed == 0
+    store.backlog = 500
+    _add(group, ["b"])
+    group.commit()
+    assert store.refreshed == 1 and group.stats()["refreshes"] == 1
+
+
+def test_the_indexer_stores_everything_in_few_writes_and_flush_is_complete(
+    tmp_path: Path,
+) -> None:
+    store = _CountingStore(tmp_path)
+    indexer = VectorIndexer(StubEmbedder(dim=8), store, queue_size=4, background=True)
+    for batch in range(10):
+        indexer.index_artifact("docs", f"a{batch}", _rows(f"b{batch}", 4))
+    indexer.flush()
+    ids = [f"b{batch}-{i}" for batch in range(10) for i in range(4)]
+    assert store.existing_ids(ids) == set(ids), "flush returns with every row stored"
+    assert len(store.writes) < 10, f"{len(store.writes)} writes for 10 batches"
+
+
+def test_lancedb_versions_grow_by_group_not_by_batch(tmp_path: Path) -> None:
+    store = _lance(tmp_path)
+    indexer = VectorIndexer(StubEmbedder(dim=8), store, queue_size=4, background=True)
+    indexer.index_artifact("docs", "seed", _rows("seed", 1))
+    indexer.flush()
+    before = store.version()
+    for batch in range(12):
+        indexer.index_artifact("docs", f"a{batch}", _rows(f"b{batch}", 4))
+    indexer.flush()
+    assert store.count() == 49
+    assert store.version() - before <= 3, "one version per group, not per batch of 4"

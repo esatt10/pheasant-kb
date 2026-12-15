@@ -5,8 +5,8 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from pheasant.graph.provenance import PROVENANCE_ATTRIBUTES, PROVENANCE_EDGE_TYPES
-from pheasant.graph.simple import SimpleMultiDiGraph
+from pheasant.graph.provenance import PROVENANCE_ATTRIBUTES, UNRANKED_EDGE_TYPES
+from pheasant.graph.simple import UNSEARCHED_NODE_TYPES, SimpleMultiDiGraph
 from pheasant.search.text_store import _STOPWORDS
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ def search_graph(
         else:
             walk = graph.iter_nodes()
         for node_id, attrs in walk:
-            if not attrs:
+            if not attrs or attrs.get("type") in UNSEARCHED_NODE_TYPES:
                 continue
             if source_name and attrs.get("source_id") != source_name:
                 continue
@@ -297,7 +297,7 @@ def _scan_edges(
             if source_name and data.get("source_id") != source_name:
                 continue
             etype = str(data.get("type") or "related")
-            if etype in PROVENANCE_EDGE_TYPES:
+            if etype in UNRANKED_EDGE_TYPES:
                 # Order and section membership: structure, never a match.
                 # The row store's narrowing leaves them out already; the
                 # resident graph's full iteration does not.
