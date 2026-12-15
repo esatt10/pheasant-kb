@@ -371,7 +371,7 @@ def test_a_full_sync_writes_its_graph_in_short_holds(tmp_path, monkeypatch):
 
         def bounded(kb, graph, source=None, *, limit=None, _writer=writer, _save=save):
             if limit is not None:
-                depth = int(repr(_writer._sync_mutex).split("count=")[1].split()[0].rstrip(">"))
+                depth = _writer._sync_mutex._depth
                 keys = len(graph.graph_delta(source, limit)["node_removals"]) + len(
                     graph.graph_delta(source, limit)["node_upserts"]
                 )
