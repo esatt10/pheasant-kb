@@ -2488,6 +2488,8 @@ export interface EntityCard {
   entity: {
     id: string;
     label: string;
+    type?: string;
+    related?: { id: string; label: string; documents: number }[];
     aliases: { items: string[]; total: number };
     mentions: number;
     sources: { source: string; documents: number }[];

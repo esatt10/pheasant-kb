@@ -300,6 +300,8 @@ def test_a_card_lists_what_names_the_entity(region: dict[str, Any]) -> None:
 
     assert entity["id"] == canonical_id(kb, "name:kestrelgateway")
     assert entity["label"] == "Kestrel Gateway"
+    assert entity["type"] == "name"
+    assert any(item["label"] == "Orion Ledger" for item in entity["related"])
     assert "KestrelGateway" in entity["aliases"]["items"]
     assert {s["source"] for s in entity["sources"]} == {"notes", "wiki"}
     paths = {(d["source"], d["path"]) for d in card["documents"]["items"]}
@@ -330,6 +332,7 @@ def test_a_mention_not_yet_linked_opens_the_entity_of_its_name(region: dict[str,
 def test_a_hidden_spelling_is_not_on_the_card(region: dict[str, Any]) -> None:
     card = region["tools"].get_entity(region["kb"], name="Kestrel Gateway")
 
+    assert all(item["label"] != "Orion Ledger" for item in card["entity"]["related"])
     assert "KestrelGateway" not in card["entity"]["aliases"]["items"]
     assert ("notes", "private.md") not in {
         (d["source"], d["path"]) for d in card["documents"]["items"]

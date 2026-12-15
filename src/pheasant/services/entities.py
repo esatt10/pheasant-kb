@@ -103,6 +103,8 @@ def card(
         key=lambda doc: (str(readable[doc]["source_id"]), str(readable[doc]["relative_path"])),
     )
     sources = Counter(str(readable[doc]["source_id"]) for doc in documents)
+    pending = catching_up(context, sources)
+    settled = [doc for doc in documents if readable[doc]["source_id"] not in pending]
     aliases = sorted(labels, key=lambda label: (-labels[label], entity_registry.label_rank(label)))
     return {
         "knowledge_base": kb_id,
@@ -112,13 +114,56 @@ def card(
             "aliases": {"items": aliases[:MAX_CARD_ITEMS], "total": len(aliases)},
             "mentions": len(visible),
             "sources": [{"source": s, "documents": n} for s, n in sorted(sources.items())],
-            "catching_up": catching_up(context, sources),
+            "catching_up": pending,
+            "type": _visible_type(attrs),
+            "related": _related(graph, target, settled),
         },
         "documents": {
             "items": [_short(readable[doc]) for doc in documents[:MAX_CARD_ITEMS]],
             "total": len(documents),
         },
     }
+
+
+def _visible_type(attrs: dict[str, Any]) -> str:
+    """Classify from visible mentions only, without regional seed metadata."""
+    signals = {
+        match.signal
+        for node in attrs.values()
+        if node and (match := entity_registry.resolve(str(node.get("label") or ""), node))
+    }
+    for signal, label in (("company_id", "company"), ("email", "email"), ("domain", "domain")):
+        if signal in signals:
+            return label
+    return "name"
+
+
+def _related(graph: Any, target: str, documents: list[str]) -> list[dict[str, Any]]:
+    """Rank by distinct readable co-mentions. Never read a global alias or degree."""
+    if not documents:
+        return []
+    support: dict[str, set[str]] = {}
+    for doc, mention, types in _outgoing(graph, documents):
+        if "mentions" in types:
+            support.setdefault(mention, set()).add(doc)
+    if not support:
+        return []
+    attrs = _node_attributes(graph, sorted(support))
+    docs: dict[str, set[str]] = {}
+    labels: dict[str, Counter[str]] = {}
+    for mention, other, types in _outgoing(graph, sorted(support)):
+        if other == target or REFERS_TO not in types:
+            continue
+        label = (attrs.get(mention) or {}).get("label")
+        if not label:
+            continue
+        docs.setdefault(other, set()).update(support[mention])
+        labels.setdefault(other, Counter())[entity_registry.display_label(str(label))] += 1
+    ranked = sorted(docs, key=lambda key: (-len(docs[key]), key))
+    return [
+        {"id": key, "label": entity_registry.best_label(labels[key]), "documents": len(docs[key])}
+        for key in ranked[:5]
+    ]
 
 
 def _canonical(context: ServiceContext, graph: Any, wanted: str, asked: str) -> str | None:
