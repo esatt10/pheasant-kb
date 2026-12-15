@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS source_watermark (
   PRIMARY KEY (kb_id, source_id)
 );
 CREATE SEQUENCE IF NOT EXISTS pheasant_write_seq;
+-- Every indexer that can own index partitions (`sync/partitions.py`).
+CREATE TABLE IF NOT EXISTS indexer_members (
+  owner TEXT PRIMARY KEY,
+  started_at TEXT NOT NULL,
+  heartbeat_at TEXT NOT NULL
+);
 """
 
 #: Joins `_migrate_postgres`'s map, so an upgraded region gets the tables.
@@ -73,6 +79,7 @@ REQUIRED_COLUMNS = {
     "partition_epoch": "updated_at",
     "source_watermark": "lance_version",
     "graph_generations": "source_seqs",
+    "indexer_members": "heartbeat_at",
 }
 
 
@@ -192,33 +199,58 @@ def take_over(state: Any, partition: int, owner: str) -> Fence:
     return Fence(int(partition), int(row["epoch"]), owner)
 
 
-def renew(state: Any, fences: list[Fence]) -> list[int]:
-    """Heartbeat the partitions still held; returns the ones that were lost."""
+def take_over_many(state: Any, partitions: list[int], owner: str) -> list[Fence]:
+    """`take_over` for many partitions in one transaction (a cold start takes all 256)."""
 
-    lost: list[int] = []
+    if not partitions:
+        return []
     now = _now()
+    taken: list[Fence] = []
     with state.conn:
-        for fence in fences:
-            touched = state.conn.execute(
-                "UPDATE partition_epoch SET updated_at=? WHERE partition=? AND epoch=?"
-                " AND owner=? RETURNING partition",
-                (now, fence.partition, fence.epoch, fence.owner),
-            ).fetchone()
-            if touched is None:
-                lost.append(fence.partition)
-    return lost
+        for row in state.conn.execute(
+            "INSERT INTO partition_epoch(partition,epoch,owner,updated_at)"
+            " SELECT p, 1, ?, ? FROM unnest(?::int[]) AS p"
+            " ON CONFLICT(partition) DO UPDATE SET epoch=partition_epoch.epoch+1,"
+            " owner=excluded.owner, updated_at=excluded.updated_at RETURNING partition, epoch",
+            (owner, now, [int(p) for p in partitions]),
+        ):
+            taken.append(Fence(int(row["partition"]), int(row["epoch"]), owner))
+    return sorted(taken, key=lambda fence: fence.partition)
+
+
+def renew(state: Any, fences: list[Fence]) -> list[int]:
+    """Heartbeat the partitions still held; returns the ones that were lost.
+
+    One statement for all of them: a partition is still held when its row
+    still names this owner at the epoch it was taken under.
+    """
+
+    if not fences:
+        return []
+    owner = fences[0].owner
+    with state.conn:
+        kept = {
+            (int(row["partition"]), int(row["epoch"]))
+            for row in state.conn.execute(
+                "UPDATE partition_epoch SET updated_at=? WHERE owner=? AND partition = ANY(?)"
+                " RETURNING partition, epoch",
+                (_now(), owner, [fence.partition for fence in fences]),
+            )
+        }
+    return [fence.partition for fence in fences if (fence.partition, fence.epoch) not in kept]
 
 
 def release(state: Any, fences: list[Fence]) -> None:
     """Give partitions up without a successor; the next owner bumps the epoch."""
 
+    if not fences:
+        return
     with state.conn:
-        for fence in fences:
-            state.conn.execute(
-                "UPDATE partition_epoch SET owner=NULL, updated_at=? WHERE partition=?"
-                " AND epoch=? AND owner=?",
-                (_now(), fence.partition, fence.epoch, fence.owner),
-            )
+        state.conn.execute(
+            "UPDATE partition_epoch SET owner=NULL, updated_at=? WHERE owner=?"
+            " AND partition = ANY(?)",
+            (_now(), fences[0].owner, [fence.partition for fence in fences]),
+        )
 
 
 def owners(state: Any) -> list[dict[str, Any]]:
@@ -279,7 +311,7 @@ def check(state: Any) -> None:
     if epoch != fence.epoch:
         owner = rows[0]["owner"] if rows else None
         raise FencedOut(
-            f"partition {fence.partition} is at epoch {epoch} (owner {owner}); "
+            f"{FencedOut.code}: partition {fence.partition} is at epoch {epoch} (owner {owner}); "
             f"this writer claimed it at epoch {fence.epoch} as {fence.owner}"
         )
 

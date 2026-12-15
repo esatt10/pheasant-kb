@@ -757,6 +757,9 @@ CONFORMED = {
     # Driven through both surfaces in tests/test_sync_cancellation.py, refusal
     # text included: a cancel needs a sync running to accept it.
     "cancel_sync": ("POST /sources/{name}/cancel", "cancel_sync"),
+    # Driven through both surfaces in tests/test_visibility.py, refusal text
+    # included: a token needs a sync to have numbered it.
+    "wait_for_visible": ("GET /visibility/wait", "wait_for_visible"),
     # Driven through both surfaces in tests/test_activity.py, refusal text
     # included, over a queue-enabled region with tasks waiting.
     "list_activity": ("GET /activity", "list_activity"),

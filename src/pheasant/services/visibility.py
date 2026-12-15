@@ -1,0 +1,201 @@
+"""Write tokens, and waiting until a write is searchable.
+
+A write that starts a sync -- a submission, an upload, a source's pages
+edited, a sync asked for -- gets a token back: ``{source_id, seq}``, where
+``seq`` comes from one Postgres sequence (``pheasant_write_seq``) and is taken
+*before* the sync is published. The indexer that claims the sync reads the
+sequence at claim time, so a pass that started after the write covers it, and
+when that pass commits the source's watermark moves to that number in the same
+fenced transaction as its manifest (`persistence/commit_fence.py`).
+
+So "searchable" is one comparison: ``source_watermark.seq >= token.seq``. Two
+things this module adds around it:
+
+* **The vectors on this replica.** The text arm reads Postgres, which is
+  current the moment the watermark is. A resident vector copy
+  (``search.vector_store.resident``) is reloaded on a throttle, so a replica
+  is told to load the commit's Lance version at once, and a search that
+  carries the token never answers from an older copy
+  (`search/vector_resident.reading_at_least`).
+* **Received, then searchable.** The UI shows "Received" the moment a token
+  comes back and "Searchable now" only once this says ``visible`` -- never
+  from a job's state, which on a fleet reads ``succeeded`` when a task is
+  merely published.
+
+`wait_for_sync` keeps its meaning (the source's last sync finished, and how);
+this is the narrower question a caller holding a token actually has.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from pheasant.persistence import commit_fence
+from pheasant.services import ServiceContext, kb_scope
+from pheasant.services.errors import InvalidRequest, SourceNotFound
+
+#: The longest one call waits, as for `wait_for_sync`.
+MAX_WAIT_SECONDS = 55.0
+DEFAULT_WAIT_SECONDS = 30.0
+#: One indexed read of one row a look.
+POLL_SECONDS = 0.5
+
+
+@dataclass(frozen=True)
+class Token:
+    source_id: str
+    seq: int
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "source_id": self.source_id,
+            "seq": self.seq,
+            "token": f"{self.source_id}:{self.seq}",
+        }
+
+
+def issue(state: Any, source_id: str) -> dict[str, Any]:
+    """A token for a write to ``source_id``. Call before publishing its sync.
+
+    Best effort by design: a write is not refused because its receipt could
+    not be numbered, and a caller without a token still has `wait_for_sync`.
+    """
+
+    try:
+        return Token(str(source_id), commit_fence.issue(state)).as_dict()
+    except Exception:  # noqa: BLE001 - the write stands without its token
+        return {"source_id": str(source_id), "seq": None, "token": None}
+
+
+def parse(token: Any) -> Token:
+    """``{"source_id", "seq"}`` or ``"<source>:<seq>"``, refused otherwise."""
+
+    if isinstance(token, Token):
+        return token
+    source: Any
+    seq: Any
+    if isinstance(token, dict):
+        if token.get("token") and not token.get("seq"):
+            return parse(token["token"])
+        source, seq = token.get("source_id"), token.get("seq")
+    elif isinstance(token, str) and ":" in token:
+        source, _, seq = token.strip().rpartition(":")
+    else:
+        raise InvalidRequest("token must be {source_id, seq} or '<source>:<seq>'")
+    try:
+        number = int(seq)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest("token seq must be a whole number") from exc
+    if not source or number < 1:
+        raise InvalidRequest("token must name a source and a positive seq")
+    return Token(str(source), number)
+
+
+def _vector_store(context: ServiceContext) -> Any:
+    vector = getattr(context.searcher, "vector", None)
+    for candidate in (vector, getattr(vector, "store", None)):
+        if candidate is not None and hasattr(candidate, "covers"):
+            return candidate
+    return None
+
+
+def status(context: ServiceContext, token: Any, knowledge_base: str | None = None) -> dict:
+    """Where one token stands now, without waiting."""
+
+    parsed = parse(token)
+    kb_id = context.knowledge_base(knowledge_base)
+    _require_source(context, kb_id, parsed.source_id)
+    mark = commit_fence.watermark(context.state, kb_id, parsed.source_id)
+    committed = mark is not None and mark["seq"] >= parsed.seq
+    lance = mark.get("lance_version") if mark else None
+    store = _vector_store(context) if committed else None
+    vectors_ready = True if store is None else bool(store.covers(lance))
+    visible = committed and vectors_ready
+    return {
+        "knowledge_base": kb_id,
+        "token": parsed.as_dict(),
+        "state": "searchable" if visible else "received",
+        "visible": visible,
+        "watermark": mark,
+        "vectors": {"lance_version": lance, "ready": vectors_ready},
+    }
+
+
+def wait_for_visible(
+    context: ServiceContext,
+    token: Any,
+    *,
+    knowledge_base: str | None = None,
+    timeout_seconds: float = DEFAULT_WAIT_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Wait (bounded) until the write ``token`` names is searchable here.
+
+    ``visible`` is true once the source's watermark has passed the token and
+    this replica's vectors cover that commit. On a timeout the answer says
+    what the source's sync is doing (`wait_for_sync`'s ``state``), so a sync
+    that failed, or was never started, is not waited on forever.
+    """
+
+    try:
+        budget = float(timeout_seconds)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest("timeout_seconds must be a number of seconds") from exc
+    budget = max(0.0, min(budget, MAX_WAIT_SECONDS))
+    started = clock()
+    while True:
+        answer = status(context, token, knowledge_base)
+        waited = clock() - started
+        if answer["visible"] or waited >= budget:
+            break
+        sleep(min(POLL_SECONDS, max(0.0, budget - waited)))
+    answer["waited_seconds"] = round(clock() - started, 3)
+    answer["timed_out"] = not answer["visible"]
+    if answer["timed_out"]:
+        answer["sync"] = _sync_state(context, answer)
+    return answer
+
+
+def _sync_state(context: ServiceContext, answer: dict[str, Any]) -> dict[str, Any] | None:
+    from pheasant.services import sync_wait
+
+    try:
+        found = sync_wait.wait_for_sync(
+            context,
+            sync_wait.WaitRequest(
+                source_name=answer["token"]["source_id"],
+                knowledge_base=answer["knowledge_base"],
+                # A sync that finished before the last commit is not news:
+                # only one after it could still cover this token.
+                since=(answer.get("watermark") or {}).get("committed_at"),
+                timeout_seconds=0,
+            ),
+        )
+    except Exception:  # noqa: BLE001 - a hint, never the answer
+        return None
+    return {key: found.get(key) for key in ("state", "status", "last_sync") if key in found}
+
+
+def _require_source(context: ServiceContext, kb_id: str, name: str) -> None:
+    if context.state.get_source(name) is None:
+        raise SourceNotFound(name)
+    kb_scope.require_source(context, kb_id, name)
+
+
+def search_floor(
+    context: ServiceContext, token: Any, knowledge_base: str | None = None
+) -> int | None:
+    """The Lance version a search carrying ``token`` must read at least."""
+
+    if not token:
+        return None
+    parsed = parse(token)
+    kb_id = context.knowledge_base(knowledge_base)
+    mark = commit_fence.watermark(context.state, kb_id, parsed.source_id)
+    if mark is None or mark["seq"] < parsed.seq:
+        return None
+    return mark.get("lance_version")

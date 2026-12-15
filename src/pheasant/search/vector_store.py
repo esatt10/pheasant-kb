@@ -882,6 +882,22 @@ class LanceDBVectorStore:
         table = self._table()
         return None if table is None else int(table.version)
 
+    def covers(self, version: int | None) -> bool:
+        """Whether a search here reads vectors at least as new as ``version``.
+
+        The table itself always does (``read_consistency_interval=0``); a
+        resident copy does once it has loaded that version, and is asked to
+        load it now if it has not (`ResidentVectors.catch_up`).
+        """
+
+        if version is None or self._resident is None:
+            return True
+        held = self._resident.held_version()
+        if held is None:
+            return True  # nothing held: searches read the table
+        table = self._table()
+        return table is None or self._resident.catch_up(table, int(version))
+
     def flush(self) -> None:
         """`upsert`/`delete` already write through, so nothing is buffered.
 

@@ -619,6 +619,7 @@ class _QueueDrainer:
         owner = owner_id()
         visibility = float(self.cfg.sync.queue.visibility_seconds or 300)
         log.info("draining index queue as %s", owner)
+        ownership = _own_partitions(queue, engine.state, owner)
 
         def handle(task):
             # A lane stamped these already; the one-task loop stamps them here.
@@ -670,6 +671,8 @@ class _QueueDrainer:
             try:
                 self._run_lanes(queue, handle, worker, engine, owner, visibility, log)
             finally:
+                if ownership is not None:
+                    ownership.stop()
                 jobs.close()
                 queue.close()
                 engine.close()
@@ -715,6 +718,8 @@ class _QueueDrainer:
         except Exception:  # noqa: BLE001 - a drainer that dies silently is worse
             log.exception("index queue drainer stopped")
         finally:
+            if ownership is not None:
+                ownership.stop()
             jobs.close()
             queue.close()
             engine.close()
@@ -754,6 +759,31 @@ class _QueueDrainer:
             self.lanes.lanes - self.lanes.bulk_lanes,
         )
         self.lanes.run()
+
+
+def _own_partitions(queue, state, owner: str):
+    """Take this indexer's share of the index partitions (`sync/partitions.py`).
+
+    None for a queue that is not partitioned. Every partition this process
+    held is released when it stops, so a successor does not wait out a lease.
+    """
+
+    import uuid
+
+    from pheasant.sync.partitioned_queue import PartitionedNatsQueue
+    from pheasant.sync.partitions import PartitionOwnership
+
+    if not isinstance(queue, PartitionedNatsQueue):
+        return None
+    ownership = PartitionOwnership(
+        state,
+        f"{owner}:{uuid.uuid4().hex[:8]}",
+        busy=queue.busy,
+        on_release=queue.release,
+    )
+    queue.ownership = ownership
+    ownership.start()
+    return ownership
 
 
 DRAIN_RETRY_MAX_SECONDS = 30.0

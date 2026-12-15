@@ -189,8 +189,13 @@ class PheasantTools(
         operation: str | None = None,
     ) -> dict:
         from pheasant.mcp_server.sync_dispatch import publish
+        from pheasant.services import visibility
 
-        return publish(self.config, self.state, source_name, mode, max_depth, full_scan, operation)
+        token = visibility.issue(self.state, source_name)
+        published = publish(
+            self.config, self.state, source_name, mode, max_depth, full_scan, operation
+        )
+        return {**published, "visibility": token}
 
     def _remove_documents(self, source_name: str) -> dict:
         task = self._publish_sync(source_name, "incremental", operation="prune_documents")
@@ -341,6 +346,8 @@ class PheasantTools(
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
         self._require_source(source_name)
+        from pheasant.services import visibility
+
         with self._job_lock:
             active = self.jobs.active_for(source_name)
             if active is not None:
@@ -353,7 +360,12 @@ class PheasantTools(
             annotate_current("job_id", job.id)
             result = self._publish_sync(source_name, mode, max_depth, full_scan)
             self.jobs.finish(job.id, "succeeded", result=result)
-            return self.jobs.get(job.id) or job.as_dict()
+            return {
+                **(self.jobs.get(job.id) or job.as_dict()),
+                "visibility": result.get("visibility"),
+            }
+        # Numbered before the pass starts, so the pass covers it.
+        token = visibility.issue(self.state, source_name)
 
         def run() -> None:
             def progress(phase: str, current: int, total: int | None, detail: str) -> None:
@@ -396,7 +408,7 @@ class PheasantTools(
             name=f"pheasant-mcp-sync-{source_name}",
             daemon=True,
         ).start()
-        return job.as_dict()
+        return {**job.as_dict(), "visibility": token}
 
     def get_job(self, job_id: str) -> dict:
         """Return current progress and the terminal result for one tool job."""
@@ -558,6 +570,9 @@ class PheasantTools(
             result = self._publish_sync(source_name, mode, max_depth, full_scan)
             self._audit(source_name, "sync_source", "mcp", "mcp", None, utc_now(), result)
             return result
+        from pheasant.services import visibility
+
+        token = visibility.issue(self.state, source_name)
         result = self.engine.sync_source(
             source_name,
             mode,  # type: ignore[arg-type]
@@ -565,7 +580,7 @@ class PheasantTools(
             full_scan=full_scan,
         ).__dict__
         self._audit(source_name, "sync_source", "mcp", "mcp", None, utc_now(), result)
-        return result
+        return {**result, "visibility": token}
 
     def sync_all(
         self,
@@ -813,6 +828,7 @@ class PheasantTools(
         source_types: list[str] | None = None,
         exclude_source_types: list[str] | None = None,
         snapshot_id: str | None = None,
+        visible_after: str | None = None,
         as_of: str | None = None,
         expand: Any = None,
         path_prefix: str | None = None,
@@ -905,6 +921,7 @@ class PheasantTools(
                 live=live,
                 web=web,
                 snapshot_id=snapshot_id,
+                visible_after=visible_after,
                 as_of=as_of,
                 expand=expand,
             ),

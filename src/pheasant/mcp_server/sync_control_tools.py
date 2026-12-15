@@ -61,6 +61,19 @@ class SyncControlTools(SyncPipelineTools, RegionTools):
             ),
         )
 
+    def wait_for_visible(
+        self,
+        knowledge_base: str,
+        token: str,
+        timeout_seconds: float = 30.0,
+    ) -> dict:
+        self._require_knowledge_base(knowledge_base)
+        from pheasant.services import visibility
+
+        return visibility.wait_for_visible(
+            self.services, token, knowledge_base=knowledge_base, timeout_seconds=timeout_seconds
+        )
+
 
 def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
@@ -116,3 +129,19 @@ def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         """
 
         return tools.wait_for_sync(knowledge_base, source_name, since, timeout_seconds)
+
+    @mcp.tool()
+    @anticipated
+    def wait_for_visible(
+        knowledge_base: str,
+        token: str,
+        timeout_seconds: float = 30.0,
+    ) -> dict:
+        """Wait (up to 55 s) until one write is searchable.
+
+        ``token`` is ``visibility.token`` from a write's answer. Call again
+        while ``timed_out``; ``sync.state`` then says why (``not_started``:
+        call sync_source). Pass it as search_context's ``visible_after``.
+        """
+
+        return tools.wait_for_visible(knowledge_base, token, timeout_seconds)

@@ -304,6 +304,7 @@ def test_a_backlog_survives_the_process_that_created_it(
         return real_sync_source(name, *args, **kwargs)
 
     engine.sync_source = crashing  # type: ignore[method-assign]
+    claimed: list[str] = []
     try:
         with pytest.raises(Crash):
             # drain() nacks a failing task and moves on, so force the crash
@@ -316,10 +317,12 @@ def test_a_backlog_survives_the_process_that_created_it(
             for _ in range(2):
                 task = queue.claim(owner_id())
                 assert task is not None
+                claimed.append(task.source_id)
                 crashing(task.source_id, "full")
                 queue.ack(task)
             task = queue.claim(owner_id())
             assert task is not None
+            claimed.append(task.source_id)
             crashing(task.source_id, "full")
     finally:
         engine.close()
@@ -336,7 +339,10 @@ def test_a_backlog_survives_the_process_that_created_it(
     finally:
         resumed.close()
 
-    assert {result.source_id for result in results} == {"src3"}
+    # Sources sit in their own partitions, claimed round-robin rather than in
+    # publish order: the one left is whichever was never claimed.
+    never = {source.name for source in config.sources} - set(claimed)
+    assert {result.source_id for result in results} == never and len(never) == 1
     assert depth[PENDING] == 0
     assert depth[INFLIGHT] == 1, "the crashed task is still claimed until it times out"
 

@@ -174,7 +174,7 @@ CEILINGS: dict[str, int] = {
     # tables go there, not here.
     # + chunks.page_start/page_end, the pages a chunk is on (graph/provenance.py).
     # + durable_jobs.dismissed_at; + kb_id on evaluation, watches and harness runs.
-    "persistence/schema.py": 1282,  # + document_timings (its DDL in its own module)
+    "persistence/schema.py": 1285,  # + document_timings; + commit fence (DDL in commit_fence.py)
     # The SQLite and Postgres backends are one unit: the shared interface and
     # its two implementations. Crossed 800 with the Postgres read path's
     # dropped-connection discard and pool check before a retry.
@@ -188,7 +188,7 @@ CEILINGS: dict[str, int] = {
     # The bounded query embedding cache, single-flight registry and query-only
     # retry policy now live with the existing vector cache and embedder.
     # The OpenAI-spec HTTP client moved to `search/embedding_client.py`.
-    "search/vector_store.py": 1300,
+    "search/vector_store.py": 1307,  # + covers(): a write token's read floor
     "setup_wizard.py": 2271,  # + the artifacts, models and fleet sections (rule 11)
     # Lowered from 2800 when the preparation types and the process worker's
     # entry point moved to `sync/preparation.py`. Raised from 2780 for the
@@ -211,7 +211,7 @@ CEILINGS: dict[str, int] = {
     # Raised from 2900 by the chunk rows' two page fields.
     # Raised from 2902 by the content guard's step (`sync/content_guard_pass.py`):
     # built once per source, one screen per document, its removals counted.
-    "sync/engine.py": 2912,  # + per-document stage timings (`sync/doc_timing.py`)
+    "sync/engine.py": 2930,  # + doc timings; + per-source checkpoints and the commit fence
     "sync/queue.py": 1050,
     "telemetry/interactions.py": 1350,
     "tuning/runner.py": 1450,

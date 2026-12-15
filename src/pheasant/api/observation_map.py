@@ -136,6 +136,7 @@ RULES: tuple[Rule, ...] = (
     _r(READS, "/tuning/status", "poll"),
     _r(READS, "/assistant/status", "poll"),
     _r(READS, "/sources/*/wait", "poll"),
+    _r(READS, "/visibility/wait", "poll"),
     # Writes with a specific summary.
     _r(frozenset({"POST"}), "/sources", "action", source_created),
     _r(frozenset({"POST"}), "/sources/quick-add", "action", source_created),

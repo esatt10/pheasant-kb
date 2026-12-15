@@ -307,7 +307,7 @@ class NatsQueue(TaskQueue):
 
                     await js.add_stream(
                         name=self.stream,
-                        subjects=[self.subject, self.dead_subject],
+                        subjects=self._stream_subjects(),
                         retention=RetentionPolicy.WORK_QUEUE,
                     )
                 except Exception:
@@ -325,7 +325,7 @@ class NatsQueue(TaskQueue):
                                 self.stream,
                             )
                         subjects = set(getattr(info.config, "subjects", None) or [])
-                        wanted = {self.subject, self.dead_subject}
+                        wanted = set(self._stream_subjects())
                         if not wanted.issubset(subjects):
                             await js.update_stream(
                                 name=self.stream,
@@ -348,8 +348,17 @@ class NatsQueue(TaskQueue):
         kind="PRODUCER",
         attributes={"messaging.system": "nats", "messaging.operation": "publish"},
     )
+    def _stream_subjects(self) -> list[str]:
+        """Every subject the stream carries (`sync/partitioned_queue.py` adds its own)."""
+
+        return [self.subject, self.dead_subject]
+
+    def _publish_subject(self, task: IndexTask) -> str:
+        return self.subject
+
     def publish(self, task: IndexTask) -> IndexTask:
         js = self._connect()
+        subject = self._publish_subject(task)
         # The ledger row first, so the id is in the body the broker keeps; a
         # publish that fails takes its row back with it.
         request_id = requests.record(self.state, task)
@@ -371,7 +380,7 @@ class NatsQueue(TaskQueue):
             # ``task.id`` here made JetStream silently suppress every rapid
             # re-run for its default two-minute duplicate window.
             await js.publish(
-                self.subject, body, headers=inject_traceparent({"Nats-Msg-Id": task.publish_id})
+                subject, body, headers=inject_traceparent({"Nats-Msg-Id": task.publish_id})
             )
 
         try:
@@ -687,12 +696,15 @@ def queue_from_config(config: Any, state: Any) -> TaskQueue | None:
             f"sync.queue.backend is {backend!r}; the work queue is NATS JetStream "
             "(`nats`). The database-backed `local` queue was removed in 2.0."
         )
-    return NatsQueue(
+    from pheasant.sync.partitioned_queue import PartitionedNatsQueue
+
+    return PartitionedNatsQueue(
         list(settings.nats_servers or ["nats://127.0.0.1:4222"]),
         stream=settings.nats_stream,
         subject=settings.nats_subject,
         durable=settings.nats_durable,
         state=state,
+        kb_id=str(config.knowledge_base_id),
     )
 
 

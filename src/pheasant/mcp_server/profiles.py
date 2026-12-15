@@ -69,6 +69,7 @@ AGENT_CORE_TOOLS: tuple[str, ...] = (
     "submit_documents",
     "sync_source",
     "wait_for_sync",
+    "wait_for_visible",
     # Records, saved artifacts and status (artifacts are per knowledge base)
     "record_artifact",
     "save_artifact",

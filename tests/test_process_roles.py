@@ -52,10 +52,10 @@ def _queue_settings() -> dict[str, Any]:
 def _queue() -> Any:
     """The test's index queue, as an indexer in another process would open it."""
 
-    from pheasant.sync.queue import NatsQueue
+    from pheasant.sync.partitioned_queue import PartitionedNatsQueue
 
     settings = _queue_settings()
-    return NatsQueue(
+    return PartitionedNatsQueue(
         settings["nats_servers"],
         stream=settings["nats_stream"],
         subject=settings["nats_subject"],

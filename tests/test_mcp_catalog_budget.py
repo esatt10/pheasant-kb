@@ -71,7 +71,10 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: which Evan asked to make easier to set and see: list_knowledge_bases'
 #: `access` and manage_knowledge_base's access/set_access with owner,
 #: add_members and remove_members (~870 bytes after trimming). Measured 146,199.
-OWNER_CEILINGS = {"core": 146_800, "harness": 22_200, "gtm": 20_000}
+#: core raised to 147,400 on 2026-12-14 for write visibility (Phase 2 of the
+#: unified proposal): wait_for_visible and search_context's `visible_after`,
+#: the MCP twin of the UI's "Searchable now". Measured 147,109.
+OWNER_CEILINGS = {"core": 147_400, "harness": 22_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
@@ -88,13 +91,16 @@ TOOL_CEILING = 7_500
 #: agent works with (watches, saved artifacts, quality; 7,123 bytes).
 #: Raised to 66,400 on 2026-12-14 for knowledge base access and
 #: search_context's `web` (the core ceilings below): measured 66,183.
-AGENT_CEILING = 66_400
+#: Raised to 67,100 on 2026-12-14: wait_for_visible joins the agent URL, since
+#: an agent that writes then searches is who a write token is for. 66,785.
+AGENT_CEILING = 67_100
 #: Raised to 46,500 on 2026-12-12: ask_knowledge_base's `web` argument (180
 #: bytes) is the per-answer web switch. Measured then: 46,160, and 46,378
 #: with live sources' live option on 2026-12-13. Raised to 53,800 the same
 #: day for the agent URL's watch, artifact and quality tools: measured 53,519.
 #: Raised to 54,400 on 2026-12-14 for knowledge base access (above): 54,073.
-AGENT_CORE_CEILING = 54_400
+#: Raised to 54,700 on 2026-12-14 for wait_for_visible (above): 54,409.
+AGENT_CORE_CEILING = 54_700
 
 
 class _Facade:

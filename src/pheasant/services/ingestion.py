@@ -51,7 +51,7 @@ from pheasant.ingestion.landing_service import LandingServiceError
 from pheasant.persistence import receipts as receipt_ledger
 from pheasant.security import corpus_policy
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, visibility
 from pheasant.services.errors import (
     ContaminationRefused,
     ContentGuardBlocked,
@@ -298,6 +298,9 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
         # searchability will query for content that is not there yet.
         "indexed": 0,
         "next": "sync the source, then call ingest_acknowledge to cross the index barrier",
+        # Received now; searchable once a sync started after this commits
+        # (`services/visibility.py`, wait_for_visible).
+        "visibility": visibility.issue(context.state, source_name) if accepted else None,
     }
 
 

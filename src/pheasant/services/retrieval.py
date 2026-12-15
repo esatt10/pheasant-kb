@@ -217,6 +217,9 @@ class SearchRequest:
     #: stands there and *refuses* if it does not — see `services.snapshots` for
     #: why that is a refusal rather than time travel.
     snapshot_id: str | None = None
+    #: A write token (``<source>:<seq>``, `services/visibility.py`): vectors
+    #: are read no older than the commit that made that write searchable.
+    visible_after: str | None = None
     #: The instant memory validity is evaluated at. Carried here as well as on
     #: the memory policy so it reaches the lineage block even when the region
     #: holds no memory at all, which is the case where a caller most needs to
@@ -302,9 +305,12 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     # attribute whatever comes back to the snapshot it named, so the only safe
     # order is to establish that the name is still true first.
     snapshot = _require_snapshot(context, request.snapshot_id)
+    from pheasant.search.vector_resident import reading_at_least
+    from pheasant.services import visibility
     from pheasant.telemetry import usage as metering
 
-    with metering.METER.timed(metering.SEARCH):
+    floor = visibility.search_floor(context, request.visible_after, kb_id)
+    with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
     return agentic_web.finish_search(payload, web)
 
