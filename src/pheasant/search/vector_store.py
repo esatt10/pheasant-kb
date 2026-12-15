@@ -876,6 +876,12 @@ class LanceDBVectorStore:
             self._id_cache = set()
         return removed
 
+    def version(self) -> int | None:
+        """The table's current version, or None while it does not exist."""
+
+        table = self._table()
+        return None if table is None else int(table.version)
+
     def flush(self) -> None:
         """`upsert`/`delete` already write through, so nothing is buffered.
 

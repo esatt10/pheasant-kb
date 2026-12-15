@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import commit_fence
 from pheasant.persistence.answer_tables import REQUIRED_COLUMNS as ANSWER_REQUIRED_COLUMNS
 from pheasant.persistence.backends import PostgresBackend, StateBackend, open_backend
 from pheasant.persistence.derived_indexes import migrate_derived_indexes
@@ -310,6 +311,7 @@ class StateStore:
                 **GAP_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
                 **TIMING_REQUIRED_COLUMNS,
+                **commit_fence.REQUIRED_COLUMNS,
                 **ANSWER_REQUIRED_COLUMNS,
                 **GUARD_REQUIRED_COLUMNS,
                 **TEAM_REQUIRED_COLUMNS,
@@ -347,6 +349,7 @@ class StateStore:
             self._migrate_tuning_control()
             self._migrate_saved_artifacts()
             self._migrate_chunk_pages()
+            commit_fence.migrate(self)
             migrate_derived_indexes(self)
             migrate_lexical_index(self)
             self.conn.execute(
@@ -576,6 +579,7 @@ class StateStore:
         """
 
         with self.conn:
+            commit_fence.check(self)
             self.conn.execute(
                 """INSERT INTO artifacts(
                     id,source_id,type,path,relative_path,mime_type,size_bytes,

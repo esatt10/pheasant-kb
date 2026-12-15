@@ -51,7 +51,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.persistence import graph_candidates
+from pheasant.persistence import commit_fence, graph_candidates
 from pheasant.persistence.graph_codec import (
     _ZERO_FOLD,
     BATCH,
@@ -163,17 +163,48 @@ class GraphRowStore:
         # commit is the shape that made the file backend O(total) in the first
         # place, and it measured 364ms per commit at 100k files before this.
         fresh = self._is_empty(kb_id)
-        node_out, edge_out = (
-            ({}, {})
-            if fresh
-            else self._digests_for(kb_id, touched_nodes, touched_pairs, removed_nodes)
+        edge_out = self._write(
+            kb_id, fresh, node_rows, edge_rows, touched_nodes, touched_pairs, removed_nodes
         )
+        return {
+            "nodes": len(node_rows),
+            "edges": len(edge_rows),
+            "removed_nodes": len(removed_nodes),
+            "removed_edges": max(0, len(edge_out) - len(edge_rows)),
+        }
+
+    def _write(
+        self,
+        kb_id: str,
+        fresh: bool,
+        node_rows: list[tuple],
+        edge_rows: list[tuple],
+        touched_nodes: list[str],
+        touched_pairs: set[tuple[str, str]],
+        removed_nodes: list[str],
+    ) -> dict[Any, str]:
+        """One fenced transaction: delete what is replaced, insert, fold.
+
+        The digests folded out are what the deletes *returned*, so they are
+        exactly the rows this transaction removed. Graph writes to one
+        knowledge base take a transaction-level lock first: two writers can
+        both replace a shared row (the root, a source-type hub), and a delete
+        and re-insert makes a new row the other's waiting statement cannot
+        see, so without it they collide on the key indefinitely or fold one
+        row out twice -- measured, with four writers on one hub. Chunk writes,
+        the bulk of a commit, stay parallel; a per-source graph delta is what
+        is serialized, and only against other writers of the same base.
+        """
 
         with self.state.conn:
+            commit_fence.check(self.state)
+            self.state.rows("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (kb_id,))
+            node_out: dict[Any, str] = {}
+            edge_out: dict[Any, str] = {}
             if not fresh:
-                self._delete_nodes(kb_id, touched_nodes)
-                self._delete_edges(kb_id, touched_pairs)
-                self._delete_edges_touching(kb_id, removed_nodes)
+                self._delete_nodes(kb_id, touched_nodes, node_out)
+                self._delete_edges(kb_id, touched_pairs, edge_out)
+                self._delete_edges_touching(kb_id, removed_nodes, edge_out)
             self._insert_nodes(node_rows)
             self._insert_edges(edge_rows)
             self._fold(
@@ -185,12 +216,7 @@ class GraphRowStore:
                 node_change=len(node_rows) - len(node_out),
                 edge_change=len(edge_rows) - len(edge_out),
             )
-        return {
-            "nodes": len(node_rows),
-            "edges": len(edge_rows),
-            "removed_nodes": len(removed_nodes),
-            "removed_edges": max(0, len(edge_out) - len(edge_rows)),
-        }
+        return edge_out
 
     def _is_empty(self, kb_id: str) -> bool:
         """Does this knowledge base hold any graph row at all? One row, not a count."""
@@ -199,67 +225,39 @@ class GraphRowStore:
             "SELECT node_id FROM graph_nodes WHERE kb_id=? LIMIT 1", (kb_id,)
         )
 
-    def _digests_for(
-        self,
-        kb_id: str,
-        touched_nodes: list[str],
-        touched_pairs: set[tuple[str, str]],
-        removed_nodes: list[str],
-    ) -> tuple[dict[Any, str], dict[Any, str]]:
-        """Digests of the rows this delta is about to replace or delete.
+    def _delete_nodes(self, kb_id: str, node_ids: list[str], out: dict[Any, str]) -> None:
+        """Delete nodes, keeping each deleted row's digest by its key.
 
-        Read *before* the write, because folding a row out needs the digest it
-        had. Doing it in the same transaction as the write would be tidier and
-        is not possible: the rows are gone by then.
-
-        Keyed by the row's own primary key rather than accumulated in a list,
-        and that is load-bearing twice. XOR is an involution, so folding one
-        row out **twice** silently folds it back in — and an edge can be
-        reached by both queries below, once as a replaced pair and once as the
-        casualty of a removed endpoint. Keying by identity also makes the
-        length an exact count of rows leaving, which is how the row counts
-        stay maintained without a ``COUNT(*)``.
+        Keyed by the row's own primary key, and load-bearing twice: XOR is an
+        involution, so folding a row out twice folds it back in -- and an edge
+        can be deleted as a replaced pair and again as a removed node's edge
+        (the second delete finds it gone). Keying also makes the length the
+        exact count of rows leaving, so the counts need no ``COUNT(*)``.
         """
 
-        node_out: dict[Any, str] = {}
-        for batch in _batched(touched_nodes):
-            clause, params = self.state.dialect.in_clause("node_id", batch)
-            for row in self.state.rows(
-                f"SELECT node_id, digest FROM graph_nodes WHERE kb_id=? AND {clause}",
-                (kb_id, *params),
-            ):
-                node_out[str(row["node_id"])] = str(row["digest"])
-        edge_out: dict[Any, str] = {}
-        columns = ", ".join(EDGE_KEY)
-        for clause, group in _pair_clauses(kb_id, touched_pairs):
-            for row in self.state.rows(
-                f"SELECT {columns}, digest FROM graph_edges WHERE {clause}",
-                tuple(group),
-            ):
-                edge_out[tuple(row[column] for column in EDGE_KEY)] = str(row["digest"])
-        for clause, group in _endpoint_clauses(kb_id, removed_nodes):
-            for row in self.state.rows(
-                f"SELECT {columns}, digest FROM graph_edges WHERE {clause}",
-                tuple(group),
-            ):
-                edge_out[tuple(row[column] for column in EDGE_KEY)] = str(row["digest"])
-        return node_out, edge_out
-
-    def _delete_nodes(self, kb_id: str, node_ids: list[str]) -> None:
         for batch in _batched(node_ids):
             clause, params = self.state.dialect.in_clause("node_id", batch)
-            self.state.conn.execute(
-                f"DELETE FROM graph_nodes WHERE kb_id=? AND {clause}",
+            for row in self.state.conn.execute(
+                f"DELETE FROM graph_nodes WHERE kb_id=? AND {clause} RETURNING node_id, digest",
                 (kb_id, *params),
-            )
+            ):
+                out[str(row["node_id"])] = str(row["digest"])
 
-    def _delete_edges(self, kb_id: str, pairs: set[tuple[str, str]]) -> None:
+    def _delete_edges(self, kb_id: str, pairs: set[tuple[str, str]], out: dict[Any, str]) -> None:
+        returning = f" RETURNING {', '.join(EDGE_KEY)}, digest"
         for clause, group in _pair_clauses(kb_id, pairs):
-            self.state.conn.execute(f"DELETE FROM graph_edges WHERE {clause}", tuple(group))
+            for row in self.state.conn.execute(
+                f"DELETE FROM graph_edges WHERE {clause}{returning}", tuple(group)
+            ):
+                out[tuple(row[column] for column in EDGE_KEY)] = str(row["digest"])
 
-    def _delete_edges_touching(self, kb_id: str, node_ids: list[str]) -> None:
+    def _delete_edges_touching(self, kb_id: str, node_ids: list[str], out: dict[Any, str]) -> None:
+        returning = f" RETURNING {', '.join(EDGE_KEY)}, digest"
         for clause, group in _endpoint_clauses(kb_id, node_ids):
-            self.state.conn.execute(f"DELETE FROM graph_edges WHERE {clause}", tuple(group))
+            for row in self.state.conn.execute(
+                f"DELETE FROM graph_edges WHERE {clause}{returning}", tuple(group)
+            ):
+                out[tuple(row[column] for column in EDGE_KEY)] = str(row["digest"])
 
     def _insert_nodes(self, rows: list[tuple]) -> None:
         columns = "kb_id,node_id,type,label,source_id,relative_path,artifact_id,attrs,digest"
@@ -362,7 +360,8 @@ class GraphRowStore:
         """
 
         rows = self.state.rows(
-            "SELECT nodes, edges, node_fold, edge_fold FROM graph_generations WHERE kb_id=?",
+            "SELECT nodes, edges, node_fold, edge_fold FROM graph_generations WHERE kb_id=?"
+            " FOR UPDATE",
             (kb_id,),
         )
         node_fold = fold(str(rows[0]["node_fold"]) if rows else _ZERO_FOLD, *node_out, *node_in)

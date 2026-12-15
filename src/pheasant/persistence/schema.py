@@ -16,6 +16,7 @@ import re
 
 from pheasant.persistence.access_grants import ACCESS_GRANTS_SCHEMA
 from pheasant.persistence.answer_tables import ANSWER_SCHEMA
+from pheasant.persistence.commit_fence import FENCE_SCHEMA
 from pheasant.persistence.document_timings import TIMINGS_SCHEMA
 from pheasant.persistence.gap_store import GAP_SCHEMA
 from pheasant.persistence.guard_tables import GUARD_SCHEMA
@@ -1061,7 +1062,8 @@ CREATE TABLE IF NOT EXISTS graph_generations (
   nodes INTEGER NOT NULL,
   edges INTEGER NOT NULL,
   node_fold TEXT NOT NULL,
-  edge_fold TEXT NOT NULL
+  edge_fold TEXT NOT NULL,
+  source_seqs TEXT
 );
 
 -- ---------------------------------------------------------------------------
@@ -1137,6 +1139,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_seals_kb
 CORE_SCHEMA += ACCESS_GRANTS_SCHEMA + USAGE_SCHEMA + GAP_SCHEMA + WATCH_SCHEMA
 CORE_SCHEMA += SOURCE_GUIDES_SCHEMA + LIVE_SCHEMA + ANSWER_SCHEMA + TEAM_SCHEMA + GUARD_SCHEMA
 CORE_SCHEMA += TIMINGS_SCHEMA
+CORE_SCHEMA += FENCE_SCHEMA
 
 #: ``chunks_fts`` as a real table, plus the generated search vector and its index.
 #:

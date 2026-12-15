@@ -21,6 +21,7 @@ from pheasant.capacity import GRAPH_SHARE_OF_RSS, RSS_BYTES_PER_NODE
 from pheasant.capacity import project as project_capacity
 from pheasant.config.schema import FILESYSTEM_SOURCE_TYPES, PheasantConfig, SourceConfig
 from pheasant.graph.builder import GraphBuilder
+from pheasant.graph.simple import writing_source as writing
 from pheasant.ingestion.captioner import captioner_from_config, source_includes_images
 from pheasant.ingestion.content_types import DOCUMENT_EXTENSIONS
 from pheasant.ingestion.extractor import extractor_from_config, source_includes_documents
@@ -38,6 +39,7 @@ from pheasant.ingestion.walk import (
     aggregate_depth_counts,
     walk_source,
 )
+from pheasant.persistence import commit_fence
 from pheasant.persistence.graph_store import GraphStore
 from pheasant.persistence.manifest import ManifestStore
 from pheasant.persistence.paths import StatePaths
@@ -358,20 +360,21 @@ class SyncEngine:
 
         if not self._graph_dirty:
             return False
-        self.flush_node_index()
+        self.flush_node_index(source_name)
         started = time.monotonic()
-        self.graph_store.save(self.config.knowledge_base_id, self.graph_builder.graph)
+        self.graph_store.save(self.config.knowledge_base_id, self.graph_builder.graph, source_name)
         # Publish the content-addressed graph generation before advancing the
         # source manifest.  A crash in between causes harmless reprocessing;
         # the inverse order could make an incremental scan skip content whose
         # graph generation was never published.
         if source_name and manifest is not None:
-            self.manifests.save(source_name, manifest)
+            kb = self.config.knowledge_base_id
+            commit_fence.finish_source(self.state, kb, source_name, manifest, visible=False)
             resume_scope = FULL_RESUME_SCOPE.format(name=source_name)
             if self.state.get_fingerprint(resume_scope) in {"starting", "cleared"}:
                 self.state.set_fingerprint(resume_scope, "checkpointed", utc_now())
         self._last_save_seconds = time.monotonic() - started
-        self._graph_dirty = False
+        self._graph_dirty = self.graph_builder.graph.owes_graph_delta()
         self._last_checkpoint = time.monotonic()
         return True
 
@@ -557,7 +560,7 @@ class SyncEngine:
     #: DELETE + bulk INSERT) is the cheap way to apply a change this size.
     _INDEX_REBUILD_THRESHOLD = 20_000
 
-    def flush_node_index(self) -> int:
+    def flush_node_index(self, source: str | None = None) -> int:
         """Push pending node writes into the search index. Never fatal.
 
         The index is derived from the graph, so a failure here costs query
@@ -566,7 +569,7 @@ class SyncEngine:
         """
 
         try:
-            upserts, removals = self.graph_builder.graph.take_index_delta()
+            upserts, removals = self.graph_builder.graph.take_index_delta(source)
             if not upserts and not removals:
                 return 0
             if len(upserts) + len(removals) > self._INDEX_REBUILD_THRESHOLD:
@@ -1794,15 +1797,24 @@ class SyncEngine:
             manifest["last_indexed_at"] = utc_now()
             manifest["connector"] = {"type": connector.connector_type}
             if graph_changed:
-                self.flush_node_index()
-                self.graph_store.save(self.config.knowledge_base_id, self.graph_builder.graph)
-                self._graph_dirty = False
+                self.flush_node_index(source.name)
+                self.graph_store.save(
+                    self.config.knowledge_base_id, self.graph_builder.graph, source.name
+                )
+                self._graph_dirty = self.graph_builder.graph.owes_graph_delta()
                 self._last_checkpoint = time.monotonic()
             else:
                 logger.debug("Skipping unchanged graph save for source %s", source.name)
             # See checkpoint_graph: manifests may lag a published generation,
             # but must never claim a graph generation that did not commit.
-            self.manifests.save(source.name, manifest)
+            # The watermark moves with it (`persistence/commit_fence.py`).
+            commit_fence.finish_source(
+                self.state,
+                self.config.knowledge_base_id,
+                source.name,
+                manifest,
+                lance_version=commit_fence.lance_version(self.vectors),
+            )
             self.reconcile_node_index(source.name)
             return pruned_vectors
 
@@ -1830,6 +1842,7 @@ class SyncEngine:
             adopt_trace(payload.get("traceparent")),
             acting_for(payload.get(PAYLOAD_KEY)),
             timings.for_task(task),
+            commit_fence.adopt(payload),
         ):
             return self._apply_index_task(task, on_progress=on_progress)
 
@@ -2574,7 +2587,11 @@ class SyncEngine:
         lease = SourceLease(self.state, source_name)
         lease.acquire(wait_timeout_s=timeout)
         try:
-            with source_lock(self.paths.locks, source_name, timeout_s=timeout):
+            with (
+                source_lock(self.paths.locks, source_name, timeout_s=timeout),
+                writing(source_name),
+                commit_fence.source_pass(self.state),
+            ):
                 yield lease.owner
         finally:
             lease.release()
