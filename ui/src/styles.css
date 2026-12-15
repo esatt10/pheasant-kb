@@ -953,24 +953,6 @@ select.text-input {
   font-size: max(11.5px, calc(12.5px * var(--fs)));
 }
 
-/* The answer options fold behind one button on a phone (below); on a wide
-   pane they are part of the row and the button is not shown. */
-.composer__options {
-  display: contents;
-}
-
-.composer__options-btn {
-  display: none;
-}
-
-@media (pointer: coarse) {
-  /* The one control a phone's composer shows; a thumb has to hit it. */
-  .composer__options-btn {
-    min-height: 40px;
-    min-width: 44px;
-  }
-}
-
 .msg {
   display: flex;
   flex-direction: column;
@@ -5883,24 +5865,6 @@ select.text-input {
     margin-top: calc(6px * var(--sp));
   }
 
-  /* Closed until asked for: the composer is one row and a button, and the
-     answer has the screen. */
-  .notebook--tabs .composer__options-btn {
-    display: inline-flex;
-  }
-
-  .notebook--tabs .composer__options {
-    display: none;
-  }
-
-  .notebook--tabs .composer__options--open {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: inherit;
-    width: 100%;
-  }
-
   .notebook--tabs .composer__depth {
     padding: calc(2px * var(--sp)) calc(4px * var(--sp));
     line-height: 1.2;
@@ -7474,4 +7438,287 @@ select.text-input {
 
 .msg__actions .error {
   flex-basis: 100%;
+}
+
+/* ---- Answer chrome (Phase 1 of the unified proposal) ----------------------
+   The trust line above an answer, one action row, "How this was answered"
+   folded below it, and one answer-settings chip under the composer. Type in
+   the answer never goes below 12px and every control is a 24px target (44px
+   on touch), whatever the density scale says. */
+
+.trust-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--sp));
+}
+
+.trust-line__chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 calc(10px * var(--sp));
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-sunken);
+  color: var(--text-soft);
+  font-size: max(12px, calc(12px * var(--fs)));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.trust-line__chip--ok {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.trust-line__chip--warn,
+.trust-line__chip--gap {
+  background: var(--warn-soft);
+  border-color: var(--border-strong);
+  color: var(--warn);
+}
+
+.msg .pill,
+.msg__meta,
+.msg__hint,
+.msg .small {
+  font-size: max(12px, calc(12px * var(--fs)));
+}
+
+/* The rest of an answer's furniture, which sized itself in em below the floor. */
+.msg .msg__bubble,
+.msg .cite-chip,
+.msg .source-chip__n,
+.msg .source-chip__label,
+.msg .source-chip__memory,
+.msg .source-chip__visualize,
+.msg .sources-strip__toggle,
+.msg .suggestion,
+.msg .trace__toggle {
+  font-size: max(12px, calc(12px * var(--fs)));
+}
+
+.msg code {
+  font-size: max(12px, 0.9em);
+}
+
+.msg .btn--small {
+  min-height: 24px;
+  font-size: max(12px, calc(12.5px * var(--fs)));
+}
+
+.how-answered {
+  border-top: 1px solid var(--border);
+  padding-top: calc(6px * var(--sp));
+  font-size: max(12px, calc(12px * var(--fs)));
+  color: var(--muted);
+}
+
+.how-answered > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--sp));
+  min-height: 24px;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.how-answered__title {
+  color: var(--text-soft);
+  font-weight: 500;
+}
+
+.how-answered__body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--sp));
+  padding-top: calc(6px * var(--sp));
+}
+
+.settings-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.settings-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--sp));
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0 calc(10px * var(--sp));
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: max(12px, calc(12.5px * var(--fs)));
+  cursor: pointer;
+}
+
+.settings-chip:hover,
+.settings-chip[aria-expanded="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.settings-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Desktop: a popover above the chip. */
+.answer-settings {
+  display: none;
+}
+
+.answer-settings--open {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--sp));
+  width: min(440px, 90vw);
+  padding: calc(12px * var(--sp));
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-soft);
+  font-size: max(12px, calc(12.5px * var(--fs)));
+}
+
+.answer-settings :is(.btn--small, select) {
+  min-height: 24px;
+  font-size: max(12px, calc(12.5px * var(--fs)));
+}
+
+.answer-settings__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--text);
+}
+
+.answer-settings__scrim {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .trust-line__chip,
+  .settings-chip,
+  .msg .btn--small,
+  .how-answered > summary,
+  .answer-settings :is(.btn--small, select) {
+    min-height: 44px;
+  }
+}
+
+/* Phone: at most four trust chips, and the settings open as a bottom sheet. */
+@media (max-width: 860px) {
+  .trust-line__chip:nth-child(n + 5) {
+    display: none;
+  }
+
+  .answer-settings--open {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 70vh;
+    overflow-y: auto;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding: calc(16px * var(--sp)) calc(16px * var(--sp)) calc(24px * var(--sp));
+  }
+
+  .answer-settings__scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    border: 0;
+    background: rgba(31, 28, 23, 0.28);
+  }
+}
+
+/* Activity → Indexing times: change to searchable, per stage and source. */
+.timings__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--sp));
+}
+
+.timings__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: max(12px, calc(13px * var(--fs)));
+}
+
+.timings__table th,
+.timings__table td {
+  padding: calc(6px * var(--sp)) calc(8px * var(--sp));
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.timings__table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.timings__table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.timings__total td {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.timings__scroll {
+  overflow-x: auto;
+}
+
+.timings__sub {
+  margin: calc(16px * var(--sp)) 0 calc(6px * var(--sp));
+  font-size: max(12px, calc(14px * var(--fs)));
+  color: var(--text-soft);
+}
+
+.timings__recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--sp));
+}
+
+.timings__recent li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: calc(8px * var(--sp));
+  font-size: max(12px, calc(13px * var(--fs)));
+}
+
+.timings__path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 70%;
+  font-family: var(--font-mono);
 }

@@ -491,9 +491,10 @@ class WorkerBackedEngine:
         # process's producers. The standalone subprocess contract stays intact.
         config = getattr(self._engine, "config", None)
         if config is not None and config.sync.queue.enabled:
+            from pheasant.sync.lanes import lane_count
             from pheasant.sync.writer import run
 
-            return run(*args, **kwargs)
+            return run(*args, slots=lane_count(config), **kwargs)
         return run_sync(*args, **kwargs)
 
     def _can_delegate(self) -> bool:
@@ -603,6 +604,7 @@ class WorkerBackedEngine:
             task_payload={
                 **dict(task.payload or {}),
                 "_delivery_attempt": int(getattr(task, "attempts", 0) or 0),
+                "_task_id": str(getattr(task, "id", "") or ""),
             },
             cancel_watch=watch,
         )
@@ -627,6 +629,14 @@ class WorkerBackedEngine:
                 full_scan=full_scan,
                 on_progress=_as_engine_hook(on_progress),
                 scheduled=scheduled,
+            )
+        from pheasant.sync.lanes import lanes_enabled, publish_sources
+
+        if lanes_enabled(getattr(self._engine, "config", None)):
+            # The lanes run it (`sync/lanes.py`): a sync-all child would
+            # drain the shared queue itself, ahead of everything waiting.
+            return publish_sources(
+                self._engine, mode, max_depth=max_depth, full_scan=full_scan, scheduled=scheduled
             )
         if scheduled:
             # The beat syncs only pipelines that run by themselves. A sync-all
@@ -675,6 +685,10 @@ class WorkerBackedEngine:
 
         enabled = engine.enabled_sources()
         names = startup_sources(enabled, getattr(engine, "config", None))
+        from pheasant.sync.lanes import lanes_enabled, publish_sources
+
+        if names and self._can_delegate() and lanes_enabled(getattr(engine, "config", None)):
+            return publish_sources(engine, "incremental", names=names)
         # The normal deployment starts every enabled source. Delegate that as
         # one sync-all child so the engine can apply its bounded source-level
         # parallelism and rebuild the shared graph index once at the end.

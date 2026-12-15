@@ -189,6 +189,21 @@ class ReadinessTools:
 
         return index_queue_service.queue_status(self.services, knowledge_base, limit=limit)
 
+    def get_indexing_timings(
+        self,
+        knowledge_base: str,
+        hours: float = 24.0,
+        source: str | None = None,
+        recent: int = 20,
+    ) -> dict:
+        """How long a change takes to become searchable: p50/p95/p99 per stage."""
+
+        from pheasant.services import indexing_timings as timings_service
+
+        return timings_service.indexing_timings(
+            self.services, knowledge_base, hours=hours, source=source, recent=recent
+        )
+
     def reconcile_ingest(self, knowledge_base: str, submission_id: str | None = None) -> dict:
         """Submitted against held, with the silent-loss count named."""
 
@@ -351,6 +366,23 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         """
 
         return tools.get_index_queue(knowledge_base, limit)
+
+    @mcp.tool()
+    @anticipated
+    def get_indexing_timings(
+        knowledge_base: str,
+        hours: float = 24.0,
+        source: str | None = None,
+        recent: int = 20,
+    ) -> dict:
+        """Per-stage p50/p95/p99 ms from change to searchable, per source.
+
+        Stages: queue_ms, lane_wait_ms, prepare_ms, commit_ms, visible_ms,
+        total_ms; null where a stage does not apply. ``recent`` lists the
+        latest documents' own timings.
+        """
+
+        return tools.get_indexing_timings(knowledge_base, hours, source, recent)
 
     @mcp.tool()
     @anticipated

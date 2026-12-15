@@ -61,6 +61,20 @@ def drain_pending(worker: Any, engine: Any, cfg: Any, stop: Any, log: Any) -> No
             stop.wait(1)
 
 
+def pending_work(worker: Any, engine: Any, cfg: Any, stop: Any, log: Any) -> Any:
+    """The artifact outbox as one live lane's work, or ``None`` with nothing pending.
+
+    For `sync/lanes.py`: durable intents that never reached the broker are
+    run like a task, in the ``artifacts`` lane, beside everything else.
+    """
+
+    from pheasant.persistence import artifact_outbox
+
+    if not artifact_outbox.pending_in_region(engine.state, cfg.knowledge_base_id, limit=1):
+        return None
+    return "artifacts", lambda: drain_pending(worker, engine, cfg, stop, log)
+
+
 def pending_projection_depth(cfg: Any, state: Any) -> int:
     from pheasant.persistence import artifact_outbox
 

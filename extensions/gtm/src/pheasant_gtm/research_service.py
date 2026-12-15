@@ -180,7 +180,9 @@ def _publish_sync(engine: Any, name: str) -> None:
                 id=task_id,
                 source_id=name,
                 mode="incremental",
-                payload={"max_depth": None, "full_scan": False},
+                # A catalog refresh is background work: with lanes
+                # (`sync/lanes.py`) a person's edit is always run first.
+                payload={"max_depth": None, "full_scan": False, "priority": "bulk"},
                 max_attempts=max(1, int(config.sync.queue.max_attempts or 1)),
             )
         )

@@ -49,6 +49,7 @@ import type {
   TaxonomyResponse,
   WorkflowCatalog,
   IndexQueueStatus,
+  IndexingTimings,
   ReadyStatus,
   RegionStatus,
   InventoryPage,
@@ -296,6 +297,7 @@ const POLLED_PATHS = new Set([
   "/activity/stream",
   "/jobs",
   "/queue",
+  "/indexing/timings",
   "/overview",
   "/knowledge-base/overview",
   "/region/status",
@@ -658,6 +660,9 @@ export const api = {
   },
   /** Index-queue tasks: what a `queued` sync is doing before an indexer claims it. */
   indexQueue: () => request<IndexQueueStatus>("/queue"),
+  /** How long a change takes to become searchable, per stage and per source. */
+  indexingTimings: (hours = 24, recent = 20) =>
+    request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
 
   // Graph

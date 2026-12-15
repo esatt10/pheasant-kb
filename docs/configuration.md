@@ -90,6 +90,8 @@ standalone is selected:
 | `sync.source_processing.chunk_strategy` | `auto` | unset |
 | `sync.concurrency.max_parallel_files` | `16` | `8` |
 | `sync.concurrency.max_parallel_embeddings` | `8` | `4` |
+| `sync.concurrency.index_lanes` | `4` | `1` |
+| `sync.concurrency.live_lanes` | `1` | `1` |
 | `sync.concurrency.file_executor` | `remote` | `thread` |
 | `sync.concurrency.remote_worker_urls` | `["grpc://worker:8766"]` | `[]` |
 | `sync.concurrency.remote_worker_enabled` | `true` | `false` |
@@ -820,6 +822,9 @@ standing behavior of a scheduled one.
 | `idempotency.compare_size_mtime_hash` | bool | `true` | Use multiple file properties before reprocess. |
 | `idempotency.skip_unchanged_files` | bool | `true` | Skip ingestion when source file is unchanged. |
 | `concurrency.max_parallel_sources` | integer | `4` | Concurrent source processing cap. |
+| `concurrency.index_lanes` | integer | `1` | Commit lanes in a queue-draining indexer (pheasant-kb: `4`). Each lane runs one source's task; tasks of one source stay in order, different sources run side by side in the one writer process. `1` is the serial drain. |
+| `concurrency.live_lanes` | integer | `1` | Of `index_lanes`, how many only ever run live work (an edit, an upload, a removal): a full sync of a large source can never occupy every lane. |
+| `concurrency.lane_buffer` | integer | `32` | Claimed tasks held waiting beyond those running, so a live task behind a queue of bulk ones is seen and run first. |
 | `concurrency.max_parallel_files` | integer | `8` | Per-source preparation workers. Workers read/parse immutable inputs; database, graph, manifest and vector-store commits stay coordinated and deterministic. |
 | `concurrency.max_parallel_embeddings` | integer | `4` | Provider-sized embedding requests allowed in flight. Set this to the provider/rate-limit capacity, not blindly to CPU count. |
 | `concurrency.file_executor` | string | `thread` | `thread` for low-overhead I/O overlap; `process` for CPU-heavy plain-text parsing (capped by the process-visible CPU quota); `remote` for authenticated worker nodes. Document/modal/taxonomy/repair work that needs local handler state falls back to threads. |
@@ -898,6 +903,17 @@ pheasant queue requeue-dead   # replay dead letters after fixing the cause
 state commits and global graph enrichment remain serialized, so the setting is
 a throughput cap rather than permission for competing writers. `sync_all()`
 returns results in configured source order regardless of completion order.
+
+**Lanes.** With the queue on, the indexer drains it in `index_lanes` lanes
+(`sync/lanes.py`) inside one writer process, so the commit authority is
+unchanged. A task is *live* (an incremental sync, an upload, a prune, an
+artifact projection) or *bulk* (a `full`/`repair` sync, or a scheduled beat);
+live tasks always go first, `live_lanes` lanes never take bulk work, one source
+never runs in two lanes at once (its tasks keep their order), and knowledge
+bases take turns. So a one-file edit in one source commits while another
+source's full sync is running, rather than after it. The scheduler beat and a
+startup sync publish one bulk task per source instead of syncing every source
+inside the beat.
 
 Measure the useful worker count on the target filesystem/CPU/provider:
 

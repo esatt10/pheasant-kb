@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useActivity } from "../activity/ActivityProvider";
+import { IndexingTimings } from "../activity/IndexingTimings";
 import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
@@ -29,7 +30,8 @@ type Filter = "all" | "active" | "attention";
  */
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "history" ? "history" : "now";
+  const requested = params.get("view");
+  const view = requested === "history" || requested === "timings" ? requested : "now";
   const { items, listing, connection, refresh } = useActivity();
   const { transfers } = useBackground();
   const { can } = usePermissions();
@@ -65,9 +67,9 @@ export function ActivityPage() {
     onSettled: refresh,
   });
 
-  const setView = (next: "now" | "history") => {
+  const setView = (next: "now" | "history" | "timings") => {
     const nextParams = new URLSearchParams(params);
-    if (next === "history") nextParams.set("view", "history");
+    if (next !== "now") nextParams.set("view", next);
     else nextParams.delete("view");
     setParams(nextParams, { replace: true });
   };
@@ -91,6 +93,9 @@ export function ActivityPage() {
           <button type="button" role="tab" aria-selected={view === "history"} className="segmented__item" onClick={() => setView("history")}>
             Pipelines &amp; history
           </button>
+          <button type="button" role="tab" aria-selected={view === "timings"} className="segmented__item" onClick={() => setView("timings")}>
+            Indexing times
+          </button>
         </div>
       </div>
 
@@ -98,6 +103,8 @@ export function ActivityPage() {
         <Suspense fallback={<span className="spinner" />}>
           <SyncsPage embedded />
         </Suspense>
+      ) : view === "timings" ? (
+        <IndexingTimings />
       ) : (
         <>
           <div className="activity__tools">

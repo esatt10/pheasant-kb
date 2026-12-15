@@ -174,7 +174,7 @@ CEILINGS: dict[str, int] = {
     # tables go there, not here.
     # + chunks.page_start/page_end, the pages a chunk is on (graph/provenance.py).
     # + durable_jobs.dismissed_at; + kb_id on evaluation, watches and harness runs.
-    "persistence/schema.py": 1280,
+    "persistence/schema.py": 1282,  # + document_timings (its DDL in its own module)
     # The SQLite and Postgres backends are one unit: the shared interface and
     # its two implementations. Crossed 800 with the Postgres read path's
     # dropped-connection discard and pool check before a retry.
@@ -211,7 +211,7 @@ CEILINGS: dict[str, int] = {
     # Raised from 2900 by the chunk rows' two page fields.
     # Raised from 2902 by the content guard's step (`sync/content_guard_pass.py`):
     # built once per source, one screen per document, its removals counted.
-    "sync/engine.py": 2905,
+    "sync/engine.py": 2912,  # + per-document stage timings (`sync/doc_timing.py`)
     "sync/queue.py": 1050,
     "telemetry/interactions.py": 1350,
     "tuning/runner.py": 1450,

@@ -917,6 +917,16 @@ export interface ChatAnswer {
   /** Whether this answer was served from a kept one (`answer_reuse`). */
   reuse?: { hit: boolean; age_seconds?: number; reused_answer_id?: string; sources?: number; kept_as?: string };
   receipt?: AnswerReceipt;
+  /** When the newest cited document became searchable (`services/indexing_timings.py`). */
+  freshness?: {
+    newest_visible_at: string | null;
+    newest_source: string | null;
+    newest_path: string | null;
+    oldest_visible_at: string | null;
+    documents: number;
+    /** Cited passages read live (in no index yet), when no cited document is indexed. */
+    live?: number;
+  } | null;
   /** Documents the asker may not read that would have been searched (a count, never names). */
   withheld?: number;
   /** A watched answer to this question that someone vouched for. */
@@ -2172,6 +2182,41 @@ export interface QueueTask {
  * `"ledger"` lists the syncs this region asked for (a JetStream queue cannot
  * list its messages), while `depth` still counts the broker's messages.
  */
+export interface StageTiming {
+  label: string;
+  count: number;
+  p50: number | null;
+  p95: number | null;
+  p99: number | null;
+}
+
+/** `GET /indexing/timings` (MCP `get_indexing_timings`). */
+export interface IndexingTimings {
+  knowledge_base: string;
+  window_hours: number;
+  since: string;
+  documents: number;
+  last_visible_at: string | null;
+  stage_order: string[];
+  stages: Record<string, StageTiming>;
+  sources: { source: string; documents: number; last_visible_at: string | null; stages: Record<string, StageTiming> }[];
+  recent: {
+    source_id: string;
+    relative_path: string;
+    priority: string | null;
+    mode: string | null;
+    committed_at: string;
+    visible_at: string | null;
+    queue_ms: number | null;
+    lane_wait_ms: number | null;
+    prepare_ms: number | null;
+    commit_ms: number | null;
+    visible_ms: number | null;
+    total_ms: number | null;
+  }[];
+  note: string;
+}
+
 export interface IndexQueueStatus {
   knowledge_base: string;
   enabled: boolean;

@@ -760,6 +760,9 @@ CONFORMED = {
     # Driven through both surfaces in tests/test_activity.py, refusal text
     # included, over a queue-enabled region with tasks waiting.
     "list_activity": ("GET /activity", "list_activity"),
+    # Driven through both surfaces in tests/test_indexing_timings.py, refusal
+    # text included, over a region whose syncs recorded timings.
+    "indexing_timings": ("GET /indexing/timings", "get_indexing_timings"),
 }
 
 
@@ -775,6 +778,7 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     from pheasant.services import assistant as assistant_service
     from pheasant.services import graph as graph_service
     from pheasant.services import index_queue as index_queue_service
+    from pheasant.services import indexing_timings as indexing_timings_service
     from pheasant.services import inventory as inventory_service
     from pheasant.services import inventory_detail as inventory_detail_service
     from pheasant.services import media as media_service
@@ -792,6 +796,7 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
         assistant_service,
         media_service,
         index_queue_service,
+        indexing_timings_service,
         inventory_service,
         inventory_detail_service,
         source_browser_service,
@@ -828,6 +833,9 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     # tests/test_harness_activity.py exercises the endpoint and isolation.
     public.discard("clear_extension_activity")
     public.discard("memory_enabled")
+    # The answer's freshness label, computed inside `services.assistant.answer`
+    # (both surfaces get it there); not an operation of its own.
+    public.discard("freshness")
     # `admit` is `answer`'s own refusal, public so the streaming route can
     # refuse with a status code before it opens a stream. `render_visual`
     # exists on one transport on purpose: only a *stream* can send the answer

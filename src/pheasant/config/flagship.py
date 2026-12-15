@@ -207,6 +207,8 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "concurrency": {
             "max_parallel_files": 16,
             "max_parallel_embeddings": 8,
+            "index_lanes": 4,
+            "live_lanes": 1,
             "file_executor": "remote",
             "remote_worker_urls": ["grpc://worker:8766"],
             "remote_worker_enabled": True,

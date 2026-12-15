@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from pheasant.config.schema import SourceConfig
+from pheasant.graph import boilerplate
 from pheasant.graph.code_analysis import analyze as analyze_code
 from pheasant.graph.code_imports import CODE_REFERENCE_TYPES, resolve_code_import
 from pheasant.graph.media_links import image_links, strip_inline_media_data
@@ -311,8 +312,10 @@ class MarkdownDocumentEnrichmentPass:
                 "references",
                 "citation",
             )
-        for entity in _entity_candidates(text):
-            _add_entity(enrichment, kb_id, source, artifact, entity)
+        # A page's footer and cookie banner are not its subject (`boilerplate`).
+        for entity in _entity_candidates(boilerplate.entity_text(text, suffix, source)):
+            if not boilerplate.is_furniture_entity(entity):
+                _add_entity(enrichment, kb_id, source, artifact, entity)
         return enrichment
 
 

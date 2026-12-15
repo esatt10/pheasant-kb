@@ -56,6 +56,7 @@ POLL_TOOLS = frozenset(
         "wait_for_job",
         "wait_for_sync",
         "get_index_queue",
+        "get_indexing_timings",
         "list_activity",
         "get_region_status",
         "get_ingest_status",
