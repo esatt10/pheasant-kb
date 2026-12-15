@@ -41,7 +41,7 @@ import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
-import { ModelRoutingSettings } from "./ModelRoutingSettings";
+import { ModelRoutingSettings, routingSummary } from "./ModelRoutingSettings";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
 import { settingsLabel } from "./trustModel";
 import { useLiveSources } from "../sources/LiveSources";
@@ -248,17 +248,13 @@ export function ChatPanel({
   ));
   // The one chip under the composer: what the next answer will be, defaults
   // included, so nobody has to open it to know.
-  const routed = state.modelRouting && state.modelRouting.mode !== "off" ? state.modelRouting : null;
   const settingsText = settingsLabel({
     depth: answerDepth ?? null,
     sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
     path: pathScope?.path ?? null,
     web: webMode,
-    model: routed
-      ? routed.mode === "custom"
-        ? `routed across ${routed.models.length} models`
-        : `routed (${routed.mode})`
-      : null,
+    // The same words as the model picker, the region's policy included.
+    model: routingPolicy && pickable ? routingSummary(routingPolicy, pickable) : null,
   });
   // `@remove` changed the index: the taxonomy view's listings are stale.
   const refreshArchive = useArchiveRefresh();
