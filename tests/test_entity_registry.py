@@ -499,7 +499,7 @@ def test_an_edit_settles_entities_as_a_full_sync_would(
         rows.close()
 
 
-def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_change(
+def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_sync(
     tmp_path: Path, database_variable: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Prod's sources were indexed before the registry shipped, so an
@@ -537,7 +537,21 @@ def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_ch
         assert notes and notes <= linked, "every mention of the changed source"
         assert not linked & {key for key, source in mentions.items() if source == "wiki"}
         assert not entity_registry.owes_whole(rows.state, kb, "notes")
-        assert entity_registry.owes_whole(rows.state, kb, "wiki"), "until wiki changes"
+        assert entity_registry.owes_whole(rows.state, kb, "wiki"), "until wiki syncs"
+
+        # A source that does not change links on its next sync anyway: on
+        # prod a GTM catalog synced with nothing ready and stayed unlinked.
+        rows.sync_source("wiki", "incremental")
+        linked = {mention for mention, _target in _stored(rows)[1]}
+        wiki = {key for key, source in mentions.items() if source == "wiki"}
+        assert wiki and wiki <= linked, "every mention of the unchanged source"
+        assert not entity_registry.owes_whole(rows.state, kb, "wiki")
+        calls = []
+        monkeypatch.setattr(
+            enrich_passes.entity_registry, "link_source", lambda *a, **k: calls.append(a) or {}
+        )
+        rows.sync_source("wiki", "incremental")
+        assert not calls, "once linked, a sync that changes nothing links nothing"
     finally:
         rows.close()
 

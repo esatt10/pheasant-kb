@@ -1785,7 +1785,9 @@ class SyncEngine:
             kb = self.config.knowledge_base_id
             owed = reconcile.owed(self, source.name)
             deferred_dirty = bool(self.state.get_fingerprint(dirty_scope))
-            pending_enrich = deferred_dirty or bool(owed)
+            pending_enrich = (
+                deferred_dirty or bool(owed) or reconcile.unlinked(self, kb, source.name)
+            )
             linking = enrich != "deferred" and bool(indexed or mode == "full" or pending_enrich)
             graph_changed = bool(indexed or mode == "full")
             manifest["last_indexed_at"] = utc_now()
@@ -1816,7 +1818,7 @@ class SyncEngine:
                 total_items,
                 "writing the graph and index" if graph_changed else "recording source checkpoint",
             )
-            if graph_changed:
+            if graph_changed or linking:  # what linking drew is saved too
                 reconcile.save_source_graph(self, source.name)
             else:
                 logger.debug("Skipping unchanged graph save for source %s", source.name)

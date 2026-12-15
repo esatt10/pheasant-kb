@@ -32,6 +32,16 @@ def owed(engine: Any, source_name: str) -> list[dict[str, Any]]:
     return reconcile_outbox.owed(engine.state, engine.config.knowledge_base_id, source_name)
 
 
+def unlinked(engine: Any, kb_id: str, source_name: str) -> bool:
+    """Whether the entity registry has never linked ``source_name`` whole.
+
+    Such a source links on its next sync even when nothing changed: a GTM
+    catalog with nothing new to publish otherwise stayed unlinked, its names
+    unknown to every entity card, until a full sync re-researched it."""
+
+    return entity_registry.owes_whole(engine.state, kb_id, source_name)
+
+
 def link_mode(mode: str, owed_rows: list[dict[str, Any]], deferred: bool = False) -> str:
     """A pass owed by an earlier commit links the whole source: the changes
     that commit made are not this pass's to know. So does one a deferred
