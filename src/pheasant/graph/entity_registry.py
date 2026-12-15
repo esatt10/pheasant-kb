@@ -55,8 +55,9 @@ PASS_NAME = "entity_registry"
 #: Recorded per source once every one of its mentions has been linked. A
 #: source indexed before the registry existed (or under an older revision)
 #: links all of its mentions on its next sync, of any mode, then only what
-#: each commit changes.
-REVISION = "1"
+#: each commit changes. "2": a pass that linked without indexing anything
+#: recorded "1" and never saved what it drew, so no "1" can be trusted.
+REVISION = "2"
 
 #: Dropped from the front of a name: they are how a sentence led into it.
 LEADING_WORDS = frozenset(
