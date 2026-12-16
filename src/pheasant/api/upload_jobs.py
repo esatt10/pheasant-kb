@@ -38,6 +38,8 @@ def start_upload_job(
     files: list[Any],
     max_bytes: int | None,
     finish_upload: Callable[..., dict],
+    *,
+    knowledge_base: str | None = None,
 ) -> dict[str, Any]:
     """Copy the received files aside and land them in a background job."""
 
@@ -67,7 +69,11 @@ def start_upload_job(
 
     key = hashlib.sha256(
         json.dumps(
-            [source_name, sorted((str(name or ""), sha) for name, _, _, sha in copies)]
+            [
+                knowledge_base,
+                source_name,
+                sorted((str(name or ""), sha) for name, _, _, sha in copies),
+            ]
         ).encode("utf-8")
     ).hexdigest()[:24]
     target = f"upload:{source_name}:{key}"
@@ -76,7 +82,11 @@ def start_upload_job(
         running = jobs.active_snapshot_for(target)
         if running is not None:
             shutil.rmtree(scratch, ignore_errors=True)
-            return {**_accepted(running, source_name, names), "reused": "running"}
+            return {
+                **_accepted(running, source_name, names),
+                "knowledge_base": knowledge_base,
+                "reused": "running",
+            }
         count = len(copies)
         job = jobs.create(
             KIND,
@@ -121,7 +131,11 @@ def start_upload_job(
     threading.Thread(
         target=background_target(target), name=f"pheasant-upload-{job.id}", daemon=True
     ).start()
-    return {**_accepted(job.as_dict(), source_name, names), "reused": None}
+    return {
+        **_accepted(job.as_dict(), source_name, names),
+        "knowledge_base": knowledge_base,
+        "reused": None,
+    }
 
 
 def _accepted(job: dict[str, Any], source_name: str, names: list[str]) -> dict[str, Any]:

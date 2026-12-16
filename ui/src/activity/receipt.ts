@@ -37,6 +37,7 @@ export interface Receipt {
   id: string;
   label: string;
   source: string | null;
+  knowledgeBase?: string;
   token: VisibilityToken | null;
   /** A background upload's job: its result carries the token. */
   jobId?: string | null;

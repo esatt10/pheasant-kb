@@ -2625,6 +2625,7 @@ def create_app(
 
         import hashlib
 
+        from pheasant.registry.kb_names import owner_of
         from pheasant.sync.queue import IndexTask, queue_from_config
         from pheasant.telemetry.interactions import traceparent_header
 
@@ -2643,6 +2644,8 @@ def create_app(
                     # A changed source is a new task, not a duplicate of one in flight.
                     "source_config": SourceRegistry(config, state).config_digest(name),
                     **dict(task_payload or {}),
+                    # Record ownership without changing existing queue partitioning.
+                    "origin_knowledge_base": owner_of(name, config.knowledge_base_id),
                 }
                 digest = hashlib.sha256(
                     (
@@ -2740,6 +2743,7 @@ def create_app(
         app,
         config=config,
         state=state,
+        services=services,
         landing=landing,
         audit=audit,
         index=_index,

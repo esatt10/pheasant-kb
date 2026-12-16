@@ -175,16 +175,12 @@ def submit(context: ServiceContext, request: SubmissionRequest) -> dict[str, Any
 
     if not request.items:
         raise InvalidRequest("A submission needs at least one item")
-    kb_id = context.knowledge_base(request.knowledge_base)
-    require_room(context, kb_id)
+    kb_id = resolve_write_kb(context, request.knowledge_base)
     submission_id = request.submission_id or f"sub-{uuid.uuid4().hex[:16]}"
-    from pheasant.services import kb_scope, knowledge_bases
-
-    knowledge_bases.require_writable(context, kb_id)
-    configured = context.config.knowledge_base_id
-    source_name = kb_scope.qualify(kb_id, _safe_source_name(request.source_name), configured)
+    source_name = scoped_landing_name(context, kb_id, request.source_name, fallback="submissions")
     zone = context.landing_zone()
     directory = _submission_root(zone, source_name)
+    require_landing_source(context.config, context.state, source_name, directory)
     denylist = _denylist(context.config)
     limits = getattr(getattr(context.config, "sync", None), "limits", None)
     max_bytes = (getattr(limits, "max_file_size_mb", 0) or 0) * 1024 * 1024 or None
@@ -430,10 +426,57 @@ def _artifact_id(source_name: str, relative: str) -> str:
     return f"file:{source_name}:{relative}:branch=none"
 
 
-def _safe_source_name(raw: str) -> str:
-    from pheasant.ingestion.landing import safe_filename
+def resolve_write_kb(context: ServiceContext, requested: str | None) -> str:
+    """Reauthorize the selected KB before any landing or registration."""
+    from pheasant.services import kb_scope, knowledge_bases
 
-    return safe_filename(raw or "submissions", fallback="submissions")
+    require_permission("sources.manage")
+    kb_id = context.knowledge_base(requested)
+    bound = kb_scope.requested()
+    if bound and context.knowledge_base(bound) != kb_id:
+        raise InvalidRequest("knowledge base differs from the request scope")
+    knowledge_bases.require_writable(context, kb_id)
+    require_room(context, kb_id)
+    return kb_id
+
+
+def scoped_landing_name(context: ServiceContext, kb_id: str, raw: str, *, fallback: str) -> str:
+    """Resolve one caller-selected KB's landing source, refusing foreign qualifiers."""
+    from pheasant.ingestion.landing import safe_filename
+    from pheasant.services import kb_scope
+
+    name = safe_filename(raw or fallback, fallback=fallback)
+    configured = context.config.knowledge_base_id
+    owner = kb_scope.owner_of(name, configured)
+    if owner != configured and owner != kb_id:
+        raise InvalidRequest("source belongs to a different knowledge base")
+    qualified = kb_scope.qualify(kb_id, name, configured)
+    if safe_filename(qualified, fallback=fallback) != qualified:
+        raise InvalidRequest("qualified source name is too long")
+    return qualified
+
+
+def require_landing_source(config: Any, state: Any, name: str, directory: Any) -> None:
+    """Do not land into a name already bound to another source or directory."""
+    from pathlib import Path
+
+    row = state.get_source(name)
+    held = next((source for source in config.sources if source.name == name), None)
+    if row:
+        kind, path = str(row.get("type") or ""), str(row.get("path") or "")
+        enabled = bool(row.get("enabled"))
+    elif held:
+        kind = str(getattr(held.type, "value", held.type))
+        path = str(held.path)
+        enabled = bool(held.enabled)
+    else:
+        return
+    if (
+        (not enabled and not state.source_removed(name))
+        or kind != "document_folder"
+        or Path(path).resolve() != Path(directory).resolve()
+    ):
+        raise InvalidRequest("source name is already in use by another or disabled source")
 
 
 def _submission_root(zone: Any, source_name: str) -> str:
@@ -540,6 +583,9 @@ def register_landing_source(
     from pheasant.config.schema import PheasantConfig
     from pheasant.registry.source_registry import SourceRegistry
 
+    require_landing_source(config, state, name, directory)
+    if state.get_source(name) and not state.source_removed(name):
+        SourceRegistry(config, state).adopt(name)
     existing = (
         None
         if state.source_removed(name)

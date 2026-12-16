@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api } from "../api/client";
+import { api, getActiveKnowledgeBase } from "../api/client";
 import { advance, received, type Receipt, type VisibilityToken } from "../activity/receipt";
 
 /**
@@ -49,8 +49,10 @@ export function trackWrite(write: {
   token?: VisibilityToken | null;
   jobId?: string | null;
   removal?: boolean;
+  knowledgeBase?: string;
 }): string {
   const receipt = received(newId(), write.label, write.source, write.token, Date.now(), write.jobId ?? null);
+  receipt.knowledgeBase = write.knowledgeBase ?? getActiveKnowledgeBase();
   if (write.removal) receipt.detail = "Checking that the files have left search.";
   receipts = [receipt, ...receipts].slice(0, KEEP);
   emit();
@@ -67,7 +69,7 @@ async function tokenFromJob(id: string, jobId: string): Promise<VisibilityToken 
   const started = Date.now();
   while (Date.now() - started < GIVE_UP_MS && current(id)) {
     try {
-      const job = await api.job(jobId);
+      const job = await api.job(jobId, current(id)?.knowledgeBase ?? "");
       if (!job.active) {
         const token = (job.result as { visibility?: VisibilityToken | null } | null)?.visibility ?? null;
         if (job.status !== "succeeded") {
@@ -109,7 +111,7 @@ async function follow(id: string): Promise<void> {
     const linksSettled = receipt.stage === "searchable" && (!receipt.catchingUp || Date.now() - (receipt.searchableAt ?? 0) > LINKS_MS);
     if (linksSettled || ["unconfirmed", "removed", "failed", "superseded"].includes(receipt.stage)) return;
     try {
-      const answer = await api.waitVisible(token, receipt.stage === "searchable" ? 0 : WAIT_SECONDS);
+      const answer = await api.waitVisible(token, receipt.stage === "searchable" ? 0 : WAIT_SECONDS, receipt.knowledgeBase ?? "");
       const now = current(id);
       if (!now) return;
       put(advance(now, answer, Date.now()));

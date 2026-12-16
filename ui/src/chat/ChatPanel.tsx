@@ -4,7 +4,7 @@ import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, collectAnswer } from "../api/client";
+import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import type {
   AnswerDepth,
   AssistantStatus,
@@ -155,25 +155,29 @@ export function ChatPanel({
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
+  useEffect(() => onKnowledgeBaseChanged(() => setAttached([])), []);
   const { transfers } = useBackground();
-  const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.status === "uploading");
+  const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.knowledgeBase === getActiveKnowledgeBase() && t.status === "uploading");
   const note = (text: string) => {
     setUploadNote(text);
     window.setTimeout(() => setUploadNote(null), 8000);
   };
   const uploadFromChat = async (files: File[]) => {
+    const knowledgeBase = getActiveKnowledgeBase();
     setAttaching(true);
     try {
-      const { added, rejected, tooLarge } = await attachFiles(files);
-      setAttached((previous) => [
+      const { added, rejected, tooLarge } = await attachFiles(files, knowledgeBase);
+      if (knowledgeBase === getActiveKnowledgeBase()) setAttached((previous) => [
         ...previous,
         ...added.filter((a) => !previous.some((p) => p.receipt_id === a.receipt_id)),
       ]);
       const parts: string[] = [];
-      if (added.length) parts.push(`${added.length} file${added.length === 1 ? "" : "s"} ready to ask about now.`);
+      if (added.length) parts.push(knowledgeBase === getActiveKnowledgeBase()
+        ? `${added.length} file${added.length === 1 ? "" : "s"} ready to ask about now.`
+        : `${added.length} file${added.length === 1 ? "" : "s"} added to the previous knowledge base.`);
       if (rejected.length) parts.push(`Not added: ${rejected.join("; ")}.`);
       if (tooLarge.length) {
-        const started = startUpload(tooLarge, "uploads");
+        const started = startUpload(tooLarge, "uploads", knowledgeBase);
         parts.push(
           started
             ? `${tooLarge.length} large file${tooLarge.length === 1 ? "" : "s"} added to uploads; searchable once indexed (see the jobs tray).`

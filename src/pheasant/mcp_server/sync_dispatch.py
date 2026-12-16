@@ -6,6 +6,7 @@ import hashlib
 import json
 from typing import Any
 
+from pheasant.registry.kb_names import owner_of
 from pheasant.registry.source_registry import SourceRegistry
 
 
@@ -23,6 +24,8 @@ def publish(
     payload = {
         "max_depth": max_depth,
         "full_scan": bool(full_scan),
+        # Preserve existing partition keys; this is the explicit source owner.
+        "origin_knowledge_base": owner_of(source_name, config.knowledge_base_id),
         "source_config": SourceRegistry(config, state).config_digest(source_name),
     }
     if operation:
