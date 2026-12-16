@@ -21,7 +21,7 @@ from pheasant.mcp_server.tools import PheasantTools
 from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.search.vector_resident import ResidentVectors, reading_at_least
 from pheasant.services import ServiceContext, visibility
-from pheasant.services.errors import InvalidRequest, SourceNotFound
+from pheasant.services.errors import InvalidRequest, PublicationPending, SourceNotFound
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.partitioned_queue import PartitionedNatsQueue
 from pheasant.sync.partitions import PartitionOwnership
@@ -89,6 +89,33 @@ def test_a_write_is_received_until_a_pass_started_after_it_commits(tmp_path: Pat
         assert after["visible"] is True and after["state"] == "searchable"
         assert after["watermark"]["seq"] >= token["seq"]
         assert after["timed_out"] is False
+    finally:
+        engine.close()
+
+
+def test_old_token_cannot_certify_a_cleared_source(tmp_path: Path) -> None:
+    from pheasant.sync import graph_flush
+
+    engine = SyncEngine(_config(tmp_path))
+    try:
+        context = _context(engine)
+        token = visibility.issue(engine.state, "notes")
+        with pytest.raises(PublicationPending):
+            visibility.search_floor(context, token)
+        engine.sync_source("notes", "incremental")
+        assert _wait(engine, token)["visible"]
+        graph_flush.clear_source(
+            engine, "notes", commit_fence.FULL_RESUME_SCOPE.format(name="notes")
+        )
+        assert not engine.state.rows("SELECT id FROM chunks WHERE source_id='notes'")
+        pending = _wait(engine, token)
+        assert not pending["visible"] and pending["reason"] == "source_rebuilding"
+        with pytest.raises(PublicationPending):
+            visibility.search_floor(context, token)
+        engine.sync_source("notes", "incremental")
+        assert engine.state.rows("SELECT id FROM chunks WHERE source_id='notes'")
+        assert _wait(engine, token)["visible"]
+        visibility.search_floor(context, token)
     finally:
         engine.close()
 
@@ -224,6 +251,18 @@ def test_both_surfaces_refuse_a_bad_token_in_the_same_words(region: dict) -> Non
     response = region["client"].get("/visibility/wait", params={"token": "notes:none"})
     assert response.status_code == 422
     assert response.json()["detail"] == str(refused.value)
+
+
+def test_pending_token_refuses_search_on_both_surfaces(region: dict) -> None:
+    tools = region["tools"]
+    tools.sync_source(region["kb"], "notes")
+    token = visibility.issue(tools.engine.state, "notes")["token"]
+    with pytest.raises(PublicationPending):
+        tools.search_context(region["kb"], "alpha", visible_after=token)
+    response = region["client"].post("/search", json={"query": "alpha", "visible_after": token})
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "PUBLICATION_PENDING"
+    assert response.json()["retryable"] is True
 
 
 def test_a_search_can_carry_a_token(region: dict) -> None:

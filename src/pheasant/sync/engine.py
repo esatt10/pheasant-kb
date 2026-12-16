@@ -131,7 +131,7 @@ def _published_timestamp(value: object) -> float | None:
 
 SyncMode = Literal["incremental", "full", "validate_only", "repair"]
 SYNC_MODES = {"incremental", "full", "validate_only", "repair"}
-FULL_RESUME_SCOPE = "source:{name}:full_sync_phase"
+FULL_RESUME_SCOPE = commit_fence.FULL_RESUME_SCOPE
 
 #: ``(phase, current, total, detail)``, optionally followed by a ``meta``
 #: mapping (Phase 35.1) carrying ``source`` plus whatever counters the
@@ -2098,6 +2098,14 @@ class SyncEngine:
             self._source_write_lock(source.name) as lease_owner,
             SyncRun(self.state, source.name, owner=lease_owner) as run,
         ):
+            # After an interrupted clear the old manifest can still describe
+            # missing rows. Only a checkpointed retry can safely use a delta.
+            if (
+                mode in {"incremental", "repair"}
+                and not _resume_interrupted_full
+                and self.state.get_fingerprint(FULL_RESUME_SCOPE.format(name=source.name))
+            ):
+                mode = "full"
             remote_state: dict[str, Any] | None = None
             if source.type.value == "repository":
                 # URL quick-add repositories are managed checkouts. Updating

@@ -222,6 +222,25 @@ def test_the_configured_knowledge_base_no_longer_sees_the_pooled_sources(
     assert clause and params == [region["configured"]]
 
 
+def test_workspace_token_must_be_in_scope_and_published(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    from pheasant.services import visibility
+
+    client, tools = region["client"], region["tools"]
+    token = visibility.issue(tools.engine.state, POOLED_SOURCE)["token"]
+    request = {"query": "zeppelin", "visible_after": token, "knowledge_bases": [KB]}
+    outside = client.post("/search", json={**request, "knowledge_bases": [region["configured"]]})
+    assert outside.status_code == 404, outside.text
+    pending = client.post("/search", json=request)
+    assert pending.status_code == 409, pending.text
+    assert pending.json()["code"] == "PUBLICATION_PENDING"
+    tools.engine.sync_source(POOLED_SOURCE, "incremental")
+    result = client.post("/search", json=request)
+    assert result.status_code == 200, result.text
+    assert _sources(result.json()) == {POOLED_SOURCE}
+
+
 def test_one_workspace_search_spans_knowledge_bases_with_a_share_each(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:

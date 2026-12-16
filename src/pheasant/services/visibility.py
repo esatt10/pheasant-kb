@@ -8,8 +8,8 @@ sequence at claim time, so a pass that started after the write covers it, and
 when that pass commits the source's watermark moves to that number in the same
 fenced transaction as its manifest (`persistence/commit_fence.py`).
 
-So "searchable" is one comparison: ``source_watermark.seq >= token.seq``. Two
-things this module adds around it:
+The watermark must cover the token and the source must be outside the
+destructive part of a full rebuild. Two additional checks apply:
 
 * **The vectors on this replica.** The text arm reads Postgres, which is
   current the moment the watermark is. A resident vector copy
@@ -35,7 +35,7 @@ from typing import Any
 
 from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.services import ServiceContext, kb_scope
-from pheasant.services.errors import InvalidRequest, SourceNotFound
+from pheasant.services.errors import InvalidRequest, PublicationPending, SourceNotFound
 
 #: The longest one call waits, as for `wait_for_sync`.
 MAX_WAIT_SECONDS = 55.0
@@ -123,7 +123,10 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
     # one's sources are ``<kb>~<name>`` under it (`registry/kb_names.py`).
     writer_kb = context.config.knowledge_base_id
     mark = commit_fence.watermark(context.state, writer_kb, parsed.source_id)
-    committed = mark is not None and mark["seq"] >= parsed.seq
+    rebuilding = context.state.get_fingerprint(
+        commit_fence.FULL_RESUME_SCOPE.format(name=parsed.source_id)
+    )
+    committed = mark is not None and mark["seq"] >= parsed.seq and not rebuilding
     lance = mark.get("lance_version") if mark else None
     store = _vector_store(context) if committed else None
     vectors_ready = True if store is None else bool(store.covers(lance))
@@ -132,6 +135,7 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
         "knowledge_base": kb_id,
         "token": parsed.as_dict(),
         "state": "searchable" if visible else "received",
+        **({"reason": "source_rebuilding"} if rebuilding else {}),
         "visible": visible,
         "watermark": mark,
         "vectors": {"lance_version": lance, "ready": vectors_ready},
@@ -235,9 +239,7 @@ def search_floor(
 
     if not token:
         return None
-    parsed = parse(token)
-    context.knowledge_base(knowledge_base)
-    mark = commit_fence.watermark(context.state, context.config.knowledge_base_id, parsed.source_id)
-    if mark is None or mark["seq"] < parsed.seq:
-        return None
-    return mark.get("lance_version")
+    receipt = status(context, token, knowledge_base)
+    if not receipt["visible"]:
+        raise PublicationPending("Publication pending. Wait for visibility and retry the search.")
+    return receipt["watermark"].get("lance_version")

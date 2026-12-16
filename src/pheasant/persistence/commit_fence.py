@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 #: Fixed. To grow, double: a key in bucket b moves to b or b + N, so one
 #: bucket at a time is drained and fenced (`docs/how-to/index-partitions.md`).
 PARTITIONS = 256
+FULL_RESUME_SCOPE = "source:{name}:full_sync_phase"
 
 FENCE_SCHEMA = """
 -- Who may commit each index partition, and under which epoch
@@ -401,6 +402,13 @@ def finish_source(
         if outbox is not None:
             from pheasant.persistence import reconcile_outbox
 
+            if outbox.get("mode") == "full":
+                # This is the early publication, before linking. A crash during
+                # linking leaves the outbox owed but the rebuilt rows readable.
+                state.conn.execute(
+                    "DELETE FROM sync_fingerprints WHERE scope=?",
+                    (FULL_RESUME_SCOPE.format(name=source_id),),
+                )
             return reconcile_outbox.enqueue(state, kb_id, source_id, mark, outbox)
     return None
 

@@ -175,9 +175,18 @@ def search(context: ServiceContext, request: Any, names: list[str]) -> dict[str,
     """One retrieval across ``names``; see the module docstring."""
 
     from pheasant.search.criteria import source_of
-    from pheasant.services import retrieval
+    from pheasant.search.vector_resident import reading_at_least
+    from pheasant.services import retrieval, visibility
+    from pheasant.services.errors import SourceNotFound
 
     configured = context.config.knowledge_base_id
+    floor = None
+    if request.visible_after:
+        token = visibility.parse(request.visible_after)
+        owner = kb_scope.owner_of(token.source_id, configured)
+        if owner not in names:
+            raise SourceNotFound(token.source_id)
+        floor = visibility.search_floor(context, token, owner)
     limit = max(1, int(request.max_results or 10))
     per_kb = max(1, -(-limit // len(names)))
     fetch = min(MAX_FETCH, max(limit, limit * min(len(names), FETCH_FACTOR)))
@@ -199,7 +208,7 @@ def search(context: ServiceContext, request: Any, names: list[str]) -> dict[str,
     snapshot = retrieval._require_snapshot(context, request.snapshot_id)
     from pheasant.telemetry import usage as metering
 
-    with metering.METER.timed(metering.SEARCH):
+    with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = retrieval._search(context, replace(asked, expand=None), configured, snapshot)
     results = []
     for hit in payload.get("results") or []:
