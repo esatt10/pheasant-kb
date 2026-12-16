@@ -151,6 +151,15 @@ class AnswerRequest:
     reuse: str | None = None
 
 
+def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
+    from pheasant.assistant import keywords
+
+    settings = getattr(context.config, "assistant", None)
+    return getattr(settings, "keywords", True) is not False and bool(
+        keywords.read(request.question or "").search
+    )
+
+
 def admit(context: ServiceContext, request: AnswerRequest) -> None:
     """Refuse a question this region will not answer, before any work starts.
 
@@ -165,7 +174,8 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
 
     # An Admin's default models, laid over the catalog for this request.
     context = model_catalog.effective(context)
-    if request.save is True:
+    direct_search = _direct_search(context, request)
+    if request.save is True and not direct_search:
         require_permission("artifacts.manage")
     context.knowledge_base(request.knowledge_base)
     settings = getattr(context.config, "assistant", None)
@@ -176,10 +186,11 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     require_budget()  # at the month's spend limit, before any model is called
     from pheasant.assistant.conversation import HistoryError, normalize_history
 
-    try:
-        normalize_history(request.history)
-    except HistoryError as exc:
-        raise InvalidRequest(str(exc)) from exc
+    if not direct_search:
+        try:
+            normalize_history(request.history)
+        except HistoryError as exc:
+            raise InvalidRequest(str(exc)) from exc
     from pheasant.assistant import chat
     from pheasant.services import artifacts
 
@@ -188,14 +199,22 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     from pheasant.services import models
 
     # An unknown model is refused here, before a stream opens.
-    models.resolve(context.config, request.model, request.decision_model)
+    if not direct_search:
+        models.resolve(context.config, request.model, request.decision_model)
     from pheasant.services import model_routing
 
-    model_routing.admit(context, request.model_routing, request.model)
+    if not direct_search:
+        model_routing.admit(context, request.model_routing, request.model)
     # A receipt the asker may not read is refused before a stream opens.
-    attachments.resolve(context, request.attachments, request.knowledge_base)
-    web_research.request_mode(request.web)  # a malformed web switch, before a stream opens
-    if request.intent and str(request.intent).strip().lower() not in {"auto", *chat.INTENTS}:
+    if not direct_search:
+        attachments.resolve(context, request.attachments, request.knowledge_base)
+    if not direct_search:
+        web_research.request_mode(request.web)  # validate before a stream opens
+    if (
+        not direct_search
+        and request.intent
+        and str(request.intent).strip().lower() not in {"auto", *chat.INTENTS}
+    ):
         raise InvalidRequest(
             f"intent must be one of auto, {', '.join(chat.INTENTS)}; got {request.intent!r}"
         )
@@ -231,6 +250,7 @@ def answer(
 
     # An Admin's default models, laid over the catalog for this request.
     context = model_catalog.effective(context)
+    direct_search = _direct_search(context, request)
 
     principal, groups = scoped_principal(request.principal, request.principal_groups)
     request = replace(request, principal=principal, principal_groups=groups)
@@ -282,27 +302,48 @@ def answer(
             from pheasant.services import model_routing
 
             answer_env = env if env is not None else connection_environment()
-            selected_model, routing_trace = model_routing.select(
-                context,
-                request,
-                env=answer_env,
-                credential=credential,
-                budget=budget,
+            selected_model, routing_trace = (
+                (None, None)
+                if direct_search
+                else model_routing.select(
+                    context, request, env=answer_env, credential=credential, budget=budget
+                )
             )
             # A request-local config view carries the selection to every workflow.
-            config = models.config_for(context.config, selected_model, request.decision_model)
+            config = (
+                context.config
+                if direct_search
+                else models.config_for(context.config, selected_model, request.decision_model)
+            )
             # A routed answer reuses a session key only on its own wire; an answer
             # that needed no choice (``not_needed``) keeps the caller's as it was.
             routed = routing_trace is not None and routing_trace.get("selected") is not None
             if routed:
                 answer_env = model_routing.credential_environment(config, credential, answer_env)
-            asked, watching = watch_chat.watch_keyword(context, request)
-            attached = attachments.reader(context, request.attachments, request.knowledge_base)
-            asked, source_name, source_names, live = live_sources.for_answer(
-                context, kb_id, request, asked, source_name, source_names, exclude_sources
+            asked, watching = (
+                (request.question, None)
+                if direct_search
+                else watch_chat.watch_keyword(context, request)
             )
+            attached = (
+                None
+                if direct_search
+                else attachments.reader(context, request.attachments, request.knowledge_base)
+            )
+            live = None
+            if not direct_search:
+                asked, source_name, source_names, live = live_sources.for_answer(
+                    context, kb_id, request, asked, source_name, source_names, exclude_sources
+                )
             scope = (source_name, source_names, exclude_sources)
-            probe = answer_extras.begin(context, request, kb_id, asked, scope, live, selected_model)
+            if direct_search:
+                from pheasant.services.answer_reuse import Probe
+
+                probe = Probe(asked=asked)
+            else:
+                probe = answer_extras.begin(
+                    context, request, kb_id, asked, scope, live, selected_model
+                )
             asked = probe.asked
             payload = probe.hit or answer_question(
                 asked,
@@ -327,7 +368,7 @@ def answer(
                 else request.memory,
                 source_types=request.source_types,
                 exclude_source_types=request.exclude_source_types,
-                history=normalize_history(request.history),
+                history=[] if direct_search else normalize_history(request.history),
                 depth=request.depth,
                 visual=request.visual,
                 defer_visual=defer_visual,
@@ -353,26 +394,44 @@ def answer(
             # After the answer exists: names where each citation can be opened.
             locate_all(payload)
             # Web research where the knowledge base could not answer, or @web.
-            web_research.augment(
-                context, request, payload, config, answer_env, credential, on_step, routed, live
-            )
-            answer_extras.after(  # do the cited sources disagree (`services/conflicts.py`)
-                context, request, probe, payload, config, answer_env, credential, routed, on_step
-            )
-            payload["suggestions"] = source_guides.next_questions(
-                context,
-                context.knowledge_base(request.knowledge_base),
-                asked,
-                payload.get("citations") or [],
+            if not direct_search:
+                web_research.augment(
+                    context, request, payload, config, answer_env, credential, on_step, routed, live
+                )
+                answer_extras.after(
+                    context,
+                    request,
+                    probe,
+                    payload,
+                    config,
+                    answer_env,
+                    credential,
+                    routed,
+                    on_step,
+                )
+            payload["suggestions"] = (
+                []
+                if direct_search
+                else source_guides.next_questions(
+                    context,
+                    context.knowledge_base(request.knowledge_base),
+                    asked,
+                    payload.get("citations") or [],
+                )
             )
             payload["query_embedding"] = embedding_metrics.as_dict()
-            payload["models"] = models.chosen(
-                context.config, selected_model, request.decision_model
+            payload["models"] = (
+                {"chat": None, "decision": None}
+                if direct_search
+                else models.chosen(context.config, selected_model, request.decision_model)
             )
             if routing_trace is not None:
                 payload["model_routing"] = routing_trace
             # A watched question someone vouched for says so (never gates access).
-            if (vouched := verification.for_question(context, asked)) is not None:
+            if (
+                not direct_search
+                and (vouched := verification.for_question(context, asked)) is not None
+            ):
                 payload["verification"] = vouched
             # A composed answer is kept as an artifact the moment it exists,
             # for every surface: `services/artifacts.py`.
@@ -396,7 +455,7 @@ def answer(
             payload["admission_ms"] = admission_ms
             payload["runtime_timings"] = budget.timings()
             payload["server_processing_ms"] = (time.perf_counter() - server_started) * 1000
-            answer_extras.finish(context, kb_id, probe, payload, cost)  # receipt; keep it
+            answer_extras.finish(context, kb_id, probe, payload, cost, retain=not direct_search)
             # Its models, route and steps onto the ledger row: the usage drill-down.
             usage_traces.annotate_answer(request, payload)
             answered = True

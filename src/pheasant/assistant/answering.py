@@ -331,8 +331,8 @@ def answer_question(
     budget_seconds = getattr(latency, f"{routed_depth}_deadline_seconds", None)
     budget = request_budget or RequestBudget(budget_seconds)
 
-    selected = resolve_provider(config, credential, env)
-    llm = resolve_llm(config, credential, env)
+    selected = None if directives.search else resolve_provider(config, credential, env)
+    llm = None if directives.search else resolve_llm(config, credential, env)
     if llm is not None:
         llm = llm.with_deadline(budget.deadline)
     retriever = PheasantRetriever(
@@ -351,8 +351,9 @@ def answer_question(
         principal_groups=principal_groups,
         path_prefix=path_prefix,
         exclusion=scope.exclusion if scope is not None else None,
-        attachments=attachments,  # files read now (`services.attachments`)
-        live=live,  # live sources asked beside the index (`services.live_sources`)
+        attachments=None if directives.search else attachments,
+        live=None if directives.search else live,
+        annotate_okf=not directives.search,
     )
 
     name = resolve_workflow_name(
@@ -408,8 +409,13 @@ def answer_question(
     # a follow-up the model rewrote is read again below.
     inventory_settings = getattr(settings, "inventory", None)
     inventory_mode = str(getattr(inventory_settings, "mode", "auto") or "auto")
-    asked = inventory.route(
-        routed_question, mode=inventory_mode, state=state, visual=visual_route, history=turns
+    # @search wins even when its words resemble an inventory question.
+    asked = (
+        None
+        if directives.search
+        else inventory.route(
+            routed_question, mode=inventory_mode, state=state, visual=visual_route, history=turns
+        )
     )
     # `@remove`, `@unwatch` and an extension's keyword are answered by
     # `keyword_answers`. None searches, rewrites or calls a model.
@@ -502,7 +508,11 @@ def answer_question(
     # `None` — no key, or `mode: off` — is the workflow exactly as before.
     from pheasant.assistant.decisions import resolve_decider
 
-    decider = resolve_decider(settings, llm, env, mode=merged_options.get("decisions"))
+    decider = (
+        None
+        if directives.search
+        else resolve_decider(settings, llm, env, mode=merged_options.get("decisions"))
+    )
     request = WorkflowRequest(
         question=question,
         mode=mode,

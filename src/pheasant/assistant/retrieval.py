@@ -344,11 +344,13 @@ class PheasantRetriever:
         exclude_sources: list[str] | None = None,
         attachments: Any = None,
         live: Any = None,
+        annotate_okf: bool = True,
     ) -> None:
         self.search_engine = search
         # Live sources this question asks beside the index (a
         # `federation.arm.LiveQuery`), on every hybrid search of the loop.
         self.live = live
+        self.annotate_okf = annotate_okf
         # Files attached to this question and not yet indexed
         # (`services.attachments.Reader`): read now, and offered beside every
         # search's hits so each search of the answering loop sees them.
@@ -613,9 +615,10 @@ class PheasantRetriever:
                     {"query": query, "mode": mode, "arm": str(arm)} for arm in failed_arms
                 )
         hits = payload.get("results", [])
-        from pheasant.graph.okf_index import annotate as okf_annotate
+        if self.annotate_okf:
+            from pheasant.graph.okf_index import annotate as okf_annotate
 
-        okf_annotate(hits, self.graph)  # each hit's nearest OKF index, one hop
+            okf_annotate(hits, self.graph)  # each hit's nearest OKF index, one hop
         if filtering:
             from pheasant.search.criteria import apply_retrieval_criteria
 
