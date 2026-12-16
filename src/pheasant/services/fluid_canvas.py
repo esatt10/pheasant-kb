@@ -79,12 +79,15 @@ class Canvas:
         generation = reference.get("generation")
         _required_generation(generation)
         row = conn.execute(
-            "SELECT id,composition_id,generation,status,created_at,expires_at,scope_json "
+            "SELECT id,composition_id,generation,status,created_at,expires_at,"
+            "scope_json,spec_json "
             "FROM fluid_tasks WHERE owner=? AND id=?",
             (self.actor, reference["task_id"]),
         ).fetchone()
         task = _live(dict(row) if row else None, generation)
-        current = _scope(self.fluid, self.actor, conn, task["composition_id"])
+        current = _scope(
+            self.fluid, self.actor, conn, task["composition_id"], task.get("spec_json")
+        )
         if current != json.loads(task["scope_json"]):
             raise ValueError("task snapshot unavailable or changed")
         owner = _json([self.actor, "task", reference["task_id"], generation])
@@ -330,14 +333,41 @@ def _position(action):
     return x, y
 
 
-def _scope(fluid, actor, conn, composition_id):
+def _scope(fluid, actor, conn, composition_id, spec_json=None):
     heads = fluid._heads(conn, actor)
+    if spec_json:
+        expression = json.loads(spec_json)["expression"]
+        return {"revision": 1, **fluid._resolve(actor, heads, {composition_id: expression}, None)}
     if composition_id not in heads:
         raise ValueError("composition unavailable")
     return {
         "revision": heads[composition_id][0],
         **fluid._resolve(actor, heads, {composition_id: heads[composition_id][1]}, None),
     }
+
+
+def _items(composition_ids, knowledge_bases):
+    if not isinstance(composition_ids, list) or not isinstance(knowledge_bases, list):
+        raise ValueError("task inputs must be lists")
+    items = [{"type": "ref", "id": _name(value)} for value in composition_ids] + [
+        {"type": "leaf", "kb": _name(value)} for value in knowledge_bases
+    ]
+    if not items or len(items) > 50:
+        raise ValueError("task requires between 1 and 50 inputs")
+    if len({_json(item) for item in items}) != len(items):
+        raise ValueError("duplicate task input")
+    return items
+
+
+def _task_spec(row):
+    if row.get("spec_json"):
+        return json.loads(row["spec_json"])["expression"]
+    return {"type": "ref", "id": row["composition_id"]}
+
+
+def _task_size(scope, key):
+    if len(scope["documents"][key]) > 5000 or len(_json(scope).encode()) > 8000000:
+        raise ValueError("task snapshot exceeds limit")
 
 
 def _task_public(row):
@@ -380,47 +410,58 @@ class Tasks:
 
     def _row(self, conn, task_id, generation=None):
         row = conn.execute(
-            "SELECT id,composition_id,generation,status,created_at,expires_at,scope_json "
+            "SELECT id,composition_id,generation,status,created_at,expires_at,"
+            "scope_json,spec_json "
             "FROM fluid_tasks WHERE owner=? AND id=?",
             (self.actor, task_id),
         ).fetchone()
         row = _live(dict(row) if row else None, generation)
-        if _scope(self.fluid, self.actor, conn, row["composition_id"]) != json.loads(
-            row["scope_json"]
-        ):
+        if _scope(
+            self.fluid, self.actor, conn, row["composition_id"], row.get("spec_json")
+        ) != json.loads(row["scope_json"]):
             raise ValueError("task snapshot unavailable or changed")
         return row
 
-    def create(self, task_id, composition_id, ttl_seconds=120):
+    def create(
+        self,
+        task_id,
+        composition_id=None,
+        ttl_seconds=120,
+        composition_ids=None,
+        knowledge_bases=None,
+    ):
         _name(task_id)
-        _name(composition_id)
         ttl_seconds = _ttl(ttl_seconds)
+        compositions = list(composition_ids or [])
+        if composition_id:
+            compositions.insert(0, _name(composition_id))
+        items = _items(compositions, list(knowledge_bases or []))
+        single = len(items) == 1 and items[0]["type"] == "ref"
+        key = items[0]["id"] if single else "task:" + task_id
+        spec_json = None if single else _json({"expression": {"type": "union", "items": items}})
         with self.state.backend.conn as conn:
             metadata.lock(conn)
             if conn.execute(
                 "SELECT 1 FROM fluid_tasks WHERE owner=? AND id=?", (self.actor, task_id)
             ).fetchone():
                 raise ValueError("task id already exists")
-            scope = _scope(self.fluid, self.actor, conn, composition_id)
-            if (
-                len(scope["documents"][composition_id]) > 5000
-                or len(_json(scope).encode()) > 8000000
-            ):
-                raise ValueError("task snapshot exceeds limit")
+            scope = _scope(self.fluid, self.actor, conn, key, spec_json)
+            _task_size(scope, key)
             now = _clock()
             row = {
                 "id": task_id,
-                "composition_id": composition_id,
+                "composition_id": key,
                 "generation": 1,
                 "status": "active",
                 "created_at": now.isoformat(),
                 "expires_at": (now + timedelta(seconds=ttl_seconds)).isoformat(),
                 "scope_json": _json(scope),
+                "spec_json": spec_json,
             }
             conn.execute(
                 "INSERT INTO fluid_tasks(owner,id,composition_id,generation,status,"
-                "created_at,expires_at,scope_json) "
-                "VALUES(?,?,?,?,?,?,?,?)",
+                "created_at,expires_at,scope_json,spec_json) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     self.actor,
                     row["id"],
@@ -430,6 +471,7 @@ class Tasks:
                     row["created_at"],
                     row["expires_at"],
                     row["scope_json"],
+                    row["spec_json"],
                 ),
             )
             return _task_public(row)
@@ -439,17 +481,50 @@ class Tasks:
             metadata.lock(conn)
             return _task_public(self._row(conn, _name(task_id), generation))
 
-    def extend(self, task_id, expected_generation, ttl_seconds):
+    def extend(
+        self,
+        task_id,
+        expected_generation,
+        ttl_seconds,
+        add_composition_ids=None,
+        add_knowledge_bases=None,
+    ):
         _required_generation(expected_generation)
         ttl_seconds = _ttl(ttl_seconds)
+        additions = []
+        if add_composition_ids or add_knowledge_bases:
+            additions = _items(list(add_composition_ids or []), list(add_knowledge_bases or []))
         with self.state.backend.conn as conn:
             metadata.lock(conn)
             row = self._row(conn, _name(task_id), expected_generation)
+            if additions:
+                previous = _task_spec(row)
+                items = list(previous["items"]) if previous.get("type") == "union" else [previous]
+                items += additions
+                if len(items) > 50 or len({_json(item) for item in items}) != len(items):
+                    raise ValueError("duplicate input or task input limit reached")
+                row["composition_id"] = "task:" + task_id
+                row["spec_json"] = _json({"expression": {"type": "union", "items": items}})
+                scope = _scope(
+                    self.fluid, self.actor, conn, row["composition_id"], row["spec_json"]
+                )
+                _task_size(scope, row["composition_id"])
+                row["scope_json"] = _json(scope)
             row["generation"] += 1
             row["expires_at"] = (_clock() + timedelta(seconds=ttl_seconds)).isoformat()
             conn.execute(
-                "UPDATE fluid_tasks SET generation=?,expires_at=? WHERE owner=? AND id=?",
-                (row["generation"], row["expires_at"], self.actor, task_id),
+                "UPDATE fluid_tasks SET composition_id=?,generation=?,expires_at=?,"
+                "scope_json=?,spec_json=? "
+                "WHERE owner=? AND id=?",
+                (
+                    row["composition_id"],
+                    row["generation"],
+                    row["expires_at"],
+                    row["scope_json"],
+                    row.get("spec_json"),
+                    self.actor,
+                    task_id,
+                ),
             )
             return _task_public(row)
 
@@ -459,7 +534,8 @@ class Tasks:
             metadata.lock(conn)
             # Ending remains possible after access to an input was revoked.
             found = conn.execute(
-                "SELECT id,composition_id,generation,status,created_at,expires_at,scope_json "
+                "SELECT id,composition_id,generation,status,created_at,expires_at,"
+                "scope_json,spec_json "
                 "FROM fluid_tasks WHERE owner=? AND id=?",
                 (self.actor, _name(task_id)),
             ).fetchone()

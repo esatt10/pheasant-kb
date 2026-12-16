@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pheasant.services import fluid
 from pheasant.services.fluid_canvas import Canvas, Tasks
@@ -21,7 +21,9 @@ class BoardOperation(BaseModel):
 
 class TaskCreate(BaseModel):
     id: str
-    composition_id: str
+    composition_id: str | None = None
+    composition_ids: list[str] = Field(default_factory=list)
+    knowledge_bases: list[str] = Field(default_factory=list)
     ttl_seconds: int = 120
 
 
@@ -31,6 +33,8 @@ class TaskGeneration(BaseModel):
 
 class TaskExtend(TaskGeneration):
     ttl_seconds: int = 120
+    add_composition_ids: list[str] = Field(default_factory=list)
+    add_knowledge_bases: list[str] = Field(default_factory=list)
 
 
 class TaskSearch(TaskGeneration):
@@ -78,7 +82,15 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
 
     @app.post("/pilot/tasks")
     def create_task(body: TaskCreate):
-        return call(lambda: make(Tasks).create(body.id, body.composition_id, body.ttl_seconds))
+        return call(
+            lambda: make(Tasks).create(
+                body.id,
+                body.composition_id,
+                body.ttl_seconds,
+                body.composition_ids,
+                body.knowledge_bases,
+            )
+        )
 
     @app.get("/pilot/tasks/{task_id}")
     def get_task(task_id: str):
@@ -86,7 +98,15 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
 
     @app.post("/pilot/tasks/{task_id}/extend")
     def extend_task(task_id: str, body: TaskExtend):
-        return call(lambda: make(Tasks).extend(task_id, body.expected_generation, body.ttl_seconds))
+        return call(
+            lambda: make(Tasks).extend(
+                task_id,
+                body.expected_generation,
+                body.ttl_seconds,
+                body.add_composition_ids,
+                body.add_knowledge_bases,
+            )
+        )
 
     @app.post("/pilot/tasks/{task_id}/end")
     def end_task(task_id: str, body: TaskGeneration):

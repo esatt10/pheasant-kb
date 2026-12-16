@@ -67,6 +67,14 @@ def test_board_revision_task_search_and_tombstone():
             {"type": "add_card", "id": "ev", "evidence": reference, "x": 3, "y": 4},
         )
         assert len(board["cards"]) == 2
+        multi = tasks.create("multi", knowledge_bases=["demo"])
+        assert len(tasks.search("multi", 1, "quartzsignal")["results"]) == 1
+        extended = tasks.extend("multi", 1, 120, add_composition_ids=["base"])
+        assert extended["generation"] == 2
+        with pytest.raises(ValueError, match="generation"):
+            tasks.search("multi", 1, "quartzsignal")
+        assert len(tasks.search("multi", 2, "quartzsignal")["results"]) == 1
+        tasks.end("multi", 2)
         ended = tasks.end("task", 1)
         assert ended["status"] == "ended"
         assert [c["id"] for c in canvas.get_board("board")["cards"]] == ["one"]

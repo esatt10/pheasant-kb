@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS fluid_tasks (
  generation INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
  expires_at TEXT NOT NULL, scope_json TEXT NOT NULL, PRIMARY KEY(owner,id)
 );
+ALTER TABLE fluid_tasks ADD COLUMN IF NOT EXISTS spec_json TEXT;
 """
 
 

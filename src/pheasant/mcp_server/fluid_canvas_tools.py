@@ -40,9 +40,20 @@ def register_fluid_canvas_tools(mcp, tools, anticipated):
 
     @mcp.tool()
     @anticipated
-    def create_pilot_task(task_id: str, composition_id: str, ttl_seconds: int = 120):
+    def create_pilot_task(
+        task_id: str,
+        composition_id: str | None = None,
+        ttl_seconds: int = 120,
+        composition_ids: list[str] | None = None,
+        knowledge_bases: list[str] | None = None,
+    ):
         """Freeze an authorized composition for a short task."""
-        return call(Tasks, lambda t: t.create(task_id, composition_id, ttl_seconds))
+        return call(
+            Tasks,
+            lambda t: t.create(
+                task_id, composition_id, ttl_seconds, composition_ids, knowledge_bases
+            ),
+        )
 
     @mcp.tool()
     @anticipated
@@ -52,9 +63,20 @@ def register_fluid_canvas_tools(mcp, tools, anticipated):
 
     @mcp.tool()
     @anticipated
-    def extend_pilot_task(task_id: str, expected_generation: int, ttl_seconds: int = 120):
+    def extend_pilot_task(
+        task_id: str,
+        expected_generation: int,
+        ttl_seconds: int = 120,
+        add_composition_ids: list[str] | None = None,
+        add_knowledge_bases: list[str] | None = None,
+    ):
         """Extend a live task and advance its generation."""
-        return call(Tasks, lambda t: t.extend(task_id, expected_generation, ttl_seconds))
+        return call(
+            Tasks,
+            lambda t: t.extend(
+                task_id, expected_generation, ttl_seconds, add_composition_ids, add_knowledge_bases
+            ),
+        )
 
     @mcp.tool()
     @anticipated
