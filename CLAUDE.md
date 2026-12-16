@@ -282,7 +282,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 309 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 310 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -755,7 +755,10 @@ later token. Visible = `source_watermark.seq >= token.seq` and this replica's
 resident vectors cover the commit's Lance version. Cross-source links are owed
 as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
 documents are visible, reported as `links.catching_up` and a "catching up"
-pill. The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
+pill. On multi-lane indexers, `PHEASANT_INDEPENDENT_LINKS=1` lets a
+separate writer consume fenced link work in a spare bulk lane. This is
+opt-in. See `docs/how-to/worker-fleet.md` for recovery and rollback.
+The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
 `components/WriteReceipts.tsx`) move to searchable only on a `visible` answer
 for that exact token, never on a job's state; `tests/test_receipt_browser.py`
 lies to the UI in Chromium and fails a rule that trusts `visible` alone.
@@ -1878,6 +1881,11 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   lands in the `artifacts` source (standalone uses `services.ingestion.submit`;
   a fleet commits `artifact_outbox` with the saved row and its reusable writer
   projects the files asynchronously). Saves do not wait for a sleeping indexer.
+  Indexed fleet saves and removals return operation-bound visibility tokens.
+  Preserve the entire token. `services/artifact_receipts.py` checks the actor,
+  exact projected index page and reader version. A completed removal returns
+  `state=removed` and `visible=false`. Failed and superseded operations also
+  stop the wait. A later source watermark alone cannot certify a report.
   Row-backed removals use `sync/removal.py`'s targeted deltas and retrieval
   honors tombstones while cleanup is pending. The source is a
   landing-zone `document_folder`, registered like the drop zone's, at
