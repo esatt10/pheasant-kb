@@ -4,6 +4,17 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("GET", "/pilot/boards"): "knowledge.use",
+    ("POST", "/pilot/boards"): "knowledge.use",
+    ("GET", "/pilot/boards/{board_id}"): "knowledge.use",
+    ("POST", "/pilot/boards/{board_id}/operations"): "knowledge.use",
+    ("POST", "/pilot/tasks"): "knowledge.use",
+    ("GET", "/pilot/tasks/{task_id}"): "knowledge.use",
+    ("POST", "/pilot/tasks/{task_id}/extend"): "knowledge.use",
+    ("POST", "/pilot/tasks/{task_id}/end"): "knowledge.use",
+    ("POST", "/pilot/tasks/{task_id}/search"): "knowledge.use",
+    ("POST", "/pilot/tasks/{task_id}/ask"): "knowledge.use",
+    ("GET", "/pilot/tasks/{task_id}/evidence/{run_id}"): "knowledge.use",
     ("GET", "/scopes"): "knowledge.use",
     ("GET", "/scopes/{scope_id}/explain"): "knowledge.use",
     ("POST", "/scope-plans"): "knowledge.use",
@@ -298,6 +309,17 @@ HTTP_PERMISSIONS = {
 }
 
 MCP_PERMISSIONS = {
+    "list_pilot_boards": "knowledge.use",
+    "create_pilot_board": "knowledge.use",
+    "get_pilot_board": "knowledge.use",
+    "operate_pilot_board": "knowledge.use",
+    "create_pilot_task": "knowledge.use",
+    "get_pilot_task": "knowledge.use",
+    "extend_pilot_task": "knowledge.use",
+    "end_pilot_task": "knowledge.use",
+    "search_pilot_task": "knowledge.use",
+    "ask_pilot_task": "knowledge.use",
+    "get_pilot_task_evidence": "knowledge.use",
     "list_compositions": "knowledge.use",
     "plan_composition": "knowledge.use",
     "apply_composition": "knowledge.use",
