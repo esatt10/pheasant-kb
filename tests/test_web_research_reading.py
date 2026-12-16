@@ -330,6 +330,8 @@ def test_when_web_research_runs() -> None:
     assert web_research.should_run("off", _payload())[0] is False
     assert web_research.should_run("fallback", _payload())[0] is True, "nothing was cited"
     assert web_research.should_run("fallback", _payload(citations=cited))[0] is False
+    rejected = {**_payload(citations=cited), "decisions": {"accepted": False}}
+    assert web_research.should_run("fallback", rejected)[0] is True
     assert (
         web_research.should_run(
             "fallback", _payload(citations=cited, termination_reason="insufficient_evidence")

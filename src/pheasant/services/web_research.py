@@ -326,6 +326,8 @@ def should_run(mode: str, payload: dict[str, Any]) -> tuple[bool, str]:
     thin = (payload.get("counts") or {}).get("insufficient_evidence") or payload.get(
         "termination_reason"
     ) in {"insufficient_evidence"}
+    if (payload.get("decisions") or {}).get("accepted") is False:
+        return True, "the knowledge base answer failed its final evidence or relevance check"
     if cited and not thin:
         return False, "the answer cites knowledge base evidence and reports no gaps"
     return (

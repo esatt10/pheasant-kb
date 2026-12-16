@@ -591,7 +591,8 @@ def accept_node(state: dict, ctx: dict) -> dict:
         return update
     decider: Decider | None = ctx.get("decider")
     threshold = decider.accept_threshold if decider is not None else 1.0
-    if settled is not None and settled >= threshold:
+    accepted = (update.get("acceptance") or {}).get("accepted") is True
+    if accepted and settled is not None and settled >= threshold:
         decisions.record("gap", "withdrawn")
         steps = list(update.get("steps") or [])
         if steps and steps[-1].name == "accept":
@@ -601,7 +602,10 @@ def accept_node(state: dict, ctx: dict) -> dict:
                 f"question (settled p={settled:.2f})",
             )
             update["steps"] = steps
-        return {**update, "pending_gap": ""}
+        # The earlier grade only saw previews. Keep its trace, but pass the final
+        # judgement to the public counts and web fallback policy.
+        grade = {**(state.get("grade") or {}), "sufficient": True, "missing": ""}
+        return {**update, "pending_gap": "", "grade": grade}
     decisions.record("gap", "kept")
     return {**update, "answer": with_gap(str(state.get("answer") or ""), gap), "pending_gap": ""}
 

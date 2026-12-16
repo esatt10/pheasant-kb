@@ -511,6 +511,7 @@ def test_an_answer_that_settles_the_question_is_not_stamped_with_a_gap(monkeypat
     assert result.answer == "The documented change was from MuPDF to PDFium [1]."
     assert any(s.name == "accept" and "evidence gap withdrawn" in s.detail for s in result.steps)
     assert result.decisions["calls"][-1]["settled"] == 0.9
+    assert result.counts["insufficient_evidence"] is False
 
 
 def test_an_answer_that_leaves_the_gap_open_still_says_so(monkeypatch) -> None:
@@ -519,6 +520,7 @@ def test_an_answer_that_leaves_the_gap_open_still_says_so(monkeypatch) -> None:
 
     assert result.answer.startswith("The documented change was from MuPDF to PDFium [1].")
     assert result.answer.endswith("Evidence gap: " + decision_gates_module().MISS_KINDS["absent"])
+    assert result.counts["insufficient_evidence"] is True
 
 
 def test_a_sufficient_round_asks_no_settled_question(monkeypatch) -> None:
