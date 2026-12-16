@@ -27,6 +27,8 @@ from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
+from pheasant.api.fluid_routes import register_fluid_routes
+from pheasant.api.fluid_search_routes import register_fluid_search_routes
 from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
@@ -2115,6 +2117,9 @@ def create_app(
     register_control_routes(app, services=services)
     register_telemetry_status_routes(app, services=services)
     register_fleet_routes(app, services=services)
+    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
+        register_fluid_search_routes(app, services=services)
+        register_fluid_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
     register_activity_routes(app, services=services, jobs=jobs)
     from pheasant.services import fleet as fleet_service

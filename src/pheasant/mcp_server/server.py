@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
 from typing import Any
 
 from pheasant.config.schema import PheasantConfig
@@ -15,6 +16,8 @@ from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
+from pheasant.mcp_server.fluid_search_tools import register_fluid_search_tools
+from pheasant.mcp_server.fluid_tools import register_fluid_tools
 from pheasant.mcp_server.gap_tools import register_gap_tools
 from pheasant.mcp_server.graph_tools import register_graph_tools
 from pheasant.mcp_server.guard_tools import register_guard_tools
@@ -895,6 +898,9 @@ def create_mcp_server(
     register_answer_tools(mcp, tools, anticipated)
     register_guard_tools(mcp, tools, anticipated)
     register_fleet_tools(mcp, tools, anticipated)
+    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
+        register_fluid_search_tools(mcp, tools, anticipated)
+        register_fluid_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
     register_gap_tools(mcp, tools, anticipated)
 

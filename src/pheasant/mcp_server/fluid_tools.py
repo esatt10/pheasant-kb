@@ -1,0 +1,67 @@
+"""Private composition operations, restricted to the workspace endpoint."""
+
+from contextlib import contextmanager, nullcontext
+from typing import Any
+
+from pheasant.mcp_server import kb_endpoints
+from pheasant.services import fluid, kb_scope
+
+
+@contextmanager
+def _workspace(tools, enabled):
+    if enabled is not True:
+        raise ValueError("composition_v1 must be true")
+    endpoint = kb_endpoints.current()
+    if endpoint is None or endpoint.kind != "workspace":
+        raise ValueError("composition tools require the workspace MCP endpoint")
+    binding = (
+        kb_scope.searching_across(endpoint.knowledge_bases)
+        if endpoint.knowledge_bases
+        else nullcontext()
+    )
+    with binding:
+        yield fluid.from_context(tools.services)
+
+
+def register_fluid_tools(mcp, tools, anticipated):
+    @mcp.tool()
+    @anticipated
+    def list_compositions(composition_v1: bool) -> dict:
+        """List the current person's private compositions."""
+        with _workspace(tools, composition_v1) as (service, actor):
+            return {"compositions": service.list(actor)}
+
+    @mcp.tool()
+    @anticipated
+    def plan_composition(
+        composition_v1: bool,
+        changes: dict[str, dict[str, Any]],
+        expected: dict[str, int],
+        idempotency_key: str,
+        bounds: list[tuple[str, str]] | None = None,
+    ) -> dict:
+        """Plan and preview an explicit composition change."""
+        with _workspace(tools, composition_v1) as (service, actor):
+            operation = service.plan(actor, changes, expected, idempotency_key, bounds)
+            return {"plan_id": operation, **service.preview(actor, operation)}
+
+    @mcp.tool()
+    @anticipated
+    def apply_composition(composition_v1: bool, plan_id: str, preview_token: str) -> dict:
+        """Apply an unchanged, actor-owned composition preview."""
+        with _workspace(tools, composition_v1) as (service, actor):
+            return service.apply(actor, plan_id, preview_token)
+
+    @mcp.tool()
+    @anticipated
+    def explain_composition(composition_v1: bool, composition_id: str) -> dict:
+        """Resolve a private composition against current permissions."""
+        with _workspace(tools, composition_v1) as (service, actor):
+            return service.explain(actor, composition_id)
+
+    @mcp.tool()
+    @anticipated
+    def undo_composition(composition_v1: bool, operation_id: str, idempotency_key: str) -> dict:
+        """Restore an actor-owned operation's prior expressions."""
+        with _workspace(tools, composition_v1) as (service, actor):
+            return service.undo(actor, operation_id, idempotency_key)
