@@ -8,7 +8,8 @@ const SHOW_SEARCHABLE_MS = 45_000;
 
 function tone(receipt: Receipt): string {
   if (receipt.stage === "searchable") return receipt.catchingUp ? "busy" : "ok";
-  if (receipt.stage === "unconfirmed") return "warn";
+  if (receipt.stage === "removed") return "ok";
+  if (["unconfirmed", "failed", "superseded"].includes(receipt.stage)) return "warn";
   return "busy";
 }
 

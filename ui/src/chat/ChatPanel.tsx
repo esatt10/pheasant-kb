@@ -1,3 +1,4 @@
+import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -993,6 +994,7 @@ function AnswerTurn({
         ...(drawn?.visual?.status === "ok" ? { visual: drawn.visual, citations: drawn.citations } : {}),
       }),
     onSuccess: (saved) => {
+      if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
       showArtifacts();

@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from pheasant.persistence import artifact_outbox
-from pheasant.services import ServiceContext, artifacts
+from pheasant.services import ServiceContext, artifacts, visibility
 from pheasant.services.archive import Indexing
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.queue import IndexTask
@@ -144,6 +144,7 @@ def test_projection_notification_wakes_queue_without_resync(loaded_config, monke
 def test_save_is_durable_before_landing_and_pending_delete_cannot_resurrect(
     loaded_config, monkeypatch
 ):
+    loaded_config.artifacts.index_on_save = True
     engine = SyncEngine(loaded_config, defer_persisted_graph_load=True)
     context = _fleet(engine, monkeypatch)
     try:
@@ -153,7 +154,9 @@ def test_save_is_durable_before_landing_and_pending_delete_cannot_resurrect(
         assert artifacts.get(context, saved["id"])["title"] == "Pending"
         assert artifact_outbox.pending(engine.state, loaded_config.knowledge_base_id)
         assert not (engine.paths.state / "uploads" / "artifacts").exists()
-        artifacts.delete(context, saved["id"])
+        removed = artifacts.delete(context, saved["id"])
+        assert visibility.status(context, removed["visibility"])["state"] == "received"
+        assert visibility.status(context, saved["visibility"])["state"] == "superseded"
         assert (
             artifact_outbox.pending(engine.state, loaded_config.knowledge_base_id)[0]["operation"]
             == "remove"
@@ -165,6 +168,10 @@ def test_save_is_durable_before_landing_and_pending_delete_cannot_resurrect(
         assert not artifact_outbox.pending(engine.state, loaded_config.knowledge_base_id)
         assert not engine.state.rows("SELECT id FROM artifacts WHERE source_id='artifacts'")
         assert not list((engine.paths.state / "uploads" / "artifacts").rglob("README.md"))
+        final = visibility.wait_for_visible(
+            context, removed["visibility"]["token"], timeout_seconds=0
+        )
+        assert final["state"] == "removed" and not final["visible"] and not final["timed_out"]
     finally:
         engine.close()
 
@@ -192,8 +199,22 @@ def test_projection_failure_keeps_intent_and_retry_indexes_once(loaded_config, m
             "last_error"
         ]
         assert LocalLandingZone.write is original
+        token = saved["visibility"]
+        assert visibility.status(context, token)["state"] == "failed"
+        from pheasant.persistence import commit_fence
+
+        commit_fence.advance(
+            engine.state,
+            loaded_config.knowledge_base_id,
+            "artifacts",
+            seq=commit_fence.issue(engine.state),
+            stream_seq=0,
+            lance_version=None,
+        )
+        assert not visibility.status(context, token)["visible"]
         result = _project(engine)
         assert artifacts.get(context, saved["id"])["index_status"] == "indexed", result
+        assert visibility.status(context, token["token"])["state"] == "searchable"
         count = len(engine.state.rows("SELECT id FROM artifacts WHERE source_id='artifacts'"))
         _project(engine)
         assert count == 1

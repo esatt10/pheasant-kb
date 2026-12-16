@@ -1,3 +1,4 @@
+import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
 import type {
   EntityCard,
@@ -1301,7 +1302,7 @@ export const api = {
     visual?: unknown;
     citations?: unknown[];
   }) =>
-    request<Artifact>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
+    request<Artifact & { visibility?: VisibilityToken }>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
   /** Watch a question, the answer kept under `answer_id`, or an artifact (`services/watches.py`). */
   watch: (body: { question?: string; answer_id?: string; artifact_id?: string; conversation_id?: string | null }) =>
     request<Watch>("/watches", { method: "POST", body: JSON.stringify(body) }),
@@ -1357,7 +1358,7 @@ export const api = {
       { method: "POST" },
     ),
   deleteArtifact: (id: string) =>
-    request<{ deleted: string }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<{ deleted: string; visibility?: VisibilityToken }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /**
    * A rendered, pheasant-styled document of the artifact or one file, as text
    * for a sandboxed `srcdoc` frame: fetched rather than put in an `src`,

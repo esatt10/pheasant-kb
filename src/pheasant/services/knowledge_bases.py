@@ -566,6 +566,7 @@ def _purge(context: ServiceContext, kb_id: str, remove_source: Callable[[str], A
     invalidate()
     if kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
         return False
+    context.state.execute("DELETE FROM artifact_receipts WHERE kb_id=?", (kb_id,))
     _set(context, kb_id, status="purged")
     return True
 

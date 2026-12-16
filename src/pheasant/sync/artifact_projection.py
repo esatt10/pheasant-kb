@@ -10,7 +10,7 @@ from typing import Any
 
 from pheasant.config.schema import PheasantConfig
 from pheasant.ingestion.landing_service import LocalLandingZone
-from pheasant.persistence import artifact_outbox
+from pheasant.persistence import artifact_outbox, commit_fence
 from pheasant.registry.kb_names import qualify
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.sync import archived
@@ -145,8 +145,48 @@ def _register(engine: Any, name: str, directory: Any, payload: dict) -> None:
 
 
 def acknowledge(engine: Any, tasks: list[dict]) -> None:
+    state = engine.state
+    version = commit_fence.lance_version(getattr(engine, "vectors", None))
     for task in tasks:
-        engine.state.execute(
-            "DELETE FROM artifact_outbox WHERE kb_id=? AND folder=? AND revision=?",
-            (task["kb_id"], task["folder"], task["revision"]),
-        )
+        removing = task["operation"] == "remove"
+        with state.conn:
+            deleted = state.conn.execute(
+                "DELETE FROM artifact_outbox WHERE kb_id=? AND folder=? AND revision=?",
+                (task["kb_id"], task["folder"], task["revision"]),
+            )
+            if deleted.rowcount and task["operation"] in ("publish", "remove"):
+                outcome = "projected"
+                if removing:
+                    # Confirm suppression of every file, including attachments.
+                    paths = [
+                        f"{task['folder']}/{n}" for n in json.loads(task["payload_json"])["names"]
+                    ]
+                    remaining = state.rows(
+                        "SELECT 1 FROM artifacts WHERE source_id=?"
+                        " AND relative_path=ANY(?) LIMIT 1",
+                        (source_of(engine, task), paths),
+                    )
+                    if remaining:
+                        raise RuntimeError("Artifact removal has not finished")
+                    outcome = "removed"
+                elif json.loads(task["payload_json"]).get("index", True):
+                    # A degraded pass may omit just this page. Freeze the failure
+                    # before acknowledging, even if a later pass repairs it.
+                    page = json.loads(task["payload_json"])["files"][0][0]
+                    if not state.rows(
+                        "SELECT 1 FROM artifacts a JOIN artifact_receipts r ON r.digest=a.sha256"
+                        " WHERE r.kb_id=? AND r.revision=? AND a.source_id=? AND a.relative_path=?"
+                        " AND EXISTS(SELECT 1 FROM chunks c WHERE c.artifact_id=a.id)",
+                        (
+                            task["kb_id"],
+                            task["revision"],
+                            source_of(engine, task),
+                            f"{task['folder']}/{page}",
+                        ),
+                    ):
+                        outcome = "failed"
+                state.conn.execute(
+                    "UPDATE artifact_receipts SET outcome=?,lance_version=?"
+                    " WHERE kb_id=? AND revision=? AND outcome='received'",
+                    (outcome, version, task["kb_id"], task["revision"]),
+                )

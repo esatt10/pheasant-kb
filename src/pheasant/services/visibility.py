@@ -56,12 +56,14 @@ class PublicationPending(ServiceError):
 class Token:
     source_id: str
     seq: int
+    operation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "source_id": self.source_id,
             "seq": self.seq,
-            "token": f"{self.source_id}:{self.seq}",
+            "token": f"{self.source_id}:{self.seq}"
+            + (f"!{self.operation}" if self.operation else ""),
         }
 
 
@@ -90,18 +92,23 @@ def started(token: dict[str, Any] | None, job_id: Any, queued: Any) -> dict[str,
 
 
 def parse(token: Any) -> Token:
-    """``{"source_id", "seq"}`` or ``"<source>:<seq>"``, refused otherwise."""
+    """Preserve an operation suffix when the caller supplies a complete token."""
 
     if isinstance(token, Token):
         return token
     source: Any
     seq: Any
+    operation = None
     if isinstance(token, dict):
-        if token.get("token") and not token.get("seq"):
+        if token.get("token") and (not token.get("seq") or "!" in str(token["token"])):
             return parse(token["token"])
         source, seq = token.get("source_id"), token.get("seq")
     elif isinstance(token, str) and ":" in token:
         source, _, seq = token.strip().rpartition(":")
+        if "!" in seq:
+            seq, _, operation = seq.partition("!")
+            if len(operation) != 32 or not all(c in "0123456789abcdef" for c in operation):
+                raise InvalidRequest("Invalid operation token")
     else:
         raise InvalidRequest("token must be {source_id, seq} or '<source>:<seq>'")
     try:
@@ -110,7 +117,7 @@ def parse(token: Any) -> Token:
         raise InvalidRequest("token seq must be a whole number") from exc
     if not source or number < 1:
         raise InvalidRequest("token must name a source and a positive seq")
-    return Token(str(source), number)
+    return Token(str(source), number, operation)
 
 
 def _vector_store(context: ServiceContext) -> Any:
@@ -126,6 +133,10 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
 
     parsed = parse(token)
     kb_id = context.knowledge_base(knowledge_base)
+    if parsed.operation:
+        from pheasant.services import artifact_receipts
+
+        return artifact_receipts.status(context, kb_id, parsed)
     _require_source(context, kb_id, parsed.source_id)
     # The writer keys a watermark by the region's own knowledge base; a pooled
     # one's sources are ``<kb>~<name>`` under it (`registry/kb_names.py`).
@@ -204,11 +215,12 @@ def wait_for_visible(
     while True:
         answer = status(context, token, knowledge_base)
         waited = clock() - started
-        if answer["visible"] or waited >= budget:
+        finished = answer["visible"] or answer["state"] in ("removed", "failed", "superseded")
+        if finished or waited >= budget:
             break
         sleep(min(POLL_SECONDS, max(0.0, budget - waited)))
     answer["waited_seconds"] = round(clock() - started, 3)
-    answer["timed_out"] = not answer["visible"]
+    answer["timed_out"] = not finished
     if answer["timed_out"]:
         answer["sync"] = _sync_state(context, answer)
     return answer

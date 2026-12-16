@@ -556,3 +556,116 @@ def test_link_replay_leaves_newer_publication_pending(tmp_path: Path) -> None:
         assert [row["seq"] for row in pending] == [43]
     finally:
         engine.close()
+
+
+def test_report_receipt_on_both_transports_and_after_removal(region, monkeypatch):
+    from pheasant.security.identity import Identity, bind_identity, reset_identity
+    from pheasant.services import artifacts
+    from pheasant.services.errors import ArtifactNotFound
+    from tests.test_mutation_latency import _fleet, _project
+
+    tools, client, kb = region["tools"], region["client"], region["kb"]
+    engine = tools.engine
+    engine.config.artifacts.index_on_save = True
+    context = _fleet(engine, monkeypatch)
+
+    def both(receipt, expected):
+        token = receipt["token"]
+        mcp = tools.wait_for_visible(kb, token, timeout_seconds=0)
+        http = client.get("/visibility/wait", params={"token": token, "timeout_seconds": 0})
+        assert http.status_code == 200, http.text
+        for answer in (http.json(), mcp):
+            assert answer["token"] == receipt
+            assert answer["state"] == expected
+            assert answer["visible"] == (expected == "searchable")
+
+    saved = artifacts.save(
+        context, artifacts.SaveRequest(title="My report", markdown="quartzsignal")
+    )
+    token = saved["visibility"]
+    both(token, "received")
+    _project(engine)
+    both(token, "searchable")
+    other = bind_identity(Identity("other", "personal_key"))
+    try:
+        with pytest.raises(ArtifactNotFound):
+            visibility.status(context, token)
+    finally:
+        reset_identity(other)
+    deleted = artifacts.delete(context, saved["id"])["visibility"]
+    both(token, "superseded")
+    both(deleted, "received")
+    _project(engine)
+    both(deleted, "removed")
+    with pytest.raises(PublicationPending):
+        visibility.search_floor(context, deleted)
+
+
+def test_degraded_report_is_not_rescued_by_later_sync(loaded_config, monkeypatch):
+    from pheasant.services import artifacts
+    from pheasant.sync import artifact_projection
+    from tests.test_mutation_latency import _fleet
+
+    loaded_config.artifacts.index_on_save = True
+    engine = SyncEngine(loaded_config, defer_persisted_graph_load=True)
+    try:
+        context = _fleet(engine, monkeypatch)
+        saved = artifacts.save(
+            context, artifacts.SaveRequest(title="Missing", markdown="quartzsignal")
+        )
+        _, _, tasks, _ = artifact_projection.apply(engine)
+        artifact_projection.acknowledge(engine, tasks)
+        engine.sync_source("artifacts", "full")
+        assert artifacts.get(context, saved["id"])["index_status"] == "indexed"
+        answer = visibility.wait_for_visible(context, saved["visibility"], timeout_seconds=0)
+        assert answer["state"] == "failed" and not answer["visible"] and not answer["timed_out"]
+    finally:
+        engine.close()
+
+
+def test_report_reader_checks_lance_and_exact_page_after_later_sync(loaded_config, monkeypatch):
+    from types import SimpleNamespace
+
+    from pheasant.search.vector_store import build_vector_store
+    from pheasant.services import artifacts
+    from tests.test_mutation_latency import _fleet, _project
+
+    loaded_config.artifacts.index_on_save = True
+    pytest.importorskip("lancedb", reason="the vector extra is optional")
+    loaded_config.search.embeddings.enabled = True
+    loaded_config.search.embeddings.provider = "stub"
+    loaded_config.search.embeddings.dimensions = 64
+    loaded_config.search.vector_store.provider = "lancedb"
+    engine = SyncEngine(loaded_config, defer_persisted_graph_load=True)
+    try:
+        reader = build_vector_store(loaded_config)
+        context = replace(_fleet(engine, monkeypatch), searcher=SimpleNamespace(vector=reader))
+        saved = artifacts.save(
+            context, artifacts.SaveRequest(title="Verify", markdown="quartzsignal")
+        )
+        token = saved["visibility"]
+        _project(engine)
+        ids = {
+            row["id"]
+            for row in engine.state.rows("SELECT id FROM chunks WHERE source_id='artifacts'")
+        }
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "covers", lambda version: False)
+            assert not visibility.status(context, token)["visible"]
+        assert visibility.status(context, token)["visible"]
+        assert ids and ids.issubset(dict(reader.all_vectors()))
+        removed = artifacts.delete(context, saved["id"])["visibility"]
+        _project(engine)
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "covers", lambda version: False)
+            assert visibility.status(context, removed)["state"] == "received"
+        assert visibility.status(context, removed)["state"] == "removed"
+        assert ids.isdisjoint(dict(reader.all_vectors()))
+        next_report = artifacts.save(
+            context, artifacts.SaveRequest(title="Later", markdown="second")
+        )
+        _project(engine)
+        assert visibility.status(context, next_report["visibility"])["visible"]
+        assert visibility.status(context, token)["state"] == "superseded"
+    finally:
+        engine.close()

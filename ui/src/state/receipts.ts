@@ -48,8 +48,10 @@ export function trackWrite(write: {
   source: string | null;
   token?: VisibilityToken | null;
   jobId?: string | null;
+  removal?: boolean;
 }): string {
   const receipt = received(newId(), write.label, write.source, write.token, Date.now(), write.jobId ?? null);
+  if (write.removal) receipt.detail = "Checking that the files have left search.";
   receipts = [receipt, ...receipts].slice(0, KEEP);
   emit();
   void follow(receipt.id);
@@ -105,7 +107,7 @@ async function follow(id: string): Promise<void> {
     receipt = current(id);
     if (!receipt) return;
     const linksSettled = receipt.stage === "searchable" && (!receipt.catchingUp || Date.now() - (receipt.searchableAt ?? 0) > LINKS_MS);
-    if (linksSettled || receipt.stage === "unconfirmed") return;
+    if (linksSettled || ["unconfirmed", "removed", "failed", "superseded"].includes(receipt.stage)) return;
     try {
       const answer = await api.waitVisible(token, receipt.stage === "searchable" ? 0 : WAIT_SECONDS);
       const now = current(id);

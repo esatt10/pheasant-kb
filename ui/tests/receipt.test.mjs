@@ -66,3 +66,15 @@ test("a failed sync leaves the receipt unconfirmed, never searchable", () => {
   assert.equal(failed.stage, "unconfirmed");
   assert.equal(stageLabel(failed), "Not searchable yet");
 });
+
+test("report receipts distinguish operations at one source position", () => {
+  const report = { ...token, token: "notes:41!one" };
+  const receipt = received("report", "Report", "notes", report, 0);
+  assert.equal(advance(receipt, answer(), 1).stage, "received");
+  assert.equal(advance(receipt, answer({ token: report }), 2).stage, "searchable");
+  const update = (state) => answer({ token: report, visible: false, state });
+  assert.equal(stageLabel(advance(receipt, update("removed"), 3)), "Removed");
+  assert.equal(advance(receipt, update("failed"), 4).stage, "failed");
+  assert.equal(advance(receipt, update("superseded"), 5).stage, "superseded");
+  assert.equal(advance(receipt, { ...update("removed"), vectors: {ready:false} }, 6).stage, "received");
+});

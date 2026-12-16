@@ -68,6 +68,20 @@ CREATE TABLE IF NOT EXISTS source_watermark (
   PRIMARY KEY (kb_id, source_id)
 );
 CREATE SEQUENCE IF NOT EXISTS pheasant_write_seq;
+CREATE TABLE IF NOT EXISTS artifact_receipts (
+  kb_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  seq BIGINT NOT NULL,
+  subject TEXT NOT NULL,
+  target TEXT NOT NULL,
+  artifact_id TEXT NOT NULL,
+  digest TEXT,
+  outcome TEXT NOT NULL,
+  lance_version BIGINT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (kb_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_artifact_receipts_target ON artifact_receipts(kb_id,target);
 -- A commit made visible before its cross-source links were drawn, until
 -- they are (`persistence/reconcile_outbox.py`).
 CREATE TABLE IF NOT EXISTS reconcile_outbox (
@@ -95,6 +109,7 @@ REQUIRED_COLUMNS = {
     "graph_generations": "source_seqs",
     "indexer_members": "heartbeat_at",
     "reconcile_outbox": "done_at",
+    "artifact_receipts": "outcome",
 }
 
 
