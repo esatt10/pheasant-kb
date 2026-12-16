@@ -10,6 +10,7 @@ import { NodeInspector } from "../graph/NodeInspector";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
+import { PrivateCompositions } from "../graph/PrivateCompositions";
 
 /**
  * The graph at full width, with the diagnostics the Notebook's side panel has
@@ -173,6 +174,7 @@ export function GraphPage() {
         </aside>
       ) : (
       <aside className="graph-page__side">
+        <PrivateCompositions />
         <div className="tabs graph-page__tabs">
           <button
             className={tab === "overview" ? "tab active" : "tab"}
