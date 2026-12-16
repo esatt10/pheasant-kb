@@ -8,13 +8,19 @@ from pheasant.services import builder_summary, fluid, kb_scope
 
 
 @contextmanager
-def _workspace(tools, enabled):
+def _workspace_scope(enabled):
     if enabled is not True:
         raise ValueError("composition_v1 must be true")
     endpoint = kb_endpoints.current()
     if endpoint is None or endpoint.kind != "workspace":
         raise ValueError("composition tools require the workspace MCP endpoint")
     with kb_scope.searching_across(endpoint.knowledge_bases):
+        yield
+
+
+@contextmanager
+def _workspace(tools, enabled):
+    with _workspace_scope(enabled):
         yield fluid.from_context(tools.services)
 
 
@@ -25,7 +31,7 @@ def register_fluid_tools(mcp, tools, anticipated):
         composition_v1: bool, knowledge_base: str, source: str, path: str, id: str
     ) -> dict:
         """Summarize one currently authorized indexed document."""
-        with _workspace(tools, composition_v1):
+        with _workspace_scope(composition_v1):
             return builder_summary.summarize(tools.services, knowledge_base, source, path, id)
 
     @mcp.tool()

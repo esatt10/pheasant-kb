@@ -6,32 +6,33 @@ from typing import Any
 
 from pheasant.security import content_guard as guard
 from pheasant.security.authorization import require_permission
-from pheasant.services import content_guard, fluid, kb_scope, models, source_browser
+from pheasant.security.identity import current_identity
+from pheasant.services import content_guard, kb_scope, models, source_browser
 
 MAX_INPUT = 12000
 
 
 def _document(context: Any, knowledge_base: str, source: str, path: str, document_id: str):
-    service, actor = fluid.from_context(context)
-    selection = {
-        "type": "files",
-        "input": {"type": "leaf", "kb": knowledge_base},
-        "files": [{"id": document_id, "source": source, "path": path}],
-    }
-    docs = service._resolve(actor, {}, {"selected": selection}, None)["documents"]["selected"]
-    if len(docs) != 1:
-        raise ValueError("document unavailable")
+    # Summaries are transient document reads, with no private composition state.
+    actor = current_identity()
+    transport = kb_scope.across()
+    kb_scope.invalidate()
+    if (
+        (transport is not None and knowledge_base not in transport)
+        or (
+            transport is None
+            and kb_scope.requested()
+            and context.knowledge_base() != knowledge_base
+        )
+        or context.knowledge_base(knowledge_base) != knowledge_base
+    ):
+        raise ValueError("origin unavailable")
+    kb_scope.require_source(context, knowledge_base, source)
     request = source_browser.ReadRequest(
         path=path, source_name=source, knowledge_base=knowledge_base
     )
     row = source_browser._resolve(context, path, source, request)
-    kb_scope.require_source(context, knowledge_base, source)
-    if (row["id"], row["source_id"], row["relative_path"], row["sha256"]) != (
-        document_id,
-        source,
-        path,
-        docs[0]["sha256"],
-    ):
+    if (row["id"], row["source_id"], row["relative_path"]) != (document_id, source, path):
         raise ValueError("document unavailable")
     content_guard.refuse_masked(context, row, "summary")
     text, _, _, _ = source_browser._content(context, row)
@@ -42,7 +43,7 @@ def _document(context: Any, knowledge_base: str, source: str, path: str, documen
     _, masked, actions = scanner._scan_text(text, None, {})
     if masked or actions.intersection({"hold", "block", "mask"}):
         raise ValueError("document contains sensitive values")
-    return actor, docs[0], text, policy
+    return actor, (knowledge_base, document_id, source, path, row["sha256"]), text, policy
 
 
 def summarize(context: Any, knowledge_base: str, source: str, path: str, document_id: str) -> dict:

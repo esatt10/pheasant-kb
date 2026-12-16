@@ -49,14 +49,9 @@ def test_summary_rejects_missing_identity(monkeypatch):
 
 
 def test_exact_document_selection_rejects_identity_mismatch(monkeypatch):
-    from pheasant.services import fluid, kb_scope, source_browser
+    from pheasant.services import kb_scope, source_browser
 
-    service = SimpleNamespace(
-        _resolve=lambda actor, heads, changes, bounds: {
-            "documents": {"selected": [{"id": "a", "sha256": "v"}]}
-        }
-    )
-    monkeypatch.setattr(fluid, "from_context", lambda context: (service, "actor"))
+    context = SimpleNamespace(knowledge_base=lambda kb: kb)
     monkeypatch.setattr(kb_scope, "require_source", lambda *args: None)
     monkeypatch.setattr(
         source_browser,
@@ -69,4 +64,31 @@ def test_exact_document_selection_rejects_identity_mismatch(monkeypatch):
         },
     )
     with pytest.raises(ValueError, match="document unavailable"):
-        builder_summary._document(None, "kb", "source", "a.md", "a")
+        builder_summary._document(context, "kb", "source", "a.md", "a")
+
+
+def test_shared_summary_uses_preview_access_and_transport(monkeypatch):
+    from pheasant.services import content_guard, kb_scope, source_browser
+
+    actor = SimpleNamespace(is_person=False, principal="shared-token")
+    monkeypatch.setattr(builder_summary, "current_identity", lambda: actor)
+    context = SimpleNamespace(knowledge_base=lambda kb: kb)
+    seen = []
+    monkeypatch.setattr(
+        kb_scope, "require_source", lambda ctx, kb, source: seen.append((kb, source))
+    )
+    row = dict(id="a", source_id="source", relative_path="a.md", sha256="v1")
+    monkeypatch.setattr(source_browser, "_resolve", lambda *args: row)
+    monkeypatch.setattr(source_browser, "_content", lambda *args: ("safe text", None, None, None))
+    monkeypatch.setattr(content_guard, "refuse_masked", lambda *args: None)
+    monkeypatch.setattr(content_guard, "policy_for", lambda *args: None)
+    monkeypatch.setattr(
+        builder_summary.guard,
+        "Scanner",
+        lambda *args, **kwargs: SimpleNamespace(_scan_text=lambda *args: (None, False, set())),
+    )
+    with kb_scope.searching_across(("kb",)):
+        assert builder_summary._document(context, "kb", "source", "a.md", "a")[0] is actor
+        with pytest.raises(ValueError, match="origin unavailable"):
+            builder_summary._document(context, "other", "source", "a.md", "a")
+    assert seen == [("kb", "source")]
