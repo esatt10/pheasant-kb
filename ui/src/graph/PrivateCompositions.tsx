@@ -33,6 +33,9 @@ export function PrivateCompositions() {
   useEffect(() => {
     // A 404, or a refusal to bind a verified person, leaves the pilot hidden.
     void refresh().catch(() => {});
+    const changed = () => { setScopes(null); setResult(null); setReceipts([]); setPreview(null); void refresh().catch(() => {}); };
+    window.addEventListener("pheasant:local-auth-changed", changed);
+    return () => window.removeEventListener("pheasant:local-auth-changed", changed);
   }, []);
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError("");

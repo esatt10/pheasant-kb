@@ -9,6 +9,7 @@ import {
 } from "../api/client";
 import { ApiTokenDialog } from "./ApiTokenDialog";
 import { HealthBadge } from "./HealthBadge";
+import { LocalAccount } from "./LocalAccount";
 import { KnowledgeBaseSwitcher } from "./KnowledgeBaseSwitcher";
 import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
@@ -77,15 +78,19 @@ export function TopBar() {
     api.me().then(setIdentity).catch(() => setIdentity(null));
   }, [apiToken]);
 
+  useEffect(() => {
+    const changed = () => { void api.me().then(setIdentity).catch(() => setIdentity(null)); void queryClient.resetQueries(); };
+    window.addEventListener("pheasant:local-auth-changed", changed);
+    return () => window.removeEventListener("pheasant:local-auth-changed", changed);
+  }, [queryClient]);
+
   // The name only. Activity refreshes it when a sync starts or ends, so it
   // needs no timer of its own.
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000 });
 
-  const account = apiToken
-    ? identity?.person
-      ? identity.display_name || identity.principal
-      : "API connected"
-    : "Connect API";
+  const account = identity?.person
+    ? identity.display_name || identity.principal
+    : apiToken ? "API connected" : "Connect API";
 
   function choose(action: () => void) {
     setMenuOpen(false);
@@ -115,6 +120,7 @@ export function TopBar() {
 
       <div className="topbar__right">
         <HealthBadge />
+        <LocalAccount />
         <div className="topbar__account" ref={menuRef}>
           <button
             type="button"
