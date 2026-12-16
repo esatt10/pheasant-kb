@@ -136,6 +136,28 @@ def register_fluid_canvas_tools(mcp, tools, anticipated):
 
     @mcp.tool()
     @anticipated
+    def list_pilot_task_history(task_id: str, generation: int, limit: int = 25):
+        """List retained runs in a live task generation."""
+        return call(Tasks, lambda t: t.list_history(task_id, generation, limit))
+
+    @mcp.tool()
+    @anticipated
+    def get_pilot_task_history(task_id: str, generation: int, run_id: str, replay: bool = False):
+        """Read or replay retained evidence while its task generation remains live."""
+        return call(Tasks, lambda t: t.history(task_id, generation, run_id, replay=replay))
+
+    @mcp.tool()
+    @anticipated
+    def compare_pilot_task_history(
+        task_id: str, generation: int, left_run_id: str, right_run_id: str
+    ):
+        """Compare retained runs in the same live task generation."""
+        return call(
+            Tasks, lambda t: t.compare_history(task_id, generation, left_run_id, right_run_id)
+        )
+
+    @mcp.tool()
+    @anticipated
     def get_pilot_task_evidence(task_id: str, generation: int, run_id: str):
         """Read task evidence only while the task and snapshot remain live."""
         return call(Tasks, lambda t: t.receipt(task_id, generation, run_id))

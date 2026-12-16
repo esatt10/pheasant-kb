@@ -120,4 +120,5 @@ def search(
             origins=origins,
         )
         fluid_evidence.get(fluid, actor, response["run_id"])
+        fluid_evidence.mark_retained_ready(fluid, actor, response["run_id"])
     return response

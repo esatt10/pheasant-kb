@@ -1,8 +1,8 @@
-"""Private current-cut receipts for indexed composition evidence.
+"""Private receipts and bounded retained indexed passages.
 
-These receipts do not retain source bytes and are not historical replay.
-Reads require the exact composition revisions and source versions still to
-exist and remain authorized for the verified subject.
+Current-cut reads require the original indexed version. Historical reads
+require retained passages and current authorization for every referenced path.
+They do not fetch sources or reproduce a historical search index.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 
 from pheasant.persistence import fluid as metadata_store
 from pheasant.persistence import fluid_evidence as store
+
+MAX_SNAPSHOT_BYTES = 1024 * 1024
 
 
 def _json(value):
@@ -74,12 +76,21 @@ def record(
         "limit": limit,
         "origins": sorted(origins) if origins is not None else None,
     }
+    passages = [
+        {"text": row["text"], "heading_path": row.get("heading_path")} for row in result["results"]
+    ]
+    snapshot = {"passages": passages}
+    retained = len(_json(snapshot).encode("utf-8")) <= MAX_SNAPSHOT_BYTES
     receipt = {
         **request,
         "revision": result["revision"],
         "reference_revisions": result["reference_revisions"],
         "occurrences": occurrences,
-        "retention": "current indexed cut; no historical replay",
+        "retention": (
+            "indexed passages retained; current authorization required"
+            if retained
+            else "historical passages not retained: size limit"
+        ),
     }
     store.initialize(fluid.state)
     with fluid.state.backend.conn as conn:
@@ -90,7 +101,12 @@ def record(
             (actor, key),
         ).fetchone()
         if prior:
-            if prior[1] != _json(request) or prior[2] != _json(receipt):
+            previous_receipt = json.loads(prior[2])
+            comparable = {key: value for key, value in receipt.items() if key != "retention"}
+            prior_comparable = {
+                key: value for key, value in previous_receipt.items() if key != "retention"
+            }
+            if prior[1] != _json(request) or prior_comparable != comparable:
                 raise ValueError("idempotency key reused or retained evidence changed")
             return prior[0]
         run_id = uuid.uuid4().hex
@@ -100,7 +116,21 @@ def record(
             "VALUES(?,?,?,?,?,?)",
             (run_id, actor, key, _json(request), _json(receipt), datetime.now(UTC).isoformat()),
         )
+        if retained:
+            conn.execute(
+                "INSERT INTO fluid_evidence_versions(run_id,owner,snapshot_json,created_at,status) "
+                "VALUES(?,?,?,?,?)",
+                (run_id, actor, _json(snapshot), datetime.now(UTC).isoformat(), "pending"),
+            )
     return run_id
+
+
+def mark_retained_ready(fluid, actor, run_id):
+    """Publish a retained snapshot only after the current-cut recheck passed."""
+    fluid.state.execute(
+        "UPDATE fluid_evidence_versions SET status='ready' WHERE owner=? AND run_id=?",
+        (actor, run_id),
+    )
 
 
 def _authorize(fluid, actor, receipt):
@@ -171,3 +201,159 @@ def reverse(fluid, actor, origin, document_id):
             continue
         found.append({"run_id": row["run_id"], **receipt})
     return {"receipts": found}
+
+
+def _historical_access(fluid, actor, receipt):
+    """Require the current composition to authorize every historical path."""
+    current = fluid.explain(actor, receipt["composition_id"])
+    docs = {
+        (doc["origin"], doc["id"]): doc for doc in current["documents"][receipt["composition_id"]]
+    }
+    for occurrence in receipt["occurrences"]:
+        doc = docs.get((occurrence["origin"], occurrence["document_id"]))
+        if not doc:
+            raise ValueError("historical evidence unavailable")
+        current_paths = {(p["source"], p["path"]) for p in doc["permitted_paths"]}
+        old_paths = {(p["source"], p["path"]) for p in occurrence["permitted_paths"]}
+        if not old_paths or not old_paths <= current_paths:
+            raise ValueError("historical evidence unavailable")
+        if (occurrence["source"], occurrence["path"]) not in current_paths:
+            raise ValueError("historical evidence unavailable")
+    return current
+
+
+def history(fluid, actor, run_id):
+    """Read retained indexed passages, never re-fetching a source or an old index."""
+    store.initialize(fluid.state)
+    rows = fluid.state.rows(
+        "SELECT r.receipt_json,v.snapshot_json,v.created_at FROM fluid_evidence_receipts r "
+        "JOIN fluid_evidence_versions v ON v.run_id=r.run_id AND v.owner=r.owner "
+        "WHERE r.owner=? AND r.run_id=? AND v.status='ready'",
+        (actor, run_id),
+    )
+    if not rows:
+        raise ValueError("historical evidence unavailable or not retained")
+    receipt, snapshot = json.loads(rows[0]["receipt_json"]), json.loads(rows[0]["snapshot_json"])
+    first = _historical_access(fluid, actor, receipt)
+    passages = snapshot.get("passages")
+    if not isinstance(passages, list) or len(passages) != len(receipt["occurrences"]):
+        raise ValueError("historical evidence unavailable or incomplete")
+    occurrences = []
+    for occurrence, passage in zip(receipt["occurrences"], passages, strict=True):
+        text = passage.get("text") if isinstance(passage, dict) else None
+        if (
+            not isinstance(text, str)
+            or hashlib.sha256(text.encode()).hexdigest() != occurrence["chunk_sha256"]
+        ):
+            raise ValueError("historical evidence unavailable or corrupted")
+        occurrences.append({**occurrence, **passage})
+    if _historical_access(fluid, actor, receipt) != first:
+        raise ValueError("authorization changed during historical read")
+    return {
+        "run_id": run_id,
+        "kind": receipt["kind"],
+        "composition_id": receipt["composition_id"],
+        "question": receipt["question"],
+        "revision": receipt["revision"],
+        "reference_revisions": receipt["reference_revisions"],
+        "limit": receipt["limit"],
+        "created_at": rows[0]["created_at"],
+        "occurrences": occurrences,
+        "limitations": [
+            "Retained indexed passages only; no historical search index or source fetch.",
+            "Every referenced document and path must remain currently authorized.",
+        ],
+    }
+
+
+def replay(fluid, actor, run_id):
+    """Reconstruct the retained extractive output, without executing a search."""
+    result = history(fluid, actor, run_id)
+    cited = [o for o in result["occurrences"] if "cited" in o["stages"]]
+    answer = (
+        "\n".join(
+            f"- {' '.join(o['text'].split())[:400].rstrip()} [{i}]" for i, o in enumerate(cited, 1)
+        )
+        if cited
+        else "No eligible indexed passages matched this question."
+    )
+    return {
+        **result,
+        "answer": answer if result["kind"] == "ask" else None,
+        "mode": "retained_extractive_replay"
+        if result["kind"] == "ask"
+        else "retained_search_results",
+    }
+
+
+def compare(fluid, actor, left_run_id, right_run_id):
+    """Compare two authorized retained runs by stable occurrence identity."""
+    left = history(fluid, actor, left_run_id)
+    right = history(fluid, actor, right_run_id)
+
+    def key(item):
+        return (item["origin"], item["document_id"], item["chunk_id"], item["source"], item["path"])
+
+    before, after = ({key(o): o for o in result["occurrences"]} for result in (left, right))
+    added = [after[k] for k in sorted(after.keys() - before.keys())]
+    removed = [before[k] for k in sorted(before.keys() - after.keys())]
+    changed = [
+        {"before": before[k], "after": after[k]}
+        for k in sorted(before.keys() & after.keys())
+        if (before[k]["sha256"], before[k]["chunk_sha256"])
+        != (after[k]["sha256"], after[k]["chunk_sha256"])
+    ]
+    # Reauthorize both after comparison, before exposing either side.
+    _historical_access(fluid, actor, left)
+    _historical_access(fluid, actor, right)
+    return {
+        "left_run_id": left_run_id,
+        "right_run_id": right_run_id,
+        "left_question": left["question"],
+        "right_question": right["question"],
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "unchanged": len(before.keys() & after.keys()) - len(changed),
+        "limitations": ["Compares retained occurrences, not a historical index replay."],
+    }
+
+
+def list_history(fluid, actor, limit=25):
+    """List at most 50 currently authorized retained runs from a bounded scan."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise ValueError("limit must be between 1 and 50")
+    store.initialize(fluid.state)
+    rows = fluid.state.rows(
+        "SELECT run_id FROM fluid_evidence_versions WHERE owner=? AND status='ready' "
+        "ORDER BY created_at DESC LIMIT 201",
+        (actor,),
+    )
+    items = []
+    for row in rows[:200]:
+        try:
+            run = history(fluid, actor, row["run_id"])
+        except ValueError:
+            continue
+        items.append(
+            {
+                key: run[key]
+                for key in ("run_id", "kind", "composition_id", "question", "created_at")
+            }
+        )
+        if len(items) == limit:
+            break
+    # Reauthorize the selected runs again just before returning summaries.
+    verified = []
+    for item in items:
+        try:
+            current = history(fluid, actor, item["run_id"])
+        except ValueError:
+            continue
+        verified.append(
+            {
+                key: current[key]
+                for key in ("run_id", "kind", "composition_id", "question", "created_at")
+            }
+        )
+    return {"runs": verified, "scan_truncated": len(rows) > 200 or len(items) == limit}

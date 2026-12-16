@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from pheasant.api.app import create_app
 from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
+from pheasant.api.fluid_evidence_history_routes import register_fluid_evidence_history_routes
 from pheasant.api.fluid_evidence_routes import register_fluid_evidence_routes
 from pheasant.api.fluid_routes import register_fluid_routes
 from pheasant.security.identity import Identity, bind_identity, reset_identity
@@ -46,6 +47,7 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
     register_fluid_routes(app, services=context)
     register_fluid_ask_routes(app, services=context)
     register_fluid_evidence_routes(app, services=context)
+    register_fluid_evidence_history_routes(app, services=context)
     kb_scope.invalidate()
     with TestClient(app) as client:
         plan = client.post(
@@ -83,8 +85,27 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
             "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}
         )
         assert [r["run_id"] for r in reverse.json()["receipts"]] == [run_id]
+        old_history = client.get(f"/composition-history/{run_id}")
+        assert old_history.status_code == 200
+        assert old_history.json()["occurrences"][0]["text"] == "quartzsignal allowed passage"
+        state.execute("UPDATE artifacts SET sha256=? WHERE id=?", ("v2", "allowed"))
+        state.execute(
+            "UPDATE chunks_fts SET text=? WHERE chunk_id=?",
+            ("quartzsignal updated passage", "allowed"),
+        )
+        assert client.get(f"/composition-evidence/{run_id}").status_code == 400
+        replay = client.get(f"/composition-history/{run_id}/replay")
+        assert "quartzsignal allowed passage" in replay.json()["answer"]
+        request["idempotency_key"] = "second-version"
+        second = client.post("/compositions/ask", json=request).json()["run_id"]
+        comparison = client.post(
+            "/composition-history/compare", json={"left_run_id": run_id, "right_run_id": second}
+        )
+        assert comparison.status_code == 200
+        assert len(comparison.json()["changed"]) == 1
         identity = Identity(principal="bob@example.com", method="entra_token", roles=("Reader",))
         assert client.get(f"/composition-evidence/{run_id}").status_code == 400
+        assert client.get(f"/composition-history/{run_id}").status_code == 400
         assert (
             client.get(
                 "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}
@@ -97,6 +118,7 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
             ('{"allow":["user:bob@example.com"],"public":false}', "allowed"),
         )
         assert client.get(f"/composition-evidence/{run_id}").status_code == 400
+        assert client.get(f"/composition-history/{run_id}").status_code == 400
         assert (
             client.get(
                 "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}

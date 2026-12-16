@@ -44,6 +44,11 @@ def test_board_revision_task_search_and_tombstone():
         task = tasks.create("task", "base")
         result = tasks.search("task", task["generation"], "quartzsignal")
         assert result["results"][0]["artifact_id"] == "a"
+        assert (
+            tasks.history("task", 1, result["run_id"])["occurrences"][0]["text"]
+            == "quartzsignal supported evidence"
+        )
+        assert tasks.list_history("task", 1)["runs"][0]["run_id"] == result["run_id"]
         receipt = tasks.receipt("task", 1, result["run_id"])
         assert receipt["question"] == "quartzsignal"
         occurrence = receipt["occurrences"][0]
@@ -97,6 +102,8 @@ def test_board_revision_task_search_and_tombstone():
         assert [c["id"] for c in canvas.get_board("board")["cards"]] == ["one"]
         with pytest.raises(ValueError, match="task unavailable"):
             tasks.receipt("task", 1, result["run_id"])
+        with pytest.raises(ValueError, match="task unavailable"):
+            tasks.history("task", 1, result["run_id"])
         allowed.clear()
         with pytest.raises(ValueError):
             canvas.get_board("board")

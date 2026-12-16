@@ -49,6 +49,11 @@ class TaskAsk(TaskGeneration):
     idempotency_key: str | None = None
 
 
+class TaskHistoryCompare(TaskGeneration):
+    left_run_id: str
+    right_run_id: str
+
+
 class PromotionPreview(TaskGeneration):
     promotion_id: str
     target_id: str
@@ -151,6 +156,26 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
         return call(
             lambda: make(Tasks).apply_promotion(
                 task_id, body.expected_generation, body.promotion_id, body.preview_token
+            )
+        )
+
+    @app.get("/pilot/tasks/{task_id}/history")
+    def list_task_history(task_id: str, generation: int, limit: int = 25):
+        return call(lambda: make(Tasks).list_history(task_id, generation, limit))
+
+    @app.get("/pilot/tasks/{task_id}/history/{run_id}")
+    def task_history(task_id: str, run_id: str, generation: int):
+        return call(lambda: make(Tasks).history(task_id, generation, run_id))
+
+    @app.get("/pilot/tasks/{task_id}/history/{run_id}/replay")
+    def task_replay(task_id: str, run_id: str, generation: int):
+        return call(lambda: make(Tasks).history(task_id, generation, run_id, replay=True))
+
+    @app.post("/pilot/tasks/{task_id}/history-compare")
+    def task_compare(task_id: str, body: TaskHistoryCompare):
+        return call(
+            lambda: make(Tasks).compare_history(
+                task_id, body.expected_generation, body.left_run_id, body.right_run_id
             )
         )
 

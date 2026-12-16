@@ -710,6 +710,26 @@ class Tasks:
             )
             return {"operation_id": operation_id, "target_id": target, "revision": 1}
 
+    def list_history(self, task_id, generation, limit=25):
+        view = self._view(task_id, generation)
+        result = fluid_evidence.list_history(view, view.subject, limit)
+        self.get(task_id, generation)
+        return result
+
+    def history(self, task_id, generation, run_id, *, replay=False):
+        view = self._view(task_id, generation)
+        result = (fluid_evidence.replay if replay else fluid_evidence.history)(
+            view, view.subject, run_id
+        )
+        self.get(task_id, generation)
+        return result
+
+    def compare_history(self, task_id, generation, left_run_id, right_run_id):
+        view = self._view(task_id, generation)
+        result = fluid_evidence.compare(view, view.subject, left_run_id, right_run_id)
+        self.get(task_id, generation)
+        return result
+
     def receipt(self, task_id, generation, run_id):
         view = self._view(task_id, generation)
         result = fluid_evidence.get(view, view.subject, run_id)
