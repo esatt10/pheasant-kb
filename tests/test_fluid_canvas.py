@@ -44,9 +44,32 @@ def test_board_revision_task_search_and_tombstone():
         task = tasks.create("task", "base")
         result = tasks.search("task", task["generation"], "quartzsignal")
         assert result["results"][0]["artifact_id"] == "a"
-        assert tasks.receipt("task", 1, result["run_id"])["question"] == "quartzsignal"
+        receipt = tasks.receipt("task", 1, result["run_id"])
+        assert receipt["question"] == "quartzsignal"
+        occurrence = receipt["occurrences"][0]
+        reference = {
+            k: occurrence[k]
+            for k in (
+                "origin",
+                "document_id",
+                "chunk_id",
+                "source",
+                "path",
+                "sha256",
+                "chunk_sha256",
+            )
+        }
+        reference.update(task_id="task", generation=1, run_id=result["run_id"])
+        board = canvas.operate(
+            "board",
+            3,
+            "evidence",
+            {"type": "add_card", "id": "ev", "evidence": reference, "x": 3, "y": 4},
+        )
+        assert len(board["cards"]) == 2
         ended = tasks.end("task", 1)
         assert ended["status"] == "ended"
+        assert [c["id"] for c in canvas.get_board("board")["cards"]] == ["one"]
         with pytest.raises(ValueError, match="task unavailable"):
             tasks.receipt("task", 1, result["run_id"])
         allowed.clear()

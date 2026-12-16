@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from copy import deepcopy
@@ -9,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from pheasant.persistence import fluid as metadata
 from pheasant.persistence import fluid_canvas as storage
+from pheasant.persistence import fluid_evidence as evidence_storage
 from pheasant.services import fluid_ask, fluid_evidence, fluid_search
 
 MAX_CARDS = 200
@@ -42,10 +44,13 @@ class Canvas:
         self.actor = fluid._actor(actor)
         self.state = fluid.state
         storage.initialize(self.state)
+        evidence_storage.initialize(self.state)
 
     def _check(self, conn, board):
         heads = self.fluid._heads(conn, self.actor)
         for card in board["cards"]:
+            if "evidence" in card:
+                continue
             if card.get("knowledge_base"):
                 if not self.fluid.authorize_kb(self.actor, card["knowledge_base"]):
                     raise ValueError("board input unavailable")
@@ -54,6 +59,87 @@ class Canvas:
                 if cid not in heads:
                     raise ValueError("board input unavailable")
                 self.fluid._resolve(self.actor, heads, {cid: heads[cid][1]}, None)
+
+    def _evidence(self, conn, reference):
+        keys = (
+            "task_id",
+            "run_id",
+            "origin",
+            "document_id",
+            "chunk_id",
+            "source",
+            "path",
+            "sha256",
+            "chunk_sha256",
+        )
+        if not isinstance(reference, dict) or any(
+            not isinstance(reference.get(k), str) or not reference[k] for k in keys
+        ):
+            raise ValueError("invalid evidence reference")
+        generation = reference.get("generation")
+        _required_generation(generation)
+        row = conn.execute(
+            "SELECT id,composition_id,generation,status,created_at,expires_at,scope_json "
+            "FROM fluid_tasks WHERE owner=? AND id=?",
+            (self.actor, reference["task_id"]),
+        ).fetchone()
+        task = _live(dict(row) if row else None, generation)
+        current = _scope(self.fluid, self.actor, conn, task["composition_id"])
+        if current != json.loads(task["scope_json"]):
+            raise ValueError("task snapshot unavailable or changed")
+        owner = _json([self.actor, "task", reference["task_id"], generation])
+        receipt = conn.execute(
+            "SELECT receipt_json FROM fluid_evidence_receipts WHERE owner=? AND run_id=?",
+            (owner, reference["run_id"]),
+        ).fetchone()
+        if not receipt:
+            raise ValueError("evidence unavailable")
+        content = json.loads(receipt[0])
+        occurrence = next(
+            (
+                item
+                for item in content["occurrences"]
+                if all(item.get(k) == reference[k] for k in keys[2:])
+            ),
+            None,
+        )
+        if occurrence is None:
+            raise ValueError("evidence unavailable")
+        rows = conn.execute(
+            "SELECT f.text FROM chunks_fts f JOIN artifacts a ON a.id=f.artifact_id "
+            "WHERE f.chunk_id=? AND f.artifact_id=? AND f.source_id=? "
+            "AND a.relative_path=? AND a.sha256=?",
+            (
+                reference["chunk_id"],
+                reference["document_id"],
+                reference["source"],
+                reference["path"],
+                reference["sha256"],
+            ),
+        ).fetchall()
+        if (
+            not rows
+            or hashlib.sha256(rows[0]["text"].encode()).hexdigest() != reference["chunk_sha256"]
+        ):
+            raise ValueError("evidence unavailable")
+
+    def _visible(self, conn, board):
+        visible = deepcopy(board)
+        cards = []
+        for card in visible["cards"]:
+            if "evidence" in card:
+                try:
+                    self._evidence(conn, card["evidence"])
+                except ValueError:
+                    continue
+            cards.append(card)
+        visible["cards"] = cards
+        ids = {card["id"] for card in cards}
+        visible["selected"] = [ident for ident in visible["selected"] if ident in ids]
+        visible["edges"] = [
+            edge for edge in visible["edges"] if edge["from_id"] in ids and edge["to_id"] in ids
+        ]
+        return visible
 
     def _board(self, conn, board_id):
         row = conn.execute(
@@ -93,12 +179,12 @@ class Canvas:
             rows = conn.execute(
                 "SELECT id FROM fluid_boards WHERE owner=? ORDER BY id", (self.actor,)
             ).fetchall()
-            return {"boards": [self._board(conn, row[0]) for row in rows]}
+            return {"boards": [self._visible(conn, self._board(conn, row[0])) for row in rows]}
 
     def get_board(self, board_id):
         with self.state.backend.conn as conn:
             metadata.lock(conn)
-            return self._board(conn, _name(board_id))
+            return self._visible(conn, self._board(conn, _name(board_id)))
 
     def operate(self, board_id, expected_revision, operation_id, action):
         _name(board_id)
@@ -126,7 +212,7 @@ class Canvas:
                 ).fetchone()
                 result = json.loads(row[0])
                 self._check(conn, result)
-                return {**result, "operation_id": operation_id}
+                return {**self._visible(conn, result), "operation_id": operation_id}
             if board["revision"] != expected_revision:
                 raise ValueError("revision conflict")
             before = deepcopy(board)
@@ -150,7 +236,7 @@ class Canvas:
                 "VALUES(?,?,?,?,?,?)",
                 (self.actor, board_id, operation_id, request, _json(before), board["revision"]),
             )
-            return {**board, "operation_id": operation_id}
+            return {**self._visible(conn, board), "operation_id": operation_id}
 
     def _change(self, conn, board, action):
         kind = action.get("type")
@@ -183,19 +269,21 @@ class Canvas:
         if kind == "add_card":
             if ident in cards or len(cards) >= MAX_CARDS:
                 raise ValueError("card unavailable or limit reached")
-            comp, kb = action.get("composition_id"), action.get("knowledge_base")
-            if bool(comp) == bool(kb):
-                raise ValueError("card needs exactly one input")
-            input_name = _name(comp or kb)
-            x, y = _position(action)
-            board["cards"].append(
-                {
-                    "id": ident,
-                    "composition_id" if comp else "knowledge_base": input_name,
-                    "x": x,
-                    "y": y,
-                }
+            comp, kb, evidence = (
+                action.get("composition_id"),
+                action.get("knowledge_base"),
+                action.get("evidence"),
             )
+            if sum(bool(v) for v in (comp, kb, evidence)) != 1:
+                raise ValueError("card needs exactly one input")
+            x, y = _position(action)
+            card = {"id": ident, "x": x, "y": y}
+            if evidence:
+                self._evidence(conn, evidence)
+                card["evidence"] = deepcopy(evidence)
+            else:
+                card["composition_id" if comp else "knowledge_base"] = _name(comp or kb)
+            board["cards"].append(card)
         elif kind == "move_card":
             if ident not in cards:
                 raise ValueError("card unavailable")
