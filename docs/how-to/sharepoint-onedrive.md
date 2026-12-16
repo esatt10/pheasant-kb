@@ -93,6 +93,19 @@ is skipped before anything is downloaded, so a second sync of an unchanged
 site reads nothing. Something deleted, moved out, or no longer shared leaves
 the index at the next sync.
 
+An experimental, local pilot can set `PHEASANT_SHAREPOINT_DELTA=1` on the
+indexer to use Graph delta for drive roots on incremental syncs. It is off by
+default. Folder, file and sharing links outside a drive root, list items and
+pages continue to use their existing complete inventory; a failed or
+unsupported delta falls back to a complete walk. The writer stages each page
+separately and advances a completed cursor only after the source sync succeeds.
+It periodically rebuilds the drive view and refreshes sharing when ACL
+enforcement is enabled. A failed item read prevents cursor promotion. The
+pilot has mocked coverage only; provider behavior, permissions and recovery
+still need validation against an actual Microsoft 365 tenant. No notification
+subscription or push endpoint is enabled, and scheduler timing is not a
+freshness guarantee.
+
 A link that cannot be read (removed, or not shared with the connection) is
 named in the source's health as unreadable, under `_unreadable/`, and that sync
 removes nothing: a listing that is missing one link's content cannot say what

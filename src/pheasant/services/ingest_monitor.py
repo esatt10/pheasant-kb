@@ -152,12 +152,14 @@ def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, 
             ):
                 checked.append(float(entry["checked_at"]))
         coverage = {"checked": len(checked), "listed": watermark.get("item_count")}
+    provider_at = datetime.fromtimestamp(max(checked), UTC).isoformat() if checked else None
+    if kind == "sharepoint":
+        _, watermark = _web_schedule(context, name)
+        provider_at = (watermark.get("delta") or {}).get("last_provider_check_at")
     return {
         "mode": schedule.get("mode") if schedule else "unknown",
         "schedule": schedule.get("label") if schedule else "Unknown",
-        "last_provider_check_at": datetime.fromtimestamp(max(checked), UTC).isoformat()
-        if checked
-        else None,
+        "last_provider_check_at": provider_at,
         "coverage": coverage,
     }
 

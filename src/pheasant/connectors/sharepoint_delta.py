@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -52,6 +53,8 @@ def collect(
             "drive_id": drive_id,
             "delta_link": graph.graph_url(current["next"]),
             "items": current["items"],
+            "requires_reconcile": bool(current.get("folder_changed")),
+            "checked_at": current.get("checked_at"),
         }
     while True:
         url = graph.graph_url(str(current["next"]))
@@ -79,14 +82,24 @@ def collect(
             if not isinstance(item, dict) or not item.get("id"):
                 raise ValueError("delta item lacks id")
             item_id = str(item["id"])
+            old = current["items"].get(item_id, {})
+            if not current["reset"] and ("folder" in item or "folder" in old):
+                current["folder_changed"] = True
             if "deleted" in item:
                 current["items"].pop(item_id, None)
             else:
                 # Keep the whole item: a permission-only event must be visible
                 # to the consumer even if the content version did not change.
-                current["items"][item_id] = {**current["items"].get(item_id, {}), **item}
+                current["items"][item_id] = {**old, **item}
         current["next"] = continuation
+        current["checked_at"] = datetime.now(UTC).isoformat()
         current["complete"] = bool(delta_url)
         save_stage(deepcopy(current))
         if delta_url:
-            return {"drive_id": drive_id, "delta_link": continuation, "items": current["items"]}
+            return {
+                "drive_id": drive_id,
+                "delta_link": continuation,
+                "items": current["items"],
+                "requires_reconcile": bool(current.get("folder_changed")),
+                "checked_at": current["checked_at"],
+            }

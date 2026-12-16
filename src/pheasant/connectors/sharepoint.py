@@ -37,7 +37,9 @@ import hashlib
 import html
 import json
 import logging
+import os
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -129,6 +131,10 @@ class SharePointConnector(SourceConnector):
         self._sites: dict[tuple[str, str], dict[str, Any]] = {}
         self._drives: dict[str, list[dict[str, Any]]] = {}
         self._drive_names: dict[str, str] = {}
+        self._delta_candidates: dict[str, dict[str, Any]] = {}
+        self._delta_active = False
+        self._delta_errors: list[str] = []
+        self.empty_listing_is_true = False
 
     # -- credentials ---------------------------------------------------------
 
@@ -200,6 +206,15 @@ class SharePointConnector(SourceConnector):
                 self._unreachable(found, url, exc)
         if self._follows_sharing():
             self._read_sharing(token, found)
+        if (
+            not found
+            and len(self.source.urls) == 1
+            and self._delta_active
+            and self.complete_listing
+            and not self._delta_errors
+            and parse(self.source.urls[0]).kind == "drive_path"
+        ):
+            self.empty_listing_is_true = True
         return [found[path] for path in sorted(found)]
 
     def _follows_sharing(self) -> bool:
@@ -219,6 +234,7 @@ class SharePointConnector(SourceConnector):
         from concurrent.futures import ThreadPoolExecutor
 
         files = [item for item in found.values() if item.metadata.get("kind") == "file"]
+        failures = []
 
         def read(item: ConnectorItem) -> None:
             try:
@@ -226,6 +242,7 @@ class SharePointConnector(SourceConnector):
                     token, str(item.metadata["drive_id"]), str(item.metadata["item_id"])
                 )
             except (graph.GraphError, ValueError, OSError) as exc:
+                failures.append(item.relative_path)
                 logger.warning(
                     "sharepoint source %s: could not read sharing for %s: %s",
                     self.source.name,
@@ -237,6 +254,8 @@ class SharePointConnector(SourceConnector):
 
         with ThreadPoolExecutor(max_workers=SHARING_READERS) as pool:
             list(pool.map(read, files))
+        if failures and self._delta_active:
+            raise ConnectorUnavailable("cannot safely refresh permissions for delta listing")
 
     def _unreachable(self, found: dict[str, ConnectorItem], url: str, error: Exception) -> None:
         """Name a link that could not be read, and keep this pass from pruning."""
@@ -351,6 +370,17 @@ class SharePointConnector(SourceConnector):
 
     def _drive_files(self, token: str, drive: dict[str, Any], within: str, library: str):
         drive_id = str(drive["id"])
+        if (
+            os.environ.get("PHEASANT_SHAREPOINT_DELTA") == "1"
+            and self.sync_mode == "incremental"
+            and not within
+        ):
+            try:
+                yield from self._delta_drive(token, drive_id, library)
+                return
+            except (graph.GraphError, ValueError, OSError, KeyError) as exc:
+                self._delta_errors.append(str(exc)[:500])
+                logger.warning("sharepoint delta unavailable; walking drive %s: %s", drive_id, exc)
         item = graph.item_by_path(token, drive_id, within)
         prefix = "/".join([library, *(_segment(part) for part in within.split("/") if part)])
         if item.get("folder") is not None:
@@ -358,6 +388,59 @@ class SharePointConnector(SourceConnector):
                 yield self._file_item(path, entry, entry_drive)
         elif item.get("file") is not None:
             yield self._file_item(prefix, item, drive_id)
+
+    def _delta_drive(self, token: str, drive_id: str, library: str):
+        """Stage a complete drive-root view; publication waits for the sync checkpoint."""
+        from pheasant.connectors import sharepoint_delta
+        from pheasant.ingestion.pipeline import utc_now
+        from pheasant.persistence import commit_fence
+
+        drive_hash = hashlib.sha256(drive_id.encode()).hexdigest()
+        key = f"sharepoint-delta-stage:{self.source.name}:{drive_hash}"
+        previous = ((self._previous_cursor or {}).get("drive_delta") or {}).get(drive_id)
+        if previous:
+            try:
+                last = datetime.fromisoformat(previous["reconciled_at"])
+                if datetime.now(UTC) - last >= timedelta(days=1):
+                    previous = None
+            except (KeyError, TypeError, ValueError):
+                previous = None
+        raw = self.state.get_fingerprint(key)
+        stage = json.loads(raw) if raw else None
+
+        def save(value: dict | None) -> None:
+            if value is not None:
+                with self.state.conn:
+                    commit_fence.check(self.state)
+                    self.state.conn.execute(
+                        "INSERT INTO sync_fingerprints(scope,fingerprint,updated_at) VALUES(?,?,?)"
+                        " ON CONFLICT(scope) DO UPDATE SET fingerprint=excluded.fingerprint,"
+                        " updated_at=excluded.updated_at",
+                        (key, json.dumps(value, sort_keys=True), utc_now()),
+                    )
+
+        result = sharepoint_delta.collect(token, drive_id, previous, stage, save)
+        if result.get("requires_reconcile"):
+            previous = None
+            result = sharepoint_delta.collect(token, drive_id, None, None, save)
+        result["reconciled_at"] = previous["reconciled_at"] if previous else utc_now()
+        found = []
+        for entry in result["items"].values():
+            if entry.get("remoteItem") is not None:
+                raise ValueError("shared drive entries require a complete walk")
+            if entry.get("file") is None:
+                continue
+            parent = str((entry.get("parentReference") or {}).get("path") or "")
+            if "root:" not in parent or not entry.get("name"):
+                raise ValueError("delta entry lacks its parent path")
+            parts = [
+                _segment(part) for part in unquote(parent.partition("root:")[2]).split("/") if part
+            ]
+            path = "/".join([library, *parts, _segment(entry["name"])])
+            found.append(self._file_item(path, entry, drive_id))
+        self._delta_active = True
+        self._delta_candidates[drive_id] = result
+        yield from found
 
     def _share(self, token: str, target: Target):
         item = graph.resolve_share(token, target.url)
@@ -642,7 +725,41 @@ class SharePointConnector(SourceConnector):
             if item.metadata.get("kind") != "unreachable"
         }
         modified = [str(item.mtime) for item in items if item.mtime]
-        return {"versions": versions}, {
+        cursor = {"versions": versions}
+        if self._delta_candidates:
+            cursor["drive_delta"] = {
+                **((self._previous_cursor or {}).get("drive_delta") or {}),
+                **self._delta_candidates,
+            }
+        return cursor, {
             "max_modified": max(modified, default=""),
             "item_count": len(versions),
+            **(
+                {
+                    "delta": {
+                        "mode": "drive_root",
+                        "errors": self._delta_errors,
+                        "last_provider_check_at": max(
+                            (
+                                candidate.get("checked_at") or ""
+                                for candidate in self._delta_candidates.values()
+                            ),
+                            default="",
+                        )
+                        or None,
+                    }
+                }
+                if self._delta_active or self._delta_errors
+                else {}
+            ),
         }
+
+    def set_checkpoint(self, cursor: dict, high_watermark: dict, status: str = "healthy") -> None:
+        if self._delta_active and (
+            status != "healthy"
+            or high_watermark.get("read_failures")
+            or not self.complete_listing
+            or self._delta_errors
+        ):
+            return  # keep both cursor and item versions for a complete retry
+        super().set_checkpoint(cursor, high_watermark, status)

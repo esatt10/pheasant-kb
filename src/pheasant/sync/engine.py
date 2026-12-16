@@ -2533,6 +2533,8 @@ class SyncEngine:
             now = utc_now()
             cursor, high_watermark = connector.checkpoint_from_items(items)
             high_watermark.update({"indexed_artifacts": indexed, "skipped_artifacts": skipped})
+            if getattr(connector, "_delta_active", False):
+                high_watermark["read_failures"] = len(unreadable)
             if remote_state is not None:
                 high_watermark["repository"] = remote_state
             connector.set_checkpoint(cursor, high_watermark, outcome)
