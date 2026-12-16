@@ -18,8 +18,10 @@ from pheasant.telemetry.sync_trace import timed
 logger = logging.getLogger(__name__)
 
 
-def link(engine: Any, source_name: str, mode: str, changed_ids: Any) -> None:
-    """Run every enrichment pass for ``source_name`` on ``engine``'s graph."""
+def link(engine: Any, source_name: str, mode: str, changed_ids: Any) -> bool:
+    """Return whether every pass succeeded so partial work stays in the outbox."""
+
+    complete = True
 
     if engine._row_working_set:
         # The row-backed passes read committed path/reference catalogs.
@@ -40,7 +42,7 @@ def link(engine: Any, source_name: str, mode: str, changed_ids: Any) -> None:
             entity_registry.link_source(
                 engine.graph_builder,
                 source_name,
-                # A pass that owes a whole source (`reconcile.link_mode`) reads
+                # A pass that owes a whole source (`reconcile.link_inputs`) reads
                 # every mention; otherwise only what this commit changed, and
                 # a commit that changed nothing reads none. A source this
                 # revision never linked reads every mention once.
@@ -50,11 +52,14 @@ def link(engine: Any, source_name: str, mode: str, changed_ids: Any) -> None:
             if whole:  # recorded by reconcile.linked, once the graph is saved
                 engine._entities_linked_whole.add(source_name)
         except Exception:
+            complete = False
             logger.warning("Entity registry linking failed for %s", source_name, exc_info=True)
     with timed("enrich.okf_seconds"):
         try:  # OKF bundles (graph/okf.py); fail-soft, like every enrichment here
             okf_graph.apply_source(engine.graph_builder, source_name)
         except Exception:
+            complete = False
             logger.warning("OKF linking failed for %s", source_name, exc_info=True)
     with timed("enrich.memory_seconds"):
         engine._bridge_memory()
+    return complete

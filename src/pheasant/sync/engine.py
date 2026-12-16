@@ -1793,6 +1793,7 @@ class SyncEngine:
             manifest["connector"] = {"type": connector.connector_type}
             early = linking and graph_changed and reconcile.links_later(self)
             link_cut = max((row["seq"] for row in owed), default=None)
+            links_saved = False
             if early:
                 report("saving", total_items, total_items, "making the change searchable")
                 link_cut = reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
@@ -1807,9 +1808,9 @@ class SyncEngine:
                     self.state.set_fingerprint(dirty_scope, "1", utc_now())
             elif linking:
                 report("enriching", total_items, total_items, "linking the graph")
-                link_mode = reconcile.link_mode(mode, owed, deferred_dirty)
-                enrich_passes.link(self, source.name, link_mode, changed_ids)
-                if pending_enrich:
+                link_mode, inputs = reconcile.link_inputs(mode, changed_ids, owed, deferred_dirty)
+                links_saved = enrich_passes.link(self, source.name, link_mode, inputs)
+                if pending_enrich and links_saved:
                     self.state.clear_fingerprint(dirty_scope)
 
             report(
@@ -1833,7 +1834,7 @@ class SyncEngine:
                 lance_version=commit_fence.lance_version(self.vectors),
                 visible=not early,
             )
-            if linking:
+            if linking and links_saved:
                 reconcile.linked(self, source.name, link_cut)
             self.reconcile_node_index(source.name)
             return pruned_vectors

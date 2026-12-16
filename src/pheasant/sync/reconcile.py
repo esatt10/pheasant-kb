@@ -42,14 +42,20 @@ def unlinked(engine: Any, kb_id: str, source_name: str) -> bool:
     return entity_registry.owes_whole(engine.state, kb_id, source_name)
 
 
-def link_mode(mode: str, owed_rows: list[dict[str, Any]], deferred: bool = False) -> str:
-    """A pass owed by an earlier commit links the whole source: the changes
-    that commit made are not this pass's to know. So does one a deferred
-    sync left owing (its dirty fingerprint), for the same reason."""
-
-    if mode == "full" or deferred or any(row.get("changed") is None for row in owed_rows):
-        return "full"
-    return mode
+def link_inputs(
+    mode: str, changed: set[str], owed_rows: list[dict[str, Any]], deferred: bool = False
+) -> tuple[str, set[str]]:
+    """Cover every publication we will acknowledge, including a failed prior pass."""
+    if mode == "full" or deferred:
+        return "full", changed
+    inputs = changed.copy()
+    for row in owed_rows:
+        if row.get("mode") == "full" or not row.get("changed"):
+            return "full", changed
+        inputs.update(row["changed"])
+        if len(inputs) > reconcile_outbox.MAX_CHANGED:
+            return "full", changed
+    return mode, inputs
 
 
 def save_source_graph(engine: Any, source_name: str) -> None:

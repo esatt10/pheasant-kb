@@ -248,12 +248,12 @@ def _watching_links(engine: SyncEngine, monkeypatch: pytest.MonkeyPatch, token: 
     seen: list[tuple[bool, list]] = []
     original = enrich_passes.link
 
-    def link(engine_: Any, source: str, mode: str, changed: Any) -> None:
+    def link(engine_: Any, source: str, mode: str, changed: Any) -> bool:
         kb = engine_.config.knowledge_base_id
         mark = commit_fence.watermark(engine_.state, kb, source)
         owed = reconcile_outbox.owed(engine_.state, kb, source)
         seen.append((bool(mark and mark["seq"] >= token["seq"]), owed))
-        original(engine_, source, mode, changed)
+        return original(engine_, source, mode, changed)
 
     monkeypatch.setattr(enrich_passes, "link", link)
     return seen
@@ -331,9 +331,13 @@ def test_links_owed_by_a_failed_pass_show_as_catching_up_until_the_next(
 
         modes: list[str] = []
 
-        def recorded(engine_: Any, source: str, mode: str, changed: Any) -> None:
+        expected = reconcile_outbox.owed(engine.state, kb, "notes")[0]["changed"]
+        assert expected
+
+        def recorded(engine_: Any, source: str, mode: str, changed: Any) -> bool:
             modes.append(mode)
-            original(engine_, source, mode, changed)
+            assert set(expected) <= changed
+            return original(engine_, source, mode, changed)
 
         monkeypatch.setattr(enrich_passes, "link", recorded)
         with commit_fence.source_pass(engine.state):
@@ -341,6 +345,28 @@ def test_links_owed_by_a_failed_pass_show_as_catching_up_until_the_next(
         assert modes == ["incremental"], "the owed pass runs, though nothing changed"
         assert reconcile_outbox.owed(engine.state, kb, "notes") == []
         assert visibility.status(context, token)["links"]["catching_up"] is False
+    finally:
+        engine.close()
+
+
+def test_partial_link_failure_preserves_debt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from pheasant.sync import enrich_passes
+
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    try:
+        token = visibility.issue(engine.state, "notes")
+
+        def unavailable(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("entity registry unavailable")
+
+        with monkeypatch.context() as patch, commit_fence.source_pass(engine.state):
+            patch.setattr(enrich_passes.entity_registry, "link_source", unavailable)
+            engine.sync_source("notes", "incremental")
+        status = visibility.status(_context(engine), token)
+        assert status["visible"] and status["links"]["catching_up"]
+        with commit_fence.source_pass(engine.state):
+            engine.sync_source("notes", "incremental")
+        assert not visibility.status(_context(engine), token)["links"]["catching_up"]
     finally:
         engine.close()
 
