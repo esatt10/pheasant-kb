@@ -79,4 +79,3 @@
 .crm-page .gtm-record :is(dt,.gtm-record__identity p,.gtm-record__eyebrow,.gtm-record__nav a,.gtm-record__research) { color:var(--muted); }
 .crm-page .gtm-record__primary { color:var(--bg); background:var(--accent); border-color:var(--accent); }
 @media(max-width:850px){.crm-heading,.crm-tabs {gap:10px}.crm-heading>div:first-child {width:100%}.crm-heading .crm-spacer,.crm-tabs .crm-spacer{display:none}.crm-search{flex:1 1 100%}.crm-table {min-width:710px}.crm-table :is(th,td){padding:10px}.crm-page{padding:15px}.crm-source select{max-width:175px}}
-

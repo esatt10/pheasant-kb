@@ -392,4 +392,3 @@ export interface GtmCatalogActivity {
   last_activity: { company_id: string; text: string; at: number } | null;
   read_at: number;
 }
-

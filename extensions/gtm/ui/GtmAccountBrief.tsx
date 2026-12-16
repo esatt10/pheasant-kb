@@ -297,4 +297,3 @@ export function GtmAccountBrief({ profile, openDocument }: {
     </details> : null}
   </>;
 }
-
