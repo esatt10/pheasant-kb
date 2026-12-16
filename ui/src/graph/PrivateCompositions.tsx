@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, request } from "../api/client";
+import { useQuery } from "@tanstack/react-query";
+import { request } from "../api/client";
+import { knowledgeBases } from "../api/knowledgeBases";
 
 type Scope = { id: string; revision: number };
 type Preview = { plan_id: string; apply_body: Record<string, unknown>; token: string; documents: Record<string, unknown[]> };
@@ -7,7 +9,7 @@ type Preview = { plan_id: string; apply_body: Record<string, unknown>; token: st
 /** Private, explicitly selected compositions; native graph and Ask keep their scope. */
 export function PrivateCompositions() {
   const [scopes, setScopes] = useState<Scope[] | null>(null);
-  const [bases, setBases] = useState<{ id: string; label: string }[]>([]);
+  const bases = useQuery({ queryKey: ["knowledge-bases"], queryFn: knowledgeBases.list, retry: false });
   const [name, setName] = useState("");
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
@@ -26,9 +28,7 @@ export function PrivateCompositions() {
   const refresh = async () => setScopes((await request<{ scopes: Scope[] }>("/scopes")).scopes);
   useEffect(() => {
     // A 404, or a refusal to bind a verified person, leaves the pilot hidden.
-    void refresh().then(() => api.fleet().then((fleet) => setBases(fleet.knowledge_bases
-      .filter((kb) => kb.status === "claimed")
-      .map((kb) => ({ id: kb.slot, label: kb.name || kb.slot }))))).catch(() => {});
+    void refresh().catch(() => {});
   }, []);
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError("");
@@ -44,8 +44,8 @@ export function PrivateCompositions() {
     <p className="muted small">A composition is private to your verified identity. Native Ask keeps its current knowledge base.</p>
     {error && <div role="alert" className="banner banner--error">{error}</div>}
     <label>Name <input value={name} onChange={(e) => setName(e.target.value)} /></label>
-    <label>First knowledge base <select value={first} onChange={(e) => setFirst(e.target.value)}><option value="">Select</option>{bases.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></label>
-    <label>Second knowledge base <select value={second} onChange={(e) => setSecond(e.target.value)}><option value="">Select</option>{bases.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></label>
+    <label>First knowledge base <select value={first} onChange={(e) => setFirst(e.target.value)}><option value="">Select</option>{bases.data?.knowledge_bases.filter((b) => b.lifecycle === "active" || b.kind === "configured").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+    <label>Second knowledge base <select value={second} onChange={(e) => setSecond(e.target.value)}><option value="">Select</option>{bases.data?.knowledge_bases.filter((b) => b.lifecycle === "active" || b.kind === "configured").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
     <button disabled={busy || !name || !first || !second || first === second} onClick={() => void run(async () => setPreview(await post<Preview>("/scope-plans/union", { id: name, origins: [first, second], expected: 0, idempotency_key: key() })))}>Preview composition</button>
     <label>Saved composition <select value={selected} onChange={(e) => { setSelected(e.target.value); setResult(null); }}><option value="">Select</option>{scopes.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}</select></label>
     <button disabled={busy || !selected} onClick={() => void run(async () => setResult(await request(`/scopes/${encodeURIComponent(selected)}/explain`)))}>Inspect paths</button>
