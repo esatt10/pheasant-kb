@@ -76,7 +76,7 @@ export function useCanvasRemoval<T>(onHold: (node: T, x: number, y: number) => v
   }, []);
 
   return {
-    hiddenIds,
+    hiddenIds, setHiddenIds,
     hide,
     restore,
     restoreAll: () => restore(),

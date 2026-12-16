@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { canvasRequest, useBuilderCanvas, type CanvasRef, type Layout } from "./useBuilderCanvas";
+import { Link, useSearchParams } from "react-router-dom";
 import { onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 import { addTaxonomy, loadCatalog, previewFile, type CatalogFile } from "../api/builderCatalog";
@@ -7,6 +8,7 @@ import { catalogTree, identity, selectionExpression, type Branch, type Member } 
 import "./knowledgeBuilder.css";
 import { BuilderAsk, exact, recoverGroups, type Group, type Tag } from "./BuilderAsk";
 import { useCanvasRemoval } from "./canvasRemoval";
+import { builderBranchPath } from "./builderBranchPath";
 import { useBuilderViewport } from "./builderViewport";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member };
@@ -36,10 +38,14 @@ export function KnowledgeBuilder() {
     window.addEventListener("pheasant:local-auth-changed", reset);
     return () => { off(); window.removeEventListener("pheasant:local-auth-changed", reset); };
   }, []);
-  return <BuilderSession key={version} />;
+  const [params,setParams]=useSearchParams();
+  const kb=params.get("kb"), built=params.get("built");
+  const canvas:CanvasRef|null=kb?{kind:"kb",kb}:built?{kind:"built",kb:built}:null;
+  return <BuilderSession key={JSON.stringify([version,canvas])} canvas={canvas}
+    navigate={next=>setParams(next?{[next.kind]:next.kb}:{})} />;
 }
 
-function BuilderSession() {
+function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void}) {
   const [bases, setBases] = useState<KnowledgeBaseEntry[]>([]);
   const [scopes, setScopes] = useState<Scope[]>([]);
   const [catalogs, setCatalogs] = useState<Record<string, CatalogFile[]>>({});
@@ -64,6 +70,7 @@ function BuilderSession() {
   const [initial, setInitial] = useState(true);
   const [showFiles, setShowFiles] = useState(false);
   const [drag, setDrag] = useState<{x:number;y:number;toX:number;toY:number;node:Focus} | null>(null);
+  const [clipBounds,setClipBounds]=useState("");
   const [lines, setLines] = useState<string[]>([]);
   const [positions, setPositions] = useState<Record<string, {x:number;y:number}>>({});
   const nodeDrag = useRef<{id:string;pointer:number;x:number;y:number;left:number;top:number;moved:boolean}|null>(null);
@@ -155,7 +162,39 @@ function BuilderSession() {
       }).catch(e => setError(message(e))).finally(() => fetchingTopics.current.delete(kb));
     }
   }, [catalogs, mode, open]);
-  const mutable = !busy && !saved && !review;
+  const built=canvas?.kind==="built";
+  const layout:Layout={
+    positions,target:manualPosition,pinned,right,mode,expanded:[...open],hidden:[...removal.hiddenIds],
+    name:built?"":name,files:built?[]:files.map(exact),
+    groups:built?[]:groups.map(g=>({...g,members:g.members.map(exact)}))
+  };
+  const persistence=useBuilderCanvas(canvas,layout,async data=>{
+    if(!canvas)return;
+    const expanded=new Set(data?.expanded ?? (built?[]:["kb:"+canvas.kb]));
+    if(built){
+      const result=await request<DocumentSet>("/scopes/"+encodeURIComponent(canvas.kb)+"/explain",unbound);
+      const docs=result.documents[canvas.kb];
+      setSaved(canvas.kb);setName(canvas.kb);setGroups(recoverGroups(docs));
+      setChosen(new Map(docs.map(f=>[identity(f),f])));
+    }else{
+      setName(data?.name??"");setGroups(data?.groups??[]);
+      setChosen(new Map((data?.files??[]).map(f=>[identity(f),f])));
+    }
+    setPositions(data?.positions??{});setTargetPosition(data?.target??null);
+    setPinned(data?.pinned??false);setRight(data?.right??false);setMode(data?.mode??"Folders");
+    removal.setHiddenIds(new Set(data?.hidden??[]));
+    const ids=Array.from(expanded).filter(k=>k.startsWith("kb:")).map(k=>k.slice(3));
+    await Promise.all(ids.map(async id=>{
+      try { const docs=await loadCatalog(id);setCatalogs(prev=>({...prev,[id]:docs})); }
+      catch {expanded.delete("kb:"+id);}
+    }));
+    setOpen(expanded);
+  },false);
+  async function switchCanvas(next:CanvasRef|null) {
+    if((!canvas || (built && !saved)) && (files.length || groups.length || name) && !window.confirm("Leave this unsaved catalog draft?"))return;
+    if(await persistence.flush())navigate(next);
+  }
+  const mutable = persistence.ready && !busy && !saved && !review;
   const origins = new Set(files.map(f => f.origin));
   const input = filter.trim().toLocaleLowerCase();
 
@@ -223,15 +262,6 @@ function BuilderSession() {
     setBusy(label); setError("");
     try { await fn(); } catch (e) { setError(message(e)); } finally { setBusy(""); }
   }
-  function loadSaved(id: string) {
-    if (!id) return;
-    void run("Opening knowledge base…", async () => {
-      const data = await request<DocumentSet>("/scopes/" + encodeURIComponent(id) + "/explain", unbound);
-      reset(); setGroups(recoverGroups(data.documents[id])); setSaved(id); setName(id);
-      setChosen(new Map(data.documents[id].map(doc => [identity(doc), doc])));
-      setShowFiles(true); setFilter("");
-    });
-  }
   function plan() {
     const id = name.trim();
     if (id.includes("/")) { setError("Choose a name without a slash."); return; }
@@ -257,8 +287,12 @@ function BuilderSession() {
       const result = await post<{ revisions: Record<string, number> }>("/scope-plans/" + encodeURIComponent(review.plan_id) + "/apply",
         { ...review.body, preview_token: review.token });
       setScopes(prev => [...prev.filter(s => s.id !== id), { id, revision: result.revisions[id] }]);
-      setGroups(recoverGroups(review.files)); setFocus(null); previewEpoch.current++; focused.current = "";
-      setName(id); setSaved(id); setReview(null); setShowFiles(false);
+      const next:CanvasRef={kind:"built",kb:id};
+      const initialLayout={...layout,name:"",files:[],groups:[]};
+      await persistence.flush();
+      try {await canvasRequest(next,initialLayout,0);}
+      catch(e) {setError("KB saved. Layout could not be copied. "+message(e));setReview(null);setSaved(id);return;}
+      navigate(next);
     });
   }
   function search() {
@@ -278,6 +312,7 @@ function BuilderSession() {
     function draw() {
       if (!surface || !target || !viewport) return;
       const root = surface.getBoundingClientRect(), end = target.getBoundingClientRect(), clip = viewport.getBoundingClientRect();
+      setClipBounds(`inset(${Math.max(0,clip.top-root.top)}px ${pinned?0:Math.max(0,root.right-clip.right)}px ${Math.max(0,root.bottom-clip.bottom)}px 0px)`);
       const paths: string[] = [];
       for (const node of surface.querySelectorAll<HTMLElement>("[data-linked='true']")) {
         const box = node.getBoundingClientRect();
@@ -294,9 +329,8 @@ function BuilderSession() {
         const parent = child.parentElement?.parentElement?.parentElement?.querySelector<HTMLElement>(":scope > .builder-card");
         if (!parent) continue;
         const a = parent.getBoundingClientRect(), b = child.getBoundingClientRect();
-        if (a.bottom < clip.top || b.top > clip.bottom || a.right < clip.left || b.left > clip.right) continue;
-        const x1=a.right-root.left, y1=a.top+a.height/2-root.top, x2=b.left-root.left, y2=b.top+b.height/2-root.top, mid=(x1+x2)/2;
-        paths.push(`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+        if (Math.max(a.bottom,b.bottom)<clip.top || Math.min(a.top,b.top)>clip.bottom || Math.max(a.right,b.right)<clip.left || Math.min(a.left,b.left)>clip.right) continue;
+        paths.push(builderBranchPath(a,b,root,right));
       }
       setLines(paths);
     }
@@ -321,7 +355,9 @@ function BuilderSession() {
       data-linked={linked} data-kind={node.kind}>
       <button type="button" className="builder-node" {...hold}
         onPointerDown={e=>{hold.onPointerDown(e);if(e.button!==0 || drawing)return;e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);const pos=positions[node.id] ?? {x:0,y:0};nodeDrag.current={id:node.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,left:pos.x,top:pos.y,moved:false};}}
-        onPointerMove={e=>{hold.onPointerMove(e);const d=nodeDrag.current, world=view.worldRef.current;if(!d || d.pointer!==e.pointerId || !world)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved && Math.hypot(dx,dy)<10)return;d.moved=true;const scale=world.getBoundingClientRect().width/world.offsetWidth || 1;setPositions(prev=>({...prev,[d.id]:{x:d.left+dx/scale,y:d.top+dy/scale}}));}}
+        onPointerMove={e=>{hold.onPointerMove(e);const d=nodeDrag.current, world=view.worldRef.current;if(!d || d.pointer!==e.pointerId || !world)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved && Math.hypot(dx,dy)<10)return;d.moved=true;const bounds=world.getBoundingClientRect(), scale=bounds.width/world.offsetWidth || 1;
+          const card=e.currentTarget.parentElement!.getBoundingClientRect(),current=positions[d.id]??{x:0,y:0};
+          setPositions(prev=>({...prev,[d.id]:{x:Math.max(current.x+(bounds.left-card.left)/scale,d.left+dx/scale),y:Math.max(current.y+(bounds.top-card.top)/scale,d.top+dy/scale)}}));}}
         onPointerUp={e=>{hold.onPointerUp(e);if(nodeDrag.current?.pointer===e.pointerId){suppressNodeClick.current=nodeDrag.current.moved;nodeDrag.current=null;}}}
         onPointerCancel={e=>{hold.onPointerCancel(e);nodeDrag.current=null;}}
         onClickCapture={e=>{hold.onClickCapture(e);if(suppressNodeClick.current){suppressNodeClick.current=false;e.preventDefault();e.stopPropagation();}}}
@@ -381,7 +417,7 @@ function BuilderSession() {
     </ul>;
   }
   if (locked) return <div className="page"><h1>Knowledge Builder</h1><p>Sign in to view your catalog.</p></div>;
-  const visible = bases.filter(k=>!removal.hiddenIds.has("kb:"+k.id)).filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
+  const visible = bases.filter(k=>!canvas || (built?origins.has(k.id):k.id===canvas.kb)).filter(k=>!removal.hiddenIds.has("kb:"+k.id)).filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
   const displayed = review?.files || files;
   const included = focus && focus.files.length > 0 && focus.files.every(f => chosen.has(identity(f)));
   const target = <div className={"builder-target" + (drag ? " accepting" : "") + (!pinned ? " floating" : "")} ref={destination}
@@ -430,20 +466,29 @@ function BuilderSession() {
         </div>;
   return <div className="knowledge-builder">
     <header className="builder-header">
-      <div><small>Workspace / Catalog</small><h1>Knowledge Builder</h1></div>
+      <div><small>Workspace / {canvas ? "KB canvas" : "Catalog"}</small><h1>Knowledge Builder</h1></div>
       {shared ? <small>Shared-token workspace</small> : <Link className="btn" to="/boards">Private boards</Link>}
-      <select aria-label="Open a composed knowledge base" disabled={!!busy || (!!files.length && !saved)} value={saved} onChange={e => loadSaved(e.target.value)}>
+      <select aria-label="Knowledge base canvas" disabled={!!busy || !persistence.ready} value={canvas?.kind==="kb"?canvas.kb:""} onChange={e=>void switchCanvas(e.target.value?{kind:"kb",kb:e.target.value}:null)}>
+        <option value="">{built?"Source canvases":"All KBs · catalog"}</option>
+        {bases.map(k=><option key={k.id} value={k.id}>{k.name}</option>)}
+      </select>
+      {canvas && <button className="btn" disabled={!!busy} onClick={()=>void switchCanvas(null)}>Catalog</button>}
+      {canvas && <small role="status">{persistence.status}</small>}
+      <select aria-label="Open a composed knowledge base" disabled={!!busy || !persistence.ready} value={saved} onChange={e => {if(e.target.value)void switchCanvas({kind:"built",kb:e.target.value});}}>
         <option value="">Open a built KB</option>
         {scopes.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
       </select>
       <button className="btn" disabled={!!busy} onClick={() => {
-        if (saved || !files.length || window.confirm("Clear this draft and start a new knowledge base?")) reset();
+        if(built){void switchCanvas(null);return;}
+        if ((!files.length && !groups.length && !name) || window.confirm("Clear this draft and start a new knowledge base?")) reset();
       }}>New KB</button>
     </header>
+    {persistence.failure && <div className="builder-error" role="alert">{persistence.failure} <button onClick={()=>window.location.reload()}>Reload canvas</button> <button onClick={()=>navigate(null)}>Return to catalog</button></div>}
     {error && <div className="builder-error" role="alert">{error} <button onClick={() => setError("")}>Dismiss</button></div>}
-    <div className="builder-surface" ref={board}>
+    {!persistence.ready && !persistence.failure && <p role="status">Opening canvas…</p>}
+    <div className="builder-surface" ref={board} style={{visibility:persistence.ready?"visible":"hidden"}}>
       <svg className="builder-links" aria-hidden="true">
-        {lines.map((path, i) => <path key={i} d={path} />)}
+        <g style={{clipPath:clipBounds}}>{lines.map((path, i) => <path key={i} d={path} />)}</g>
         {drag && <path className="dragging" d={`M${drag.x} ${drag.y} L${drag.toX} ${drag.toY}`} />}
       </svg>
       <section className="builder-browser" aria-label="Knowledge catalog">
@@ -519,6 +564,7 @@ function BuilderSession() {
         </div>
         {rect && <div className="builder-marquee" style={{left:Math.min(rect.x,rect.x2),top:Math.min(rect.y,rect.y2),width:Math.abs(rect.x2-rect.x),height:Math.abs(rect.y2-rect.y)}}/>}
         {menu && <div className="builder-menu" style={{left:menu.x,top:menu.y}}>
+          {menu.node?.kind==="kb" && menu.node.kb!==canvas?.kb && <button onClick={()=>void switchCanvas({kind:"kb",kb:menu.node!.kb})}>Open KB canvas</button>}
           {menu.node && <button onClick={()=>hideNode(menu.node!)} title="Hide this item and keep its draft links">Remove from canvas</button>}
           {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <button onClick={()=>change(menu.node!.files,true)}>Unlink from draft</button>}
           {menu.node?.files.length ? <button disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</button>:null}

@@ -153,14 +153,14 @@ function RemovalDialog({
   const [acknowledged, setAcknowledged] = useState(false);
   const impact = useQuery({ queryKey: ["knowledge-bases", kb.id, "removal-impact"], queryFn: () => knowledgeBases.removalImpact(kb.id), retry: false });
   const remove = useMutation({
-    mutationFn: () => immediate
+    mutationFn: async () => immediate
       ? knowledgeBases.removeNow(kb.id, typed.trim(), acknowledged)
       : knowledgeBases.remove(kb.id, acknowledged),
     onSuccess: onRemoved,
   });
   const matches = !immediate || typed.trim() === kb.id;
   const hasDependents = impact.data?.has_dependents === true;
-  const ready = !impact.isLoading && !impact.isError && (!hasDependents || acknowledged);
+  const ready = !!impact.data && !impact.isFetching && !impact.isError && (!hasDependents || acknowledged);
   return (
     <div className="modal-scrim" onClick={onClose}>
       <div className="modal modal--narrow" role="dialog" aria-label={immediate ? `Remove ${kb.name} now` : `Schedule removal of ${kb.name}`} onClick={(event) => event.stopPropagation()}>
@@ -174,7 +174,7 @@ function RemovalDialog({
           className="admin-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (matches) remove.mutate();
+            if (matches && ready && !remove.isPending) remove.mutate();
           }}
         >
           <p className="admin-form__wide">
@@ -186,14 +186,14 @@ function RemovalDialog({
           {impact.isError ? <div className="banner banner--error admin-form__wide">Could not check compositions: {(impact.error as Error).message}</div> : null}
           {hasDependents ? (
             <div className="admin-form__wide">
-              <strong>Saved compositions depend on this knowledge base.</strong>
+              <strong>Other knowledge bases depend on this KB.</strong>
               <ul>
                 {impact.data!.dependents.map((dependent) => <li key={dependent.id}>{dependent.id} (revision {dependent.revision})</li>)}
-                {impact.data!.other_dependents ? <li>At least one private composition belonging to another owner</li> : null}
+                {impact.data!.other_dependents ? <li>One or more private builds you cannot view</li> : null}
               </ul>
               <label className="field">
                 <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-                I understand these saved compositions may stop working.
+                I understand these knowledge bases may lose access to files and search results.
               </label>
             </div>
           ) : null}

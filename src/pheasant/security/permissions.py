@@ -4,6 +4,7 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("POST", "/builder/canvas"): "knowledge.use",
     ("POST", "/builder/summary"): "knowledge.use",
     ("POST", "/builder/concepts"): "knowledge.use",
     ("GET", "/composition-history"): "knowledge.use",
@@ -150,6 +151,7 @@ HTTP_PERMISSIONS = {
     ("PUT", "/knowledge-bases/{kb_id}/access"): "sources.manage",
     ("GET", "/knowledge-bases/{kb_id}"): "knowledge.use",
     ("PATCH", "/knowledge-bases/{kb_id}"): "sources.manage",
+    ("GET", "/knowledge-bases/{kb_id}/removal-impact"): "sources.manage",
     ("DELETE", "/knowledge-bases/{kb_id}"): "sources.manage",
     ("POST", "/knowledge-bases"): "sources.manage",
     ("POST", "/knowledge-bases/{kb_id}/archive"): "sources.manage",
@@ -330,6 +332,7 @@ HTTP_PERMISSIONS = {
 }
 
 MCP_PERMISSIONS = {
+    "knowledge_builder_canvas": "knowledge.use",
     "summarize_builder_file": "knowledge.use",
     "search_builder_concepts": "knowledge.use",
     "list_composition_history": "knowledge.use",

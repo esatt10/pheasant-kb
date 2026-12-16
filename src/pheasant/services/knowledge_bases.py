@@ -511,19 +511,25 @@ def restore(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     """Find direct and transitive composition dependencies without exposing owners."""
-    import json
-
     from pheasant.persistence import fluid as storage
+    from pheasant.services.fluid import builder_context, shared_builder_identity
 
     row = _require_pooled(context, kb_id)
     _require_manager(row)
+    shared_owner = builder_context(context)[1] if shared_builder_identity() else None
     storage.initialize(context.state)
     with context.state.backend.conn as conn:
         storage.lock(conn)
-        rows = conn.execute("SELECT owner,id,revision,expression FROM fluid_heads").fetchall()
+        return _impact(conn, kb_id, shared_owner)
+
+
+def _impact(conn, kb_id, shared_owner=None):
+    import json
+
+    rows = conn.execute("SELECT owner,id,revision,expression FROM fluid_heads").fetchall()
     heads: dict[str, dict[str, tuple[int, Any]]] = {}
-    for owner, name, revision, expression in rows:
-        heads.setdefault(owner, {})[name] = (int(revision), json.loads(expression))
+    for row in rows:
+        heads.setdefault(row[0], {})[row[1]] = (int(row[2]), json.loads(row[3]))
 
     def references(expr: Any, owned: dict, visited: set[str]) -> bool:
         if isinstance(expr, list):
@@ -538,10 +544,7 @@ def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
                 return references(owned[name][1], owned, visited | {name})
         return any(references(value, owned, visited) for value in expr.values())
 
-    from pheasant.services.fluid import builder_context, shared_builder_identity
-
     identity = current_identity()
-    shared_owner = builder_context(context)[1] if shared_builder_identity() else None
     mine = []
     other = False
     for owner, owned in heads.items():
@@ -572,11 +575,23 @@ def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     }
 
 
-def _acknowledge_dependents(context: ServiceContext, kb_id: str, acknowledged: bool) -> None:
-    if not acknowledged and removal_impact(context, kb_id)["has_dependents"]:
-        from pheasant.services.kb_errors import DependentsAcknowledgementRequired
+def _mark_for_removal(context, kb_id, acknowledged, when, archived_at):
+    from pheasant.persistence import fluid as storage
+    from pheasant.services.kb_errors import DependentsAcknowledgementRequired
 
-        raise DependentsAcknowledgementRequired()
+    storage.initialize(context.state)
+    with context.state.backend.conn as conn:
+        # Fluid.apply takes the same lock and checks lifecycle before writing.
+        storage.lock(conn)
+        if not acknowledged and _impact(conn, kb_id)["has_dependents"]:
+            raise DependentsAcknowledgementRequired()
+        _set(
+            context,
+            kb_id,
+            status="purge_scheduled",
+            purge_after=_iso(when),
+            archived_at=archived_at or _iso(_now()),
+        )
 
 
 def schedule_purge(
@@ -587,15 +602,8 @@ def schedule_purge(
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] != "purge_scheduled":
-        _acknowledge_dependents(context, kb_id, acknowledge_dependents)
         when = _now() + timedelta(hours=int(_settings(context).purge_grace_hours))
-        _set(
-            context,
-            kb_id,
-            status="purge_scheduled",
-            purge_after=_iso(when),
-            archived_at=row.get("archived_at") or _iso(_now()),
-        )
+        _mark_for_removal(context, kb_id, acknowledge_dependents, when, row.get("archived_at"))
         _pause_sources(context, kb_id, paused=True)
     return describe(context, kb_id)
 
@@ -665,15 +673,7 @@ def remove_now(
     require_permission("security.manage")
     if (confirm or "").strip() != kb_id:
         raise RemovalConfirmationRequired(kb_id)
-    _acknowledge_dependents(context, kb_id, acknowledge_dependents)
-    moment = _now()
-    _set(
-        context,
-        kb_id,
-        status="purge_scheduled",
-        purge_after=_iso(moment),
-        archived_at=row.get("archived_at") or _iso(moment),
-    )
+    _mark_for_removal(context, kb_id, acknowledge_dependents, _now(), row.get("archived_at"))
     _pause_sources(context, kb_id, paused=True)
     from pheasant.services import audit, kb_scope
 

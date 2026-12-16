@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from pheasant.mcp_server import kb_endpoints
-from pheasant.services import builder_summary, fluid, kb_scope
+from pheasant.services import builder_canvas, builder_summary, fluid, kb_scope
 
 
 @contextmanager
@@ -25,6 +25,15 @@ def _workspace(tools, enabled):
 
 
 def register_fluid_tools(mcp, tools, anticipated):
+    @mcp.tool()
+    @anticipated
+    def knowledge_builder_canvas(
+        kind: str, kb: str, layout: dict[str, Any] | None = None, expected: int | None = None
+    ):
+        """Read a kb or built canvas. Supply layout and expected revision together to save."""
+        with _workspace(tools, True) as (service, actor):
+            return builder_canvas.canvas(service, actor, kind, kb, layout, expected)
+
     @mcp.tool()
     @anticipated
     def summarize_builder_file(

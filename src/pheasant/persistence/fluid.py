@@ -1,6 +1,10 @@
 """Durable metadata for private fluid compositions."""
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS builder_canvases (
+  owner TEXT NOT NULL, kind TEXT NOT NULL, kb TEXT NOT NULL,
+  revision INTEGER NOT NULL, layout TEXT NOT NULL, PRIMARY KEY(owner, kind, kb)
+);
 CREATE TABLE IF NOT EXISTS fluid_heads (
   owner TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
   expression TEXT NOT NULL, PRIMARY KEY(owner, id)

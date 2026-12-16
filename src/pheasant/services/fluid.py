@@ -89,7 +89,7 @@ class Fluid:
         ).fetchall()
         return {r[0]: (int(r[1]), json.loads(r[2])) for r in rows}
 
-    def _resolve(self, actor, heads, changes, bounds):
+    def _resolve(self, actor, heads, changes, bounds, *, committing=False):
         # Bounds are explicit sets of stable (origin KB, document ID) pairs.
         if bounds is not None:
             bounds = {tuple(v) for v in bounds}
@@ -105,6 +105,12 @@ class Fluid:
                 kb = expr.get("kb")
                 if not isinstance(kb, str) or not kb or not self.authorize_kb(actor, kb):
                     raise ValueError("origin unavailable")
+                if committing and kb not in origins and hasattr(self, "context"):
+                    state = self.state.rows(
+                        "SELECT status FROM knowledge_base_lifecycle WHERE kb_id=?", (kb,)
+                    )
+                    if state and state[0]["status"] in {"purge_scheduled", "purged"}:
+                        raise ValueError("origin scheduled for removal")
                 origins.add(kb)
                 if len(origins) > MAX_ORIGINS:
                     raise ValueError("too many origins")
@@ -394,12 +400,14 @@ class Fluid:
             raise ValueError("operation unavailable")
         return json.loads(row[0]), json.loads(row[1]), json.loads(row[2]), row[3], bool(row[4])
 
-    def _preview(self, conn, actor, operation):
+    def _preview(self, conn, actor, operation, *, committing=False):
         request, expected, _, _, applied = self._operation(conn, actor, operation)
         heads = self._heads(conn, actor)
         if applied or any((heads[n][0] if n in heads else 0) != rev for n, rev in expected.items()):
             raise ValueError("operation applied or revision conflict")
-        result = self._resolve(actor, heads, request["changes"], request["bounds"])
+        result = self._resolve(
+            actor, heads, request["changes"], request["bounds"], committing=committing
+        )
         token = _hash(
             {"operation": operation, "request": request, "expected": expected, "result": result}
         )
@@ -428,7 +436,7 @@ class Fluid:
                     "operation_id": plan_id,
                     "revisions": {n: r + 1 for n, r in expected.items()},
                 }
-            _, token = self._preview(conn, actor, plan_id)
+            _, token = self._preview(conn, actor, plan_id, committing=True)
             if not prior or token != prior or preview_token != prior:
                 raise ValueError("stale preview")
             for name, expr in request["changes"].items():

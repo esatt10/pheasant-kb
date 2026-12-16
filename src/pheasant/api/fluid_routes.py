@@ -5,8 +5,15 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from pheasant.services import builder_summary
+from pheasant.services import builder_canvas, builder_summary
 from pheasant.services.fluid import builder_context, shared_builder_identity
+
+
+class CanvasBody(BaseModel):
+    kind: str
+    kb: str
+    layout: dict[str, Any] | None = None
+    expected: int | None = None
 
 
 class SummaryBody(BaseModel):
@@ -61,6 +68,18 @@ def _stable_preview(fluid: Any, actor: str, plan_id: str) -> dict:
 
 
 def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
+    @app.post("/builder/canvas")
+    def canvas(body: CanvasBody) -> dict:
+        try:
+            service, actor = builder_context(services)
+            return builder_canvas.canvas(
+                service, actor, body.kind, body.kb, body.layout, body.expected
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=409 if "another tab" in str(exc) else 400, detail=str(exc)
+            ) from exc
+
     @app.post("/builder/summary")
     def summarize_file(body: SummaryBody) -> dict:
         try:

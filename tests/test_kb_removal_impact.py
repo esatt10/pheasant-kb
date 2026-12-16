@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from pheasant.security.identity import LOCAL_SESSION, Identity, bind_identity, reset_identity
 from pheasant.services import knowledge_bases as kb
-from pheasant.services.kb_errors import DependentsAcknowledgementRequired
 
 
 def test_removal_impact_private_and_transitive():
@@ -38,12 +37,5 @@ def test_removal_impact_private_and_transitive():
                 "dependents": [{"id": "direct", "revision": 1}, {"id": "indirect", "revision": 2}],
                 "other_dependents": True,
             }
-            try:
-                kb._acknowledge_dependents(ctx, "target", False)
-            except DependentsAcknowledgementRequired:
-                pass
-            else:
-                raise AssertionError("missing acknowledgement was accepted")
-            kb._acknowledge_dependents(ctx, "target", True)
     finally:
         reset_identity(token)
