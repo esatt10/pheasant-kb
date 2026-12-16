@@ -4,6 +4,10 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("GET", "/pilot/entities/{entity_id}"): "knowledge.use",
+    ("POST", "/pilot/entity-plans"): "sources.manage",
+    ("POST", "/pilot/entity-plans/{operation_id}/apply"): "sources.manage",
+    ("POST", "/pilot/entity-operations/{operation_id}/undo"): "sources.manage",
     ("POST", "/pilot/tasks/{task_id}/promotion-preview"): "knowledge.use",
     ("POST", "/pilot/tasks/{task_id}/promotion-apply"): "knowledge.use",
     ("GET", "/tables"): "knowledge.use",
@@ -315,6 +319,10 @@ HTTP_PERMISSIONS = {
 }
 
 MCP_PERMISSIONS = {
+    "get_pilot_entity": "knowledge.use",
+    "plan_pilot_entity_change": "sources.manage",
+    "apply_pilot_entity_change": "sources.manage",
+    "undo_pilot_entity_change": "sources.manage",
     "preview_pilot_task_promotion": "knowledge.use",
     "apply_pilot_task_promotion": "knowledge.use",
     "list_tables": "knowledge.use",

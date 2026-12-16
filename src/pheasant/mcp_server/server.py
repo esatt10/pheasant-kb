@@ -18,6 +18,7 @@ from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
 from pheasant.mcp_server.fluid_ask_tools import register_fluid_ask_tools
 from pheasant.mcp_server.fluid_canvas_tools import register_fluid_canvas_tools
+from pheasant.mcp_server.fluid_entity_tools import register_fluid_entity_tools
 from pheasant.mcp_server.fluid_evidence_tools import register_fluid_evidence_tools
 from pheasant.mcp_server.fluid_search_tools import register_fluid_search_tools
 from pheasant.mcp_server.fluid_tools import register_fluid_tools
@@ -909,6 +910,7 @@ def create_mcp_server(
         register_fluid_search_tools(mcp, tools, anticipated)
         register_fluid_ask_tools(mcp, tools, anticipated)
         register_fluid_canvas_tools(mcp, tools, anticipated)
+        register_fluid_entity_tools(mcp, tools, anticipated)
         register_fluid_evidence_tools(mcp, tools, anticipated)
         register_fluid_tools(mcp, tools, anticipated)
     if os.environ.get("PHEASANT_TABLES_PILOT") == "1":

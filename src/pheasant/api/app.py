@@ -29,6 +29,7 @@ from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
 from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
 from pheasant.api.fluid_canvas_routes import register_fluid_canvas_routes
+from pheasant.api.fluid_entity_routes import register_fluid_entity_routes
 from pheasant.api.fluid_evidence_routes import register_fluid_evidence_routes
 from pheasant.api.fluid_routes import register_fluid_routes
 from pheasant.api.fluid_search_routes import register_fluid_search_routes
@@ -2125,6 +2126,7 @@ def create_app(
         register_fluid_search_routes(app, services=services)
         register_fluid_ask_routes(app, services=services)
         register_fluid_canvas_routes(app, services=services)
+        register_fluid_entity_routes(app, services=services)
         register_fluid_evidence_routes(app, services=services)
         register_fluid_routes(app, services=services)
     if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
