@@ -72,11 +72,15 @@ def link_inputs(
     return mode, inputs
 
 
-def save_source_graph(engine: Any, source_name: str) -> None:
-    engine.flush_node_index(source_name)
+def save_source_graph(engine: Any, source_name: str, *, isolated: bool = False) -> None:
+    if not isolated:
+        engine.flush_node_index(source_name)
     engine.graph_store.save(
         engine.config.knowledge_base_id, engine.graph_builder.graph, source_name
     )
+    if isolated:
+        # Never populate the search cache from a rejected graph delta.
+        engine.flush_node_index(source_name)
     engine._graph_dirty = engine.graph_builder.graph.owes_graph_delta()
     engine._last_checkpoint = time.monotonic()
 

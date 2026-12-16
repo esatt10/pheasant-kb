@@ -141,7 +141,10 @@ class GraphRowStore:
         removed_nodes = [node for node in node_removals]
         edges = list(edge_upserts)
         removed_edges = list(edge_removals)
-        if not (nodes or removed_nodes or edges or removed_edges):
+        if (
+            not (nodes or removed_nodes or edges or removed_edges)
+            and commit_fence.LINK_INPUT.get() is None
+        ):
             return {"nodes": 0, "edges": 0, "removed_nodes": 0, "removed_edges": 0}
 
         node_rows = [node_row(kb_id, node_id, attrs) for node_id, attrs in nodes]
@@ -189,6 +192,12 @@ class GraphRowStore:
         with self.state.conn:
             commit_fence.check(self.state)
             self.state.rows("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (kb_id,))
+            expected = commit_fence.LINK_INPUT.get()
+            if expected is not None:
+                if expected != (kb_id, commit_fence.graph_input_version(self.state, kb_id)):
+                    raise commit_fence.StaleGraphInput("Graph changed during link resolution")
+                if not (node_rows or touched_nodes or touched_pairs or removed_nodes):
+                    return {}
             node_out: dict[Any, str] = {}
             edge_out: dict[Any, str] = {}
             # Skip deletes on a first import, using LIMIT 1 to keep the probe

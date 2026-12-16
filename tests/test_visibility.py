@@ -478,7 +478,25 @@ def test_fenced_lane_can_publish_before_any_link_pass(
         receipt = _wait(engine, token)
         assert receipt["visible"] and receipt["links"]["catching_up"]
         pending = link_recovery.pending(state, kb, owner, age=0)
-        assert pending and engine.apply_index_task(pending).status == "healthy"
+        assert pending
+        rows = engine.graph_store.rows
+        original = enrich_passes.link
+
+        def race(*args):
+            complete = original(*args)
+            # The other writer flushes a batch but has not yet published its
+            # generation. A comparison of published IDs alone would miss it.
+            rows.apply_delta(kb, node_upserts=[("other", {"type": "document"})])
+            engine.graph_builder.upsert_node("stale", "document", "Stale", {})
+            return complete
+
+        with monkeypatch.context() as patch:
+            patch.setattr(enrich_passes, "link", race)
+            assert engine.apply_index_task(pending).status == "skipped"
+        assert _wait(engine, token)["links"]["catching_up"]
+        assert not state.rows("SELECT 1 FROM graph_nodes WHERE kb_id=? AND node_id='stale'", (kb,))
+        assert engine.apply_index_task(pending).status == "healthy"
+        assert state.rows("SELECT 1 FROM graph_nodes WHERE kb_id=? AND node_id='other'", (kb,))
         assert not _wait(engine, token)["links"]["catching_up"]
         assert _wait(engine, token)["watermark"] == receipt["watermark"]
     finally:

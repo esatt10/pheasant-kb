@@ -11,6 +11,7 @@ import yaml
 
 from pheasant.config.schema import PheasantConfig
 from pheasant.persistence import commit_fence, reconcile_outbox
+from pheasant.services import ServiceContext, visibility
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.queue import IndexTask, queue_from_config
 from tests.test_indexer_failover import SOURCES, _config, _indexer, _snapshot, _wait_for
@@ -86,6 +87,27 @@ def test_broker_drains_while_link_consumers_are_paused(
         assert all(before)
         assert set(reconcile_outbox.lag(state, kb)["sources"]) == set(SOURCES)
         assert len(_snapshot(engine)["artifacts"]) == len(SOURCES) * 5
+        # Keep both link consumers paused while a later edit overtakes the
+        # backlog. Confirm the actual replacement from a separate reader.
+        ctx = ServiceContext(config=config, state=state, searcher=None, engine=engine)
+        token = visibility.issue(state, "alpha")
+        assert not visibility.status(ctx, token)["visible"]
+        (tmp_path / "ws" / "alpha" / "note0.md").write_text(
+            "# Updated\n\nFastEditMarker links to [one](note1.md).\n", encoding="utf-8"
+        )
+        queue.publish(
+            IndexTask(
+                id="edit-alpha", source_id="alpha", mode="incremental", payload={"priority": "live"}
+            )
+        )
+        _wait_for(lambda: queue.depth()["done"] == len(SOURCES) + 1, 60, "live edit")
+        receipt = visibility.status(ctx, token)
+        assert receipt["visible"] and receipt["links"]["catching_up"]
+        assert state.rows(
+            "SELECT 1 FROM chunks WHERE source_id=? AND text LIKE ?", ("alpha", "%FastEditMarker%")
+        )
+        assert marks()[1:] == before[1:]
+        before = marks()
         (tmp_path / "marker").touch()
         _wait_for(lambda: not reconcile_outbox.lag(state, kb)["pending"], 120, "link drain")
         assert marks() == before

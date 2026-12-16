@@ -121,6 +121,29 @@ def migrate(state: Any) -> None:
         state.conn.execute("ALTER TABLE graph_generations ADD COLUMN source_seqs TEXT")
 
 
+class StaleGraphInput(RuntimeError):
+    """A concurrent graph delta invalidated an isolated link pass."""
+
+
+LINK_INPUT: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
+    "link_input", default=None
+)
+
+
+def graph_input_version(state: Any, kb_id: str) -> str:
+    """Include committed deltas even before their generation is announced."""
+    from pheasant.persistence.graph_codec import _digest
+
+    rows = state.rows(
+        "SELECT node_fold, edge_fold, nodes, edges FROM graph_generations WHERE kb_id=?",
+        (kb_id,),
+    )
+    if not rows:
+        return ""
+    row = rows[0]
+    return _digest(*(str(row[k]) for k in ("node_fold", "edge_fold", "nodes", "edges")))[:16]
+
+
 class FencedOut(RuntimeError):
     """This writer's partition was taken over; its commit was rolled back."""
 

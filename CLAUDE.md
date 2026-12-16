@@ -721,8 +721,9 @@ flat in the mention count) each fail without their half.
 `sync/doc_timing.py`, table `document_timings`, 14 days; `GET
 /indexing/timings`, MCP `get_indexing_timings`, Activity → Indexing times).
 `enqueued_at` is stamped on publish, `claimed_at`/`started_at` by the drain,
-`prepared_at`/`committed_at` around the commit mutex, `visible_at` once the
-sync's vectors are flushed; p50/p95/p99 per source and stage come from
+`prepared_at`/`committed_at` around the commit mutex and legacy `visible_at`
+on sync exit, including interrupted runs. Use `wait_for_visible` for reader
+confirmation. Per-source and per-stage p50/p95/p99 come from
 `percentile_cont`. Written after the sync, best-effort, never on the commit
 path. An answer carries `freshness` (`services/indexing_timings.freshness`:
 the newest `visible_at` among the documents it cited, else
@@ -790,10 +791,10 @@ chips under the answer that open the card in place.
 **The ingest monitor says what each source is doing and how to fix what did
 not read** (`services/ingest_monitor.py`; MCP `get_ingest_monitor`, `GET
 /ingest/monitor`, Activity -> Ingest). Per source: lane (partition, owner),
-freshness with its target beside the last day's measured p50/p95
-(`target_for`: pushed content "usually under 5 s", a connector such as
-SharePoint "about a minute", a repository or web collection "on its sync
-schedule"), links catching up, and unreadable items with the fixes that apply:
+the update mechanism beside the last day's sync times, links catching up,
+and unreadable items with the fixes that apply. `target_for` reports the
+configured connector schedule when known. A polling interval does not
+guarantee freshness. The available fixes include
 `retry_now` and `retry_tonight` (`recheck_documents` `when`, 02:00 UTC, web
 only, starts nothing), `use_rendered` (`sources[].sync.fetch: rendered`, which
 re-reads a script shell through `Extension.page_renderer`; GTM's renderer,

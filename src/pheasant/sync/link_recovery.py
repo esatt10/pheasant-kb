@@ -99,9 +99,27 @@ def recover(engine: Any, task: IndexTask) -> Any:
             return skipped
         with engine._sync_mutex:
             engine._ensure_persisted_graph_loaded()
+            # An isolated writer has its own cache and no other active lanes.
+            # A partial flush can already have changed the rows before publish.
+            guarded = engine._row_working_set and enabled(engine.config)
+            if guarded:
+                version = commit_fence.graph_input_version(state, kb)
+                if engine._loaded_graph_generation != version:
+                    engine.reload_graph()
             mode, changed = reconcile.link_inputs("incremental", set(), rows)
             complete = enrich_passes.link(engine, source, mode, changed)
-            reconcile.save_source_graph(engine, source)
+            if guarded:
+                token = commit_fence.LINK_INPUT.set((kb, version))
+                try:
+                    reconcile.save_source_graph(engine, source, isolated=True)
+                except commit_fence.StaleGraphInput:
+                    engine._entities_linked_whole.discard(source)
+                    engine.reload_graph()
+                    return skipped
+                finally:
+                    commit_fence.LINK_INPUT.reset(token)
+            else:
+                reconcile.save_source_graph(engine, source)
             if complete:
                 reconcile.linked(engine, source, seq)
             nodes, edges = engine._graph_counts()

@@ -337,6 +337,13 @@ second and spaces attempts on the same manifest at least 30 seconds apart
 within that process. Queued edits take priority. A source with pending links
 shows **Catching up**. A drained broker queue alone cannot prove completion.
 
+The isolated writer checks the graph contents again under the database
+write lock, including batches committed since the last announced generation.
+If those inputs changed during resolution, it discards the graph delta and
+leaves the outbox entry pending for retry. An unrelated graph update can
+also cause a retry because this check covers the entire knowledge base.
+Measure retries under sustained writes before enabling the option.
+
 Measure memory, database connections, link age and live edit times before
 enabling this option on a busy fleet. Both processes still share storage.
 To revert, unset the variable and restart the indexers. Leave the outbox
