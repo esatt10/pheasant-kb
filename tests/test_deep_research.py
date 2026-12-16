@@ -141,7 +141,7 @@ def _reply(*, sufficient: bool):
         if "judge whether" in system:
             if sufficient:
                 return '{"sufficient": true}'
-            return '{"sufficient": false, "missing": "limits", "next_query": "pipeline limits"}'
+            return '{"sufficient": false, "missing": "limits", "next_query": "pipeline quotas"}'
         if "plan a long, sectioned answer" in system:
             return (
                 '{"overview": "The pipeline has stages [1].", "sections": ['
@@ -184,6 +184,17 @@ def test_a_long_answer_read_off_the_words_does_not_research():
     assert "DEEP RESEARCH" not in planner
     assert "research" not in result.route and result.route["depth"] == "long"
     assert "research" not in [step.name for step in result.steps]
+
+
+def test_deep_research_does_not_repeat_an_already_planned_query():
+    reply = _reply(sufficient=False)
+
+    def repeated(system, prompt):
+        return reply(system, prompt).replace("pipeline quotas", " PIPELINE   Limits ")
+
+    result = _run("how does the pipeline work?", _Recorder(repeated), depth="long")
+    assert result.counts["retrieval_rounds"] == 1
+    assert any("no new query" in step.detail for step in result.steps if step.name == "grade")
 
 
 def test_research_stops_when_a_follow_up_finds_nothing_new():
