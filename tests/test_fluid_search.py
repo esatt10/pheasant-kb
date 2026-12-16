@@ -56,3 +56,63 @@ def test_lexical_search_uses_exact_mask_and_rechecks_access():
         assert search(scope, "alice", "selection", "quartzsignal", origins=set())["results"] == []
     finally:
         state.close()
+
+
+def test_workspace_mcp_composition_bounds_and_revocation(monkeypatch):
+    from types import SimpleNamespace
+
+    from pheasant.mcp_server import fluid_search_tools, fluid_tools, kb_endpoints
+    from pheasant.services import fluid, kb_scope
+
+    state = StateStore()
+    seed_source(state)
+    allowed = {"demo"}
+    docs = [{"id": "a", "source": "demo", "path": "allowed.md", "sha256": "digest"}]
+    service = fluid.Fluid(
+        state,
+        lambda actor, kb: kb in allowed and kb in (kb_scope.across() or ()),
+        lambda actor, kb: docs,
+    )
+    monkeypatch.setattr(fluid, "from_context", lambda context: (service, "alice"))
+
+    class MCP:
+        def __init__(self):
+            self.tools = {}
+
+        def tool(self):
+            def register(fn):
+                self.tools[fn.__name__] = fn
+                return fn
+
+            return register
+
+    mcp = MCP()
+    tools = SimpleNamespace(services=None)
+    fluid_tools.register_fluid_tools(mcp, tools, lambda f: f)
+    fluid_search_tools.register_fluid_search_tools(mcp, tools, lambda f: f)
+    call = mcp.tools
+    try:
+        with kb_endpoints.serving_workspace(("demo",)):
+            plan = call["plan_composition"](
+                True,
+                {"joined": {"type": "union", "items": [{"type": "leaf", "kb": "demo"}]}},
+                {"joined": 0},
+                "plan",
+            )
+            call["apply_composition"](True, plan["plan_id"], plan["token"])
+            assert call["list_compositions"](True)["compositions"][0]["id"] == "joined"
+            paths = call["explain_composition"](True, "joined")["documents"]["joined"]
+            assert paths[0]["path"] == "allowed.md"
+            assert call["search_composition"](True, "joined", "nothing")["results"] == []
+        with kb_endpoints.serving_workspace(()), pytest.raises(ValueError):
+            call["explain_composition"](True, "joined")
+        with kb_endpoints.serving_workspace(("other",)), pytest.raises(ValueError):
+            call["explain_composition"](True, "joined")
+        with kb_endpoints.serving_workspace(("demo",)):
+            allowed.clear()
+            with pytest.raises(ValueError):
+                call["explain_composition"](True, "joined")
+            allowed.add("demo")
+            assert call["undo_composition"](True, plan["plan_id"], "undo")
+    finally:
+        state.close()

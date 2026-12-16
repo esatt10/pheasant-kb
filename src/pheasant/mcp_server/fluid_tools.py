@@ -1,6 +1,6 @@
 """Private composition operations, restricted to the workspace endpoint."""
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from typing import Any
 
 from pheasant.mcp_server import kb_endpoints
@@ -14,12 +14,7 @@ def _workspace(tools, enabled):
     endpoint = kb_endpoints.current()
     if endpoint is None or endpoint.kind != "workspace":
         raise ValueError("composition tools require the workspace MCP endpoint")
-    binding = (
-        kb_scope.searching_across(endpoint.knowledge_bases)
-        if endpoint.knowledge_bases
-        else nullcontext()
-    )
-    with binding:
+    with kb_scope.searching_across(endpoint.knowledge_bases):
         yield fluid.from_context(tools.services)
 
 
