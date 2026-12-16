@@ -100,3 +100,91 @@ def test_local_cookie_precedes_shared_token_and_enforces_csrf():
         assert client.post("/who", headers=headers).status_code == 403
         headers["Origin"] = "http://localhost:8765"
         assert client.post("/who", headers=headers).json()["principal"] == "local:test"
+
+
+def test_local_allowlist_still_requires_membership_and_supports_union(loaded_config, monkeypatch):
+    import json
+
+    from pheasant.security.identity import LOCAL_SESSION, Identity, bind_identity, reset_identity
+    from pheasant.services import ServiceContext, fluid, kb_scope
+    from pheasant.services.identity import IdentityService
+    from tests.conftest import seed_source
+
+    monkeypatch.setenv("PHEASANT_LOCAL_ACCOUNTS", "1")
+    state = StateStore()
+    stamp = datetime.now(UTC).isoformat()
+    principal = "local:example-subject"
+    state.set_fingerprint(
+        local_account.SCOPE,
+        json.dumps({"subject": "example-subject", "allowed_kbs": ["first", "second"]}),
+        stamp,
+    )
+    try:
+        for kb in ("first", "second"):
+            source = f"{kb}~docs"
+            seed_source(state, source, kb)
+            state.execute(
+                "INSERT INTO knowledge_base_lifecycle(kb_id,kind,status,visibility,owner,"
+                "created_at,updated_at)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (kb, "pooled", "active", "members", "other", stamp, stamp),
+            )
+            state.execute(
+                "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256)"
+                " VALUES(?,?,?,?,?,?)",
+                (f"doc-{kb}", source, "document", "a.md", "a.md", kb),
+            )
+        identity = Identity(
+            principal, LOCAL_SESSION, roles=("Reader",), tenant_id=local_account.TENANT
+        )
+        token = bind_identity(identity)
+        try:
+            context = ServiceContext(config=loaded_config, state=state, searcher=None)
+            assert not kb_scope.visible(
+                {"kb_id": "outside", "visibility": "public"}, state, loaded_config
+            )
+            with pytest.raises(ValueError):
+                context.knowledge_base("first")
+            for kb in ("first", "second"):
+                state.execute(
+                    "INSERT INTO access_grants(id,kb_id,kind,tenant_id,email,granted_by,"
+                    "granted_at,updated_at)"
+                    " VALUES(?,?,?,?,?,?,?,?)",
+                    (kb, kb, "member", "", principal, "operator", stamp, stamp),
+                )
+            kb_scope.invalidate()
+            service, actor = fluid.from_context(context)
+            operation = service.plan_union(actor, "joined", ["first", "second"], 0, "test")
+            preview = service.preview(actor, operation)
+            service.apply(actor, operation, preview["token"])
+            docs = service.explain(actor, "joined")["documents"]["joined"]
+            assert {doc["origin"] for doc in docs} == {"first", "second"}
+            assert identity.as_dict()["principal"] == principal
+            state.execute(
+                "INSERT INTO auth_tokens(id,kind,secret_hash,principal,subject,roles_json,"
+                "data_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    "session",
+                    "local_session",
+                    hashlib.sha256(b"test-only").hexdigest(),
+                    principal,
+                    "example-subject",
+                    '["Reader"]',
+                    json.dumps({"tenant_id": local_account.TENANT}),
+                    stamp,
+                ),
+            )
+            identities = IdentityService(loaded_config, state)
+            assert identities.authenticate("pht_session_test-only") is not None
+            local_account.replace_allowed_kbs(state, ["first"])
+            assert local_account.allowed_kbs(state) == {"first"}
+            assert state.rows("SELECT revoked_at FROM auth_tokens WHERE id='session'")[0][
+                "revoked_at"
+            ]
+            assert identities.authenticate("pht_session_test-only") is None
+            with pytest.raises(ValueError):
+                context.knowledge_base("second")
+        finally:
+            reset_identity(token)
+    finally:
+        state.close()

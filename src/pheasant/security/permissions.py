@@ -4,6 +4,17 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("GET", "/scopes"): "knowledge.use",
+    ("GET", "/scopes/{scope_id}/explain"): "knowledge.use",
+    ("POST", "/scope-plans"): "knowledge.use",
+    ("POST", "/scope-plans/union"): "knowledge.use",
+    ("POST", "/scope-plans/split"): "knowledge.use",
+    ("POST", "/scope-plans/{plan_id}/apply"): "knowledge.use",
+    ("POST", "/scope-operations/{operation_id}/undo"): "knowledge.use",
+    ("POST", "/compositions/search"): "knowledge.use",
+    ("POST", "/compositions/ask"): "knowledge.use",
+    ("GET", "/composition-evidence/{run_id}"): "knowledge.use",
+    ("GET", "/composition-evidence-by-document"): "knowledge.use",
     ("DELETE", "/access/disabled/{person}"): "security.manage",
     ("DELETE", "/access/grants/{grant_id}"): "settings.manage",
     ("GET", "/live-sources"): "knowledge.use",
@@ -287,6 +298,15 @@ HTTP_PERMISSIONS = {
 }
 
 MCP_PERMISSIONS = {
+    "list_compositions": "knowledge.use",
+    "plan_composition": "knowledge.use",
+    "apply_composition": "knowledge.use",
+    "explain_composition": "knowledge.use",
+    "undo_composition": "knowledge.use",
+    "search_composition": "knowledge.use",
+    "ask_composition": "knowledge.use",
+    "get_composition_evidence": "knowledge.use",
+    "find_composition_evidence": "knowledge.use",
     "acknowledge_ingest": "sources.manage",
     "add_source": "sources.manage",
     "apply_tuning_bundle": "tuning.manage",

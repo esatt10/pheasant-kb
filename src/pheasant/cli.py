@@ -1715,6 +1715,13 @@ def main(argv: list[str] | None = None) -> int:
         "local-account-bootstrap", help="issue one local enrollment credential"
     )
     local_account_p.add_argument("--config", "-c", default="pheasant.yaml")
+    local_account_p.add_argument("--allow-kb", action="append", default=[], metavar="ID")
+    local_allow_p = sub.add_parser(
+        "local-account-allowlist", help="replace the local account KB ceiling"
+    )
+    local_allow_p.add_argument("--config", "-c", default="pheasant.yaml")
+    local_allow_p.add_argument("--allow-kb", action="append", default=[], metavar="ID")
+    local_allow_p.add_argument("--clear", action="store_true", help="remove all additional KBs")
     setup_p = sub.add_parser(
         "setup",
         help="interactive, sectioned wizard: explains every option, writes "
@@ -2220,20 +2227,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in {None, "--help"}:
         parser.print_help()
         return 0
-    if args.command == "local-account-bootstrap":
+    if args.command in {"local-account-bootstrap", "local-account-allowlist"}:
         import sys
 
         from pheasant.config.loader import load_config
         from pheasant.persistence.state_store import StateStore
-        from pheasant.services.local_account import bootstrap
+        from pheasant.services.local_account import bootstrap, replace_allowed_kbs
 
         if not sys.stdout.isatty() or not sys.stdin.isatty():
             raise SystemExit("local enrollment must be issued directly to an interactive terminal")
         cfg = load_config(Path(args.config))
         state = StateStore.from_config(cfg)
         try:
-            token = bootstrap(state)
-            print(f"Local enrollment credential (expires in 10 minutes): {token}")
+            if args.command == "local-account-bootstrap":
+                token = bootstrap(state, args.allow_kb)
+                print(f"Local enrollment credential (expires in 10 minutes): {token}")
+            else:
+                if args.clear == bool(args.allow_kb):
+                    raise SystemExit("choose --clear or one or more --allow-kb IDs")
+                replace_allowed_kbs(state, args.allow_kb)
+                print("Local account allowlist replaced; local credentials revoked.")
         finally:
             state.close()
         return 0

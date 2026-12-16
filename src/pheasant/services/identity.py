@@ -166,10 +166,13 @@ class IdentityService(DelegatedAccess):
     def enforcing(self) -> bool:
         """Whether any credential is required at all."""
 
+        from pheasant.services.local_account import enabled as local_enabled
+
         return (
             self.shared_token_enabled
             or self.entra_enabled
             or bool(self.config.security.api_auth.role_tokens)
+            or local_enabled()
         )
 
     def public_url(self, fallback: str = "") -> str:
@@ -230,7 +233,10 @@ class IdentityService(DelegatedAccess):
         with self._lock:
             cached = self._cache.get(key)
             if cached and cached[1] > now:
-                return self._current_grant(cached[0])
+                from pheasant.services.local_account import TENANT
+
+                if cached[0].tenant_id != TENANT:
+                    return self._current_grant(cached[0])
         identity = self._resolve(bearer)
         if identity is not None:
             with self._lock:

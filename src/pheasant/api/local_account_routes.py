@@ -23,6 +23,11 @@ _lock = threading.Lock()
 def local_request(request: Request, *, origin: bool = False) -> bool:
     """Trust the socket peer, never forwarded headers; reject DNS rebinding."""
     try:
+        if any(
+            key in request.headers
+            for key in ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto")
+        ):
+            return False
         peer = ipaddress.ip_address(request.client.host if request.client else "")
         host = urlsplit(f"http://{request.headers.get('host', '')}").hostname
         gateway = os.environ.get("PHEASANT_LOCAL_DOCKER_GATEWAY", "").strip()

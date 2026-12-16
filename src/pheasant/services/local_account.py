@@ -26,11 +26,31 @@ def enrolled(state: Any) -> bool:
     return bool(state.get_fingerprint(SCOPE))
 
 
-def bootstrap(state: Any) -> str:
+def _validated_kbs(state: Any, allow_kbs: list[str] | None) -> list[str]:
+    from pheasant.services.kb_scope import KB_ID
+
+    allowed = sorted(set(allow_kbs or ()))
+    for name in allowed:
+        if not KB_ID.match(name) or not state.rows(
+            "SELECT 1 FROM knowledge_bases k JOIN knowledge_base_lifecycle l ON l.kb_id=k.id"
+            " WHERE k.id=? AND l.status<>'purged'",
+            (name,),
+        ):
+            raise ValueError("allowlisted knowledge base is not registered locally")
+    return allowed
+
+
+def bootstrap(state: Any, allow_kbs: list[str] | None = None) -> str:
     """Issue a short-lived setup credential; the CLI prints it only to a TTY."""
     if not enabled() or enrolled(state):
         raise ValueError("local enrollment unavailable")
-    token, _ = auth_tokens.issue(state, kind="local_bootstrap", lifetime=timedelta(minutes=10))
+    allowed = _validated_kbs(state, allow_kbs)
+    token, _ = auth_tokens.issue(
+        state,
+        kind="local_bootstrap",
+        lifetime=timedelta(minutes=10),
+        data={"allowed_kbs": allowed},
+    )
     logger.info("local account bootstrap issued")
     return token
 
@@ -51,7 +71,7 @@ def enroll(state: Any, token: str, password: str) -> None:
             "SELECT 1 FROM sync_fingerprints WHERE scope=?", (SCOPE,)
         ).fetchone()
         row = state.conn.execute(
-            "SELECT secret_hash,expires_at,revoked_at FROM auth_tokens"
+            "SELECT secret_hash,expires_at,revoked_at,data_json FROM auth_tokens"
             " WHERE id=? AND kind='local_bootstrap' FOR UPDATE",
             (parts[0],),
         ).fetchone()
@@ -69,9 +89,52 @@ def enroll(state: Any, token: str, password: str) -> None:
         state.conn.execute("UPDATE auth_tokens SET revoked_at=? WHERE id=?", (now, parts[0]))
         state.conn.execute(
             "INSERT INTO sync_fingerprints(scope,fingerprint,updated_at) VALUES(?,?,?)",
-            (SCOPE, json.dumps({"subject": subject, "salt": salt.hex(), "scrypt": digest}), now),
+            (
+                SCOPE,
+                json.dumps(
+                    {
+                        "subject": subject,
+                        "salt": salt.hex(),
+                        "scrypt": digest,
+                        "allowed_kbs": json.loads(row["data_json"] or "{}").get("allowed_kbs", []),
+                    }
+                ),
+                now,
+            ),
         )
     logger.info("local account enrolled subject=%s", subject)
+
+
+def allowed_kbs(state: Any) -> set[str]:
+    raw = state.get_fingerprint(SCOPE)
+    return set(json.loads(raw).get("allowed_kbs", [])) if raw else set()
+
+
+def replace_allowed_kbs(state: Any, allow_kbs: list[str]) -> None:
+    """Replace the local operator's ceiling and revoke all local credentials."""
+    if not enabled():
+        raise ValueError("local account unavailable")
+    allowed = _validated_kbs(state, allow_kbs)
+    now = datetime.now(UTC).isoformat()
+    with state.conn:
+        state.conn.execute("SELECT pg_advisory_xact_lock(?)", (735501933,))
+        row = state.conn.execute(
+            "SELECT fingerprint FROM sync_fingerprints WHERE scope=? FOR UPDATE", (SCOPE,)
+        ).fetchone()
+        if not row:
+            raise ValueError("local account not enrolled")
+        account = json.loads(row["fingerprint"])
+        account["allowed_kbs"] = allowed
+        state.conn.execute(
+            "UPDATE sync_fingerprints SET fingerprint=?,updated_at=? WHERE scope=?",
+            (json.dumps(account, sort_keys=True), now, SCOPE),
+        )
+        state.conn.execute(
+            "UPDATE auth_tokens SET revoked_at=? WHERE subject=? AND revoked_at IS NULL"
+            " AND kind IN ('local_session','personal') AND data_json::jsonb->>'tenant_id'=?",
+            (now, account["subject"], TENANT),
+        )
+    logger.info("local account knowledge-base allowlist replaced; credentials revoked")
 
 
 def login(state: Any, password: str) -> str:
