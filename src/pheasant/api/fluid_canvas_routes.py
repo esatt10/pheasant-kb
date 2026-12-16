@@ -49,6 +49,16 @@ class TaskAsk(TaskGeneration):
     idempotency_key: str | None = None
 
 
+class PromotionPreview(TaskGeneration):
+    promotion_id: str
+    target_id: str
+
+
+class PromotionApply(TaskGeneration):
+    promotion_id: str
+    preview_token: str
+
+
 def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
     def make(cls):
         service, actor = fluid.from_context(services)
@@ -125,6 +135,22 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
         return call(
             lambda: make(Tasks).ask(
                 task_id, body.expected_generation, body.question, body.limit, body.idempotency_key
+            )
+        )
+
+    @app.post("/pilot/tasks/{task_id}/promotion-preview")
+    def preview_promotion(task_id: str, body: PromotionPreview):
+        return call(
+            lambda: make(Tasks).preview_promotion(
+                task_id, body.expected_generation, body.promotion_id, body.target_id
+            )
+        )
+
+    @app.post("/pilot/tasks/{task_id}/promotion-apply")
+    def apply_promotion(task_id: str, body: PromotionApply):
+        return call(
+            lambda: make(Tasks).apply_promotion(
+                task_id, body.expected_generation, body.promotion_id, body.preview_token
             )
         )
 

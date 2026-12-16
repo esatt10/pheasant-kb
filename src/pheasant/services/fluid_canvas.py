@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import uuid
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 
@@ -574,6 +575,140 @@ class Tasks:
         )
         self.get(task_id, generation)
         return {**result, "task_id": task_id, "generation": generation}
+
+    def preview_promotion(self, task_id, generation, promotion_id, target_id):
+        """Review creation of a new private composition from a live task."""
+        _required_generation(generation)
+        _name(promotion_id)
+        _name(target_id)
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            task = self._row(conn, _name(task_id), generation)
+            heads = self.fluid._heads(conn, self.actor)
+            previous = conn.execute(
+                "SELECT generation,target_id,expression,preview_token,operation_id,applied "
+                "FROM fluid_task_promotions WHERE owner=? AND task_id=? AND promotion_id=?",
+                (self.actor, task_id, promotion_id),
+            ).fetchone()
+            if previous:
+                if previous[0] != generation or previous[1] != target_id:
+                    raise ValueError("promotion id reused")
+                if previous[5]:
+                    raise ValueError("promotion already applied")
+            if target_id in heads:
+                raise ValueError("promotion target already exists")
+            expression = _task_spec(task)
+            proposed = self.fluid._resolve(self.actor, heads, {target_id: expression}, None)
+            task_scope = json.loads(task["scope_json"])
+            if proposed["documents"][target_id] != task_scope["documents"][task["composition_id"]]:
+                raise ValueError("promotion scope changed")
+            token = hashlib.sha256(
+                _json(
+                    {
+                        "task_id": task_id,
+                        "generation": generation,
+                        "target_id": target_id,
+                        "expression": expression,
+                        "proposed": proposed,
+                    }
+                ).encode()
+            ).hexdigest()
+            if previous:
+                if previous[2] != _json(expression) or previous[3] != token:
+                    raise ValueError("promotion preview stale")
+                operation_id = previous[4]
+            else:
+                operation_id = uuid.uuid4().hex
+                conn.execute(
+                    "INSERT INTO fluid_task_promotions(owner,task_id,promotion_id,generation,"
+                    "target_id,expression,preview_token,operation_id) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (
+                        self.actor,
+                        task_id,
+                        promotion_id,
+                        generation,
+                        target_id,
+                        _json(expression),
+                        token,
+                        operation_id,
+                    ),
+                )
+            return {
+                "task_id": task_id,
+                "generation": generation,
+                "promotion_id": promotion_id,
+                "target_id": target_id,
+                "preview_token": token,
+                "eligible_documents": len(proposed["documents"][target_id]),
+                "expression": expression,
+                "documents": proposed["documents"][target_id],
+                "operation_id": operation_id,
+                "status": "preview",
+            }
+
+    def apply_promotion(self, task_id, generation, promotion_id, preview_token):
+        """Apply only a still-live, unchanged, explicitly previewed promotion."""
+        _required_generation(generation)
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            task = self._row(conn, _name(task_id), generation)
+            row = conn.execute(
+                "SELECT generation,target_id,expression,preview_token,operation_id,applied "
+                "FROM fluid_task_promotions WHERE owner=? AND task_id=? AND promotion_id=?",
+                (self.actor, task_id, _name(promotion_id)),
+            ).fetchone()
+            if not row or row[0] != generation or not preview_token or row[3] != preview_token:
+                raise ValueError("promotion preview unavailable")
+            target, expression, operation_id = row[1], json.loads(row[2]), row[4]
+            heads = self.fluid._heads(conn, self.actor)
+            if row[5]:
+                if target not in heads or heads[target][0] != 1 or heads[target][1] != expression:
+                    raise ValueError("promoted composition changed")
+                self.fluid._resolve(self.actor, heads, {target: expression}, None)
+                return {"operation_id": operation_id, "target_id": target, "revision": 1}
+            if target in heads or expression != _task_spec(task):
+                raise ValueError("promotion target or task changed")
+            proposed = self.fluid._resolve(self.actor, heads, {target: expression}, None)
+            token = hashlib.sha256(
+                _json(
+                    {
+                        "task_id": task_id,
+                        "generation": generation,
+                        "target_id": target,
+                        "expression": expression,
+                        "proposed": proposed,
+                    }
+                ).encode()
+            ).hexdigest()
+            if token != preview_token:
+                raise ValueError("promotion preview stale")
+            key = "task-promotion:" + operation_id
+            request = {"changes": {target: expression}, "bounds": None}
+            conn.execute(
+                "INSERT INTO fluid_heads(owner,id,revision,expression) VALUES(?,?,?,?)",
+                (self.actor, target, 1, _json(expression)),
+            )
+            conn.execute(
+                "INSERT INTO fluid_operations(id,owner,idem,request,expected,before_json,"
+                "preview,applied) "
+                "VALUES(?,?,?,?,?,?,?,1)",
+                (
+                    operation_id,
+                    self.actor,
+                    key,
+                    _json(request),
+                    _json({target: 0}),
+                    _json({target: None}),
+                    preview_token,
+                ),
+            )
+            conn.execute(
+                "UPDATE fluid_task_promotions SET applied=1 WHERE owner=? "
+                "AND task_id=? AND promotion_id=?",
+                (self.actor, task_id, promotion_id),
+            )
+            return {"operation_id": operation_id, "target_id": target, "revision": 1}
 
     def receipt(self, task_id, generation, run_id):
         view = self._view(task_id, generation)

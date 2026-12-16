@@ -114,6 +114,28 @@ def register_fluid_canvas_tools(mcp, tools, anticipated):
 
     @mcp.tool()
     @anticipated
+    def preview_pilot_task_promotion(
+        task_id: str, expected_generation: int, promotion_id: str, target_id: str
+    ):
+        """Review a private composition promotion of a live task."""
+        return call(
+            Tasks,
+            lambda t: t.preview_promotion(task_id, expected_generation, promotion_id, target_id),
+        )
+
+    @mcp.tool()
+    @anticipated
+    def apply_pilot_task_promotion(
+        task_id: str, expected_generation: int, promotion_id: str, preview_token: str
+    ):
+        """Apply an unchanged, explicitly previewed private composition promotion."""
+        return call(
+            Tasks,
+            lambda t: t.apply_promotion(task_id, expected_generation, promotion_id, preview_token),
+        )
+
+    @mcp.tool()
+    @anticipated
     def get_pilot_task_evidence(task_id: str, generation: int, run_id: str):
         """Read task evidence only while the task and snapshot remain live."""
         return call(Tasks, lambda t: t.receipt(task_id, generation, run_id))

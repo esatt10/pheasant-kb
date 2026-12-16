@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS fluid_tasks (
  expires_at TEXT NOT NULL, scope_json TEXT NOT NULL, PRIMARY KEY(owner,id)
 );
 ALTER TABLE fluid_tasks ADD COLUMN IF NOT EXISTS spec_json TEXT;
+CREATE TABLE IF NOT EXISTS fluid_task_promotions (
+ owner TEXT NOT NULL, task_id TEXT NOT NULL, promotion_id TEXT NOT NULL,
+ generation INTEGER NOT NULL, target_id TEXT NOT NULL, expression TEXT NOT NULL,
+ preview_token TEXT NOT NULL, operation_id TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(owner,task_id,promotion_id)
+);
 """
 
 

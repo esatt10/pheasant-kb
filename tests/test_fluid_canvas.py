@@ -67,13 +67,30 @@ def test_board_revision_task_search_and_tombstone():
             {"type": "add_card", "id": "ev", "evidence": reference, "x": 3, "y": 4},
         )
         assert len(board["cards"]) == 2
-        multi = tasks.create("multi", knowledge_bases=["demo"])
+        tasks.create("multi", knowledge_bases=["demo"])
         assert len(tasks.search("multi", 1, "quartzsignal")["results"]) == 1
         extended = tasks.extend("multi", 1, 120, add_composition_ids=["base"])
         assert extended["generation"] == 2
         with pytest.raises(ValueError, match="generation"):
             tasks.search("multi", 1, "quartzsignal")
         assert len(tasks.search("multi", 2, "quartzsignal")["results"]) == 1
+        promotion = tasks.preview_promotion("multi", 2, "p1", "promoted")
+        assert promotion["eligible_documents"] == 1
+        with pytest.raises(ValueError, match="preview"):
+            tasks.apply_promotion("multi", 2, "p1", "wrong")
+        applied = tasks.apply_promotion("multi", 2, "p1", promotion["preview_token"])
+        assert applied == tasks.apply_promotion("multi", 2, "p1", promotion["preview_token"])
+        assert len(fluid.explain(actor, "promoted")["documents"]["promoted"]) == 1
+        fluid.undo(actor, applied["operation_id"], "undo-promotion")
+        stale_task = tasks.create("stale-task", knowledge_bases=["demo"])
+        stale_promotion = tasks.preview_promotion(
+            "stale-task", stale_task["generation"], "p2", "never"
+        )
+        allowed.clear()
+        with pytest.raises(ValueError):
+            tasks.apply_promotion("stale-task", 1, "p2", stale_promotion["preview_token"])
+        allowed.add("demo")
+        tasks.end("stale-task", 1)
         tasks.end("multi", 2)
         ended = tasks.end("task", 1)
         assert ended["status"] == "ended"
