@@ -16,7 +16,8 @@ accepts only a single `SELECT count(*)`, `sum(COLUMN)` or `avg(COLUMN)` from
 `data`, with up to five quoted equality filters joined by `AND`.
 Anything else is refused. Decimal arithmetic supports at most 20 integer and
 9 fractional digits. Averages carry their exact sum and count alongside a
-38-digit decimal rendering.
+38-digit decimal rendering. Numeric strings with ambiguous leading zeroes are
+treated as text and are not summed.
 
 Calculation needs the separate `table-worker` image and its dedicated Unix
 socket at `/run/pheasant-tables/query.sock`. Keep it on a no-network container

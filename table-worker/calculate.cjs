@@ -32,7 +32,7 @@ process.stdin.on('end', async () => {
     }
     const where = filters.length ? ' WHERE ' + filters.map(f => `c${f.column}=${literal(f.value)}`).join(' AND ') : '';
     if (data.op !== 'count' && data.rows.some(row => row.cells[data.column] !== null &&
-      !/^-?\d{1,20}(?:\.\d{1,9})?$/.test(row.cells[data.column]))) throw Error();
+      !/^-?(?:0|[1-9]\d{0,19})(?:\.\d{1,9})?$/.test(row.cells[data.column]))) throw Error();
     const aggregate = data.op === 'count' ? 'CAST(count(*) AS VARCHAR)' :
       `CAST(sum(CAST(c${data.column} AS DECIMAL(38,9))) AS VARCHAR)`;
     const answer = conn.query(`SELECT ${aggregate} AS value FROM data${where}`).toArray()[0].toJSON().value;

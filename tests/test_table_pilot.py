@@ -89,6 +89,12 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
             table_pilot.parse_query(answer["columns"], sql=sql, question=None)
             == answer["operation"]
         )
+        whitespace = table_pilot.parse_query(
+            answer["columns"],
+            sql="SELECT count(*) FROM data WHERE region = ' East '",
+            question=None,
+        )
+        assert whitespace["filters"][0]["value"] == " East "
         assert table_pilot.receipt(context, answer["receipt_id"])["sha256"] == answer["sha256"]
         app = FastAPI()
         register_table_pilot_routes(app, services=context)

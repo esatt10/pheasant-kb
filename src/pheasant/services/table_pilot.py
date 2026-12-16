@@ -93,7 +93,8 @@ def _projection(
         values = [entry["cells"][index] for entry in rows if entry["cells"][index] != ""]
         types.append(
             "decimal"
-            if values and all(re.fullmatch(r"-?\d{1,20}(?:\.\d{1,9})?", v) for v in values)
+            if values
+            and all(re.fullmatch(r"-?(?:0|[1-9]\d{0,19})(?:\.\d{1,9})?", v) for v in values)
             else "text"
         )
     return {
@@ -152,12 +153,14 @@ def _xlsx(raw: bytes, sheet_name: str | None = None) -> tuple[list[str], list[di
                 raise ValueError("spreadsheet sheet is unreadable")
             strings = office._shared_strings(archive)
             result = []
+            previous_row = 0
             for row in root.iter():
                 if office._local(row.tag) != "row":
                     continue
                 number = int(row.get("r") or 0)
-                if number < 1 or len(result) > MAX_ROWS:
+                if number <= previous_row or len(result) > MAX_ROWS:
                     raise ValueError("spreadsheet row limit or identity invalid")
+                previous_row = number
                 values: dict[int, str] = {}
                 for cell in row:
                     if office._local(cell.tag) != "c":
