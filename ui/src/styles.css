@@ -730,6 +730,7 @@ select.text-input {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   /* The reading column: on a wide pane the thread and the composer sit
      centred in it, so a question and its answer read as one conversation
@@ -743,11 +744,13 @@ select.text-input {
 .chat__composer > :is(.composer, .composer__hint) {
   width: 100%;
   max-width: var(--chat-column);
+  min-width: 0;
   margin-inline: auto;
 }
 
 .chat__scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: calc(20px * var(--sp)) calc(24px * var(--sp)) calc(8px * var(--sp));
@@ -960,6 +963,7 @@ select.text-input {
   /* Fills its turn, which `.chat__scroll > *` centres in the reading
      column; a message has no width of its own to get wrong. */
   max-width: 100%;
+  min-width: 0;
   width: 100%;
 }
 
@@ -986,6 +990,21 @@ select.text-input {
   line-height: 1.7;
   color: var(--text);
   letter-spacing: 0.003em;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Markdown and nested flex content can otherwise keep their min-content width
+   (a long URL, identifier, or inline code token) and push the chat sideways. */
+.answer-markdown {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.msg__answer :is(a, code) {
+  overflow-wrap: anywhere;
 }
 
 /* The answer's Markdown renders inside .answer-markdown, so the measure and
@@ -1155,6 +1174,9 @@ select.text-input {
 }
 
 .msg__answer pre {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1224,6 +1246,8 @@ select.text-input {
 
 .sources-strip {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: calc(6px * var(--sp));
 }
@@ -1254,7 +1278,14 @@ select.text-input {
   font-size: calc(12px * var(--fs));
   color: var(--text-soft);
   cursor: pointer;
+  min-width: 0;
   max-width: 100%;
+}
+
+.source-chip-wrap {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .source-chip:hover {
