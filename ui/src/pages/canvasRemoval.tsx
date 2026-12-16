@@ -46,6 +46,7 @@ export function useCanvasRemoval<T>(onHold: (node: T, x: number, y: number) => v
     // can start a hold gesture.
     if ((event.pointerType === "mouse" && event.button !== 0) || event.button > 0) return;
     clear();
+    suppressClick.current = false;
     start.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, node };
     const pending = start.current;
     timer.current = setTimeout(() => {

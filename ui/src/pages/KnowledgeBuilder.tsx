@@ -6,6 +6,7 @@ import { addTaxonomy, loadCatalog, previewFile, type CatalogFile } from "../api/
 import { catalogTree, identity, selectionExpression, type Branch, type Member } from "./builderTree";
 import "./knowledgeBuilder.css";
 import { BuilderAsk, exact, recoverGroups, type Group, type Tag } from "./BuilderAsk";
+import { useCanvasRemoval } from "./canvasRemoval";
 import { useBuilderViewport } from "./builderViewport";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member };
@@ -70,11 +71,35 @@ function BuilderSession() {
   const catalog = view.viewportRef;
   const [right,setRight] = useState(false);
   const [pinned,setPinned] = useState(false);
-  const [targetPosition,setTargetPosition] = useState({x:480,y:12});
+  const [manualPosition,setTargetPosition] = useState<{x:number;y:number}|null>(null);
+  const [catalogWidth,setCatalogWidth] = useState(400);
+  const [targetHeight,setTargetHeight] = useState(400);
+  const branchList = useRef<HTMLDivElement>(null);
+  const targetPosition = manualPosition ?? {x:Math.max(465,catalogWidth+78),y:12};
+  useLayoutEffect(()=>{
+    const list=branchList.current, target=destination.current;
+    if(!list || !target)return;
+    const measure=()=>{
+      setCatalogWidth(list.offsetWidth);
+      setTargetHeight(target.offsetHeight);
+    };
+    const observer=new ResizeObserver(measure);
+    observer.observe(list);observer.observe(target);measure();
+    return ()=>observer.disconnect();
+  },[pinned,locked]);
   const targetDrag = useRef<{pointer:number;x:number;y:number;left:number;top:number} | null>(null);
   const [ask,setAsk] = useState(false);
   const [groups,setGroups] = useState<Group[]>([]);
   const [menu,setMenu] = useState<{x:number;y:number;node?:Focus}|null>(null);
+  function openMenu(node:Focus|undefined,x:number,y:number) {
+    if(node)inspect(node);
+    setMenu({x:Math.max(4,Math.min(x,window.innerWidth-242)),y:Math.max(4,Math.min(y,window.innerHeight-335)),node});
+  }
+  const removal = useCanvasRemoval<Focus>(openMenu);
+  function hideNode(node:Focus) {
+    removal.hide(node.id);
+    setFocus(null);focused.current="";previewEpoch.current++;setPreview("");setMenu(null);
+  }
   const [drawing,setDrawing] = useState(false);
   const [rect,setRect] = useState<{x:number;y:number;x2:number;y2:number}|null>(null);
   const nodes = useRef(new WeakMap<Element,Focus>());
@@ -186,7 +211,7 @@ function BuilderSession() {
     });
   }
   function reset() {
-    setGroups([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
+    removal.restoreAll();setTargetPosition(null);setGroups([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
     setError(""); setShowFiles(false); setQuery("");
   }
   async function run(label: string, fn: () => Promise<void>) {
@@ -254,7 +279,9 @@ function BuilderSession() {
         const box = node.getBoundingClientRect();
         const y = box.top + box.height / 2;
         if (y < clip.top || y > clip.bottom || box.right > clip.right + 1) continue;
-        const x = box.right - root.left, finish = end.left - root.left, mid = (x + finish) / 2;
+        if(box.right < clip.left || (!pinned && (end.left>clip.right || end.right<clip.left || end.top>clip.bottom || end.bottom<clip.top))) continue;
+        const reversed=end.right<box.left;
+        const x = (reversed?box.left:box.right) - root.left, finish = (reversed?end.right:end.left) - root.left, mid = (x + finish) / 2;
 
         const top = y - root.top, bottom = end.top + Math.min(70, end.height / 2) - root.top;
         paths.push(`M${x},${top} C${mid},${top} ${mid},${bottom} ${finish},${bottom}`);
@@ -264,10 +291,12 @@ function BuilderSession() {
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); };
     const observer = new ResizeObserver(update);
     observer.observe(surface); observer.observe(target); observer.observe(viewport);
+    const dock=surface.querySelector(".builder-dock");
+    dock?.addEventListener("scroll",update);
     viewport.addEventListener("scroll", update);
     update();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); viewport.removeEventListener("scroll", update); };
-  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask, pinned, targetPosition]);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); dock?.removeEventListener("scroll",update); viewport.removeEventListener("scroll", update); };
+  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask, pinned, targetPosition.x, targetPosition.y, removal.hiddenIds]);
 
   function card(node: Focus, expanded: boolean, click: () => void, count?: number) {
     const selected = node.files.filter(file => chosen.has(identity(file))).length;
@@ -277,7 +306,7 @@ function BuilderSession() {
     return <div className={`builder-card${focus?.id === node.id ? " focused" : ""}${selected ? " allocated" : ""}`}
       ref={el=>{if(el)nodes.current.set(el,node);}}
       data-linked={linked} data-kind={node.kind}>
-      <button type="button" className="builder-node" onClick={click} title={node.description || label}
+      <button type="button" className="builder-node" {...removal.removalHandlers(node)} onClick={click} title={node.description || label}
         aria-expanded={node.file ? undefined : expanded} aria-pressed={node.file ? focus?.id === node.id : undefined}>
         <Glyph kind={node.kind} />
         <span><strong>{node.name}</strong><small>{loading.has(node.kb) ? "Loading…" :
@@ -317,7 +346,7 @@ function BuilderSession() {
     </div>;
   }
   function children(kb: string, group: Map<string, Branch>, parent: string): React.ReactNode {
-    const nodes = Array.from(group.values()).sort(order);
+    const nodes = Array.from(group.values()).filter(b=>!removal.hiddenIds.has(b.key)).sort(order);
     const page = pages[parent] || 30;
     return <ul className="builder-branches">
       {nodes.slice(0, page).map(branch => {
@@ -333,7 +362,7 @@ function BuilderSession() {
     </ul>;
   }
   if (locked) return <div className="page"><h1>Knowledge Builder</h1><p>Sign in to view your catalog.</p></div>;
-  const visible = bases.filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
+  const visible = bases.filter(k=>!removal.hiddenIds.has("kb:"+k.id)).filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
   const displayed = review?.files || files;
   const included = focus && focus.files.length > 0 && focus.files.every(f => chosen.has(identity(f)));
   const target = <div className={"builder-target" + (drag ? " accepting" : "") + (!pinned ? " floating" : "")} ref={destination}
@@ -408,6 +437,8 @@ function BuilderSession() {
           <button aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</button>
           <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
           <button onClick={()=>setOpen(new Set())}>Collapse all</button>
+          {removal.hiddenIds.size>0 && <button onClick={removal.restoreAll} title="Restore hidden canvas items">Restore hidden ({removal.hiddenIds.size})</button>}
+          {manualPosition && !pinned && <button onClick={()=>{setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange target</button>}
           {view.toolbar}
         </div>
         {ask && <BuilderAsk bases={bases} focus={focus} files={files} close={()=>setAsk(false)}
@@ -418,11 +449,10 @@ function BuilderSession() {
             e.preventDefault();
             const el=(e.target as Element).closest(".builder-card");
             const node=el?nodes.current.get(el):undefined;
-            if(node)inspect(node);
-            setMenu({x:Math.min(e.clientX,window.innerWidth-238),y:Math.min(e.clientY,window.innerHeight-230),node});
+            openMenu(node,e.clientX,e.clientY);
           }}
           onPointerDownCapture={e=>{
-            if(!drawing || e.button!==0)return;
+            if(!drawing || e.button!==0 || (e.target as Element).closest(".builder-target"))return;
             e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);
             setRect({x:e.clientX,y:e.clientY,x2:e.clientX,y2:e.clientY});
           }}
@@ -440,11 +470,15 @@ function BuilderSession() {
             }
             collect(members,"drawn","Canvas selection");
           }}>
-          <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={{...view.worldStyle, ...(!pinned ? {minWidth: targetPosition.x + 330, minHeight: targetPosition.y + 400} : {})}}>
-          {groups.map(g=><div className="builder-root builder-group" key={g.uid}>
+          <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={{...view.worldStyle, ...(!pinned ? {minWidth: targetPosition.x + 330, minHeight: targetPosition.y + targetHeight + 20} : {})}}>
+          {!pinned && target}
+          <div className="builder-branch-list" ref={branchList}>
+          {groups.filter(g=>!removal.hiddenIds.has(g.uid)).map(g=><div className="builder-root builder-group" key={g.uid}>
             {card(groupFocus(g),open.has(g.uid),()=>{inspect(groupFocus(g));toggle(g.uid);})}
-            {open.has(g.uid) && <ul className="builder-branches">{g.members.map(f=><li key={identity(f)}>
-              {card(fileFocus(f),false,()=>inspect(fileFocus(f)))}</li>)}</ul>}
+            {open.has(g.uid) && <ul className="builder-branches">{g.members.map(f=>{
+              const child={...fileFocus(f),id:g.uid+":"+identity(f)};
+              return removal.hiddenIds.has(child.id)?null:<li key={child.id}>{card(child,false,()=>inspect(child))}</li>;
+            })}</ul>}
           </div>)}
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
           {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
@@ -462,9 +496,12 @@ function BuilderSession() {
             </div>;
           })}
           </div>
+          </div>
         </div>
         {rect && <div className="builder-marquee" style={{left:Math.min(rect.x,rect.x2),top:Math.min(rect.y,rect.y2),width:Math.abs(rect.x2-rect.x),height:Math.abs(rect.y2-rect.y)}}/>}
         {menu && <div className="builder-menu" style={{left:menu.x,top:menu.y}}>
+          {menu.node && <button onClick={()=>hideNode(menu.node!)} title="Hide this item and keep its draft links">Remove from canvas</button>}
+          {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <button onClick={()=>change(menu.node!.files,true)}>Unlink from draft</button>}
           {menu.node?.files.length ? <button disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</button>:null}
           <button disabled={!mutable} onClick={()=>setAsk(true)}>Add from Ask</button>
           <button disabled={!mutable} onClick={()=>setDrawing(true)}>Draw a group</button>

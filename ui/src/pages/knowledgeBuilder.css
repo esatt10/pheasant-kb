@@ -107,7 +107,7 @@
 .builder-tree.drawing,.builder-tree.drawing * { cursor:crosshair;user-select:none;touch-action:none; }
 .builder-marquee { position:fixed;z-index:50;pointer-events:none;border:2px solid var(--accent);background:var(--accent-soft);opacity:.65; }
 .builder-menu,.builder-ask { display:grid;gap:8px;background:var(--bg-raised);border:1px solid var(--border-strong);border-radius:12px;padding:12px;overflow:auto; }
-.builder-menu { position:fixed;z-index:55;width:230px;max-height:225px;box-shadow:0 6px 28px #19233726;gap:1px; }
+.builder-menu { position:fixed;z-index:55;width:230px;max-height:min(325px,90vh);box-shadow:0 6px 28px #19233726;gap:1px; }
 .builder-menu button,.builder-match button { text-align:left;border:0;background:transparent;padding:7px;border-radius:6px;overflow-wrap:anywhere; }
 .builder-menu button:hover,.builder-match button:hover { background:var(--bg-hover); }
 .builder-ask { max-height:46%;flex:none;position:relative;z-index:3; }
@@ -122,3 +122,9 @@
 .builder-target-handle { border:0; background:transparent; cursor:grab !important; touch-action:none; padding:8px; color:var(--accent-text); }
 .builder-target-handle:active { cursor:grabbing !important; }
 .builder-dock { min-width:0; }
+
+.builder-branch-list { width:max-content; min-width:365px; }
+.builder-branch-list .builder-note { max-width:365px; }
+.builder-card .builder-node { user-select:none; -webkit-touch-callout:none; }
+.builder-target.floating { box-shadow:0 8px 24px #30251914; }
+.builder-target-controls .btn { font-size:12px; padding:6px 10px; }
