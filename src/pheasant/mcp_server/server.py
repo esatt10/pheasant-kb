@@ -34,6 +34,7 @@ from pheasant.mcp_server.research_tools import register_research_tools
 from pheasant.mcp_server.source_url_tools import register_source_url_tools
 from pheasant.mcp_server.sync_control_tools import register_sync_control_tools
 from pheasant.mcp_server.sync_pipeline_tools import register_sync_pipeline_tools
+from pheasant.mcp_server.table_pilot_tools import register_table_pilot_tools
 from pheasant.mcp_server.team_tools import register_team_tools
 from pheasant.mcp_server.tools import PheasantTools
 from pheasant.mcp_server.watch_tools import register_watch_tools
@@ -910,6 +911,8 @@ def create_mcp_server(
         register_fluid_canvas_tools(mcp, tools, anticipated)
         register_fluid_evidence_tools(mcp, tools, anticipated)
         register_fluid_tools(mcp, tools, anticipated)
+    if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
+        register_table_pilot_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
     register_gap_tools(mcp, tools, anticipated)
 

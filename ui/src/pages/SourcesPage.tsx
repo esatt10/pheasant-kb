@@ -17,6 +17,7 @@ import { ConnectionsPanel } from "../sources/Connections";
 import { SourceStatus } from "../components/SourceStatus";
 import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
+import { TablesPanel } from "../sources/TablesPanel";
 
 /** The other ways to sync, offered in a row's ⋯ menu; Sync itself is incremental. */
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
@@ -348,6 +349,8 @@ export function SourcesPage() {
       </p>
 
       <ConnectionsPanel />
+
+      <TablesPanel />
 
       <LiveSourcesPanel />
 

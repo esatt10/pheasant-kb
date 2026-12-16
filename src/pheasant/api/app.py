@@ -51,6 +51,7 @@ from pheasant.api.source_url_routes import register_source_url_routes
 from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
 from pheasant.api.sync_wait_routes import register_sync_wait_routes
+from pheasant.api.table_pilot_routes import register_table_pilot_routes
 from pheasant.api.team_routes import register_team_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
 from pheasant.api.watch_routes import register_watch_routes
@@ -2126,6 +2127,8 @@ def create_app(
         register_fluid_canvas_routes(app, services=services)
         register_fluid_evidence_routes(app, services=services)
         register_fluid_routes(app, services=services)
+    if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
+        register_table_pilot_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
     register_activity_routes(app, services=services, jobs=jobs)
     from pheasant.services import fleet as fleet_service
