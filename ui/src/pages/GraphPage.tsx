@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
@@ -33,6 +33,12 @@ import { PrivateCompositions } from "../graph/PrivateCompositions";
  * hidden types you set here are the ones you come back to there.
  */
 export function GraphPage() {
+  const [identityVersion, setIdentityVersion] = useState(0);
+  useEffect(() => {
+    const changed = () => setIdentityVersion((version) => version + 1);
+    window.addEventListener("pheasant:local-auth-changed", changed);
+    return () => window.removeEventListener("pheasant:local-auth-changed", changed);
+  }, []);
   const { state, dispatch } = useSession();
   const navigate = useNavigate();
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
@@ -174,7 +180,7 @@ export function GraphPage() {
         </aside>
       ) : (
       <aside className="graph-page__side">
-        <PrivateCompositions />
+        <PrivateCompositions key={identityVersion} />
         <div className="tabs graph-page__tabs">
           <button
             className={tab === "overview" ? "tab active" : "tab"}

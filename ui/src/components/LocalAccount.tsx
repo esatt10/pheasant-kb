@@ -11,10 +11,16 @@ export function LocalAccount() {
   const [bootstrap, setBootstrap] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [principal, setPrincipal] = useState("");
   const refresh = async () => {
     const response = await fetch(`${apiBase()}/auth/local/config`, { headers: requestHeaders() });
     if (!response.ok) throw new Error("Local sign-in is unavailable");
     setConfig(await response.json() as Config);
+    const identity = await fetch(`${apiBase()}/auth/me`, { headers: requestHeaders() });
+    if (identity.ok) {
+      const info = await identity.json() as { principal?: string };
+      setPrincipal(info.principal?.startsWith("local:") ? info.principal : "");
+    } else setPrincipal("");
   };
   useEffect(() => { void refresh().catch(() => {}); }, []);
   const close = () => { setOpen(false); setPassword(""); setBootstrap(""); setError(""); };
@@ -36,6 +42,7 @@ export function LocalAccount() {
     {open && <div className="modal-scrim" onClick={close}><div className="modal modal--narrow" onClick={(event) => event.stopPropagation()}>
       <header className="modal__header"><h2>Local account</h2><button type="button" className="btn btn--ghost btn--icon" onClick={close} aria-label="Close">✕</button></header>
       <p className="muted small">A personal local session gives access to private compositions. Your existing API connection stays available.</p>
+      {principal && <p className="small">Signed in as <strong>{principal}</strong></p>}
       <form className="auth-section" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void action(config.enrolled ? "/auth/local/login" : "/auth/local/enroll", config.enrolled ? { password } : { bootstrap, password }); }}>
         {!config.enrolled && <label className="field"><span>One-time enrollment value</span><input className="text-input" type="password" autoComplete="off" value={bootstrap} onChange={(event) => setBootstrap(event.target.value)} required /></label>}
         <label className="field"><span>Password</span><input className="text-input" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>

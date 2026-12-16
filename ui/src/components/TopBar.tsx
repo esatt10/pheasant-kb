@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  apiBase,
   getApiToken,
   onApiAuthChanged,
   onApiAuthRequired,
+  requestHeaders,
   type AuthIdentity,
 } from "../api/client";
 import { ApiTokenDialog } from "./ApiTokenDialog";
@@ -35,6 +37,7 @@ export function TopBar() {
   const [showApiAuth, setShowApiAuth] = useState(false);
   const [apiToken, setApiTokenState] = useState(getApiToken);
   const [identity, setIdentity] = useState<AuthIdentity | null>(null);
+  const [identityGeneration, setIdentityGeneration] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -71,15 +74,21 @@ export function TopBar() {
 
   // Who the tab's credential names, for the account button.
   useEffect(() => {
+    let active = true;
     if (!apiToken) {
       setIdentity(null);
-      return;
+      void fetch(`${apiBase()}/auth/me`, { headers: requestHeaders() }).then((response) => {
+        if (response.ok) return response.json() as Promise<AuthIdentity>;
+        return null;
+      }).then((value) => { if (active) setIdentity(value); }).catch(() => {});
+      return () => { active = false; };
     }
-    api.me().then(setIdentity).catch(() => setIdentity(null));
-  }, [apiToken]);
+    api.me().then((value) => { if (active) setIdentity(value); }).catch(() => { if (active) setIdentity(null); });
+    return () => { active = false; };
+  }, [apiToken, identityGeneration]);
 
   useEffect(() => {
-    const changed = () => { void api.me().then(setIdentity).catch(() => setIdentity(null)); void queryClient.resetQueries(); };
+    const changed = () => { setIdentity(null); setIdentityGeneration((value) => value + 1); void queryClient.resetQueries(); };
     window.addEventListener("pheasant:local-auth-changed", changed);
     return () => window.removeEventListener("pheasant:local-auth-changed", changed);
   }, [queryClient]);

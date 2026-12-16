@@ -8,6 +8,7 @@ type Preview = { plan_id: string; apply_body: Record<string, unknown>; token: st
 type Evidence = { origin?: string; artifact_id?: string; id?: string; source?: string; source_id?: string; path?: string; text?: string; snippet?: string };
 type Output = { answer?: string; results?: Evidence[]; citations?: Evidence[]; documents?: Record<string, Evidence[]>; limitations?: string[]; run_id?: string };
 type Receipt = { run_id: string; kind: string; composition_id: string; revision: number; occurrences: { origin: string; document_id: string; source: string; path: string; stages: string[]; permitted_paths: { source: string; path: string }[] }[] };
+const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 
 /** Private, explicitly selected compositions; native graph and Ask keep their scope. */
 export function PrivateCompositions() {
@@ -29,11 +30,11 @@ export function PrivateCompositions() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const refresh = async () => setScopes((await request<{ scopes: Scope[] }>("/scopes")).scopes);
+  const refresh = async () => setScopes((await request<{ scopes: Scope[] }>("/scopes", unbound)).scopes);
   useEffect(() => {
     // A 404, or a refusal to bind a verified person, leaves the pilot hidden.
     void refresh().catch(() => {});
-    const changed = () => { setScopes(null); setResult(null); setReceipts([]); setPreview(null); void refresh().catch(() => {}); };
+    const changed = () => { setScopes(null); setResult(null); setReceipts([]); setPreview(null); setName(""); setFirst(""); setSecond(""); setSelected(""); setTarget(""); setSource(""); setFolder(""); setMove(false); setQuery(""); setOperation(""); setError(""); void refresh().catch(() => {}); };
     window.addEventListener("pheasant:local-auth-changed", changed);
     return () => window.removeEventListener("pheasant:local-auth-changed", changed);
   }, []);
@@ -42,7 +43,7 @@ export function PrivateCompositions() {
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
     finally { setBusy(false); }
   };
-  const post = <T,>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) });
+  const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
   const key = () => crypto.randomUUID();
   const revision = scopes?.find((scope) => scope.id === selected)?.revision ?? 0;
   if (!scopes) return null;
@@ -55,7 +56,7 @@ export function PrivateCompositions() {
     <label>Second knowledge base <select value={second} onChange={(e) => setSecond(e.target.value)}><option value="">Select</option>{bases.data?.knowledge_bases.filter((b) => b.lifecycle === "active" || b.kind === "configured").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
     <button disabled={busy || !name || !first || !second || first === second} onClick={() => void run(async () => setPreview(await post<Preview>("/scope-plans/union", { id: name, origins: [first, second], expected: 0, idempotency_key: key() })))}>Preview composition</button>
     <label>Saved composition <select value={selected} onChange={(e) => { setSelected(e.target.value); setResult(null); setReceipts([]); }}><option value="">Select</option>{scopes.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}</select></label>
-    <button disabled={busy || !selected} onClick={() => void run(async () => setResult(await request<Output>(`/scopes/${encodeURIComponent(selected)}/explain`)))}>Inspect paths</button>
+    <button disabled={busy || !selected} onClick={() => void run(async () => setResult(await request<Output>(`/scopes/${encodeURIComponent(selected)}/explain`, unbound)))}>Inspect paths</button>
     <label>New composition <input value={target} onChange={(e) => setTarget(e.target.value)} /></label>
     <label>Source <input value={source} onChange={(e) => setSource(e.target.value)} /></label>
     <label>Folder <input value={folder} onChange={(e) => setFolder(e.target.value)} /></label>
@@ -69,12 +70,12 @@ export function PrivateCompositions() {
     <p className="muted small">Search uses reduced lexical coverage.</p>
     {result && <div>
       {result.answer && <p style={{ whiteSpace: "pre-wrap" }}>{result.answer}</p>}
-      {result.run_id && <button disabled={busy} onClick={() => void run(async () => setReceipts([await request<Receipt>(`/composition-evidence/${encodeURIComponent(result.run_id!)}`)]))}>View evidence</button>}
+      {result.run_id && <button disabled={busy} onClick={() => void run(async () => setReceipts([await request<Receipt>(`/composition-evidence/${encodeURIComponent(result.run_id!)}`, unbound)]))}>View evidence</button>}
       {(result.limitations || []).map((item) => <p className="muted small" key={item}>{item}</p>)}
       {[...(result.results || []), ...(result.citations || []), ...Object.values(result.documents || {}).flat()].map((item, index) => <div key={index}>
         <p><strong>{item.origin}</strong> {item.source || item.source_id} / {item.path}</p>
         {(item.snippet || item.text) && <p>{item.snippet || item.text}</p>}
-        {item.origin && (item.artifact_id || item.id) && <button disabled={busy} onClick={() => void run(async () => { const params = new URLSearchParams({ origin: item.origin!, document_id: (item.artifact_id || item.id)! }); const found = await request<{ receipts: Receipt[] }>(`/composition-evidence-by-document?${params}`); setReceipts(found.receipts); })}>Uses</button>}
+        {item.origin && (item.artifact_id || item.id) && <button disabled={busy} onClick={() => void run(async () => { const params = new URLSearchParams({ origin: item.origin!, document_id: (item.artifact_id || item.id)! }); const found = await request<{ receipts: Receipt[] }>(`/composition-evidence-by-document?${params}`, unbound); setReceipts(found.receipts); })}>Uses</button>}
       </div>)}
     </div>}
     {receipts.map((receipt) => <section key={receipt.run_id}>
