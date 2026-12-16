@@ -198,8 +198,11 @@ def test_only_the_indexer_drains_and_only_serving_roles_index() -> None:
     )
 
 
-def test_indexer_orchestration_has_one_leader_and_fails_over(tmp_path: Path) -> None:
-    """Extra indexers are hot standbys, never duplicate schedulers."""
+@pytest.mark.parametrize("partitioned", [False, True])
+def test_indexer_orchestration_has_one_leader_and_fails_over(
+    tmp_path: Path, partitioned: bool
+) -> None:
+    """Partition consumers share work, while only one scheduler runs."""
 
     from pheasant.cli import _OrchestrationSupervisor
     from pheasant.persistence.state_store import StateStore
@@ -232,6 +235,7 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(tmp_path: Path) -> 
             watcher=services[0],
             scheduler=services[1],
             drainer=services[2],
+            partitioned=partitioned,
             on_promote=lambda index=index: promoted(index),
             promotion_lock=threading.Lock(),
             poll_interval=0.05,
@@ -257,9 +261,15 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(tmp_path: Path) -> 
         # The promotion is counted before its services start (see below), so
         # on a busy runner they are still starting when the count reads 1.
         wait_until(
-            lambda: sum(service.running for services in service_sets for service in services) == 3
+            lambda: (
+                sum(service.running for services in service_sets for service in services)
+                == 3 + int(partitioned)
+            )
         )
 
+        if partitioned:
+            assert all(group[2].running for group in service_sets)
+            assert sum(group[2].is_orchestrator() for group in service_sets) == 1
         leader.stop()
         wait_until(lambda: standby.leader)
         wait_until(lambda: sum(promotions) == 2)
@@ -267,6 +277,8 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(tmp_path: Path) -> 
         # services, on purpose, so the services are waited for, not asserted.
         services = service_sets[supervisors.index(standby)]
         wait_until(lambda: all(service.running for service in services))
+        assert services[2].starts == 1
+        assert not service_sets[supervisors.index(leader)][2].running
     finally:
         for supervisor in supervisors:
             supervisor.stop()
