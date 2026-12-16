@@ -205,6 +205,7 @@ def test_only_the_principal_that_added_a_file_may_ask_with_it(
     from pheasant.security import identity
 
     class Other:
+        tenant_id = "other-tenant"
         principal = "someone-else"
         groups: list[str] = []
 

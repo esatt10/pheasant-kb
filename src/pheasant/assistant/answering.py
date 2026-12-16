@@ -32,6 +32,7 @@ from pheasant.assistant.chat import (
 )
 from pheasant.assistant.figure_markers import number_figures as number_figures
 from pheasant.assistant.figure_markers import verify_figures as verify_figures
+from pheasant.assistant.redraw import redraw_handle as redraw_handle
 from pheasant.connections import environment as connection_environment
 from pheasant.search.criteria import scoped_sources
 
@@ -177,29 +178,6 @@ def visual_documents(
         search=None, knowledge_base=knowledge_base, graph=graph, state=state, config=config
     )
     return hydrate_citations(retriever, citations, options, question=question)
-
-
-def redraw_handle(request: str, citations: list[dict], knowledge_base: str | None) -> dict:
-    """What a viewer needs to redraw the same passages in another shape.
-
-    ``create_visual`` with these passages and a different ``kind`` — on MCP
-    or HTTP — draws the same evidence without a new search, so switching a
-    flow to a timeline cannot quietly change what it is a picture of.
-    """
-
-    from pheasant.assistant.visual_specs import KINDS
-
-    node_ids: list[str] = []
-    for citation in citations:
-        node_id = citation.get("chunk_id") or citation.get("node_id")
-        if node_id and str(node_id) not in node_ids:
-            node_ids.append(str(node_id))
-    return {
-        "request": request,
-        "node_ids": node_ids[:12],
-        "knowledge_base": knowledge_base,
-        "kinds": list(KINDS),
-    }
 
 
 def answer_question(

@@ -683,3 +683,35 @@ def test_warm_reports_whether_the_agent_extra_is_available() -> None:
     assert result in {True, False}
     if result:
         assert agentic._DEFAULT_GRAPH is not None
+
+
+@pytest.mark.parametrize("raw", ["{}", "bad JSON", '{"sufficient":"false"}', '{"sufficient":1}'])
+def test_invalid_grades_do_not_certify_evidence_or_repeat_search(agentic, raw) -> None:
+    llm = _ScriptedLLM(
+        [
+            ("plan retrieval", json.dumps({"queries": ["hash"], "modes": ["hybrid"]})),
+            ("judge whether", raw),
+            ("research assistant", "Partial answer [1]."),
+        ]
+    )
+    result = agentic.run(
+        WorkflowRequest(question="hash", options={"max_rounds": 3}), _retriever(), llm
+    )
+    assert result.counts["insufficient_evidence"]
+    assert result.counts["rounds"] == 1
+    assert any("grader unavailable" in step.detail for step in result.steps if step.name == "grade")
+
+
+def test_classic_retry_needs_a_new_query() -> None:
+    from pheasant.assistant.workflows.agentic import DEFAULTS, should_retry
+
+    state = {
+        "round": 1,
+        "options": {**DEFAULTS, "max_rounds": 3},
+        "passages": [object()],
+        "searched_queries": ["hash rule"],
+        "grade": {"sufficient": False, "next_query": " HASH   Rule "},
+    }
+    assert should_retry(state, {}) == "synthesize"
+    state["grade"]["next_query"] = "skip condition"
+    assert should_retry(state, {}) == "plan"

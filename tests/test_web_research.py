@@ -331,3 +331,19 @@ def test_the_cited_passage_falls_back_to_the_opening() -> None:
     text = "Opening line.\nSomething else entirely.\n"
     assert web_research.cited_passage(text, "No marker here.", 3) == text[:500]
     assert web_research.cited_passage(text, "Unrelated words only [3].", 3) == text[:500]
+
+
+def test_private_questions_override_every_web_mode(loaded_config, web) -> None:
+    from types import SimpleNamespace
+
+    _, tools = _surfaces(loaded_config)
+    for mode, question in [
+        ("always", "When?"),
+        ("fallback", "When?"),
+        ("always", "@web When?"),
+        ("agentic", "When?"),
+    ]:
+        request = SimpleNamespace(question=question, web=mode, options={"outbound": "off"})
+        result = web_research.augment(tools.services, request, {}, loaded_config)
+        assert not result["ran"] and "disabled" in result["reason"]
+    assert not web["search"].queries

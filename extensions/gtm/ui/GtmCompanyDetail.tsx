@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { GtmAccountBrief, fieldValueText } from "./GtmAccountBrief";
 import type { GtmCompanyProfile } from "./types";
 import "./detail.css";
@@ -18,6 +18,28 @@ type Props = {
 
 export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchOfferings, onEnableDeepResearch, onRemove, refreshPending, removePending, refreshSuccess, children }: Props) {
   const [activeSection, setActiveSection] = useState("overview");
+  const panel = useRef<HTMLDivElement>(null);
+  const [paging, setPaging] = useState({ before: false, after: false });
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    const measure = () => {
+      const before = el.scrollTop > 1;
+      const after = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      setPaging(old => old.before === before && old.after === after ? old : { before, after });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
+    el.addEventListener("scroll", measure);
+    measure();
+    return () => { observer.disconnect(); el.removeEventListener("scroll", measure); };
+  }, [activeSection]);
+  const pageBy = (direction: number) => {
+    const el = panel.current;
+    if (el) el.scrollBy({ top: direction * Math.max(1, el.clientHeight - 36) });
+  };
   const selectTabByKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const tabs = [...(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]") ?? [])];
     const index = tabs.indexOf(event.currentTarget);
@@ -59,12 +81,16 @@ export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchO
       <main className="gtm-record__content">
         <div className="gtm-record__workspace">
           <nav className="gtm-record__nav" aria-label="Company record sections" role="tablist">
-            {[ ["overview", "Overview"], ["sales", "Sales briefing"], ["offerings", "Offerings"], ["technology", "Technology"], ["research", "Research settings"] ].map(([id, label]) => <button key={id} id={`gtm-tab-${id}`} type="button" role="tab" aria-selected={activeSection === id} aria-controls="gtm-detail-panel" tabIndex={activeSection === id ? 0 : -1} onClick={() => setActiveSection(id)} onKeyDown={selectTabByKey}>{label}</button>)}
+            {[ ["overview", "Overview"], ["sales", "Sales briefing"], ["offerings", "Offerings"], ["technology", "Technology"], ...(profile.coverage ? [["coverage", "Evidence"]] : []), ...(profile.hubspot?.length ? [["properties", "CRM properties"]] : []), ["research", "Research settings"] ].map(([id, label]) => <button key={id} id={`gtm-tab-${id}`} type="button" role="tab" aria-selected={activeSection === id} aria-controls="gtm-detail-panel" tabIndex={activeSection === id ? 0 : -1} onClick={() => setActiveSection(id)} onKeyDown={selectTabByKey}>{label}</button>)}
           </nav>
-          <div id="gtm-detail-panel" className="gtm-record__panels" role="tabpanel" aria-labelledby={`gtm-tab-${activeSection}`} data-active-section={activeSection}>
+          <div ref={panel} id="gtm-detail-panel" className="gtm-record__panels" role="tabpanel" aria-labelledby={`gtm-tab-${activeSection}`} data-active-section={activeSection}>
             <div className="gtm-record__brief"><GtmAccountBrief profile={profile} openDocument={openDocument} /></div>
             <section className="gtm-record__settings"><div className="gtm-record__section-heading"><span>RESEARCH WORKSPACE</span><h3>Research &amp; field settings</h3><p>Manage the evidence and research used to build this company record.</p></div>{children}</section>
           </div>
+          {(paging.before || paging.after) && <div className="gtm-record__pager">
+            <button type="button" className="btn" disabled={!paging.before} onClick={() => pageBy(-1)}>Previous page</button>
+            <button type="button" className="btn" disabled={!paging.after} onClick={() => pageBy(1)}>Next page</button>
+          </div>}
         </div>
       </main>
     </div>

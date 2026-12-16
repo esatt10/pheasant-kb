@@ -15,7 +15,9 @@ export function LocalAccount() {
   const refresh = async () => {
     const response = await fetch(`${apiBase()}/auth/local/config`, { headers: requestHeaders() });
     if (!response.ok) throw new Error("Local sign-in is unavailable");
-    setConfig(await response.json() as Config);
+    const local = await response.json() as Config;
+    setConfig(local);
+    if (!local.enabled) return;
     const identity = await fetch(`${apiBase()}/auth/me`, { headers: requestHeaders() });
     if (identity.ok) {
       const info = await identity.json() as { principal?: string };

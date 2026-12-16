@@ -273,8 +273,8 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </div></GtmScrollArea>
     </section>
 
-    {profile.coverage ? <details data-detail-section="overview" className="gtm-brief-section">
-      <summary><strong>Evidence coverage</strong></summary>
+    {profile.coverage ? <section data-detail-section="coverage" className="gtm-brief-section">
+      <h3>Evidence coverage</h3>
       <dl className="gtm-firmographics">
         {Object.entries(profile.coverage).map(([section, item]) => <div key={section}>
           <dt>{section.replaceAll("_", " ")}</dt>
@@ -283,9 +283,9 @@ export function GtmAccountBrief({ profile, openDocument }: {
           </dd>
         </div>)}
       </dl>
-    </details> : null}
-    {profile.hubspot?.length ? <details data-detail-section="research" className="gtm-brief-section">
-      <summary><strong>HubSpot property review</strong></summary>
+    </section> : null}
+    {profile.hubspot?.length ? <section data-detail-section="properties" className="gtm-brief-section">
+      <h3>HubSpot property review</h3>
       <GtmScrollArea label="HubSpot company properties" className="table-scroll"><table className="data-table">
         <thead><tr><th scope="col">Company property</th><th scope="col">Suggested value</th><th scope="col">Review status</th></tr></thead>
         <tbody>{profile.hubspot.map((item) => <tr key={item.field}>
@@ -294,6 +294,6 @@ export function GtmAccountBrief({ profile, openDocument }: {
         </tr>)}</tbody>
       </table></GtmScrollArea>
       {industry ? <p className="muted small">Store NAICS {industry.code} in a custom company property.</p> : null}
-    </details> : null}
+    </section> : null}
   </>;
 }

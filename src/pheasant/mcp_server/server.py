@@ -328,60 +328,23 @@ def create_mcp_server(
     ) -> dict:
         """Search indexed context and return compact results with provenance.
 
-        This is raw retrieval: the text, vector and graph arms fused by
-        reciprocal rank fusion, with no model, no planner and no answer. Use it
-        when you want to judge the evidence yourself; ask_knowledge_base is the
-        region's own answering workflow on top of the same retrieval.
+        Fuses text, vector and graph results without generating an answer.
+        For answers use ask_knowledge_base. Use describe_retrieval for defaults
+        and preview_retrieval to compare overrides.
 
-        expand walks the knowledge graph out from each hit and attaches the
-        neighbourhood under the hit's "graph" key: what the file imports or
-        references, the symbols it defines, its headings, the memory record
-        that superseded it. Pass true for one hop and 8 neighbours, a depth
-        (1-3), or an object such as {"depth": 2, "max_neighbors": 12,
-        "edge_types": ["imports", "calls"]} or {"exclude_edge_types": []}.
-        Each neighbour names its node_id, type, label, the edge_types it was
-        reached by and the node it was reached via, so you can follow it with
-        get_graph_neighbors, get_graph_slice, explain_node or get_file_summary.
-        By default has_chunk and indexes edges are skipped (a file's own
-        passages, and the source-to-every-file shortcut), and so are
-        next_chunk, section_has_chunk and next_heading (a document's own
-        order); name any of them in edge_types to walk it. At most 25 distinct
-        hits are expanded; the response's "expansion" block says how many.
-        Every hit's node_id, and every passage's chunk_id, is a graph node id.
+        expand accepts true (1 hop, 8 neighbours), depth 1-3 or a graph
+        spec {"depth":2,"max_neighbors":12,"edge_types":["imports","calls"]}.
+        Up to 25 hits get a graph with neighbour IDs, labels and connecting
+        edges. Structural and ordering edges are skipped unless requested.
+        include_chunks and include_graph_neighbors are legacy no-ops.
 
-        include_chunks and include_graph_neighbors are accepted for
-        compatibility and do nothing; use expand.
-
-        principal/principal_groups scope results to what that caller may see
-        when security.acl_enforced is on (Step 32.2); ignored otherwise.
-
-        session names the conversation this call belongs to: recorded, never
-        enforced, asserted by you like principal. A stable opaque string lets
-        the region keep one refined memory per session.
-
-        section restricts results to one part of a document's extracted
-        taxonomy, matched against the breadcrumb — "§ 12.3", "Article IV" or a
-        section's wording all work, and naming a parent returns everything
-        nested under it. Only meaningful for sources with taxonomy enabled.
-
-        path_prefix keeps one file, or everything under one folder, of
-        source_name: a path as browse_source lists it ("docs/guides" or
-        "docs/guides/setup.md"), matched exactly.
-
-        source_types/exclude_source_types scope by the kind of source —
-        repository, gdrive, web_collection, markdown_folder — rather than by name, which
-        is usually what you want when you do not already know every source in
-        the region. Every hit reports its own under provenance.source_type.
-
-        source_names keeps several sources at once (["notes", "runbooks"]);
-        one name means exactly what source_name means, and a source_name given
-        beside it joins the list.
-
-        source_name/exclude_sources/node_types/min_score are retrieval
-        criteria you can set per call instead of relying on how the region
-        was configured. Call describe_retrieval to see what this region
-        offers, and preview_retrieval to compare criteria against the
-        standing configuration before committing to them.
+        principal/principal_groups apply when ACLs are enforced. session is
+        a caller-supplied memory key, never an authentication credential.
+        section matches taxonomy breadcrumbs including nested sections.
+        path_prefix selects a file or folder within source_name. source_names
+        adds to source_name. source_types/exclude_source_types filter by kind
+        (see provenance.source_type). exclude_sources, node_types and min_score
+        further restrict retrieval.
 
         artifact_policy controls how this region's typed records take part: one of
         "auto" (default), "off", "only", "prefer", or an object such as

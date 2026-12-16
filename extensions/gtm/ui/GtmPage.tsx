@@ -50,7 +50,7 @@ export function GtmPage() {
       </header>
       {sources.isLoading ? <p className="muted">Loading catalogs…</p> : null}
       {sources.error ? <p className="error" role="alert">{sources.error.message}</p> : null}
-      {catalog?.progress && catalog.syncing ? <SourceSyncProgress row={catalog.progress} /> : null}
+      {!search.get("company") && catalog?.progress && catalog.syncing ? <SourceSyncProgress row={catalog.progress} /> : null}
       {catalog ? <GtmCatalog key={catalog.name} source={catalog.name} selected={search.get("company")} /> : null}
       {sources.isSuccess && !catalog ? <p className="muted">
         {requested ? "This catalog is unavailable." : "Add a company to create your first GTM catalog."}

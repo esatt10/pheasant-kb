@@ -432,9 +432,13 @@ def route_after_grade(state: dict, ctx: dict, options: dict) -> str | None:
         return "plan"
     if options.get("staged_retrieval") and not state.get("fallback_done"):
         return "broaden"
-    if not grade.get("next_queries") and not state.get("passages"):
-        return "synthesize"
-    return "plan"
+    from pheasant.assistant.workflows.agentic import _query_key
+
+    searched = {_query_key(q) for q in state.get("searched_queries", [])}
+    novel = any(
+        _query_key(q) and _query_key(q) not in searched for q in grade.get("next_queries") or []
+    )
+    return "plan" if novel else "synthesize"
 
 
 # ---------------------------------------------------------------- synthesis

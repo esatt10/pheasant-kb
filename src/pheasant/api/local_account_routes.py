@@ -92,7 +92,8 @@ def router(service):
 
     @routes.get("/auth/local/config")
     def config(request: Request):
-        _check(request)
+        if not local_account.enabled() or not local_request(request):
+            return {"enabled": False, "enrolled": False}
         return {"enabled": True, "enrolled": local_account.enrolled(service.state)}
 
     def session(request: Request, password: str):

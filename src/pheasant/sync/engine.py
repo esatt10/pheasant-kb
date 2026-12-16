@@ -110,6 +110,7 @@ from pheasant.sync.preparation import (  # noqa: F401 - re-exported for callers 
     _process_safe_text_path,
     _remote_inflight_batches,
 )
+from pheasant.sync.publication_time import _published_timestamp
 from pheasant.sync.queue import queue_from_config
 from pheasant.sync.saturation import CommitAuthorityMeter
 from pheasant.sync.vanished import prune_vanished
@@ -117,17 +118,6 @@ from pheasant.telemetry.sync_trace import current as _current_sync_trace
 from pheasant.telemetry.usage import METER as usage_meter
 
 logger = logging.getLogger(__name__)
-
-
-def _published_timestamp(value: object) -> float | None:
-    """A publication record's ISO-8601 instant as a unix timestamp, or None."""
-
-    from datetime import datetime
-
-    try:
-        return datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
 
 
 SyncMode = Literal["incremental", "full", "validate_only", "repair"]

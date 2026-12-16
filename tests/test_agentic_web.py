@@ -406,6 +406,7 @@ def test_an_agentic_answer_over_http_cites_the_web_from_inside_its_search(
     assert wired["search"].queries, "the answer's own search asked the web"
     assert "research_plan" in body
 
+
 def test_blocked_web_search_is_not_reported_as_completed(wired: dict[str, Any]) -> None:
     context = wired["context"]
     request = _request(web="agentic")
