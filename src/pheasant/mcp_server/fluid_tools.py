@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from pheasant.mcp_server import kb_endpoints
-from pheasant.services import fluid, kb_scope
+from pheasant.services import builder_summary, fluid, kb_scope
 
 
 @contextmanager
@@ -19,6 +19,15 @@ def _workspace(tools, enabled):
 
 
 def register_fluid_tools(mcp, tools, anticipated):
+    @mcp.tool()
+    @anticipated
+    def summarize_builder_file(
+        composition_v1: bool, knowledge_base: str, source: str, path: str, id: str
+    ) -> dict:
+        """Summarize one currently authorized indexed document."""
+        with _workspace(tools, composition_v1):
+            return builder_summary.summarize(tools.services, knowledge_base, source, path, id)
+
     @mcp.tool()
     @anticipated
     def list_compositions(composition_v1: bool) -> dict:

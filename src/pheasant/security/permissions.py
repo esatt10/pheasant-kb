@@ -4,6 +4,7 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("POST", "/builder/summary"): "knowledge.use",
     ("GET", "/composition-history"): "knowledge.use",
     ("GET", "/composition-history/{run_id}"): "knowledge.use",
     ("GET", "/composition-history/{run_id}/replay"): "knowledge.use",
@@ -328,6 +329,7 @@ HTTP_PERMISSIONS = {
 }
 
 MCP_PERMISSIONS = {
+    "summarize_builder_file": "knowledge.use",
     "list_composition_history": "knowledge.use",
     "get_composition_history": "knowledge.use",
     "replay_composition_history": "knowledge.use",

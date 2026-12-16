@@ -5,7 +5,15 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from pheasant.services import builder_summary
 from pheasant.services.fluid import from_context
+
+
+class SummaryBody(BaseModel):
+    knowledge_base: str
+    source: str
+    path: str
+    id: str
 
 
 class PlanBody(BaseModel):
@@ -53,6 +61,15 @@ def _stable_preview(fluid: Any, actor: str, plan_id: str) -> dict:
 
 
 def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
+    @app.post("/builder/summary")
+    def summarize_file(body: SummaryBody) -> dict:
+        try:
+            return builder_summary.summarize(
+                services, body.knowledge_base, body.source, body.path, body.id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/scopes")
     def list_scopes() -> dict:
         try:
