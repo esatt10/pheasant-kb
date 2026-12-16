@@ -17,6 +17,7 @@ from pheasant.persistence import fluid as storage
 MAX_DEPTH = 8
 MAX_ORIGINS = 50
 MAX_SOURCES = 256
+MAX_FILES = 1000
 
 
 def _json(value):
@@ -140,6 +141,35 @@ class Fluid:
                 for child in items:
                     result.update(visit(child, depth + 1, stack))
                 return result
+            if kind == "files":
+                # Evaluate the leaf afresh so access revocation and document moves
+                # cannot turn a saved selection into an authorization grant.
+                child, files = expr.get("input"), expr.get("files")
+                if (
+                    set(expr) != {"type", "input", "files"}
+                    or not isinstance(child, dict)
+                    or set(child) != {"type", "kb"}
+                    or child.get("type") != "leaf"
+                    or not isinstance(files, list)
+                    or not 1 <= len(files) <= MAX_FILES
+                ):
+                    raise ValueError("invalid exact file selection")
+                selected = set()
+                for file in files:
+                    if (
+                        not isinstance(file, dict)
+                        or set(file) != {"id", "source", "path"}
+                        or any(not isinstance(file[k], str) or not file[k] for k in file)
+                    ):
+                        raise ValueError("invalid exact file identity")
+                    identity = (file["id"], file["source"], _path(file["path"]))
+                    if identity in selected:
+                        raise ValueError("duplicate exact file identity")
+                    selected.add(identity)
+                docs = visit(child, depth + 1, stack)
+                return {
+                    k: d for k, d in docs.items() if (d["id"], d["source"], d["path"]) in selected
+                }
             if kind == "filter":
                 folder = _path(expr.get("folder"))
                 source = expr.get("source")

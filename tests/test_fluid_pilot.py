@@ -163,3 +163,67 @@ def test_composition_limits_noop_and_stale_preview():
             fluid_ask.ask(service, "alice", "main", "query", 11)
     finally:
         state.close()
+
+
+def test_exact_file_selection_rechecks_access_and_preserves_joined_paths():
+    docs = [
+        {"id": "a", "source": "repo", "path": "docs/a.md", "sha256": "v"},
+        {"id": "a", "source": "mirror", "path": "a.md", "sha256": "v"},
+        {"id": "b", "source": "repo", "path": "docs/a.md/child", "sha256": "w"},
+    ]
+    allowed = {"kb"}
+    service = object.__new__(Fluid)
+    service.authorize_kb = lambda actor, kb: kb in allowed
+    service.documents = lambda actor, kb: docs
+    leaf = {"type": "leaf", "kb": "kb"}
+    selection = {
+        "type": "files",
+        "input": leaf,
+        "files": [
+            {"id": "a", "source": "repo", "path": "docs/a.md"},
+        ],
+    }
+    def resolve(expr):
+        return service._resolve("alice", {}, {"result": expr}, None)["documents"]["result"]
+    selected = resolve(selection)
+    assert len(selected) == 1 and selected[0]["permitted_paths"] == [
+        {"source": "repo", "path": "docs/a.md", "sha256": "v"}
+    ]
+    other = {
+        "type": "files",
+        "input": leaf,
+        "files": [
+            {"id": "a", "source": "mirror", "path": "a.md"},
+        ],
+    }
+    assert len(resolve({"type": "union", "items": [selection, other]})[0]["permitted_paths"]) == 2
+    docs.pop(0)  # Lost access, even if another path to this ID remains.
+    assert resolve(selection) == []
+    allowed.clear()
+    with pytest.raises(ValueError, match="origin unavailable"):
+        resolve(selection)
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"type": "files", "input": {"type": "ref", "id": "x"}, "files": []},
+        {"type": "files", "input": {"type": "leaf", "kb": "kb"}, "files": []},
+        {
+            "type": "files",
+            "input": {"type": "leaf", "kb": "kb"},
+            "files": [{"id": "a", "source": "s", "path": "../x"}],
+        },
+        {
+            "type": "files",
+            "input": {"type": "leaf", "kb": "kb"},
+            "files": [{"id": "a", "source": "s", "path": "x", "chunk": "c"}],
+        },
+    ],
+)
+def test_exact_file_selection_rejects_invalid_payloads(selection):
+    service = object.__new__(Fluid)
+    service.authorize_kb = lambda actor, kb: True
+    service.documents = lambda actor, kb: []
+    with pytest.raises(ValueError):
+        service._resolve("alice", {}, {"result": selection}, None)
