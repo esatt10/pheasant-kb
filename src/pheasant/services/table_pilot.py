@@ -46,7 +46,9 @@ def list_tables(context: Any, knowledge_base: str | None = None) -> dict:
     return {**result, "calculation": "requires isolated table worker"}
 
 
-def _projection(context: Any, kb: str, source: str, path: str) -> dict:
+def _projection(
+    context: Any, kb: str, source: str, path: str, sheet_name: str | None = None
+) -> dict:
     _actor()
     kb_scope.invalidate()
     context.knowledge_base(kb)
@@ -59,11 +61,13 @@ def _projection(context: Any, kb: str, source: str, path: str) -> dict:
     suffix = PurePosixPath(path).suffix.lower()
     if suffix not in (".csv", ".tsv", ".xlsx"):
         raise ValueError("table projection unavailable for this format")
+    if suffix != ".xlsx" and sheet_name is not None:
+        raise ValueError("sheet names apply only to XLSX files")
     raw = source_browser._indexed_bytes(row, limit=MAX_BYTES)
     if raw is None:
         raise ValueError("retained indexed table bytes unavailable")
     if suffix == ".xlsx":
-        header, rows, sheet = _xlsx(raw)
+        header, rows, sheet = _xlsx(raw, sheet_name)
         text = "\n".join(["\t".join(header), *("\t".join(row["cells"]) for row in rows)])
     else:
         try:
@@ -125,7 +129,7 @@ def _delimited(text: str, suffix: str) -> tuple[list[str], list[dict]]:
     return header, rows
 
 
-def _xlsx(raw: bytes) -> tuple[list[str], list[dict], str]:
+def _xlsx(raw: bytes, sheet_name: str | None = None) -> tuple[list[str], list[dict], str]:
     from pheasant.ingestion import office
 
     try:
@@ -134,9 +138,15 @@ def _xlsx(raw: bytes) -> tuple[list[str], list[dict], str]:
             if len(infos) > 128 or sum(i.file_size for i in infos) > 4_000_000:
                 raise ValueError("spreadsheet exceeds uncompressed size limit")
             sheets = office._workbook_sheets(archive)
-            if len(sheets) != 1:
-                raise ValueError("spreadsheet needs exactly one sheet for this pilot")
-            sheet, member = sheets[0]
+            if sheet_name is None:
+                if len(sheets) != 1:
+                    raise ValueError("specify a sheet name for a multi-sheet spreadsheet")
+                sheet, member = sheets[0]
+            else:
+                selected = [(name, member) for name, member in sheets if name == sheet_name]
+                if len(selected) != 1:
+                    raise ValueError("spreadsheet sheet is missing or ambiguous")
+                sheet, member = selected[0]
             root = office._parse_member(archive, member)
             if root is None:
                 raise ValueError("spreadsheet sheet is unreadable")
@@ -208,10 +218,12 @@ def _xlsx(raw: bytes) -> tuple[list[str], list[dict], str]:
         raise ValueError(f"spreadsheet unavailable: {exc}") from exc
 
 
-def describe(context: Any, knowledge_base: str | None, source: str, path: str) -> dict:
+def describe(
+    context: Any, knowledge_base: str | None, source: str, path: str, sheet: str | None = None
+) -> dict:
     _actor()
     kb = context.knowledge_base(knowledge_base)
-    table = _projection(context, kb, source, path)
+    table = _projection(context, kb, source, path, sheet)
     return {k: v for k, v in table.items() if k != "rows"} | {
         "row_count": len(table["rows"]),
         "calculation": "requires isolated table worker",
@@ -295,13 +307,14 @@ def query(
     *,
     sql: str | None = None,
     question: str | None = None,
+    sheet: str | None = None,
 ) -> dict:
     owner = _actor()
     kb = context.knowledge_base(knowledge_base)
-    table = _projection(context, kb, source, path)
+    table = _projection(context, kb, source, path, sheet)
     operation = parse_query(table["columns"], sql=sql, question=question)
     result = _worker({"width": len(table["columns"]), "rows": table["rows"], **operation})
-    if _actor() != owner or _projection(context, kb, source, path) != table:
+    if _actor() != owner or _projection(context, kb, source, path, sheet) != table:
         raise ValueError("table or permission changed during calculation")
     numbers = result.get("rows")
     actual = {r["number"] for r in table["rows"]}
@@ -381,7 +394,7 @@ def receipt(context: Any, receipt_id: str) -> dict:
         raise ValueError("table receipt unavailable")
     saved = json.loads(rows[0]["payload"])
     table = _projection(
-        context, context.knowledge_base(saved["kb"]), saved["source"], saved["path"]
+        context, context.knowledge_base(saved["kb"]), saved["source"], saved["path"], saved["sheet"]
     )
     if (
         table["id"] != saved["id"]

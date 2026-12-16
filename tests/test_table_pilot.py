@@ -55,6 +55,14 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
 
     monkeypatch.setattr(table_pilot, "_worker", calculate)
     try:
+        from types import SimpleNamespace
+
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from pheasant.api.table_pilot_routes import register_table_pilot_routes
+        from pheasant.mcp_server.table_pilot_tools import register_table_pilot_tools
+
         context = ServiceContext(config=loaded_config, state=state, searcher=None)
         answer = table_pilot.query(
             context, None, "demo", "facts.csv", question="sum amount where region = east"
@@ -62,6 +70,31 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
         assert answer["value"] == "0.300000000"
         assert [row["row"] for row in answer["lineage"]] == [2, 3]
         assert table_pilot.receipt(context, answer["receipt_id"])["sha256"] == answer["sha256"]
+        app = FastAPI()
+        register_table_pilot_routes(app, services=context)
+        with TestClient(app) as client:
+            response = client.post("/tables/describe", json={"source": "demo", "path": "facts.csv"})
+            assert response.status_code == 200 and response.json()["row_count"] == 3
+
+        class MCP:
+            def __init__(self):
+                self.tools = {}
+
+            def tool(self):
+                def register(fn):
+                    self.tools[fn.__name__] = fn
+                    return fn
+
+                return register
+
+        mcp = MCP()
+        register_table_pilot_tools(mcp, SimpleNamespace(services=context), lambda fn: fn)
+        assert (
+            mcp.tools["describe_table"](loaded_config.knowledge_base_id, "demo", "facts.csv")[
+                "row_count"
+            ]
+            == 3
+        )
         with pytest.raises(ValueError):
             table_pilot.query(
                 context, None, "demo", "facts.csv", sql="SELECT count(*) FROM data; DROP TABLE data"
@@ -95,3 +128,33 @@ def test_xlsx_rows_keep_original_cell_positions_and_refuse_formulas():
     assert columns == ["region", "amount"] and rows == [{"number": 7, "cells": ["east", "2"]}]
     with pytest.raises(ValueError, match="formula"):
         table_pilot._xlsx(workbook(True))
+
+    multi = io.BytesIO()
+    with zipfile.ZipFile(multi, "w") as archive:
+        archive.writestr(
+            "xl/workbook.xml",
+            (
+                '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="East" r:id="r1"/><sheet name="West" r:id="r2"/>'
+                "</sheets></workbook>"
+            ),
+        )
+        archive.writestr(
+            "xl/_rels/workbook.xml.rels",
+            (
+                '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/>'
+                '<Relationship Id="r2" Target="worksheets/sheet2.xml"/></Relationships>'
+            ),
+        )
+        for number in (1, 2):
+            archive.writestr(
+                f"xl/worksheets/sheet{number}.xml",
+                (
+                    '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr">'
+                    '<is><t>amount</t></is></c></row><row r="5">'
+                    f'<c r="A5"><v>{number}</v></c></row></sheetData></worksheet>'
+                ),
+            )
+    with pytest.raises(ValueError, match="specify a sheet"):
+        table_pilot._xlsx(multi.getvalue())
+    assert table_pilot._xlsx(multi.getvalue(), "West")[1] == [{"number": 5, "cells": ["2"]}]

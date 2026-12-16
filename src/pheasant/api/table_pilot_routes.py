@@ -9,6 +9,7 @@ from pheasant.services import table_pilot
 class TableRequest(BaseModel):
     source: str
     path: str
+    sheet: str | None = None
     knowledge_base: str | None = None
     sql: str | None = None
     question: str | None = None
@@ -28,7 +29,9 @@ def register_table_pilot_routes(app, *, services):
     @app.post("/tables/describe")
     def describe(body: TableRequest):
         return call(
-            lambda: table_pilot.describe(services, body.knowledge_base, body.source, body.path)
+            lambda: table_pilot.describe(
+                services, body.knowledge_base, body.source, body.path, body.sheet
+            )
         )
 
     @app.post("/tables/query")
@@ -41,6 +44,7 @@ def register_table_pilot_routes(app, *, services):
                 body.path,
                 sql=body.sql,
                 question=body.question,
+                sheet=body.sheet,
             )
         )
 

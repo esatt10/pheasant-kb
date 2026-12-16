@@ -11,14 +11,27 @@ def register_table_pilot_tools(mcp, tools, anticipated):
 
     @mcp.tool()
     @anticipated
-    def describe_table(knowledge_base: str, source: str, path: str):
-        return table_pilot.describe(tools.services, knowledge_base, source, path)
+    def describe_table(knowledge_base: str, source: str, path: str, sheet: str = ""):
+        return table_pilot.describe(tools.services, knowledge_base, source, path, sheet or None)
 
     @mcp.tool()
     @anticipated
-    def query_table(knowledge_base: str, source: str, path: str, sql: str = "", question: str = ""):
+    def query_table(
+        knowledge_base: str,
+        source: str,
+        path: str,
+        sql: str = "",
+        question: str = "",
+        sheet: str = "",
+    ):
         return table_pilot.query(
-            tools.services, knowledge_base, source, path, sql=sql or None, question=question or None
+            tools.services,
+            knowledge_base,
+            source,
+            path,
+            sql=sql or None,
+            question=question or None,
+            sheet=sheet or None,
         )
 
     @mcp.tool()

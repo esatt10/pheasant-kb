@@ -13,6 +13,7 @@ export function TablesPanel() {
   const [selected, setSelected] = useState<Document | null>(null);
   const [description, setDescription] = useState<Description | null>(null);
   const [query, setQuery] = useState("count rows");
+  const [sheet, setSheet] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState("");
   const post = <T,>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -22,18 +23,19 @@ export function TablesPanel() {
   };
   const choose = async (item: Document) => {
     setSelected(item); setDescription(null); setAnswer(null);
-    try { setError(""); setDescription(await post<Description>("/tables/describe", item)); }
+    try { setError(""); setDescription(await post<Description>("/tables/describe", { ...item, sheet: sheet || null })); }
     catch (e) { setError((e as Error).message); }
   };
   const compute = async () => {
     if (!selected) return;
-    try { setError(""); setAnswer(await post<Answer>("/tables/query", { ...selected, question: query })); }
+    try { setError(""); setAnswer(await post<Answer>("/tables/query", { ...selected, sheet: sheet || null, question: query })); }
     catch (e) { setError((e as Error).message); setAnswer(null); }
   };
   return <details className="panel" onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
     <summary>Tables (pilot)</summary>
     <p className="muted small">Inspect an indexed table and run a supported count, sum, or average. The isolated worker must be available.</p>
     {error ? <p className="error">{error}</p> : null}
+    <label>Sheet name (for multi-sheet workbooks) <input value={sheet} onChange={(event) => setSheet(event.target.value)} /></label>
     {items.map((item) => <button className="btn btn--small" key={`${item.source}/${item.path}`} onClick={() => void choose(item)}>{item.source}/{item.path}</button>)}
     {description && selected ? <div>
       <p>{description.sheet ? `${description.sheet} · ` : ""}{description.row_count} rows · {description.columns.map((name, i) => `${name} (${description.types[i]})`).join(", ")}</p>

@@ -1,11 +1,12 @@
 # Local table pilot
 
 The optional table pilot inspects currently authorized indexed CSV, TSV and
-single-sheet XLSX files from their retained, digest-verified bytes. It does
+XLSX sheets from their retained, digest-verified bytes. It does
 not fall back to reconstructed chunks for calculations. Sensitive content
 that the active policy would mask, hold or block makes the table unavailable.
 Files must fit the pilot's byte, row, column and output limits; XLSX formulas,
-formatted numeric cells and multiple sheets are refused rather than guessed.
+formatted numeric cells are refused rather than guessed. A workbook with
+multiple sheets requires an exact sheet name; use the source viewer to find it.
 
 With `PHEASANT_TABLES_PILOT=1` on the API, Sources has a Tables panel and
 HTTP/MCP clients can list and describe tables. Questions support `count rows`,
