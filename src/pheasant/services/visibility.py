@@ -262,4 +262,4 @@ def search_floor(
     receipt = status(context, token, knowledge_base)
     if not receipt["visible"]:
         raise PublicationPending("Publication pending. Wait for visibility and retry the search.")
-    return receipt["watermark"].get("lance_version")
+    return receipt["vectors"]["lance_version"]

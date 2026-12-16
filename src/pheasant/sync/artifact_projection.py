@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ RECORD_ARCHIVE = "record_archive"
 #: The configured knowledge base's artifacts source (``services.artifact_scope``);
 #: a pooled knowledge base's is ``<kb>~artifacts``.
 ARTIFACTS = "artifacts"
+EARLY_TASKS: ContextVar[tuple[dict, ...]] = ContextVar("artifact_early_tasks", default=())
 
 
 def source_of(engine: Any, task: dict) -> str:
@@ -193,3 +195,40 @@ def acknowledge(engine: Any, tasks: list[dict]) -> None:
                     " WHERE kb_id=? AND revision=? AND outcome='received'",
                     (outcome, version, task["kb_id"], task["revision"]),
                 )
+
+
+def publish_item(engine: Any, source: str, path: str, digest: str, manifest: dict) -> None:
+    """Prove this report alone, without advancing the source watermark."""
+    matches = []
+    for task in EARLY_TASKS.get():
+        if task.get("operation") != "publish" or task.get("_sync_source") != source:
+            continue
+        payload = json.loads(task["payload_json"])
+        if payload.get("index", True) and payload.get("files") and (
+            f"{task['folder']}/{payload['files'][0][0]}" == path
+        ):
+            matches.append(task)
+    if not matches:
+        return
+    if engine.vectors is not None:
+        engine.vectors.flush()
+    from pheasant.sync import graph_flush
+
+    graph_flush.flush_source(engine, source)
+    with engine._sync_mutex:
+        engine.checkpoint_graph(source, manifest)
+    version = commit_fence.lance_version(engine.vectors)
+    with engine.state.conn:
+        commit_fence.check(engine.state)
+        for task in matches:
+            engine.state.conn.execute(
+                "UPDATE artifact_receipts SET outcome='projected',lance_version=?"
+                " WHERE kb_id=? AND revision=? AND digest=? AND outcome='received'"
+                " AND EXISTS(SELECT 1 FROM artifact_outbox o WHERE o.kb_id=?"
+                " AND o.folder=? AND o.revision=?)"
+                " AND EXISTS(SELECT 1 FROM artifacts a WHERE a.source_id=?"
+                " AND a.relative_path=? AND a.sha256=? AND EXISTS"
+                " (SELECT 1 FROM chunks c WHERE c.artifact_id=a.id))",
+                (version, task["kb_id"], task["revision"], digest, task["kb_id"],
+                 task["folder"], task["revision"], source, path, digest),
+            )

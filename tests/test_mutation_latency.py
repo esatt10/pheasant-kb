@@ -113,6 +113,48 @@ def _project(engine: SyncEngine):
     )
 
 
+def test_report_is_searchable_before_later_work_finishes(loaded_config, monkeypatch):
+    from pheasant.search.hybrid import HybridSearch
+    from pheasant.search.text_store import SearchStore
+    from pheasant.sync import artifact_projection
+
+    loaded_config.artifacts.index_on_save = True
+    engine = SyncEngine(loaded_config, defer_persisted_graph_load=True)
+    context = _fleet(engine, monkeypatch)
+    try:
+        artifacts.save(context, artifacts.SaveRequest(title="Seed", markdown="seed content"))
+        _project(engine)
+        saved = [
+            artifacts.save(context, artifacts.SaveRequest(title=title, markdown="quartzsignal"))
+            for title in ("First report", "Second report")
+        ]
+        observed = []
+        before = visibility.status(context, saved[0]["visibility"])["watermark"]
+        publish = artifact_projection.publish_item
+
+        def interrupt_after_first(*args):
+            publish(*args)
+            states = [visibility.status(context, item["visibility"]) for item in saved]
+            if sum(s["visible"] for s in states) != 1:
+                return
+            assert all(s["watermark"] == before for s in states)
+            search = HybridSearch(SearchStore(engine.state))
+            result = search.search_context(
+                engine.config.knowledge_base_id, "quartzsignal",
+                graph=engine.graph_builder.graph, mode="text",
+            )
+            assert result["results"]
+            observed.append(states)
+            raise RuntimeError("later work blocked")
+
+        monkeypatch.setattr(artifact_projection, "publish_item", interrupt_after_first)
+        with pytest.raises(RuntimeError, match="later work blocked"):
+            _project(engine)
+        assert observed
+    finally:
+        engine.close()
+
+
 def test_projection_notification_wakes_queue_without_resync(loaded_config, monkeypatch):
     from types import SimpleNamespace
 

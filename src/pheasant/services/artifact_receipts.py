@@ -102,19 +102,13 @@ def status(context: Any, kb: str, token: visibility.Token) -> dict:
         rebuilding = state.get_fingerprint(
             commit_fence.FULL_RESUME_SCOPE.format(name=token.source_id)
         )
-        if outcome == "projected" and mark:
-            version = mark.get("lance_version") or version
         ready = (not context.config.search.embeddings.enabled and store is None) or (
             store is not None and version is not None and bool(store.covers(version))
         )
         if rebuilding or not ready:
             outcome = "received"
         elif outcome == "projected":
-            outcome = (
-                _published(context, kb, token, row)
-                if mark and mark["seq"] >= token.seq
-                else "received"
-            )
+            outcome = _published(context, kb, token, row)
     elif row["last_error"]:
         outcome = "failed"
     return {

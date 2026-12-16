@@ -2435,6 +2435,9 @@ class SyncEngine:
                         chunk_rows,
                         on_progress=embedding_progress,
                     )
+                from pheasant.sync.artifact_projection import publish_item
+
+                publish_item(self, source.name, parsed.relative_path, parsed.sha256, manifest)
                 indexed += 1
                 indexed_bytes += int(parsed.size_bytes or 0)
                 report(

@@ -7,7 +7,7 @@ from typing import Any
 
 def apply(engine: Any, task: Any, on_progress: Any = None) -> Any:
     from pheasant.sync import archived
-    from pheasant.sync.artifact_projection import acknowledge
+    from pheasant.sync.artifact_projection import EARLY_TASKS, acknowledge
     from pheasant.sync.artifact_projection import apply as project
     from pheasant.sync.engine import SyncResult
 
@@ -27,7 +27,11 @@ def apply(engine: Any, task: Any, on_progress: Any = None) -> Any:
         acknowledge(engine, by_source[None])
     failed = result = None
     for name in dict.fromkeys([*record_sources, *index]):
-        result = engine.sync_source(name, "incremental", on_progress=on_progress)
+        scoped = EARLY_TASKS.set(tuple(by_source.get(name, ())))
+        try:
+            result = engine.sync_source(name, "incremental", on_progress=on_progress)
+        finally:
+            EARLY_TASKS.reset(scoped)
         if result.status in synced:
             acknowledge(engine, by_source[name])
         elif failed is None:
