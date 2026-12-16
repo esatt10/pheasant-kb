@@ -46,11 +46,25 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
         if changed and len(changed) <= MAX_CHANGED
         else None,
     }
+    # Scheduled syncs can reuse the last issued write sequence. If the prior
+    # pass is still owed, recover the whole source at the newest manifest.
+    # Decide under the upsert lock so a concurrent acknowledgement cannot
+    # turn an outstanding input into a completed one.
     state.conn.execute(
         "INSERT INTO reconcile_outbox(kb_id,source_id,seq,partition,payload_json,created_at)"
         " VALUES(?,?,?,?,?,?) ON CONFLICT(kb_id,source_id,seq) DO UPDATE SET"
-        " payload_json=excluded.payload_json, done_at=NULL",
-        (kb_id, source_id, seq, int(payload.get("partition") or 0), json.dumps(body), _now()),
+        " payload_json=CASE WHEN reconcile_outbox.done_at IS NULL THEN ?"
+        " ELSE excluded.payload_json END,"
+        " created_at=excluded.created_at, done_at=NULL",
+        (
+            kb_id,
+            source_id,
+            seq,
+            int(payload.get("partition") or 0),
+            json.dumps(body),
+            _now(),
+            json.dumps({**body, "mode": "full", "changed": None}),
+        ),
     )
     return seq
 

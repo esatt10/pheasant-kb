@@ -479,6 +479,30 @@ def test_idle_recovery_rotates_past_a_failing_source(
         engine.close()
 
 
+def test_two_unlinked_syncs_at_one_write_position_keep_both_inputs(tmp_path: Path) -> None:
+    from pheasant.sync import reconcile
+
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    try:
+        state, kb = engine.state, engine.config.knowledge_base_id
+        # Two scheduled passes can observe the same last issued write token.
+        mark = commit_fence.Mark(41, 0)
+        for doc in ("first", "second"):
+            payload = {"mode": "incremental", "changed": [doc], "manifest_sha256": doc}
+            with state.conn:
+                reconcile_outbox.enqueue(state, kb, "notes", mark, payload)
+        rows = reconcile_outbox.owed(state, kb, "notes")
+        assert len(rows) == 1 and rows[0]["manifest_sha256"] == "second"
+        mode, inputs = reconcile.link_inputs("incremental", set(), rows)
+        assert mode == "full" or inputs == {"first", "second"}
+        reconcile_outbox.complete(state, kb, "notes", 41)
+        with state.conn:
+            reconcile_outbox.enqueue(state, kb, "notes", mark, payload)
+        assert reconcile_outbox.owed(state, kb, "notes")[0]["changed"] == ["second"]
+    finally:
+        engine.close()
+
+
 def test_link_replay_leaves_newer_publication_pending(tmp_path: Path) -> None:
     from pheasant.sync import reconcile
 
