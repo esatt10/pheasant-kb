@@ -53,6 +53,7 @@ from pheasant.security.identity import (
     API_TOKEN,
     ENTRA_SSO,
     ENTRA_TOKEN,
+    LOCAL_SESSION,
     MCP_OAUTH,
     PERSONAL_KEY,
     SHARED_TOKEN_PRINCIPAL,
@@ -69,7 +70,12 @@ from pheasant.services.identity_delegation import DelegatedAccess, higher_role
 logger = logging.getLogger(__name__)
 
 #: Kinds of issued credential that authenticate a request, and how each was proven.
-_BEARER_KINDS = {"session": ENTRA_SSO, "personal": PERSONAL_KEY, "oauth_access": MCP_OAUTH}
+_BEARER_KINDS = {
+    "session": ENTRA_SSO,
+    "personal": PERSONAL_KEY,
+    "oauth_access": MCP_OAUTH,
+    "local_session": LOCAL_SESSION,
+}
 #: How long a resolved credential is trusted before it is looked up again.
 #: Revoking a key takes at most this long to reach a replica that cached it.
 CACHE_SECONDS = 60.0
@@ -247,7 +253,10 @@ class IdentityService(DelegatedAccess):
         ``access_grants.SNAPSHOT_SECONDS``.
         """
         from pheasant.security.authorization import ROLE_PERMISSIONS, permissions
+        from pheasant.services import local_account
 
+        if identity.tenant_id == local_account.TENANT:
+            return identity if local_account.enabled() else None
         if self._withdrawn(identity):
             return None  # disabled by an Admin or the identity provider
         assignments = self.settings.role_assignments
@@ -594,7 +603,11 @@ class IdentityService(DelegatedAccess):
         return auth_tokens.list_for(self.state, identity.principal, kind="personal")
 
     def end_session(self, identity: Identity | None) -> None:
-        if identity is not None and identity.method == ENTRA_SSO and identity.token_id:
+        if (
+            identity is not None
+            and identity.method in (ENTRA_SSO, LOCAL_SESSION)
+            and identity.token_id
+        ):
             auth_tokens.revoke(self.state, identity.token_id)
             self.forget()
 

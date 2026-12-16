@@ -219,6 +219,12 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
     if name == context.config.knowledge_base_alias:
         # The configured knowledge base by its label (``pheasant.display_name``).
         name = configured
+    from pheasant.security.identity import current_identity
+    from pheasant.services.local_account import TENANT
+
+    identity = current_identity()
+    if identity is not None and identity.tenant_id == TENANT and name != configured:
+        raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
         if (

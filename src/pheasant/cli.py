@@ -1711,6 +1711,10 @@ def main(argv: list[str] | None = None) -> int:
         description="pheasant knowledge graph indexing server",
     )
     sub = parser.add_subparsers(dest="command")
+    local_account_p = sub.add_parser(
+        "local-account-bootstrap", help="issue one local enrollment credential"
+    )
+    local_account_p.add_argument("--config", "-c", default="pheasant.yaml")
     setup_p = sub.add_parser(
         "setup",
         help="interactive, sectioned wizard: explains every option, writes "
@@ -2215,6 +2219,23 @@ def main(argv: list[str] | None = None) -> int:
         enter_channel("cli")
     if args.command in {None, "--help"}:
         parser.print_help()
+        return 0
+    if args.command == "local-account-bootstrap":
+        import sys
+
+        from pheasant.config.loader import load_config
+        from pheasant.persistence.state_store import StateStore
+        from pheasant.services.local_account import bootstrap
+
+        if not sys.stdout.isatty() or not sys.stdin.isatty():
+            raise SystemExit("local enrollment must be issued directly to an interactive terminal")
+        cfg = load_config(Path(args.config))
+        state = StateStore.from_config(cfg)
+        try:
+            token = bootstrap(state)
+            print(f"Local enrollment credential (expires in 10 minutes): {token}")
+        finally:
+            state.close()
         return 0
     if args.command == "setup":
         return _run_setup(args)

@@ -44,6 +44,9 @@ AUTH_PUBLIC_PATHS = frozenset(
         "/auth/callback",
         "/auth/consent",
         "/auth/choose",
+        "/auth/local/config",
+        "/auth/local/enroll",
+        "/auth/local/login",
         "/authorize",
         "/token",
         "/register",
@@ -113,8 +116,24 @@ def install_guard(
         started = time.monotonic()
         scheme, _, supplied = (request.headers.get("authorization") or "").partition(" ")
         identity: Identity | None = None
-        if scheme.lower() == "bearer" and supplied:
+        from pheasant.api.local_account_routes import COOKIE, local_request
+        from pheasant.services.local_account import TENANT
+
+        cookie = request.cookies.get(COOKIE, "")
+        if cookie and not local_request(
+            request, origin=request.method not in ("GET", "HEAD", "OPTIONS")
+        ):
+            return JSONResponse(status_code=403, content={"detail": "local session origin refused"})
+        if cookie:
+            identity = await run_in_threadpool(service.authenticate, cookie)
+            if identity is not None and identity.tenant_id == TENANT:
+                supplied = cookie
+            else:
+                identity = None
+        if identity is None and scheme.lower() == "bearer" and supplied:
             identity = await run_in_threadpool(service.authenticate, supplied)
+        if identity is not None and identity.tenant_id == TENANT and not local_request(request):
+            identity = None
         if identity is None:
             access_log.info(
                 "%s %s 401 principal=- auth=%s",
@@ -200,6 +219,9 @@ def register_identity_routes(app: Any, service: IdentityService, *, resource_nam
     """The `/auth/*` routes and, with Entra on, the MCP authorization server."""
 
     app.include_router(build_router(service))
+    from pheasant.api.local_account_routes import router as local_router
+
+    app.include_router(local_router(service))
     for route in oauth_routes(service, resource_name=resource_name):
         app.router.routes.append(route)
 
@@ -232,7 +254,11 @@ def build_router(service: IdentityService) -> APIRouter:
     @router.post("/auth/logout")
     def auth_logout(request: Request) -> dict:
         service.end_session(request_identity(request))
-        return {"signed_out": True}
+        from pheasant.api.local_account_routes import COOKIE
+
+        response = JSONResponse({"signed_out": True})
+        response.delete_cookie(COOKIE)
+        return response
 
     @router.get("/auth/login")
     def auth_login(
