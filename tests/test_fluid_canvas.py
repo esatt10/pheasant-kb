@@ -21,7 +21,12 @@ def test_board_revision_task_search_and_tombstone():
     )
     docs = [{"id": "a", "source": "demo", "path": "a.md", "sha256": "v1"}]
     allowed = {"demo"}
-    fluid = Fluid(state, lambda actor, kb: kb in allowed, lambda actor, kb: docs)
+    fluid = Fluid(
+        state,
+        lambda actor, kb: kb in allowed,
+        lambda actor, kb: docs,
+        lambda actor, kb, source, document_id, path, text: True,
+    )
     actor = "alice"
     try:
         plan = fluid.plan(actor, {"base": {"type": "leaf", "kb": "demo"}}, {"base": 0}, "base")
@@ -73,9 +78,16 @@ def test_board_revision_task_search_and_tombstone():
         )
         assert len(board["cards"]) == 2
         tasks.create("multi", knowledge_bases=["demo"])
-        assert len(tasks.search("multi", 1, "quartzsignal")["results"]) == 1
+        old_run = tasks.search("multi", 1, "quartzsignal")
+        assert len(old_run["results"]) == 1
         extended = tasks.extend("multi", 1, 120, add_composition_ids=["base"])
         assert extended["generation"] == 2
+        assert not state.rows(
+            "SELECT 1 FROM fluid_evidence_versions WHERE run_id=?", (old_run["run_id"],)
+        )
+        assert not state.rows(
+            "SELECT 1 FROM fluid_evidence_receipts WHERE run_id=?", (old_run["run_id"],)
+        )
         with pytest.raises(ValueError, match="generation"):
             tasks.search("multi", 1, "quartzsignal")
         assert len(tasks.search("multi", 2, "quartzsignal")["results"]) == 1
@@ -97,8 +109,35 @@ def test_board_revision_task_search_and_tombstone():
         allowed.add("demo")
         tasks.end("stale-task", 1)
         tasks.end("multi", 2)
+        from pheasant.services.fluid_evidence import purge_expired
+
+        tasks.create("expired-task", knowledge_bases=["demo"])
+        expired = tasks.search("expired-task", 1, "quartzsignal")
+        state.execute(
+            "UPDATE fluid_tasks SET expires_at=? WHERE owner=? AND id=?",
+            ("2000-01-01T00:00:00+00:00", actor, "expired-task"),
+        )
+        purge_expired(state)
+        assert not state.rows(
+            "SELECT 1 FROM fluid_evidence_versions WHERE run_id=?", (expired["run_id"],)
+        )
+        assert not state.rows(
+            "SELECT 1 FROM fluid_evidence_receipts WHERE run_id=?", (expired["run_id"],)
+        )
+        assert (
+            state.rows(
+                "SELECT status FROM fluid_tasks WHERE owner=? AND id=?", (actor, "expired-task")
+            )[0]["status"]
+            == "expired"
+        )
         ended = tasks.end("task", 1)
         assert ended["status"] == "ended"
+        assert not state.rows(
+            "SELECT 1 FROM fluid_evidence_versions WHERE run_id=?", (result["run_id"],)
+        )
+        assert not state.rows(
+            "SELECT 1 FROM fluid_evidence_receipts WHERE run_id=?", (result["run_id"],)
+        )
         assert [c["id"] for c in canvas.get_board("board")["cards"]] == ["one"]
         with pytest.raises(ValueError, match="task unavailable"):
             tasks.receipt("task", 1, result["run_id"])

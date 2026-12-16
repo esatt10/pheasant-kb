@@ -408,6 +408,7 @@ class Tasks:
     def __init__(self, fluid, actor):
         self.fluid, self.actor, self.state = fluid, fluid._actor(actor), fluid.state
         storage.initialize(self.state)
+        evidence_storage.initialize(self.state)
 
     def _row(self, conn, task_id, generation=None):
         row = conn.execute(
@@ -511,6 +512,13 @@ class Tasks:
                 )
                 _task_size(scope, row["composition_id"])
                 row["scope_json"] = _json(scope)
+            old_subject = _json([self.actor, "task", task_id, row["generation"]])
+            conn.execute("DELETE FROM fluid_evidence_versions WHERE owner=?", (old_subject,))
+            conn.execute("DELETE FROM fluid_evidence_receipts WHERE owner=?", (old_subject,))
+            conn.execute(
+                "DELETE FROM fluid_task_promotions WHERE owner=? AND task_id=?",
+                (self.actor, task_id),
+            )
             row["generation"] += 1
             row["expires_at"] = (_clock() + timedelta(seconds=ttl_seconds)).isoformat()
             conn.execute(
@@ -541,10 +549,17 @@ class Tasks:
                 (self.actor, _name(task_id)),
             ).fetchone()
             row = _live(dict(found) if found else None, expected_generation)
+            old_subject = _json([self.actor, "task", task_id, row["generation"]])
+            conn.execute("DELETE FROM fluid_evidence_versions WHERE owner=?", (old_subject,))
+            conn.execute("DELETE FROM fluid_evidence_receipts WHERE owner=?", (old_subject,))
+            conn.execute(
+                "DELETE FROM fluid_task_promotions WHERE owner=? AND task_id=?",
+                (self.actor, task_id),
+            )
             row["status"] = "ended"
             row["generation"] += 1
             conn.execute(
-                "UPDATE fluid_tasks SET generation=?,status='ended',scope_json='{}' "
+                "UPDATE fluid_tasks SET generation=?,status='ended',scope_json='{}',spec_json=NULL "
                 "WHERE owner=? AND id=?",
                 (row["generation"], self.actor, task_id),
             )
@@ -744,6 +759,21 @@ class TaskView:
         self.tasks, self.state = tasks, tasks.state
         self.task_id, self.generation, self.composition_id = task_id, generation, composition_id
         self.subject = _json([tasks.actor, "task", task_id, generation])
+
+    def check_retention_transaction(self, conn):
+        # Serialize receipt creation with task end, extension and expiry cleanup.
+        self.tasks._row(conn, self.task_id, self.generation)
+
+    def authorize_retention(self, actor, kb, source, document_id, path, text):
+        if actor != self.subject or not callable(self.tasks.fluid.authorize_retention):
+            return False
+        self.tasks.get(self.task_id, self.generation)
+        return self.tasks.fluid.authorize_retention(
+            self.tasks.actor, kb, source, document_id, path, text
+        )
+
+    def retention_deadline(self):
+        return datetime.fromisoformat(self.tasks.get(self.task_id, self.generation)["expires_at"])
 
     def explain(self, actor, composition_id, bounds=None):
         if actor != self.subject or composition_id != self.composition_id:

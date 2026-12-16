@@ -63,10 +63,11 @@ def split_expression(original, source, folder, *, move=False):
 
 
 class Fluid:
-    def __init__(self, state, authorize_kb, documents):
+    def __init__(self, state, authorize_kb, documents, authorize_retention=None):
         self.state = state
         self.authorize_kb = authorize_kb
         self.documents = documents
+        self.authorize_retention = authorize_retention
         storage.initialize(state)
 
     @staticmethod
@@ -430,4 +431,49 @@ def from_context(context, workspace=None):
             for row in rows
         ]
 
-    return Fluid(context.state, authorize, documents), actor
+    def retain(request_actor, kb, source, document_id, path, text):
+        # Retention is an explicit additional source-level permission. A
+        # missing, wildcard, disabled or unreadable policy always denies it.
+        import os
+
+        from pheasant.security import content_guard as guard
+        from pheasant.services import content_guard
+
+        allowed_sources = {
+            part.strip()
+            for part in os.environ.get("PHEASANT_FLUID_HISTORY_SOURCES", "").split(",")
+            if part.strip()
+        }
+        if not allowed_sources or "*" in allowed_sources or source not in allowed_sources:
+            return False
+        if not authorize(request_actor, kb):
+            return False
+        try:
+            kb_scope.require_source(context, kb, source)
+            row = context.state.get_source(source)
+            if not row or not row.get("enabled") or context.state.source_removed(source):
+                return False
+            matches = [
+                d
+                for d in documents(request_actor, kb)
+                if d["id"] == document_id and d["source"] == source and d["path"] == path
+            ]
+            if not matches:
+                return False
+            masked = context.state.rows(
+                "SELECT 1 FROM guard_findings WHERE artifact_id=? "
+                "AND action IN ('mask','hold','block') LIMIT 1",
+                (document_id,),
+            )
+            if masked:
+                return False
+            policy = content_guard.policy_for(context, kb)
+            if not policy.enabled:
+                return False
+            scanner = guard.Scanner(policy, salt="fluid-history")
+            _, masked, actions = scanner._scan_text(text, None, {})
+            return not masked and not actions.intersection({"hold", "block", "mask"})
+        except Exception:  # policy or authorization uncertainty is never permission
+            return False
+
+    return Fluid(context.state, authorize, documents, retain), actor

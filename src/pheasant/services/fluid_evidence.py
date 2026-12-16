@@ -10,12 +10,13 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from pheasant.persistence import fluid as metadata_store
 from pheasant.persistence import fluid_evidence as store
 
 MAX_SNAPSHOT_BYTES = 1024 * 1024
+RETENTION = timedelta(hours=24)
 
 
 def _json(value):
@@ -32,7 +33,65 @@ def _occurrence(row):
         "path": row["path"],
         "sha256": row["sha256"],
         "permitted_paths": row["permitted_paths"],
+        **({"retrieved_by": row["retrieved_by"]} if row.get("retrieved_by") else {}),
     }
+
+
+def purge_expired(state):
+    """Purge expired snapshots and tombstone expired tasks using the existing scheduler."""
+    store.initialize(state)
+    now = datetime.now(UTC).isoformat()
+    with state.backend.conn as conn:
+        metadata_store.lock(conn)
+        if conn.execute("SELECT to_regclass('fluid_tasks')").fetchone()[0]:
+            # Older pilot tables predate multi-input task metadata.
+            conn.execute("ALTER TABLE fluid_tasks ADD COLUMN IF NOT EXISTS spec_json TEXT")
+            rows = conn.execute(
+                "SELECT owner,id,generation FROM fluid_tasks "
+                "WHERE status='active' AND expires_at<=?",
+                (now,),
+            ).fetchall()
+            for row in rows:
+                owner = _json([row[0], "task", row[1], row[2]])
+                conn.execute("DELETE FROM fluid_evidence_versions WHERE owner=?", (owner,))
+                conn.execute("DELETE FROM fluid_evidence_receipts WHERE owner=?", (owner,))
+                conn.execute(
+                    "UPDATE fluid_tasks SET status='expired',generation=generation+1,"
+                    "scope_json='{}',spec_json=NULL WHERE owner=? AND id=?",
+                    (row[0], row[1]),
+                )
+                if conn.execute("SELECT to_regclass('fluid_task_promotions')").fetchone()[0]:
+                    conn.execute(
+                        "DELETE FROM fluid_task_promotions WHERE owner=? AND task_id=?",
+                        (row[0], row[1]),
+                    )
+        conn.execute(
+            "DELETE FROM fluid_evidence_versions WHERE expires_at IS NULL OR expires_at<=?", (now,)
+        )
+
+
+def _retention_allowed(fluid, actor, occurrences, passages):
+    """Every source and its current content policy must explicitly permit retention."""
+    authorize = getattr(fluid, "authorize_retention", None)
+    if not occurrences or not callable(authorize) or len(occurrences) != len(passages):
+        return False
+    try:
+        for occurrence, passage in zip(occurrences, passages, strict=True):
+            if not occurrence.get("permitted_paths") or not isinstance(passage.get("text"), str):
+                return False
+            for path in occurrence["permitted_paths"]:
+                if not authorize(
+                    actor,
+                    occurrence["origin"],
+                    path["source"],
+                    occurrence["document_id"],
+                    path["path"],
+                    passage["text"],
+                ):
+                    return False
+        return True
+    except Exception:  # inability to establish permission is a refusal
+        return False
 
 
 def record(
@@ -80,21 +139,32 @@ def record(
         {"text": row["text"], "heading_path": row.get("heading_path")} for row in result["results"]
     ]
     snapshot = {"passages": passages}
-    retained = len(_json(snapshot).encode("utf-8")) <= MAX_SNAPSHOT_BYTES
+    within_size = len(_json(snapshot).encode("utf-8")) <= MAX_SNAPSHOT_BYTES
+    retained = within_size and _retention_allowed(fluid, actor, occurrences, passages)
+    expires_at = datetime.now(UTC) + RETENTION
+    deadline = getattr(fluid, "retention_deadline", None)
+    if retained and callable(deadline):
+        try:
+            expires_at = min(expires_at, deadline())
+        except Exception:
+            retained = False
     receipt = {
         **request,
         "revision": result["revision"],
         "reference_revisions": result["reference_revisions"],
         "occurrences": occurrences,
         "retention": (
-            "indexed passages retained; current authorization required"
+            "indexed passages retained up to 24 hours; current policy and authorization required"
             if retained
-            else "historical passages not retained: size limit"
+            else "historical passages not retained: source policy unavailable or size limit"
         ),
     }
-    store.initialize(fluid.state)
+    purge_expired(fluid.state)
     with fluid.state.backend.conn as conn:
         metadata_store.lock(conn)
+        guard = getattr(fluid, "check_retention_transaction", None)
+        if callable(guard):
+            guard(conn)
         prior = conn.execute(
             "SELECT run_id,request_json,receipt_json FROM fluid_evidence_receipts "
             "WHERE owner=? AND idempotency_key=?",
@@ -118,15 +188,43 @@ def record(
         )
         if retained:
             conn.execute(
-                "INSERT INTO fluid_evidence_versions(run_id,owner,snapshot_json,created_at,status) "
-                "VALUES(?,?,?,?,?)",
-                (run_id, actor, _json(snapshot), datetime.now(UTC).isoformat(), "pending"),
+                "INSERT INTO fluid_evidence_versions(run_id,owner,snapshot_json,created_at,"
+                "status,expires_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (
+                    run_id,
+                    actor,
+                    _json(snapshot),
+                    datetime.now(UTC).isoformat(),
+                    "pending",
+                    expires_at.isoformat(),
+                ),
             )
     return run_id
 
 
 def mark_retained_ready(fluid, actor, run_id):
-    """Publish a retained snapshot only after the current-cut recheck passed."""
+    """Publish only if the current retention policy still permits every passage."""
+    rows = fluid.state.rows(
+        "SELECT r.receipt_json,v.snapshot_json,v.expires_at FROM fluid_evidence_receipts r "
+        "JOIN fluid_evidence_versions v ON v.run_id=r.run_id AND v.owner=r.owner "
+        "WHERE r.owner=? AND r.run_id=?",
+        (actor, run_id),
+    )
+    if not rows:
+        return
+    receipt = json.loads(rows[0]["receipt_json"])
+    passages = json.loads(rows[0]["snapshot_json"]).get("passages", [])
+    deadline = rows[0]["expires_at"]
+    if (
+        not deadline
+        or datetime.fromisoformat(deadline) <= datetime.now(UTC)
+        or not _retention_allowed(fluid, actor, receipt["occurrences"], passages)
+    ):
+        fluid.state.execute(
+            "DELETE FROM fluid_evidence_versions WHERE owner=? AND run_id=?", (actor, run_id)
+        )
+        return
     fluid.state.execute(
         "UPDATE fluid_evidence_versions SET status='ready' WHERE owner=? AND run_id=?",
         (actor, run_id),
@@ -205,6 +303,9 @@ def reverse(fluid, actor, origin, document_id):
 
 def _historical_access(fluid, actor, receipt):
     """Require the current composition to authorize every historical path."""
+    deadline = receipt.get("expires_at")
+    if deadline and datetime.fromisoformat(deadline) <= datetime.now(UTC):
+        raise ValueError("historical evidence expired")
     current = fluid.explain(actor, receipt["composition_id"])
     docs = {
         (doc["origin"], doc["id"]): doc for doc in current["documents"][receipt["composition_id"]]
@@ -224,9 +325,10 @@ def _historical_access(fluid, actor, receipt):
 
 def history(fluid, actor, run_id):
     """Read retained indexed passages, never re-fetching a source or an old index."""
-    store.initialize(fluid.state)
+    purge_expired(fluid.state)
     rows = fluid.state.rows(
-        "SELECT r.receipt_json,v.snapshot_json,v.created_at FROM fluid_evidence_receipts r "
+        "SELECT r.receipt_json,v.snapshot_json,v.created_at,v.expires_at "
+        "FROM fluid_evidence_receipts r "
         "JOIN fluid_evidence_versions v ON v.run_id=r.run_id AND v.owner=r.owner "
         "WHERE r.owner=? AND r.run_id=? AND v.status='ready'",
         (actor, run_id),
@@ -234,6 +336,7 @@ def history(fluid, actor, run_id):
     if not rows:
         raise ValueError("historical evidence unavailable or not retained")
     receipt, snapshot = json.loads(rows[0]["receipt_json"]), json.loads(rows[0]["snapshot_json"])
+    receipt["expires_at"] = rows[0]["expires_at"]
     first = _historical_access(fluid, actor, receipt)
     passages = snapshot.get("passages")
     if not isinstance(passages, list) or len(passages) != len(receipt["occurrences"]):
@@ -247,6 +350,8 @@ def history(fluid, actor, run_id):
         ):
             raise ValueError("historical evidence unavailable or corrupted")
         occurrences.append({**occurrence, **passage})
+    if not _retention_allowed(fluid, actor, receipt["occurrences"], passages):
+        raise ValueError("historical retention permission unavailable")
     if _historical_access(fluid, actor, receipt) != first:
         raise ValueError("authorization changed during historical read")
     return {
@@ -258,6 +363,7 @@ def history(fluid, actor, run_id):
         "reference_revisions": receipt["reference_revisions"],
         "limit": receipt["limit"],
         "created_at": rows[0]["created_at"],
+        "expires_at": rows[0]["expires_at"],
         "occurrences": occurrences,
         "limitations": [
             "Retained indexed passages only; no historical search index or source fetch.",
@@ -323,7 +429,7 @@ def list_history(fluid, actor, limit=25):
     """List at most 50 currently authorized retained runs from a bounded scan."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError("limit must be between 1 and 50")
-    store.initialize(fluid.state)
+    purge_expired(fluid.state)
     rows = fluid.state.rows(
         "SELECT run_id FROM fluid_evidence_versions WHERE owner=? AND status='ready' "
         "ORDER BY created_at DESC LIMIT 201",

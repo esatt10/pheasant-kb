@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS fluid_evidence_versions (
   created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ready'
 );
 ALTER TABLE fluid_evidence_versions ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ready';
+ALTER TABLE fluid_evidence_versions ADD COLUMN IF NOT EXISTS expires_at TEXT;
 """
 
 

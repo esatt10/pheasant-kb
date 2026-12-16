@@ -13,7 +13,9 @@ from pheasant.services import ServiceContext, kb_scope
 from tests.conftest import seed_source
 
 
-def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config):
+def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config, monkeypatch):
+    monkeypatch.delenv("PHEASANT_FLUID_HISTORY_SOURCES", raising=False)
+    loaded_config.security.content_guard.enabled = True
     loaded_config.security.acl_enforced = True
     host = create_app(config=loaded_config)
     context = ServiceContext(config=host.state.config, state=host.state.state, searcher=None)
@@ -66,6 +68,10 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
             "question": "quartzsignal",
             "idempotency_key": "ask-once",
         }
+        denied = client.post("/compositions/ask", json={**request, "idempotency_key": "no-policy"})
+        assert denied.status_code == 200
+        assert client.get(f"/composition-history/{denied.json()['run_id']}").status_code == 400
+        monkeypatch.setenv("PHEASANT_FLUID_HISTORY_SOURCES", "demo")
         answer = client.post("/compositions/ask", json=request)
         assert answer.status_code == 200, answer.text
         result = answer.json()
@@ -84,7 +90,7 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
         reverse = client.get(
             "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}
         )
-        assert [r["run_id"] for r in reverse.json()["receipts"]] == [run_id]
+        assert run_id in [r["run_id"] for r in reverse.json()["receipts"]]
         old_history = client.get(f"/composition-history/{run_id}")
         assert old_history.status_code == 200
         assert old_history.json()["occurrences"][0]["text"] == "quartzsignal allowed passage"
@@ -103,6 +109,9 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
         )
         assert comparison.status_code == 200
         assert len(comparison.json()["changed"]) == 1
+        monkeypatch.setenv("PHEASANT_FLUID_HISTORY_SOURCES", "other")
+        assert client.get(f"/composition-history/{run_id}").status_code == 400
+        monkeypatch.setenv("PHEASANT_FLUID_HISTORY_SOURCES", "demo")
         identity = Identity(principal="bob@example.com", method="entra_token", roles=("Reader",))
         assert client.get(f"/composition-evidence/{run_id}").status_code == 400
         assert client.get(f"/composition-history/{run_id}").status_code == 400
@@ -125,6 +134,12 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
             ).json()["receipts"]
             == []
         )
+        state.execute(
+            "UPDATE fluid_evidence_versions SET expires_at=? WHERE run_id=?",
+            ("2000-01-01T00:00:00+00:00", run_id),
+        )
+        assert client.get(f"/composition-history/{run_id}").status_code == 400
+        assert not state.rows("SELECT 1 FROM fluid_evidence_versions WHERE run_id=?", (run_id,))
         request["idempotency_key"] = "after-revoke"
         revoked = client.post("/compositions/ask", json=request)
         assert revoked.status_code == 200
