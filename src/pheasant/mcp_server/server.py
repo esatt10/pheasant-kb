@@ -892,6 +892,9 @@ def create_mcp_server(
     register_live_source_tools(mcp, tools, anticipated)
     register_connection_tools(mcp, tools, anticipated)
     register_sync_control_tools(mcp, tools, anticipated)
+    from pheasant.mcp_server.run_preview_tools import register_run_preview_tools
+
+    register_run_preview_tools(mcp, tools, anticipated)
     register_sync_pipeline_tools(mcp, tools, anticipated)
     register_region_tools(mcp, tools, anticipated)
     register_access_tools(mcp, tools, anticipated)

@@ -47,7 +47,7 @@ export function CancelSyncButton({
         className={className}
         disabled={cancel.isPending || answer !== null || finished}
         onClick={() => cancel.mutate()}
-        title="Stop this sync. Everything it indexed so far is kept, and the next sync continues from there."
+        title="Stop running and queued syncs for this source. Indexed work is kept."
       >
         {cancel.isPending ? "Cancelling…" : finished ? "Already finished" : (answer ?? label)}
       </button>

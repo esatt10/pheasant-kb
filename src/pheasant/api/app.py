@@ -2588,6 +2588,12 @@ def create_app(
             "visibility": visibility.started(token, job_id, queued),
         }
 
+    from pheasant.api.run_preview_routes import register_run_preview_routes
+
+    register_run_preview_routes(
+        app, services=services, start=lambda _kb, name, mode: _start_sync_receipt(name, mode)
+    )
+
     def _publish_background_sync(
         names: list[str],
         mode: str,

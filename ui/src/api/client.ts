@@ -804,6 +804,16 @@ export const api = {
       `/sync/${encodeURIComponent(name)}`,
       { method: "POST", body: JSON.stringify({ mode, wait }) },
     ),
+  previewSyncRun: (source_name: string, mode: "incremental" | "full") =>
+    request<{ knowledge_base: string; source_name: string; source_type: string; mode: string;
+      preview_token: string; steps: string[]; duration: string; calls: string; web: string;
+      writes: string; limitations: string[] }>("/activity/sync-preview", {
+      method: "POST", body: JSON.stringify({ source_name, mode }),
+    }),
+  runPreviewedSync: (source_name: string, mode: "incremental" | "full", preview_token: string) =>
+    request<{ status: string; job_id?: string | null; queued_tasks?: string[] }>("/activity/sync-run", {
+      method: "POST", body: JSON.stringify({ source_name, mode, preview_token }),
+    }),
   /** Stop a source's sync, running or still queued; what it indexed is kept.
    * 409 `SYNC_NOT_RUNNING` when there is nothing to stop. */
   cancelSync: (name: string, reason?: string) =>
