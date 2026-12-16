@@ -5,6 +5,9 @@ import { knowledgeBases } from "../api/knowledgeBases";
 
 type Scope = { id: string; revision: number };
 type Preview = { plan_id: string; apply_body: Record<string, unknown>; token: string; documents: Record<string, unknown[]> };
+type Evidence = { origin?: string; artifact_id?: string; id?: string; source?: string; source_id?: string; path?: string; text?: string; snippet?: string };
+type Output = { answer?: string; results?: Evidence[]; citations?: Evidence[]; documents?: Record<string, Evidence[]>; limitations?: string[]; run_id?: string };
+type Receipt = { run_id: string; kind: string; composition_id: string; revision: number; occurrences: { origin: string; document_id: string; source: string; path: string; stages: string[]; permitted_paths: { source: string; path: string }[] }[] };
 
 /** Private, explicitly selected compositions; native graph and Ask keep their scope. */
 export function PrivateCompositions() {
@@ -21,7 +24,8 @@ export function PrivateCompositions() {
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [operation, setOperation] = useState("");
-  const [result, setResult] = useState<unknown>(null);
+  const [result, setResult] = useState<Output | null>(null);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -47,8 +51,8 @@ export function PrivateCompositions() {
     <label>First knowledge base <select value={first} onChange={(e) => setFirst(e.target.value)}><option value="">Select</option>{bases.data?.knowledge_bases.filter((b) => b.lifecycle === "active" || b.kind === "configured").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
     <label>Second knowledge base <select value={second} onChange={(e) => setSecond(e.target.value)}><option value="">Select</option>{bases.data?.knowledge_bases.filter((b) => b.lifecycle === "active" || b.kind === "configured").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
     <button disabled={busy || !name || !first || !second || first === second} onClick={() => void run(async () => setPreview(await post<Preview>("/scope-plans/union", { id: name, origins: [first, second], expected: 0, idempotency_key: key() })))}>Preview composition</button>
-    <label>Saved composition <select value={selected} onChange={(e) => { setSelected(e.target.value); setResult(null); }}><option value="">Select</option>{scopes.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}</select></label>
-    <button disabled={busy || !selected} onClick={() => void run(async () => setResult(await request(`/scopes/${encodeURIComponent(selected)}/explain`)))}>Inspect paths</button>
+    <label>Saved composition <select value={selected} onChange={(e) => { setSelected(e.target.value); setResult(null); setReceipts([]); }}><option value="">Select</option>{scopes.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}</select></label>
+    <button disabled={busy || !selected} onClick={() => void run(async () => setResult(await request<Output>(`/scopes/${encodeURIComponent(selected)}/explain`)))}>Inspect paths</button>
     <label>New composition <input value={target} onChange={(e) => setTarget(e.target.value)} /></label>
     <label>Source <input value={source} onChange={(e) => setSource(e.target.value)} /></label>
     <label>Folder <input value={folder} onChange={(e) => setFolder(e.target.value)} /></label>
@@ -57,9 +61,25 @@ export function PrivateCompositions() {
     {preview && <div><p>Eligible documents: {Object.entries(preview.documents).map(([id, docs]) => `${id}: ${docs.length}`).join(", ")}</p><button disabled={busy} onClick={() => void run(async () => { const applied = await post<{ operation_id: string }>(`/scope-plans/${encodeURIComponent(preview.plan_id)}/apply`, { ...preview.apply_body, preview_token: preview.token }); setOperation(applied.operation_id); setPreview(null); await refresh(); })}>Save preview</button></div>}
     <button disabled={busy || !operation} onClick={() => void run(async () => { await post(`/scope-operations/${encodeURIComponent(operation)}/undo`, { idempotency_key: key() }); setOperation(""); await refresh(); })}>Undo last save</button>
     <label>Search composition <input value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-    <button disabled={busy || !selected || !query} onClick={() => void run(async () => setResult(await post("/compositions/search", { composition_v1: true, composition_id: selected, query, limit: 10 })))}>Search</button>
-    <button disabled={busy || !selected || !query} onClick={() => void run(async () => setResult(await post("/compositions/ask", { composition_v1: true, composition_id: selected, question: query, limit: 3 })))}>Ask this composition</button>
+    <button disabled={busy || !selected || !query} onClick={() => void run(async () => { const next = await post<Output>("/compositions/search", { composition_v1: true, composition_id: selected, query, limit: 10 }); setResult(next); setReceipts([]); })}>Search</button>
+    <button disabled={busy || !selected || !query} onClick={() => void run(async () => { const next = await post<Output>("/compositions/ask", { composition_v1: true, composition_id: selected, question: query, limit: 3 }); setResult(next); setReceipts([]); })}>Ask this composition</button>
     <p className="muted small">Search uses reduced lexical coverage.</p>
-    {result != null && <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(result, null, 2)}</pre>}
+    {result && <div>
+      {result.answer && <p style={{ whiteSpace: "pre-wrap" }}>{result.answer}</p>}
+      {result.run_id && <button disabled={busy} onClick={() => void run(async () => setReceipts([await request<Receipt>(`/composition-evidence/${encodeURIComponent(result.run_id!)}`)]))}>View evidence</button>}
+      {(result.limitations || []).map((item) => <p className="muted small" key={item}>{item}</p>)}
+      {[...(result.results || []), ...(result.citations || []), ...Object.values(result.documents || {}).flat()].map((item, index) => <div key={index}>
+        <p><strong>{item.origin}</strong> {item.source || item.source_id} / {item.path}</p>
+        {(item.snippet || item.text) && <p>{item.snippet || item.text}</p>}
+        {item.origin && (item.artifact_id || item.id) && <button disabled={busy} onClick={() => void run(async () => { const params = new URLSearchParams({ origin: item.origin!, document_id: (item.artifact_id || item.id)! }); const found = await request<{ receipts: Receipt[] }>(`/composition-evidence-by-document?${params}`); setReceipts(found.receipts); })}>Uses</button>}
+      </div>)}
+    </div>}
+    {receipts.map((receipt) => <section key={receipt.run_id}>
+      <p><strong>{receipt.kind}</strong> · {receipt.composition_id} · revision {receipt.revision}</p>
+      {receipt.occurrences.map((item, index) => <div key={index}>
+        <p>{item.origin} · {item.source} / {item.path} ({item.stages.join(", ")})</p>
+        {item.permitted_paths.map((path, pathIndex) => <p className="muted small" key={pathIndex}>{path.source} / {path.path}</p>)}
+      </div>)}
+    </section>)}
   </details>;
 }
