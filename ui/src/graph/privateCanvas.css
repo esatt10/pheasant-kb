@@ -69,3 +69,6 @@
   .private-canvas__viewport { height: 42dvh; flex: none; }
   .private-canvas button { min-height: 42px; }
 }
+
+.private-canvas__review { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-raised); }
+.private-canvas__pending { display: inline-block; margin-left: 8px; color: var(--muted); }
