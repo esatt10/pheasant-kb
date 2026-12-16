@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { request } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
+import { EvidenceHistory } from "./EvidenceHistory";
 
 type Scope = { id: string; revision: number };
 type Preview = { plan_id: string; apply_body: Record<string, unknown>; token: string; documents: Record<string, unknown[]> };
@@ -85,5 +86,6 @@ export function PrivateCompositions() {
         {item.permitted_paths.map((path, pathIndex) => <p className="muted small" key={pathIndex}>{path.source} / {path.path}</p>)}
       </div>)}
     </section>)}
+    <EvidenceHistory />
   </details>;
 }

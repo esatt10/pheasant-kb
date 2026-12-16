@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { request } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
 import { PrivateCompositions } from "./PrivateCompositions";
+import { EvidenceHistory } from "./EvidenceHistory";
 import "./privateCanvas.css";
 
 type EvidenceRef = { task_id: string; generation: number; run_id: string; origin: string; document_id: string; chunk_id: string; source: string; path: string; sha256: string; chunk_sha256: string };
@@ -186,6 +187,7 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
           </>}
           {answer && <div>{answer.answer && <p style={{ whiteSpace: "pre-wrap" }}>{answer.answer}</p>}{answer.run_id && task && <button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(async () => setReceipt(await get<Receipt>(`${taskPath}/evidence/${idPath(answer.run_id!)}?generation=${task.generation}`)))}>View evidence</button>}{(answer.limitations || []).map((line) => <p className="muted small" key={line}>{line}</p>)}<p className="muted small">Results use reduced lexical coverage.</p>{[...(answer.results || []), ...(answer.citations || [])].map((p, i) => <div key={i}><strong>{p.origin}</strong> {p.source || p.source_id} / {p.path}<p>{p.snippet || p.text}</p></div>)}</div>}
           {receipt && <div><p>Scope revision {receipt.revision}</p>{receipt.occurrences.map((item, i) => <div key={i}><p>{item.origin} · {item.source} / {item.path} ({item.stages.join(", ")})</p>{item.permitted_paths.map((p, j) => <p className="muted small" key={j}>{p.source} / {p.path}</p>)}{task && answer?.run_id && <button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(() => operate({ type: "add_card", id: key(), x: 100 + (board.cards.length % 4) * 200, y: 100 + (Math.floor(board.cards.length / 4) % 5) * 130, evidence: { task_id: task.id, generation: task.generation, run_id: answer.run_id, origin: item.origin, document_id: item.document_id, chunk_id: item.chunk_id, source: item.source, path: item.path, sha256: item.sha256, chunk_sha256: item.chunk_sha256 } }))}>Place evidence on canvas</button>}</div>)}</div>}
+          {task?.status === "active" && remaining !== 0 && <EvidenceHistory key={`${task.id}:${task.generation}`} task={{ id: task.id, generation: task.generation }} />}
         </section>
         {promotionOperation && <button disabled={busy} onClick={() => void run(async () => { await post(`/scope-operations/${idPath(promotionOperation)}/undo`, { idempotency_key: key() }); setPromotionOperation(""); await refreshChoices(); })}>Undo saved scope</button>}
       </aside>
