@@ -18,7 +18,7 @@ def register_fluid_evidence_tools(mcp, tools, anticipated):
         if composition_v1 is not True:
             raise ValueError("composition_v1 must be true")
         with kb_scope.searching_across(endpoint().knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return fluid_evidence.get(service, actor, run_id)
 
     @mcp.tool()
@@ -28,5 +28,5 @@ def register_fluid_evidence_tools(mcp, tools, anticipated):
         if composition_v1 is not True:
             raise ValueError("composition_v1 must be true")
         with kb_scope.searching_across(endpoint().knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return fluid_evidence.reverse(service, actor, origin, document_id)

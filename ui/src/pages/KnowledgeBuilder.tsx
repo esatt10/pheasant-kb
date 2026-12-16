@@ -57,6 +57,7 @@ function BuilderSession() {
   const [hits, setHits] = useState<{path?: string; origin?: string; snippet?: string; text?: string}[] | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [shared,setShared] = useState(false);
   const [access, setAccess] = useState("Checking workspace access…");
   const [locked, setLocked] = useState(false);
   const [initial, setInitial] = useState(true);
@@ -132,8 +133,8 @@ function BuilderSession() {
     knowledgeBases.list().then(list => {
       if (active) setBases(list.knowledge_bases.filter(k => k.lifecycle === "active" || k.kind === "configured"));
     }).catch(e => { if (active) setError(message(e)); }).finally(() => { if (active) setInitial(false); });
-    request<{ scopes: Scope[] }>("/scopes", unbound).then(data => {
-      if (active) { setScopes(data.scopes); setAccess(""); }
+    request<{ scopes: Scope[]; shared?: boolean }>("/scopes", unbound).then(data => {
+      if (active) { setShared(!!data.shared); setScopes(data.scopes); setAccess(""); }
     }).catch(e => { if (active) setAccess(/verified person/i.test(message(e)) ?
       "Sign in with a personal account to save a private knowledge base." : message(e)); });
     return () => { active = false; off(); };
@@ -335,7 +336,7 @@ function BuilderSession() {
   return <div className="knowledge-builder">
     <header className="builder-header">
       <div><small>Workspace / Catalog</small><h1>Knowledge Builder</h1></div>
-      <Link className="btn" to="/boards">Private boards</Link>
+      {shared ? <small>Shared-token workspace</small> : <Link className="btn" to="/boards">Private boards</Link>}
       <select aria-label="Open a composed knowledge base" disabled={!!busy || (!!files.length && !saved)} value={saved} onChange={e => loadSaved(e.target.value)}>
         <option value="">Open a built KB</option>
         {scopes.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
@@ -440,7 +441,7 @@ function BuilderSession() {
             {mutable && <button aria-label={"Remove " + doc.path} onClick={() => change([doc], true)}>×</button>}
           </div>)}</div>}
           {access && <p>{access}</p>}
-          {!saved && !review && <><p>Connect whole files with + or drag a connector here. The private KB follows source permissions.</p>
+          {!saved && !review && <><p>Connect whole files with + or drag a connector here. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
             <button className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</button>
             {scopes.some(s => s.id === name.trim()) && <p>This name is already in use.</p>}</>}
           {review && <><p>Only these files will be linked. New files in selected folders won’t be added automatically.</p>

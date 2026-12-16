@@ -20,7 +20,7 @@ def register_fluid_ask_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/compositions/ask")
     def ask_composition(request: CompositionAsk) -> dict:
         try:
-            service, actor = fluid.from_context(services)
+            service, actor = fluid.builder_context(services)
             bound = kb_scope.requested()
             return fluid_ask.ask(
                 service,

@@ -19,7 +19,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         if endpoint is None or endpoint.kind != "workspace":
             raise ValueError("builder search requires the workspace MCP endpoint")
         with kb_scope.searching_across(endpoint.knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return builder_concepts.search(
                 service, actor, query, depth, knowledge_bases, files, limit
             )
@@ -41,7 +41,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             raise ValueError("composition tools require the workspace MCP endpoint")
         origins = set(endpoint.knowledge_bases)
         with kb_scope.searching_across(endpoint.knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return fluid_search.search(
                 service,
                 actor,

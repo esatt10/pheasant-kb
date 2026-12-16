@@ -21,7 +21,7 @@ def register_fluid_ask_tools(mcp, tools, anticipated):
         if endpoint is None or endpoint.kind != "workspace":
             raise ValueError("composition tools require the workspace MCP endpoint")
         with kb_scope.searching_across(endpoint.knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return fluid_ask.ask(
                 service,
                 actor,

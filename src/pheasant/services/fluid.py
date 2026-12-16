@@ -478,24 +478,50 @@ class Fluid:
         return self.apply(actor, undo_id, preview["token"])
 
 
+def shared_builder_identity():
+    from pheasant.security.identity import API_TOKEN, SHARED_TOKEN_PRINCIPAL, current_identity
+
+    identity = current_identity()
+    return bool(
+        identity and identity.method == API_TOKEN and identity.principal == SHARED_TOKEN_PRINCIPAL
+    )
+
+
+def builder_context(context):
+    """Keep token-owned builds separate from all personal compositions and boards."""
+    if shared_builder_identity():
+        return _bind_context(context, None, shared=True)
+    return from_context(context)
+
+
 def from_context(context, workspace=None):
     """Bind a private pilot to the verified person and request workspace.
 
     Refuses shared tokens and asserted headers, which do not identify a person.
     The caller must intersect the resulting identities with its transport scope.
     """
+    return _bind_context(context, workspace, shared=False)
+
+
+def _bind_context(context, workspace, *, shared):
     from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
     from pheasant.security.identity import current_identity
     from pheasant.services import inventory, kb_scope
 
     identity = current_identity()
-    if identity is None or not identity.is_person or not identity.principal:
+    if (
+        identity is None
+        or not identity.principal
+        or not (identity.is_person or (shared and shared_builder_identity()))
+    ):
         raise ValueError("verified person required")
     workspace = context.knowledge_base(workspace)
     transport = kb_scope.across()
     if transport is None and kb_scope.requested():
         transport = (workspace,)
-    actor = _json([identity.tenant_id, identity.principal.lower(), workspace, transport])
+    # A structured owner cannot collide with a person named "shared-token".
+    owner = {"credential": "shared-token"} if shared else identity.principal.lower()
+    actor = _json([identity.tenant_id, owner, workspace, transport])
 
     def authorize(request_actor, kb):
         if request_actor != actor or (transport is not None and kb not in transport):

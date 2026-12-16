@@ -21,7 +21,7 @@ def _workspace_scope(enabled):
 @contextmanager
 def _workspace(tools, enabled):
     with _workspace_scope(enabled):
-        yield fluid.from_context(tools.services)
+        yield fluid.builder_context(tools.services)
 
 
 def register_fluid_tools(mcp, tools, anticipated):
@@ -37,7 +37,7 @@ def register_fluid_tools(mcp, tools, anticipated):
     @mcp.tool()
     @anticipated
     def list_compositions(composition_v1: bool) -> dict:
-        """List the current person's private compositions."""
+        """List compositions for the current personal or shared workspace."""
         with _workspace(tools, composition_v1) as (service, actor):
             return {"compositions": service.list(actor)}
 

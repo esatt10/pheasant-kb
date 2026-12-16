@@ -10,7 +10,7 @@ def register_fluid_evidence_history_tools(mcp, tools, anticipated):
         if endpoint is None or endpoint.kind != "workspace":
             raise ValueError("evidence history requires a workspace endpoint")
         with kb_scope.searching_across(endpoint.knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return fn(service, actor)
 
     @mcp.tool()

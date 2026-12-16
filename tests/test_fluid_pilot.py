@@ -266,3 +266,41 @@ def test_union_group_provenance_is_exact_and_survives_references():
     group["members"][0]["path"] = "../private"
     with pytest.raises(ValueError):
         resolve()
+
+
+def test_shared_builder_is_separate_from_personal_and_private_boards(loaded_config):
+    from pheasant.api.app import create_app
+    from pheasant.security.identity import Identity, bind_identity, reset_identity
+    from pheasant.services import ServiceContext, fluid, kb_scope
+
+    host = create_app(config=loaded_config)
+    context = ServiceContext(config=host.state.config, state=host.state.state, searcher=None)
+    token = bind_identity(Identity("shared-token", "api_token", roles=("Admin",)))
+    try:
+        service, owner = fluid.builder_context(context)
+        operation = service.plan(owner, {"shared": {"type": "empty"}}, {"shared": 0}, "shared")
+        service.apply(owner, operation, service.preview(owner, operation)["token"])
+        assert service.explain(owner, "shared")["revision"] == 1
+        with pytest.raises(ValueError, match="verified person"):
+            fluid.from_context(context)
+        with kb_scope.searching_across((loaded_config.knowledge_base_id,)):
+            _, restricted = fluid.builder_context(context)
+            assert restricted != owner
+    finally:
+        reset_identity(token)
+
+    for method in ("entra_token", "service_token", "api_token"):
+        token = bind_identity(
+            Identity("shared-token" if method != "api_token" else "other", method, roles=("Admin",))
+        )
+        try:
+            if method == "entra_token":
+                service, person = fluid.builder_context(context)
+                assert person != owner
+                with pytest.raises(ValueError, match="unavailable"):
+                    service.explain(person, "shared")
+            else:
+                with pytest.raises(ValueError, match="verified person"):
+                    fluid.builder_context(context)
+        finally:
+            reset_identity(token)

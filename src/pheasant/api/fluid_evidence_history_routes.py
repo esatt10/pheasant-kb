@@ -16,7 +16,7 @@ class Compare(BaseModel):
 def register_fluid_evidence_history_routes(app: FastAPI, *, services: Any) -> None:
     def call(fn):
         try:
-            service, actor = fluid.from_context(services)
+            service, actor = fluid.builder_context(services)
             return fn(service, actor)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

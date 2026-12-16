@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from pheasant.services import builder_summary
-from pheasant.services.fluid import from_context
+from pheasant.services.fluid import builder_context, shared_builder_identity
 
 
 class SummaryBody(BaseModel):
@@ -73,15 +73,15 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.get("/scopes")
     def list_scopes() -> dict:
         try:
-            fluid, actor = from_context(services)
-            return {"scopes": fluid.list(actor)}
+            fluid, actor = builder_context(services)
+            return {"scopes": fluid.list(actor), "shared": shared_builder_identity()}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/scope-plans/union")
     def union(body: UnionBody) -> dict:
         try:
-            fluid, actor = from_context(services)
+            fluid, actor = builder_context(services)
             plan_id = fluid.plan_union(
                 actor, body.id, body.origins, body.expected, body.idempotency_key, body.bounds
             )
@@ -96,7 +96,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/scope-plans/split")
     def split(body: SplitBody) -> dict:
         try:
-            fluid, actor = from_context(services)
+            fluid, actor = builder_context(services)
             plan_id = fluid.plan_split(
                 actor,
                 body.id,
@@ -120,7 +120,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/scope-operations/{operation_id}/undo")
     def undo(operation_id: str, body: UndoBody) -> dict:
         try:
-            fluid, actor = from_context(services)
+            fluid, actor = builder_context(services)
             return fluid.undo(actor, operation_id, body.idempotency_key, body.bounds)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -128,7 +128,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/scope-plans")
     def plan(body: PlanBody) -> dict:
         try:
-            fluid, actor = from_context(services)
+            fluid, actor = builder_context(services)
             plan_id = fluid.plan(
                 actor, body.changes, body.expected, body.idempotency_key, body.bounds
             )
@@ -139,7 +139,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/scope-plans/{plan_id}/apply")
     def apply(plan_id: str, body: ApplyBody) -> dict:
         try:
-            fluid, actor = from_context(services)
+            fluid, actor = builder_context(services)
             bound_id = fluid.plan(
                 actor, body.changes, body.expected, body.idempotency_key, body.bounds
             )
@@ -152,7 +152,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.get("/scopes/{scope_id}/explain")
     def explain(scope_id: str) -> dict:
         try:
-            fluid, actor = from_context(services)
+            fluid, actor = builder_context(services)
             first = fluid.explain(actor, scope_id)
             second = fluid.explain(actor, scope_id)
             if first != second:

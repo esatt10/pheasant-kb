@@ -35,7 +35,7 @@ def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/builder/concepts")
     def search_builder_concepts(request: ConceptSearch) -> dict:
         try:
-            service, actor = fluid.from_context(services)
+            service, actor = fluid.builder_context(services)
             return builder_concepts.search(
                 service,
                 actor,
@@ -51,7 +51,7 @@ def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
     @app.post("/compositions/search")
     def search_composition(request: CompositionSearch) -> dict:
         try:
-            service, actor = fluid.from_context(services)
+            service, actor = fluid.builder_context(services)
             bound = kb_scope.requested()
             return fluid_search.search(
                 service,
