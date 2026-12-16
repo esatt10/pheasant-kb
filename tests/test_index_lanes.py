@@ -107,6 +107,24 @@ def test_link_recovery_yields_to_waiting_work_and_preserves_live_capacity() -> N
     assert not queue.acked and not queue.nacked
 
 
+def test_independent_link_pass_uses_one_spare_bulk_slot() -> None:
+    lanes = _scheduler(_FakeQueue(), lambda task: None, lanes=4, live_lanes=1)
+    release = threading.Event()
+    try:
+        lanes.admit(_task("bulk", mode="full"))
+        with lanes.cond:
+            lanes._start(lanes.next(), lambda: release.wait(10))
+        task = _task("owed", payload={"operation": "recover_links"})
+        assert not lanes.offer_recovery(_task("bulk"), lambda: None, concurrent=True)
+        assert lanes.offer_recovery(task, lambda: release.wait(10), concurrent=True)
+        assert not lanes.offer_recovery(_task("another"), lambda: None, concurrent=True)
+        lanes.admit(_task("foreground"))
+        assert lanes.next().source == "foreground"
+    finally:
+        release.set()
+        lanes.join(10)
+
+
 def test_priority_is_read_off_the_task() -> None:
     assert priority_of(_task("a")) == LIVE
     assert priority_of(_task("a", mode="full")) == BULK

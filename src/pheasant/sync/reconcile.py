@@ -2,8 +2,8 @@
 
 With the work queue on, a source's commit is made visible -- watermark moved,
 token satisfied -- as soon as its own rows, chunks and vectors are in, and the
-enrichment passes (`sync/enrich_passes.py`) run after it, still inside the
-same task and the same writer. What the commit owes them meanwhile is a row of
+enrichment passes (`sync/enrich_passes.py`) run after it, optionally in a
+separate writer process. What the commit owes them meanwhile is a row of
 `persistence/reconcile_outbox.py`, written in the commit's own transaction and
 closed once the passes have saved. Without the queue nothing here runs: a
 standalone region links first and publishes once, exactly as before.
@@ -24,6 +24,20 @@ def links_later(engine: Any) -> bool:
     """Whether commits become searchable before their links are drawn."""
 
     return bool(engine.config.sync.queue.enabled)
+
+
+def independent(engine: Any) -> bool:
+    """Only offload actual stream deliveries with a partition owner and row graph."""
+    from pheasant.sync.link_recovery import enabled
+
+    mark = commit_fence.MARK.get()
+    return bool(
+        engine._row_working_set
+        and commit_fence.FENCE.get()
+        and mark
+        and mark.stream_seq
+        and enabled(engine.config)
+    )
 
 
 def owed(engine: Any, source_name: str) -> list[dict[str, Any]]:

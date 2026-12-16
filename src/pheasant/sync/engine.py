@@ -1792,19 +1792,19 @@ class SyncEngine:
             graph_changed = bool(indexed or mode == "full")
             manifest["last_indexed_at"] = utc_now()
             manifest["connector"] = {"type": connector.connector_type}
-            early = linking and graph_changed and reconcile.links_later(self)
+            offload = linking and not deferred_dirty and reconcile.independent(self)
+            early = offload or (linking and graph_changed and reconcile.links_later(self))
             link_cut = max((row["seq"] for row in owed), default=None)
             links_saved = False
             if early:
                 report("saving", total_items, total_items, "making the change searchable")
                 link_cut = reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
+                if offload:
+                    self.reconcile_node_index(source.name)
+                    return pruned_vectors
             if enrich == "deferred":
-                # The whole-graph walk (similarity + cross-source + memory
-                # bridge) never runs on a deferred call, regardless of any
-                # prior dirty state — that is the entire point of deferring.
-                # Only mark dirty when this call actually indexed something;
-                # a no-op memory write (an exact-duplicate `created=False`)
-                # has nothing new for enrichment to pick up.
+                # A deferred call never walks the graph, even with prior debt.
+                # An exact duplicate has nothing new for enrichment to pick up.
                 if indexed:
                     self.state.set_fingerprint(dirty_scope, "1", utc_now())
             elif linking:

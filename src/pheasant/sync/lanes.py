@@ -306,14 +306,22 @@ class LaneScheduler:
                 continue  # the claim itself waited for a message
             self.admit(task)
 
-    def offer_recovery(self, task: Any, work: Callable[[], Any]) -> bool:
+    def offer_recovery(
+        self, task: Any, work: Callable[[], Any], *, concurrent: bool = False
+    ) -> bool:
         """Only admit link repair in spare bulk capacity, behind queued edits."""
         with self.cond:
             if (
                 self.stop.is_set()
-                or self.running
+                or (self.running and not concurrent)
+                or task.source_id in self.running
                 or any(self.waiting.values())
-                or not self.bulk_lanes
+                or len(self.running) >= self.lanes
+                or sum(w.priority == BULK for w in self.running.values()) >= self.bulk_lanes
+                or any(
+                    (w.task.payload or {}).get("operation") == "recover_links"
+                    for w in self.running.values()
+                )
             ):
                 return False
             source = task.source_id

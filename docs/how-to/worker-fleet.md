@@ -322,6 +322,26 @@ active answers per process. Scale the graph tier independently on measured
 graph-query latency or CPU. Preparation workers and indexer replicas address
 ingestion throughput, not answer latency.
 
+## Testing independent link processing
+
+The default fleet publishes source content before drawing links and finishes
+the link pass in the sync task. With multiple lanes, a partition owner also
+checks for abandoned passes every 15 seconds while idle. Recovery requires
+a matching manifest and watermark, an enabled source and a current fence.
+
+For a test fleet, set `PHEASANT_INDEPENDENT_LINKS=1` on the indexers and
+restart them. A fenced JetStream delivery that changes the row-backed graph
+can then finish after publication. A separate writer process per indexer
+uses one available bulk slot to draw links. It checks the outbox once per
+second and spaces attempts on the same manifest at least 30 seconds apart
+within that process. Queued edits take priority. A source with pending links
+shows **Catching up**. A drained broker queue alone cannot prove completion.
+
+Measure memory, database connections, link age and live edit times before
+enabling this option on a busy fleet. Both processes still share storage.
+To revert, unset the variable and restart the indexers. Leave the outbox
+intact for recovery. Standalone and single-lane operation stay synchronous.
+
 ## The ceiling, and knowing when you have reached it
 
 Scale preparation workers only when preparation backlog is the constrained

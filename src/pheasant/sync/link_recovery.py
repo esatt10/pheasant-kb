@@ -1,7 +1,7 @@
 """Recover abandoned link passes on the owner of the published source.
 
-The poller never takes a live lane or makes a connector request. It hands
-one versioned intent to the writer only while the scheduler is idle. The
+The poller never takes a live lane or makes a connector request. It uses
+idle capacity by default or a spare bulk slot with isolated linking. The
 writer checks the publication again after acquiring the source lease.
 """
 
@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -19,6 +21,13 @@ from pheasant.sync.partitions import partition_of
 from pheasant.sync.queue import IndexTask
 
 logger = logging.getLogger(__name__)
+
+
+def enabled(config: Any) -> bool:
+    """Opt in on multi-lane fleets only. Standalone syncs always link inline."""
+    from pheasant.sync.lanes import lanes_enabled
+
+    return os.environ.get("PHEASANT_INDEPENDENT_LINKS") == "1" and lanes_enabled(config)
 
 
 def pending(
@@ -107,18 +116,31 @@ def run(lanes: Any, queue: Any, worker: Any, engine: Any) -> None:
         return
     done = threading.Event()
 
+    independent = enabled(engine.config)
+
     def poll() -> None:
         after = ""
-        while not done.wait(15):
+        retries: dict[str, float] = {}
+        while not done.wait(1 if independent else 15):
             try:
                 task = pending(
-                    engine.state, engine.config.knowledge_base_id, ownership, after=after
+                    engine.state,
+                    engine.config.knowledge_base_id,
+                    ownership,
+                    age=0 if independent else 60,
+                    after=after,
                 )
-                if task is not None and lanes.offer_recovery(
-                    task, lambda task=task: worker.apply_index_task(task)
+                if task is None:
+                    continue
+                # Rotate even past a busy source. Throttle the same manifest,
+                # never a new publication. Restart only loses this soft delay.
+                after = task.source_id
+                now = time.monotonic()
+                retries = {key: end for key, end in retries.items() if end > now}
+                if task.id not in retries and lanes.offer_recovery(
+                    task, lambda task=task: worker.apply_index_task(task), concurrent=independent
                 ):
-                    # A failing source must give the next source a turn.
-                    after = task.source_id
+                    retries[task.id] = now + 30
             except Exception:
                 logger.warning("Could not schedule link recovery", exc_info=True)
 

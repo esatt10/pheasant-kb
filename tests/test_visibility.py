@@ -448,6 +448,44 @@ def test_idle_recovery_checks_ownership_and_manifest_without_resync(
         engine.close()
 
 
+def test_fenced_lane_can_publish_before_any_link_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.sync import enrich_passes, link_recovery
+    from pheasant.sync.partitions import partition_of
+
+    config = _config(tmp_path, queue=True)
+    config.sync.concurrency.index_lanes = 4
+    engine = SyncEngine(config, defer_persisted_graph_load=True)
+    state, kb = engine.state, config.knowledge_base_id
+    owner = PartitionOwnership(state, "link-owner")
+    monkeypatch.setenv("PHEASANT_INDEPENDENT_LINKS", "1")
+    try:
+        owner.step()
+        token = visibility.issue(state, "notes")
+        task = IndexTask(id="queued", source_id="notes", mode="full", payload={})
+        fence = owner.fence(partition_of(kb, "notes"))
+        commit_fence.stamp(task.payload, fence, commit_fence.Mark(token["seq"], 17))
+        with monkeypatch.context() as patch:
+            patch.setattr(enrich_passes, "link", lambda *args: pytest.fail("inline link"))
+            assert engine.apply_index_task(task).indexed_artifacts
+            # A follow-up with no new bytes must not pull the graph walk back
+            # into the sync lane or strand the prior outbox entry.
+            token = visibility.issue(state, "notes")
+            follow = IndexTask(id="follow", source_id="notes", mode="incremental", payload={})
+            commit_fence.stamp(follow.payload, fence, commit_fence.Mark(token["seq"], 18))
+            assert not engine.apply_index_task(follow).indexed_artifacts
+        receipt = _wait(engine, token)
+        assert receipt["visible"] and receipt["links"]["catching_up"]
+        pending = link_recovery.pending(state, kb, owner, age=0)
+        assert pending and engine.apply_index_task(pending).status == "healthy"
+        assert not _wait(engine, token)["links"]["catching_up"]
+        assert _wait(engine, token)["watermark"] == receipt["watermark"]
+    finally:
+        owner.stop()
+        engine.close()
+
+
 def test_idle_recovery_rotates_past_a_failing_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
