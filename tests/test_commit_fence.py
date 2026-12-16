@@ -133,6 +133,27 @@ def test_a_takeover_waits_for_a_commit_already_in_flight(state):
     assert state.rows("SELECT 1 FROM manifests WHERE source_name='late'")
 
 
+def test_first_graph_write_rechecks_empty_after_competing_commit(state, monkeypatch):
+    """Another writer publishes the shared root just before we take the KB lock."""
+    rows = GraphRowStore(state)
+    write = rows._write
+    root = "knowledge_base:kb"
+
+    def competing_commit(*args, **kwargs):
+        other = StateStore()
+        try:
+            GraphRowStore(other).apply_delta("kb", node_upserts=[(root, {"type": "kb"})])
+        finally:
+            other.close()
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(rows, "_write", competing_commit)
+    rows.apply_delta("kb", node_upserts=[(root, {"type": "kb", "label": "new"})])
+    stored = state.rows("SELECT node_fold, nodes FROM graph_generations WHERE kb_id='kb'")[0]
+    assert int(stored["nodes"]) == 1
+    assert str(stored["node_fold"]) == rows.recompute_folds("kb")["node_fold"]
+
+
 def test_concurrent_writers_keep_the_generation_fold_exact(state):
     """Two writers replacing one shared row must not fold it out twice."""
 
