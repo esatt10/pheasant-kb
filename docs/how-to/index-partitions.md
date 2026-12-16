@@ -95,8 +95,16 @@ write receipt alone. A changed input or an older record without a digest
 waits for the next sync. Ordinary linking still runs in the publishing task.
 
 Ask with `GET /visibility/wait?token=…` or MCP `wait_for_visible` (at most
-55 s a call; call again while `timed_out`). `state` is `received` or
-`searchable`.
+55 s a call; call again while `timed_out`). For a source sync, `state` is
+`received` or `searchable`.
+
+Fleet report saves and removals have an operation-specific receipt. Each
+completed source in a batch is acknowledged separately. A later source
+failure leaves earlier confirmations intact. A save checks the exact page
+digest and indexed chunks before reporting `searchable`. A removal reports
+`removed` with `visible: false` once suppression and the reader check pass.
+An operation can also be `failed` or `superseded`. A higher source watermark
+alone cannot establish the outcome of that operation.
 
 In the web UI every write shows a receipt in the corner: **Received** as soon
 as the token comes back, and **Searchable now** only once the region answers

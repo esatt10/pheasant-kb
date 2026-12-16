@@ -746,14 +746,17 @@ claimed nothing, found by running the suite on 2.11. The shipped stacks run
 2.11; CI and the test commands stay on 2.10, where the fence alone holds.
 Log-tier batches are keyed apart from index tasks. Prod runs one indexer.
 
-**A write is "Received", then "Searchable now", and only the watermark says
-which** (`services/visibility.py`; MCP `wait_for_visible`, `GET
+**A write is "Received" until a reader confirms publication**
+(`services/visibility.py`; MCP `wait_for_visible`, `GET
 /visibility/wait`, `search_context`'s `visible_after`). Every write that
 starts a sync returns `visibility: {source_id, seq, token}`, `seq` from one
 Postgres sequence (pheasant_write_seq, not a metric) taken after the bytes land and before the
 publish; a claim reads the sequence, so a pass claimed earlier cannot pass a
-later token. Visible = `source_watermark.seq >= token.seq` and this replica's
-resident vectors cover the commit's Lance version. Cross-source links are owed
+later token. For a sync token, the source watermark must cover the sequence,
+the source must be outside a full rebuild and this replica's resident vectors
+must cover the commit's Lance version. Fleet report receipts also check the
+actor and the individual operation (`services/artifact_receipts.py`). Report
+removal ends in `removed` with `visible: false`. Cross-source links are owed
 as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
 documents are visible, reported as `links.catching_up` and a "catching up"
 pill. On multi-lane indexers, `PHEASANT_INDEPENDENT_LINKS=1` lets a

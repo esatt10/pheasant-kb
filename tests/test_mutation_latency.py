@@ -176,6 +176,52 @@ def test_save_is_durable_before_landing_and_pending_delete_cannot_resurrect(
         engine.close()
 
 
+@pytest.mark.parametrize("failed_first", [True, False])
+def test_projection_receipts_are_independent_across_sources(
+    loaded_config, monkeypatch, failed_first
+):
+    from pheasant.sync import artifact_projection
+    from pheasant.sync.engine import SyncResult
+
+    loaded_config.artifacts.index_on_save = True
+    engine = SyncEngine(loaded_config, defer_persisted_graph_load=True)
+    context = _fleet(engine, monkeypatch)
+    project = artifact_projection.apply
+    sync = engine.sync_source
+    other = "other~artifacts"
+    try:
+        saved = artifacts.save(
+            context, artifacts.SaveRequest(title="First", markdown="quartzsignal")
+        )
+        token = saved["visibility"]
+
+        def paired(writer):
+            count, sources, tasks, records = project(writer)
+            sources.insert(0 if failed_first else len(sources), other)
+            return count + 1, sources, [*tasks, {"_sync_source": other}], records
+
+        def interrupted(name, *args, **kwargs):
+            if name != other:
+                return sync(name, *args, **kwargs)
+            if failed_first:
+                assert not visibility.status(context, token)["visible"]
+                return SyncResult(other, 0, 0, 0, 0, "failed")
+            assert visibility.status(context, token)["visible"]
+            raise RuntimeError("unrelated outage")
+
+        monkeypatch.setattr(artifact_projection, "apply", paired)
+        monkeypatch.setattr(engine, "sync_source", interrupted)
+        if failed_first:
+            assert _project(engine).status == "failed"
+        else:
+            with pytest.raises(RuntimeError, match="unrelated outage"):
+                _project(engine)
+        assert visibility.status(context, token)["visible"]
+        assert not artifact_outbox.pending(engine.state, loaded_config.knowledge_base_id)
+    finally:
+        engine.close()
+
+
 def test_projection_failure_keeps_intent_and_retry_indexes_once(loaded_config, monkeypatch):
     from pheasant.ingestion.landing_service import LocalLandingZone
 

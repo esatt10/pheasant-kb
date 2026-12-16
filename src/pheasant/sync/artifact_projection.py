@@ -79,9 +79,10 @@ def apply(engine: Any) -> tuple[int, list[str], list[dict], list[str]]:
                 synced = _apply_record(engine, task)
                 if synced and synced not in record_sources:
                     record_sources.append(synced)
-                acknowledgments.append(task)
+                acknowledgments.append({**task, "_sync_source": synced})
                 completed += 1
                 continue
+            synced = None
             with engine._source_write_lock(name), engine.state.conn:
                 suffix = " FOR UPDATE"
                 current = engine.state.rows(
@@ -111,12 +112,14 @@ def apply(engine: Any) -> tuple[int, list[str], list[dict], list[str]]:
                                 content,
                                 unique=False,
                             )
-                        if payload.get("index", True) and name not in to_index:
-                            to_index.append(name)
+                        if payload.get("index", True):
+                            synced = name
+                            if name not in to_index:
+                                to_index.append(name)
             # The operation owns the same source lock; apply obtains it itself.
             if task["operation"] == "remove":
                 archived.apply(engine, name)
-            acknowledgments.append(task)
+            acknowledgments.append({**task, "_sync_source": synced})
             completed += 1
         except Exception as exc:
             engine.state.execute(
