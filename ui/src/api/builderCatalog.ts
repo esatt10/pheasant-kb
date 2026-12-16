@@ -77,11 +77,11 @@ export async function addTaxonomy(kb: string, documents: CatalogFile[]): Promise
   }));
 }
 
-export async function previewFile(kb: string, file: CatalogFile): Promise<string> {
+export async function previewFile(kb: string, file: CatalogFile) {
   const params = new URLSearchParams({ source_name: file.source, path: file.path });
   const result = await request<DocumentContent>(`/documents/content?${params}`, scoped(kb));
   if (result.knowledge_base !== kb || result.document.id !== file.id || result.document.source !== file.source || result.document.path !== file.path) {
     throw new Error("The selected document has changed. Refresh the catalog and try again.");
   }
-  return result.content ? result.content.slice(0, 24000) + (result.truncated || result.content.length > 24000 ? "\n… Preview truncated" : "") : "";
+  return { digest: result.document.sha256 || result.document.last_indexed_at, text: result.content ? result.content.slice(0, 24000) + (result.truncated || result.content.length > 24000 ? "\n… Preview truncated" : "") : "" };
 }

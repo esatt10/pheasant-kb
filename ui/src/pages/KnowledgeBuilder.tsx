@@ -5,11 +5,13 @@ import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 import { addTaxonomy, loadCatalog, previewFile, type CatalogFile } from "../api/builderCatalog";
 import { catalogTree, identity, selectionExpression, type Branch, type Member } from "./builderTree";
 import "./knowledgeBuilder.css";
+import { BuilderAsk, exact, recoverGroups, type Group, type Tag } from "./BuilderAsk";
+import { useBuilderViewport } from "./builderViewport";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member };
 type Scope = { id: string; revision: number };
-type DocumentSet = { documents: Record<string, Member[]> };
-type Review = { plan_id: string; token: string; body: Record<string, unknown>; files: Member[] };
+type DocumentSet = { documents: Record<string, (Member & { groups?:Tag[] })[]> };
+type Review = { plan_id: string; token: string; body: Record<string, unknown>; files: (Member & { groups?:Tag[] })[] };
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
 const plural = (n: number) => n.toLocaleString() + (n === 1 ? " file" : " files");
@@ -63,7 +65,47 @@ function BuilderSession() {
   const [lines, setLines] = useState<string[]>([]);
   const board = useRef<HTMLDivElement>(null);
   const destination = useRef<HTMLDivElement>(null);
-  const catalog = useRef<HTMLDivElement>(null);
+  const view = useBuilderViewport();
+  const catalog = view.viewportRef;
+  const [right,setRight] = useState(false);
+  const [ask,setAsk] = useState(false);
+  const [groups,setGroups] = useState<Group[]>([]);
+  const [menu,setMenu] = useState<{x:number;y:number;node?:Focus}|null>(null);
+  const [drawing,setDrawing] = useState(false);
+  const [rect,setRect] = useState<{x:number;y:number;x2:number;y2:number}|null>(null);
+  const nodes = useRef(new WeakMap<Element,Focus>());
+  const [previewKey,setPreviewKey] = useState("");
+  const [summaries,setSummaries] = useState<Record<string,{text?:string;error?:string}>>({});
+  useEffect(()=>{
+    function dismiss(){setMenu(null);}
+    function escape(e:KeyboardEvent){if(e.key==="Escape"){dismiss();setDrawing(false);setRect(null);setAsk(false);}}
+    window.addEventListener("click",dismiss);window.addEventListener("keydown",escape);
+    return ()=>{window.removeEventListener("click",dismiss);window.removeEventListener("keydown",escape);};
+  },[]);
+  function fileFocus(f:Member):Focus {
+    return {id:identity(f),file:f,files:[f],name:f.path,kind:"file",kb:f.origin,description:f.description};
+  }
+  function addGroup(group:Group) {
+    setGroups(prev=>[group,...prev]);setAsk(false);setDrawing(false);
+    inspect(groupFocus(group));catalog.current?.scrollTo(0,0);
+  }
+  function groupFocus(g:Group):Focus {
+    return {id:g.uid,files:g.members,name:g.name,kind:"group",kb:g.scope,description:[g.kind,g.query,g.scope].filter(Boolean).join(" · ")};
+  }
+  function collect(members:Member[],kind:"manual"|"drawn",scope:string) {
+    const unique = [...new Map(members.map(f=>[identity(f),f])).values()];
+    if (!unique.length) {setError("Expand a source and draw across its files or folders.");return;}
+    const label=window.prompt("Name this group",scope.slice(0,128))?.trim();
+    if(label) addGroup({uid:crypto.randomUUID(),kind,name:label.slice(0,128),scope,query:"",members:unique});
+  }
+  async function summarize(f:Member,key:string) {
+    setSummaries(prev=>({...prev,[key]:{}}));
+    try {
+      const {summary}=await post<{summary:string}>("/builder/summary",{knowledge_base:f.origin,id:f.id,source:f.source,path:f.path});
+      setSummaries(prev=>({...prev,[key]:{text:summary}}));
+    } catch(e){setSummaries(prev=>({...prev,[key]:{error:message(e)}}));}
+  }
+  const summary = summaries[previewKey];
   const previewEpoch = useRef(0);
   const focused = useRef("");
   const files = useMemo(() => Array.from(chosen.values()), [chosen]);
@@ -101,11 +143,14 @@ function BuilderSession() {
     focused.current = node.id;
     setFocus(node); setHits(null);
     const epoch = ++previewEpoch.current;
-    setPreview("");
+    setPreview("");setPreviewKey("");
     if (!node.file) return;
     setPreview("Opening file…");
-    void previewFile(node.kb, node.file).then(text => {
-      if (epoch === previewEpoch.current) setPreview(text || "No readable text was returned.");
+    void previewFile(node.kb, node.file).then(({text,digest}) => {
+      if (epoch === previewEpoch.current) {
+        setPreview(text || "No readable text was returned.");
+        if(text) setPreviewKey(JSON.stringify([exact(node.file!),digest || text]));
+      }
     }).catch(e => { if (epoch === previewEpoch.current) setPreview(message(e)); });
   }
   function toggle(id: string) {
@@ -137,7 +182,7 @@ function BuilderSession() {
     });
   }
   function reset() {
-    setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
+    setGroups([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
     setError(""); setShowFiles(false); setQuery("");
   }
   async function run(label: string, fn: () => Promise<void>) {
@@ -149,7 +194,7 @@ function BuilderSession() {
     if (!id) return;
     void run("Opening knowledge base…", async () => {
       const data = await request<DocumentSet>("/scopes/" + encodeURIComponent(id) + "/explain", unbound);
-      reset(); setSaved(id); setName(id);
+      reset(); setGroups(recoverGroups(data.documents[id])); setSaved(id); setName(id);
       setChosen(new Map(data.documents[id].map(doc => [identity(doc), doc])));
       setShowFiles(true); setFilter("");
     });
@@ -159,13 +204,16 @@ function BuilderSession() {
     if (id.includes("/")) { setError("Choose a name without a slash."); return; }
     if (!id || !files.length) return;
     void run("Checking file access…", async () => {
-      const body = { changes: { [id]: selectionExpression(files) }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
+      const provenance = groups.map(g=>({...g,members:g.members.filter(f=>{
+        const linked=chosen.get(identity(f));return linked?.source===f.source && linked.path===f.path;
+      }).map(exact)})).filter(g=>g.members.length);
+      const body = { changes: { [id]: {...selectionExpression(files),groups:provenance} }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
       const data = await post<DocumentSet & { plan_id: string; token: string }>("/scope-plans", body);
       const current = data.documents[id];
       if (current.length !== files.length || current.some(f => !chosen.has(identity(f)))) {
         throw new Error("The available files changed. Refresh the catalog and review the selection again.");
       }
-      setReview({ body, token: data.token, plan_id: data.plan_id, files: current });
+      setAsk(false);setDrawing(false);setReview({ body, token: data.token, plan_id: data.plan_id, files: current });
       setShowFiles(true);
     });
   }
@@ -176,6 +224,7 @@ function BuilderSession() {
       const result = await post<{ revisions: Record<string, number> }>("/scope-plans/" + encodeURIComponent(review.plan_id) + "/apply",
         { ...review.body, preview_token: review.token });
       setScopes(prev => [...prev.filter(s => s.id !== id), { id, revision: result.revisions[id] }]);
+      setGroups(recoverGroups(review.files)); setFocus(null); previewEpoch.current++; focused.current = "";
       setName(id); setSaved(id); setReview(null); setShowFiles(false);
     });
   }
@@ -214,7 +263,7 @@ function BuilderSession() {
     viewport.addEventListener("scroll", update);
     update();
     return () => { cancelAnimationFrame(frame); observer.disconnect(); viewport.removeEventListener("scroll", update); };
-  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked]);
+  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask]);
 
   function card(node: Focus, expanded: boolean, click: () => void, count?: number) {
     const selected = node.files.filter(file => chosen.has(identity(file))).length;
@@ -222,6 +271,7 @@ function BuilderSession() {
     const linked = selected > 0 && (!expanded || !!node.file);
     const label = node.file ? node.file.path : node.name;
     return <div className={`builder-card${focus?.id === node.id ? " focused" : ""}${selected ? " allocated" : ""}`}
+      ref={el=>{if(el)nodes.current.set(el,node);}}
       data-linked={linked} data-kind={node.kind}>
       <button type="button" className="builder-node" onClick={click} title={node.description || label}
         aria-expanded={node.file ? undefined : expanded} aria-pressed={node.file ? focus?.id === node.id : undefined}>
@@ -305,7 +355,49 @@ function BuilderSession() {
           <input type="search" placeholder="Find a knowledge base" aria-label="Find a knowledge base" value={filter} onChange={e => setFilter(e.target.value)} />
           <div>{(["Folders","Taxonomy"] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
         </div>
-        <div className="builder-tree" ref={catalog}>
+        <div className="builder-tools canvas-tools">
+          <button aria-pressed={ask} disabled={!mutable} onClick={()=>setAsk(!ask)}>Ask</button>
+          <button aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</button>
+          <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
+          <button onClick={()=>setOpen(new Set())}>Collapse all</button>
+          {view.toolbar}
+        </div>
+        {ask && <BuilderAsk bases={bases} focus={focus} files={files} close={()=>setAsk(false)}
+          create={addGroup} inspect={f=>inspect(fileFocus(f))}/>}
+        <div className={"builder-tree"+(drawing?" drawing":"")} ref={catalog} {...view.viewportProps}
+          aria-label="Catalog canvas. Drag the background to pan. Right click to add a group."
+          onContextMenu={e=>{
+            e.preventDefault();
+            const el=(e.target as Element).closest(".builder-card");
+            const node=el?nodes.current.get(el):undefined;
+            if(node)inspect(node);
+            setMenu({x:Math.min(e.clientX,window.innerWidth-238),y:Math.min(e.clientY,window.innerHeight-230),node});
+          }}
+          onPointerDownCapture={e=>{
+            if(!drawing || e.button!==0)return;
+            e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);
+            setRect({x:e.clientX,y:e.clientY,x2:e.clientX,y2:e.clientY});
+          }}
+          onPointerMoveCapture={e=>{if(rect)setRect({...rect,x2:e.clientX,y2:e.clientY});}}
+          onPointerCancelCapture={()=>setRect(null)}
+          onPointerUpCapture={e=>{
+            if(!rect)return;
+            e.stopPropagation();setRect(null);setDrawing(false);
+            const members:Member[]=[];
+            for(const el of e.currentTarget.querySelectorAll(".builder-card")){
+              const b=el.getBoundingClientRect();
+              if(b.right<Math.min(rect.x,e.clientX)||b.left>Math.max(rect.x,e.clientX)||b.bottom<Math.min(rect.y,e.clientY)||b.top>Math.max(rect.y,e.clientY))continue;
+              const n=nodes.current.get(el);
+              if(n && (n.kind!=="kb"||catalogs[n.kb]))members.push(...n.files);
+            }
+            collect(members,"drawn","Canvas selection");
+          }}>
+          <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={view.worldStyle}>
+          {groups.map(g=><div className="builder-root builder-group" key={g.uid}>
+            {card(groupFocus(g),open.has(g.uid),()=>{inspect(groupFocus(g));toggle(g.uid);})}
+            {open.has(g.uid) && <ul className="builder-branches">{g.members.map(f=><li key={identity(f)}>
+              {card(fileFocus(f),false,()=>inspect(fileFocus(f)))}</li>)}</ul>}
+          </div>)}
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
           {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
           {visible.map(kb => {
@@ -321,7 +413,17 @@ function BuilderSession() {
               {expanded && (waiting ? <p role="status">Loading topics…</p> : trees.get(kb.id)?.size ? children(kb.id, trees.get(kb.id)!, id) : <p>No accessible files.</p>)}
             </div>;
           })}
+          </div>
         </div>
+        {rect && <div className="builder-marquee" style={{left:Math.min(rect.x,rect.x2),top:Math.min(rect.y,rect.y2),width:Math.abs(rect.x2-rect.x),height:Math.abs(rect.y2-rect.y)}}/>}
+        {menu && <div className="builder-menu" style={{left:menu.x,top:menu.y}}>
+          {menu.node?.files.length ? <button disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</button>:null}
+          <button disabled={!mutable} onClick={()=>setAsk(true)}>Add from Ask</button>
+          <button disabled={!mutable} onClick={()=>setDrawing(true)}>Draw a group</button>
+          {!!files.length && <button disabled={!mutable} onClick={()=>collect(files,"manual","Linked files")}>Group linked files</button>}
+          <button onClick={()=>setOpen(new Set())}>Collapse all</button>
+          <button onClick={view.fit}>Fit to frame</button>
+        </div>}
       </section>
       <div className="builder-dock">
         <div className={"builder-target" + (drag ? " accepting" : "")} ref={destination}>
@@ -345,6 +447,8 @@ function BuilderSession() {
             <div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => setReview(null)}>Back</button>
             <button className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</button></div></>}
           {saved && <><div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => {
+            const revision=scopes.find(s=>s.id===saved)?.revision;
+            setGroups(prev=>[{uid:crypto.randomUUID(),name:saved,kind:"parent",query:"",scope:"Built KB · revision "+revision,members:files},...prev]);
             setName(""); setSaved(""); setQuery(""); setHits(null);
           }}>Use as a starting point</button></div>
           <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>
@@ -359,7 +463,16 @@ function BuilderSession() {
           {!hits && (focus ? <>
             <small>{focus.kind === "kb" ? "Knowledge base" : focus.kind === "topic" ? "Taxonomy" : focus.kind} · {focus.kb}</small>
             <h2>{focus.name}</h2>
+            {focus.kind==="group" && mutable && <button className="btn" onClick={()=>{setGroups(prev=>prev.filter(g=>g.uid!==focus.id));setFocus(null);}}>Ungroup and keep links</button>}
             {focus.description && <p>{focus.description}</p>}
+            {focus.file && previewKey && <div className="builder-summary">
+              {summary?.text ? <p>{summary.text}</p> : <>
+                <button className="btn" disabled={!!summary && !summary.error} onClick={()=>void summarize(focus.file!,previewKey)}>
+                  {summary && !summary.error ? "Summarizing…" : "Generate summary"}</button>
+                {summary?.error && <p role="alert">{summary.error}</p>}</>}
+            </div>}
+            {focus.file && groups.filter(g=>g.members.some(f=>identity(f)===identity(focus.file!))).map(g=>
+              <small key={g.uid}>{g.name} · {g.kind} · {g.query} · {g.scope}</small>)}
             {focus.file && <p className="builder-path">{focus.file.source} / {focus.file.path}</p>}
             {mutable && focus.files.length > 0 && <button className="btn" onClick={() => change(focus.files, !!included)}>
               {included ? "Remove " : "Connect "}{plural(focus.files.length)}</button>}
