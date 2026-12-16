@@ -88,6 +88,29 @@ def test_a_guide_names_the_sources_sections_and_questions_it_can_answer(region):
     assert len(guide["questions"]) <= source_guides.MAX_QUESTIONS
 
 
+def test_site_navigation_is_never_a_starter_question(region):
+    for i in range(3):
+        (region["workspace"] / f"news{i}.md").write_text(
+            "# FEATURED STORIES\n\n## Your Privacy Choices\n\n"
+            "## Publishing featured stories safely\n\nEditors review each story.\n",
+            encoding="utf-8",
+        )
+    region["tools"].engine.sync_source("docs", "incremental")
+    guide = _overview(region)["guide"]
+    headings = {row["heading"] for row in guide["headings"]}
+    assert "Publishing featured stories safely" in headings
+    assert headings.isdisjoint({"FEATURED STORIES", "Your Privacy Choices"})
+    assert not any(
+        "FEATURED STORIES" in q or "Your Privacy Choices" in q for q in guide["questions"]
+    )
+    assert source_guides._heading_of("Featured   Stories:") is None
+    services = region["tools"].services
+    services.state.execute("UPDATE source_guides SET generation='previous-rules'")
+    assert not source_guides.next_questions(
+        services, region["config"].knowledge_base_id, "q", [{"source_id": "docs"}]
+    )
+
+
 def test_a_code_comment_or_a_rule_is_not_a_heading(region):
     """A ``#`` line in code is a comment, and a row of dashes names nothing.
 

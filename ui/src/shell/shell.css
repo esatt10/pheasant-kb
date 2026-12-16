@@ -70,6 +70,10 @@
   white-space: nowrap;
 }
 
+.shell .topbar__brand {
+  min-width: 0;
+}
+
 .topbar__search {
   display: inline-flex;
   align-items: center;
@@ -492,7 +496,7 @@
     text-align: left;
   }
 
-  .topbar {
+  .shell > .topbar {
     gap: calc(8px * var(--sp));
     padding: 0 calc(10px * var(--sp));
   }
@@ -514,8 +518,8 @@
 
   .topbar__search {
     flex: none;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     margin-left: auto;
     margin-right: 0;
     justify-content: center;
@@ -523,8 +527,8 @@
   }
 
   .topbar__account-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     padding: 0;
   }
 }
@@ -889,18 +893,20 @@
 .menu__item,
 .segmented button {
   min-height: 24px;
+  min-width: 24px;
 }
 
 @media (pointer: coarse) {
+  .topbar :is(button, a, select),
+  .appnav__link,
+  .appnav__more .appnav__link,
   .btn--small,
   .overflow__button,
   .menu__item,
+  .segmented button,
   .chip[aria-pressed] {
-    min-height: 40px;
-  }
-
-  .overflow__button {
-    min-width: 40px;
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 

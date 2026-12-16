@@ -27,7 +27,7 @@ import re
 
 #: Raise when the rules change: it is part of a source guide's generation, so
 #: stored guides are rebuilt with the new rules.
-RULES_REVISION = "1"
+RULES_REVISION = "2"
 
 #: Words a line may have and still be furniture. Footers and banners are short;
 #: a paragraph *about* privacy is not furniture and keeps its entities.
@@ -84,6 +84,7 @@ FURNITURE_PHRASES = frozenset(
         "was this page helpful",
         "additional resources",
         "previous next",
+        "featured stories",
         "read more",
         "learn more",
         "see more",

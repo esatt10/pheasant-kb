@@ -43,12 +43,7 @@ FIX_LABELS = {
     "upload_as_files": "Upload as files",
 }
 
-#: How soon a change should be searchable, by how a source's changes arrive.
-#: Pushed content (an upload, a submission, a save, a watched folder) is
-#: committed as it lands; connectors poll on the scheduler beat.
-#: A repository, a web collection and a GTM catalog run on a schedule.
-#: Each is stated beside what the last day measured (`document_timings`).
-PUSHED = (5, "usually under 5 s")
+#: Report the update mechanism separately from measured sync time.
 CONNECTOR_TYPES = frozenset({"sharepoint", "gdrive", "google_drive", "onedrive"})
 SCHEDULED_TYPES = frozenset({"repository", "gtm_research", *WEB_TYPES})
 
@@ -113,7 +108,7 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
 
 
 def target_for(source: dict[str, Any], context: ServiceContext | None = None) -> dict[str, Any]:
-    """How soon a change to ``source`` should be searchable, in words and seconds."""
+    """Describe the update mechanism without promising a latency."""
 
     kind = str(source.get("type") or "")
     if kind in CONNECTOR_TYPES:
@@ -132,13 +127,13 @@ def target_for(source: dict[str, Any], context: ServiceContext | None = None) ->
                     label = f"Scheduled checks: {label.lower()}"
         return {"kind": "scheduled", "seconds": None, "label": label}
     if kind in SCHEDULED_TYPES:
-        return {"kind": "scheduled", "seconds": None, "label": "on its sync schedule"}
-    seconds, label = PUSHED
-    return {"kind": "pushed", "seconds": seconds, "label": label}
+        return {"kind": "scheduled", "seconds": None, "label": "Scheduled sync"}
+    # Cold starts and publication time vary. The actual sample is separate.
+    return {"kind": "pushed", "seconds": None, "label": "Indexed after submission"}
 
 
 def _measured(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]]:
-    """Change-to-searchable over the last day, per source: p50, p95, documents."""
+    """Time to sync end over the last day, per source: p50, p95, documents."""
 
     from pheasant.persistence import document_timings
 

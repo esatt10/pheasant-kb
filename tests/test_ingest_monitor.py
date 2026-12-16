@@ -172,8 +172,8 @@ def test_each_source_states_its_freshness_target_beside_what_was_measured(
     notes, web = _row(view, "notes"), _row(view, "web")
     assert notes["freshness"]["target"] == {
         "kind": "pushed",
-        "seconds": 5,
-        "label": "usually under 5 s",
+        "seconds": None,
+        "label": "Indexed after submission",
     }
     assert web["freshness"]["target"]["kind"] == "scheduled"
     from types import SimpleNamespace

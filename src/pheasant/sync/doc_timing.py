@@ -6,8 +6,8 @@ its payload's ``_timing`` (``enqueued_at`` from the publish, ``claimed_at``
 and ``started_at`` from the lane, `sync/lanes.py`); ``for_task`` makes that
 ambient for the task, ``recording`` opens one sync's collection, the commit
 loop calls ``committed`` once per document, and the collection is written when
-the sync ends -- after its vectors were flushed and its graph finalized, which
-is when the document became visible to every search arm.
+the sync exits, including exceptional exits. The legacy visible_at field
+records that exit time. Only a separate reader can confirm search visibility.
 
 Context variables, because a writer runs several lanes at once, each on its
 own thread, and the commit loop is the thread that called ``sync_source``.

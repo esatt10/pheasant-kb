@@ -1,10 +1,10 @@
-"""How long a change takes to become searchable, by stage and by source.
+"""Time from change detection to sync end, by stage and by source.
 
 The operation behind ``GET /indexing/timings`` and MCP
 ``get_indexing_timings``. Every document a sync commits leaves one row in
 ``document_timings`` (`sync/doc_timing.py`); this reads them back as
 p50/p95/p99 per stage -- queued, waiting for a lane, preparing, committing,
-embedding until searchable, and the whole interval -- for the knowledge base
+sync finalization, and the whole interval -- for the knowledge base
 and for each of its sources, plus the latest documents with their own times.
 
 A pooled knowledge base sees only its own sources, by the same rule every
@@ -77,14 +77,14 @@ def indexing_timings(
     payload["stage_order"] = list(store.STAGES)
     payload["note"] = (
         "Each committed document's time from the change being seen (or queued) "
-        "to being searchable by every arm. visible_ms ends when the sync's "
-        "vectors were flushed and its graph finalized."
+        "to sync end, including interrupted runs. visible_ms measures time from commit "
+        "to sync end. Use wait_for_visible for reader confirmation."
     )
     return payload
 
 
 def freshness(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """When the newest cited document became searchable: the answer's freshness.
+    """Latest indexing times for cited documents.
 
     From the timing rows where a document has one, else its artifact row's
     ``last_indexed_at``; the passages the answer used first, every cited one

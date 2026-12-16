@@ -200,7 +200,7 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
         source: str | None = None,
         recent: int = 20,
     ) -> dict:
-        """How long a change takes to become searchable: p50/p95/p99 per stage."""
+        """Time from change detection to sync end: p50/p95/p99 per stage."""
 
         from pheasant.services import indexing_timings as timings_service
 

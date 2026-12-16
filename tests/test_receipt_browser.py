@@ -165,3 +165,25 @@ def test_searchable_now_never_shows_before_the_watermark(browser: Any, region: d
     # ...and the server's own watermark row passes the token.
     mark = commit_fence.watermark(region["state"], region["kb"], "notes")
     assert mark is not None and mark["seq"] >= int(seq)
+
+
+def test_touch_shell_target_sizes(browser: Any, region: dict) -> None:
+    context = browser.new_context(has_touch=True, is_mobile=True)
+    try:
+        page = context.new_page()
+        page.goto(f"{region['url']}/sources")
+        page.wait_for_selector(".appnav__link")
+        for width in (320, 390, 768, 1440):
+            page.set_viewport_size({"width": width, "height": 850})
+            targets = page.locator(
+                ".topbar :is(button,a,select):visible, .appnav :is(button,a):visible"
+            ).evaluate_all("""nodes => nodes.map(n => {
+                const r = n.getBoundingClientRect();
+                return [n.className, r.width, r.height, r.left, r.right];
+            })""")
+            assert targets
+            for name, w, h, left, right in targets:
+                assert min(w, h) >= 44, (width, name, w, h)
+                assert left >= -1 and right <= width + 1, (width, name, left, right)
+    finally:
+        context.close()

@@ -16,7 +16,7 @@ function Cell({ stage }: { stage?: StageTiming }) {
 }
 
 /**
- * How long a change takes to become searchable: p50/p95/p99 per stage for
+ * Time from change detection to sync end: p50/p95/p99 per stage for
  * the knowledge base, then per source, then the latest documents. Read from
  * one row per committed document (`GET /indexing/timings`).
  */
@@ -32,7 +32,7 @@ export function IndexingTimings() {
   return (
     <section className="activity__group timings" aria-label="Indexing times">
       <div className="timings__head">
-        <h2 className="activity__group-title">Change to searchable</h2>
+        <h2 className="activity__group-title">Change to sync end</h2>
         <div className="chip-row" role="group" aria-label="Window">
           {WINDOWS.map((window) => (
             <button
@@ -56,7 +56,7 @@ export function IndexingTimings() {
         <>
           <p className="muted small">
             {data.documents.toLocaleString()} document{data.documents === 1 ? "" : "s"} committed
-            {data.last_visible_at ? `, the latest searchable ${ago(data.last_visible_at, now)}` : ""}.
+            {data.last_visible_at ? `, last sync ended ${ago(data.last_visible_at, now)}` : ""}.
           </p>
           <table className="timings__table">
             <thead>
@@ -96,7 +96,7 @@ export function IndexingTimings() {
                   <th className="num">Lane wait</th>
                   <th className="num">Prepare</th>
                   <th className="num">Commit</th>
-                  <th className="num">To searchable</th>
+                  <th className="num">To sync end</th>
                   <th className="num">Total p95</th>
                 </tr>
               </thead>
@@ -125,7 +125,7 @@ export function IndexingTimings() {
                   {doc.source_id}/{doc.relative_path}
                 </span>
                 <span className="muted small">
-                  {duration(doc.total_ms)} to searchable
+                  {duration(doc.total_ms)} to sync end
                   {doc.priority ? ` · ${doc.priority}` : ""}
                   {doc.visible_at ? ` · ${ago(doc.visible_at, now)}` : ""}
                 </span>

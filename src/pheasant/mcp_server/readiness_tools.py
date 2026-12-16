@@ -196,7 +196,7 @@ class ReadinessTools:
         source: str | None = None,
         recent: int = 20,
     ) -> dict:
-        """How long a change takes to become searchable: p50/p95/p99 per stage."""
+        """Time from change detection to sync end: p50/p95/p99 per stage."""
 
         from pheasant.services import indexing_timings as timings_service
 
@@ -375,7 +375,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         source: str | None = None,
         recent: int = 20,
     ) -> dict:
-        """Per-stage p50/p95/p99 ms from change to searchable, per source.
+        """Per-stage p50/p95/p99 ms from change to sync end, per source.
 
         Stages: queue_ms, lane_wait_ms, prepare_ms, commit_ms, visible_ms,
         total_ms; null where a stage does not apply. ``recent`` lists the
