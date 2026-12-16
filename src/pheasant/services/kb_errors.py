@@ -150,4 +150,3 @@ class KnowledgeBaseNotServedHere(ServiceError):
             f"This MCP URL serves {', '.join(repr(k) for k in served)}, not {kb_id!r}: "
             f"connect /k/{kb_id}/mcp or /mcp/workspace to reach it"
         )
-
