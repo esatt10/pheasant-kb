@@ -14,6 +14,7 @@ type Task = { id: string; composition_id: string; generation: number; status: st
 type Passage = { origin?: string; source?: string; source_id?: string; path?: string; text?: string; snippet?: string };
 type Answer = { answer?: string; results?: Passage[]; citations?: Passage[]; limitations?: string[]; run_id?: string };
 type Receipt = { revision: number; occurrences: { origin: string; document_id: string; chunk_id: string; source: string; path: string; sha256: string; chunk_sha256: string; stages: string[]; permitted_paths: { source: string; path: string }[] }[] };
+type Promotion = { promotion_id: string; target_id: string; preview_token: string; eligible_documents: number; documents: { origin: string; source: string; path: string; permitted_paths?: { source: string; path: string }[] }[] };
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 const get = <T,>(path: string) => request<T>(path, unbound);
 const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
@@ -48,6 +49,9 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [promotionName, setPromotionName] = useState("");
+  const [promotion, setPromotion] = useState<Promotion | null>(null);
+  const [promotionOperation, setPromotionOperation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -75,7 +79,7 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
         if (current) setBoard((old) => old?.id === next.id && next.revision >= old.revision ? next : old);
         if (task && task.status === "active") await get<Task>(`/pilot/tasks/${idPath(task.id)}`);
       } catch {
-        if (current) { setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setError("Canvas access or the frozen task scope changed. Reopen the board to continue."); }
+        if (current) { setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setPromotion(null); setError("Canvas access or the frozen task scope changed. Reopen the board to continue."); }
       }
     };
     const timer = window.setInterval(() => void verify(), 10_000);
@@ -91,8 +95,8 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
     catch (e) {
       setError(e instanceof Error ? e.message : "Request failed");
       // A failed re-read clears private data when access was withdrawn.
-      if (boardPath) { try { setBoard(await get<Board>(boardPath)); } catch { setBoard(null); setTask(null); setAnswer(null); setReceipt(null); } }
-      if (taskPath) { try { acceptTask(await get<Task>(taskPath)); } catch { setTask(null); setAnswer(null); setReceipt(null); } }
+      if (boardPath) { try { setBoard(await get<Board>(boardPath)); } catch { setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setPromotion(null); } }
+      if (taskPath) { try { acceptTask(await get<Task>(taskPath)); } catch { setTask(null); setAnswer(null); setReceipt(null); setPromotion(null); } }
     } finally { setBusy(false); }
   };
   const operate = async (action: Record<string, unknown>) => {
@@ -112,7 +116,7 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
   const taskPath = task ? `/pilot/tasks/${idPath(task.id)}` : "";
   useEffect(() => {
     if (task?.status === "active" && remaining === 0) {
-      setTask(null); setAnswer(null); setReceipt(null);
+      setTask(null); setAnswer(null); setReceipt(null); setPromotion(null);
       setError("The task expired. Start a new task to use the current scope.");
       if (boardPath) void get<Board>(boardPath).then(setBoard).catch(() => setBoard(null));
     }
@@ -142,7 +146,7 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
     <header className="private-canvas__header"><div><button className="btn btn--small" onClick={onExplore}>← Explore</button> <strong>Private canvas</strong><p className="muted small">Personal annotations; connections do not change access or knowledge-base membership.</p></div></header>
     {error && <div className="banner banner--error" role="alert">{error}</div>}
     <div className="private-canvas__toolbar">
-      <label>Board <select value={board?.id || ""} onChange={(e) => { const id = e.target.value; setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setScopePreview(null); setLastOperation(""); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</select></label>
+      <label>Board <select value={board?.id || ""} onChange={(e) => { const id = e.target.value; setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setPromotion(null); setScopePreview(null); setLastOperation(""); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</select></label>
       <label>New board <input value={boardName} onChange={(e) => setBoardName(e.target.value)} /></label>
       <button disabled={busy || !boardName.trim()} onClick={() => void run(async () => { const next = await post<Board>("/pilot/boards", { id: boardName.trim() }); setBoard(next); setBoardName(""); setTask(null); setAnswer(null); await refreshBoards(); })}>Create board</button>
       <button disabled={busy || !board || !lastOperation} onClick={() => void run(async () => { await operate({ type: "undo", target_operation_id: lastOperation }); setLastOperation(""); })}>Undo last change</button>
@@ -174,14 +178,16 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
         <PrivateCompositions />
         <button onClick={() => void run(refreshChoices)}>Refresh compositions</button>
         <section><h2>Scoped task</h2><p className="muted small">Select knowledge-base or composition cards. The scope and source revisions are frozen for each run; a change or loss of access stops it.</p>
-          <button disabled={busy || (!selectedBases.length && !selectedCompositionIds.length) || Boolean(task && task.status === "active")} onClick={() => void run(async () => { acceptTask(await post<Task>("/pilot/tasks", { id: key(), knowledge_bases: selectedBases, composition_ids: selectedCompositionIds, ttl_seconds: 120 })); setTaskInputs({ bases: selectedBases, compositions: selectedCompositionIds }); setAnswer(null); setReceipt(null); })}>Start task</button>
-          {task && <><p>{task.status} · {task.composition_id}{remaining !== null && ` · ${remaining}s remaining`}</p><button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120 })); setAnswer(null); setReceipt(null); setBoard(await get<Board>(boardPath)); })}>Extend 2 min</button> <button disabled={busy || task.status !== "active"} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/end`, { expected_generation: task.generation })); setAnswer(null); setReceipt(null); setBoard(await get<Board>(boardPath)); })}>End task</button>
-            <p className="muted small">Frozen inputs: {[...taskInputs.bases, ...taskInputs.compositions].join(", ")}</p><button disabled={busy || task.status !== "active" || remaining === 0 || (!newBases.length && !newCompositions.length)} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120, add_knowledge_bases: newBases, add_composition_ids: newCompositions })); setTaskInputs({ bases: [...taskInputs.bases, ...newBases], compositions: [...taskInputs.compositions, ...newCompositions] }); setAnswer(null); setReceipt(null); setBoard(await get<Board>(boardPath)); })}>Add selected inputs</button>
+          <button disabled={busy || (!selectedBases.length && !selectedCompositionIds.length) || Boolean(task && task.status === "active")} onClick={() => void run(async () => { acceptTask(await post<Task>("/pilot/tasks", { id: key(), knowledge_bases: selectedBases, composition_ids: selectedCompositionIds, ttl_seconds: 120 })); setTaskInputs({ bases: selectedBases, compositions: selectedCompositionIds }); setAnswer(null); setReceipt(null); setPromotion(null); })}>Start task</button>
+          {task && <><p>{task.status} · {task.composition_id}{remaining !== null && ` · ${remaining}s remaining`}</p><button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120 })); setAnswer(null); setReceipt(null); setPromotion(null); setBoard(await get<Board>(boardPath)); })}>Extend 2 min</button> <button disabled={busy || task.status !== "active"} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/end`, { expected_generation: task.generation })); setAnswer(null); setReceipt(null); setPromotion(null); setBoard(await get<Board>(boardPath)); })}>End task</button>
+            <p className="muted small">Frozen inputs: {[...taskInputs.bases, ...taskInputs.compositions].join(", ")}</p><button disabled={busy || task.status !== "active" || remaining === 0 || (!newBases.length && !newCompositions.length)} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120, add_knowledge_bases: newBases, add_composition_ids: newCompositions })); setTaskInputs({ bases: [...taskInputs.bases, ...newBases], compositions: [...taskInputs.compositions, ...newCompositions] }); setAnswer(null); setReceipt(null); setPromotion(null); setBoard(await get<Board>(boardPath)); })}>Add selected inputs</button>
+            <details><summary>Save task scope as a composition</summary><label>New composition name <input value={promotionName} onChange={(e) => { setPromotionName(e.target.value); setPromotion(null); }} /></label><button disabled={busy || !promotionName.trim() || task.status !== "active" || remaining === 0} onClick={() => void run(async () => setPromotion(await post<Promotion>(`${taskPath}/promotion-preview`, { expected_generation: task.generation, promotion_id: key(), target_id: promotionName.trim() })))}>Review scope</button>{promotion && <div><p>{promotion.eligible_documents} eligible documents will be saved to {promotion.target_id}.</p><ul>{promotion.documents.map((doc, i) => <li key={i}>{doc.origin}: {doc.source} / {doc.path}{(doc.permitted_paths || []).map((path, j) => <span key={j}> · {path.source} / {path.path}</span>)}</li>)}</ul><button disabled={busy} onClick={() => void run(async () => { const applied = await post<{ operation_id: string }>(`${taskPath}/promotion-apply`, { expected_generation: task.generation, promotion_id: promotion.promotion_id, preview_token: promotion.preview_token }); setPromotionOperation(applied.operation_id); setPromotion(null); await refreshChoices(); })}>Save reviewed scope</button></div>}</details>
             <label>Search or ask <textarea value={query} onChange={(e) => setQuery(e.target.value)} /></label><button disabled={busy || !query.trim() || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { setAnswer(await post<Answer>(`${taskPath}/search`, { expected_generation: task.generation, query, limit: 10 })); setReceipt(null); })}>Search</button> <button disabled={busy || !query.trim() || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { setAnswer(await post<Answer>(`${taskPath}/ask`, { expected_generation: task.generation, question: query, limit: 3 })); setReceipt(null); })}>Ask</button>
           </>}
           {answer && <div>{answer.answer && <p style={{ whiteSpace: "pre-wrap" }}>{answer.answer}</p>}{answer.run_id && task && <button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(async () => setReceipt(await get<Receipt>(`${taskPath}/evidence/${idPath(answer.run_id!)}?generation=${task.generation}`)))}>View evidence</button>}{(answer.limitations || []).map((line) => <p className="muted small" key={line}>{line}</p>)}<p className="muted small">Results use reduced lexical coverage.</p>{[...(answer.results || []), ...(answer.citations || [])].map((p, i) => <div key={i}><strong>{p.origin}</strong> {p.source || p.source_id} / {p.path}<p>{p.snippet || p.text}</p></div>)}</div>}
           {receipt && <div><p>Scope revision {receipt.revision}</p>{receipt.occurrences.map((item, i) => <div key={i}><p>{item.origin} · {item.source} / {item.path} ({item.stages.join(", ")})</p>{item.permitted_paths.map((p, j) => <p className="muted small" key={j}>{p.source} / {p.path}</p>)}{task && answer?.run_id && <button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(() => operate({ type: "add_card", id: key(), x: 100 + (board.cards.length % 4) * 200, y: 100 + (Math.floor(board.cards.length / 4) % 5) * 130, evidence: { task_id: task.id, generation: task.generation, run_id: answer.run_id, origin: item.origin, document_id: item.document_id, chunk_id: item.chunk_id, source: item.source, path: item.path, sha256: item.sha256, chunk_sha256: item.chunk_sha256 } }))}>Place evidence on canvas</button>}</div>)}</div>}
         </section>
+        {promotionOperation && <button disabled={busy} onClick={() => void run(async () => { await post(`/scope-operations/${idPath(promotionOperation)}/undo`, { idempotency_key: key() }); setPromotionOperation(""); await refreshChoices(); })}>Undo saved scope</button>}
       </aside>
     </div>}
   </main>;
