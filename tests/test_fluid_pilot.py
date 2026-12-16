@@ -15,6 +15,7 @@ def test_split_tracks_current_documents_and_access():
         }
         for n in range(14)
     ]
+    docs.append({"id": "0", "source": "repo", "path": "handbook/shared.md", "sha256": "0"})
     allowed = {"kb"}
     fluid = Fluid(state, lambda actor, kb: kb in allowed, lambda actor, kb: docs)
     leaf = {"type": "leaf", "kb": "kb"}
@@ -30,6 +31,8 @@ def test_split_tracks_current_documents_and_access():
     )
     preview = fluid.preview("alice", op)
     assert [len(preview["documents"][k]) for k in ("main", "folder")] == [11, 3]
+    shared = next(doc for doc in preview["documents"]["folder"] if doc["id"] == "0")
+    assert len(shared["permitted_paths"]) == 2
     fluid.apply("alice", op, preview["token"])
     docs.append({"id": "14", "source": "repo", "path": "handbook/14.md", "sha256": "14"})
     assert len(fluid.explain("alice", "main")["documents"]["main"]) == 11
@@ -40,3 +43,82 @@ def test_split_tracks_current_documents_and_access():
     with pytest.raises(ValueError):
         fluid.explain("alice", "main")
     state.close()
+
+
+def test_http_composition_round_trip(loaded_config):
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+
+    from pheasant.api.app import create_app
+    from pheasant.api.fluid_routes import register_fluid_routes
+    from pheasant.security.identity import Identity, bind_identity, reset_identity
+    from pheasant.services import ServiceContext, kb_scope, knowledge_bases
+
+    host = create_app(config=loaded_config)
+    context = ServiceContext(config=host.state.config, state=host.state.state, searcher=None)
+    identity = Identity(principal="alice@example.com", method="entra_token", roles=("Contributor",))
+    token = bind_identity(identity)
+    try:
+        knowledge_bases.create(context, knowledge_bases.CreateRequest(name="kb-fluid-test"))
+    finally:
+        reset_identity(token)
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def identity_middleware(request: Request, call_next):
+        identity_token = bind_identity(identity)
+        kb_token = kb_scope.bind(request.headers.get("x-pheasant-knowledge-base"))
+        try:
+            return await call_next(request)
+        finally:
+            kb_scope.unbind(kb_token)
+            reset_identity(identity_token)
+
+    register_fluid_routes(app, services=context)
+    with TestClient(app) as client:
+        plan = client.post(
+            "/scope-plans/union",
+            json={"id": "main", "origins": ["kb-fluid-test"], "idempotency_key": "union"},
+        ).json()
+        assert plan["documents"]["main"] == []
+        applied = client.post(
+            f"/scope-plans/{plan['plan_id']}/apply",
+            json={**plan["apply_body"], "preview_token": plan["token"]},
+        )
+        assert applied.status_code == 200
+        split = client.post(
+            "/scope-plans/split",
+            json={
+                "id": "main",
+                "target_id": "folder",
+                "source": "repo",
+                "folder": "handbook",
+                "move": True,
+                "expected": 1,
+                "idempotency_key": "split",
+            },
+        ).json()
+        applied = client.post(
+            f"/scope-plans/{split['plan_id']}/apply",
+            json={**split["apply_body"], "preview_token": split["token"]},
+        )
+        assert applied.status_code == 200
+        assert (
+            client.post(
+                f"/scope-operations/{split['plan_id']}/undo", json={"idempotency_key": "undo"}
+            ).status_code
+            == 200
+        )
+        # A request bound to a different KB cannot claim the unbound workspace's plan.
+        response = client.get(
+            "/scopes/main/explain",
+            headers={"x-pheasant-knowledge-base": loaded_config.knowledge_base_id},
+        )
+        assert response.status_code == 400
+        context.state.execute(
+            "UPDATE knowledge_base_lifecycle SET visibility=?, owner=? WHERE kb_id=?",
+            ("owner", "bob@example.com", "kb-fluid-test"),
+        )
+        kb_scope.invalidate()
+        assert client.get("/scopes/main/explain").status_code == 400
+

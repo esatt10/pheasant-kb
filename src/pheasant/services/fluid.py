@@ -392,6 +392,8 @@ def from_context(context, workspace=None):
         raise ValueError("verified person required")
     workspace = context.knowledge_base(workspace)
     transport = kb_scope.across()
+    if transport is None and kb_scope.requested():
+        transport = (workspace,)
     actor = _json([identity.tenant_id, identity.principal.lower(), workspace, transport])
 
     def authorize(request_actor, kb):

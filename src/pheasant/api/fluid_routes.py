@@ -44,6 +44,14 @@ class UndoBody(BaseModel):
     bounds: list[tuple[str, str]] | None = None
 
 
+def _stable_preview(fluid: Any, actor: str, plan_id: str) -> dict:
+    first = fluid.preview(actor, plan_id)
+    second = fluid.preview(actor, plan_id)
+    if first != second:
+        raise ValueError("authorization or content changed during preview")
+    return second
+
+
 def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     @app.get("/scopes")
     def list_scopes() -> dict:
@@ -63,7 +71,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
             return {
                 "plan_id": plan_id,
                 "apply_body": fluid.plan_body(actor, plan_id),
-                **fluid.preview(actor, plan_id),
+                **_stable_preview(fluid, actor, plan_id),
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -87,7 +95,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
             return {
                 "plan_id": plan_id,
                 "apply_body": fluid.plan_body(actor, plan_id),
-                **fluid.preview(actor, plan_id),
+                **_stable_preview(fluid, actor, plan_id),
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -107,7 +115,7 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
             plan_id = fluid.plan(
                 actor, body.changes, body.expected, body.idempotency_key, body.bounds
             )
-            return {"plan_id": plan_id, **fluid.preview(actor, plan_id)}
+            return {"plan_id": plan_id, **_stable_preview(fluid, actor, plan_id)}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -128,6 +136,10 @@ def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
     def explain(scope_id: str) -> dict:
         try:
             fluid, actor = from_context(services)
-            return fluid.explain(actor, scope_id)
+            first = fluid.explain(actor, scope_id)
+            second = fluid.explain(actor, scope_id)
+            if first != second:
+                raise ValueError("authorization or content changed during explain")
+            return second
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
