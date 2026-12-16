@@ -7,7 +7,13 @@ from pheasant.services import fluid, fluid_ask, kb_scope
 def register_fluid_ask_tools(mcp, tools, anticipated):
     @mcp.tool()
     @anticipated
-    def ask_composition(composition_v1: bool, composition_id: str, question: str, limit: int = 3):
+    def ask_composition(
+        composition_v1: bool,
+        composition_id: str,
+        question: str,
+        limit: int = 3,
+        idempotency_key: str | None = None,
+    ):
         """Return indexed excerpts from an authorized private composition."""
         if composition_v1 is not True:
             raise ValueError("composition_v1 must be true")
@@ -23,4 +29,5 @@ def register_fluid_ask_tools(mcp, tools, anticipated):
                 question,
                 limit,
                 origins=set(endpoint.knowledge_bases),
+                idempotency_key=idempotency_key,
             )

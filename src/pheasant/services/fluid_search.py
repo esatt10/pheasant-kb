@@ -14,6 +14,9 @@ def search(
     query: str,
     limit: int = 10,
     origins: set[str] | None = None,
+    *,
+    idempotency_key: str | None = None,
+    record_receipt: bool = True,
 ) -> dict:
     """Resolve, rank only the resolved revisions, and revalidate before delivery."""
     if not composition_id or not isinstance(query, str) or not query.strip():
@@ -94,10 +97,26 @@ def search(
                     "permitted_paths": doc.get("permitted_paths", []),
                 }
             )
-    return {
+    response = {
         "composition_id": composition_id,
         "revision": scope["revision"],
         "reference_revisions": scope["revisions"],
         "results": results,
         "coverage": {"backend": "lexical_tsvector", "reduced": True},
     }
+    if record_receipt:
+        from pheasant.services import fluid_evidence
+
+        response["run_id"] = fluid_evidence.record(
+            fluid,
+            actor,
+            kind="search",
+            composition_id=composition_id,
+            question=query,
+            limit=limit,
+            result=response,
+            idempotency_key=idempotency_key,
+            origins=origins,
+        )
+        fluid_evidence.get(fluid, actor, response["run_id"])
+    return response

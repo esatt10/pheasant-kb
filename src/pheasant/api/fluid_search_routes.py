@@ -13,6 +13,7 @@ class CompositionSearch(BaseModel):
     composition_id: str
     query: str
     limit: int = 10
+    idempotency_key: str | None = None
 
 
 def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
@@ -28,6 +29,7 @@ def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
                 request.query,
                 request.limit,
                 origins={bound} if bound else None,
+                idempotency_key=request.idempotency_key,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

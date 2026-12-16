@@ -12,12 +12,16 @@ def ask(
     question: str,
     limit: int = 3,
     origins: set[str] | None = None,
+    *,
+    idempotency_key: str | None = None,
 ) -> dict:
     """Return attributed excerpts; refuse if the eligible evidence changes."""
     if not isinstance(question, str) or not question.strip():
         raise ValueError("question is required")
     limit = max(1, min(int(limit), 10))
-    first = fluid_search.search(fluid, actor, composition_id, question, limit, origins)
+    first = fluid_search.search(
+        fluid, actor, composition_id, question, limit, origins, record_receipt=False
+    )
     citations = []
     for row in first["results"]:
         snippet = " ".join((row.get("text") or "").split())[:400].rstrip()
@@ -44,10 +48,12 @@ def ask(
     )
     # Search itself rechecks scope and revisions after querying; repeat it at
     # the delivery boundary so the returned excerpts are still the same ones.
-    current = fluid_search.search(fluid, actor, composition_id, question, limit, origins)
+    current = fluid_search.search(
+        fluid, actor, composition_id, question, limit, origins, record_receipt=False
+    )
     if first != current:
         raise ValueError("composition evidence changed during answer; retry")
-    return {
+    response = {
         "composition_id": composition_id,
         "revision": first["revision"],
         "question": question,
@@ -60,3 +66,19 @@ def ask(
             "Sources without a matching indexed passage are not represented.",
         ],
     }
+    from pheasant.services import fluid_evidence
+
+    response["run_id"] = fluid_evidence.record(
+        fluid,
+        actor,
+        kind="ask",
+        composition_id=composition_id,
+        question=question,
+        limit=limit,
+        result=first,
+        citations=citations,
+        idempotency_key=idempotency_key,
+        origins=origins,
+    )
+    fluid_evidence.get(fluid, actor, response["run_id"])
+    return response

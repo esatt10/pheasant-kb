@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from pheasant.api.app import create_app
 from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
+from pheasant.api.fluid_evidence_routes import register_fluid_evidence_routes
 from pheasant.api.fluid_routes import register_fluid_routes
 from pheasant.security.identity import Identity, bind_identity, reset_identity
 from pheasant.services import ServiceContext, kb_scope
@@ -44,6 +45,7 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
 
     register_fluid_routes(app, services=context)
     register_fluid_ask_routes(app, services=context)
+    register_fluid_evidence_routes(app, services=context)
     kb_scope.invalidate()
     with TestClient(app) as client:
         plan = client.post(
@@ -56,7 +58,12 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
             ).status_code
             == 200
         )
-        request = {"composition_v1": True, "composition_id": "main", "question": "quartzsignal"}
+        request = {
+            "composition_v1": True,
+            "composition_id": "main",
+            "question": "quartzsignal",
+            "idempotency_key": "ask-once",
+        }
         answer = client.post("/compositions/ask", json=request)
         assert answer.status_code == 200, answer.text
         result = answer.json()
@@ -65,10 +72,38 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config)
         assert result["citations"][0]["origin"] == kb
         assert result["citations"][0]["permitted_paths"][0]["path"] == "allowed"
         assert "hidden" not in result["answer"]
+        run_id = result["run_id"]
+        again = client.post("/compositions/ask", json=request)
+        assert again.json()["run_id"] == run_id
+        receipt = client.get(f"/composition-evidence/{run_id}")
+        assert receipt.status_code == 200
+        assert receipt.json()["question"] == "quartzsignal"
+        assert receipt.json()["occurrences"][0]["stages"] == ["returned", "supplied", "cited"]
+        reverse = client.get(
+            "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}
+        )
+        assert [r["run_id"] for r in reverse.json()["receipts"]] == [run_id]
+        identity = Identity(principal="bob@example.com", method="entra_token", roles=("Reader",))
+        assert client.get(f"/composition-evidence/{run_id}").status_code == 400
+        assert (
+            client.get(
+                "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}
+            ).json()["receipts"]
+            == []
+        )
+        identity = Identity(principal="alice@example.com", method="entra_token", roles=("Reader",))
         state.execute(
             "UPDATE artifacts SET acl=? WHERE id=?",
             ('{"allow":["user:bob@example.com"],"public":false}', "allowed"),
         )
+        assert client.get(f"/composition-evidence/{run_id}").status_code == 400
+        assert (
+            client.get(
+                "/composition-evidence-by-document", params={"origin": kb, "document_id": "allowed"}
+            ).json()["receipts"]
+            == []
+        )
+        request["idempotency_key"] = "after-revoke"
         revoked = client.post("/compositions/ask", json=request)
         assert revoked.status_code == 200
         assert revoked.json()["citations"] == []

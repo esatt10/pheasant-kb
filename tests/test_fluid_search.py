@@ -40,6 +40,9 @@ def test_lexical_search_uses_exact_mask_and_rechecks_access():
                             "source": "demo",
                             "path": "allowed",
                             "sha256": "allowed",
+                            "permitted_paths": [
+                                {"source": "demo", "path": "allowed", "sha256": "allowed"}
+                            ],
                         }
                     ]
                 )
@@ -50,6 +53,7 @@ def test_lexical_search_uses_exact_mask_and_rechecks_access():
         assert [row["artifact_id"] for row in result["results"]] == ["allowed"]
         assert result["results"][0]["origin"] == "demo"
         assert result["coverage"]["reduced"]
+        scope.calls = 0
         scope.revoked = True
         with pytest.raises(ValueError, match="access or document revision changed"):
             search(scope, "alice", "selection", "quartzsignal")
