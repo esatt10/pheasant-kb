@@ -21,6 +21,8 @@ import "./shell/shell.css";
 // time it is opened: the graph canvas alone is most of what used to be one
 // 1.4 MB script.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
+const BoardsRoute = lazy(() => import("./shell/BoardsRoute").then((m) => ({ default: m.BoardsRoute })));
+const KnowledgeBuilder = lazy(() => import("./pages/KnowledgeBuilder").then((m) => ({ default: m.KnowledgeBuilder })));
 const WatchesPage = lazy(() => import("./pages/WatchesPage").then((m) => ({ default: m.WatchesPage })));
 const ArtifactsPage = lazy(() => import("./pages/ArtifactsPage").then((m) => ({ default: m.ArtifactsPage })));
 const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
@@ -60,6 +62,8 @@ export function App() {
                     <Routes>
                       <Route path="/" element={<Notebook />} />
                       <Route path="/graph" element={<GraphPage />} />
+                      <Route path="/boards" element={<BoardsRoute />} />
+                      <Route path="/builder" element={<KnowledgeBuilder />} />
                       {bundledUiExtensions.flatMap((extension) =>
                         extension.routes.map(({ path, Page }) => (
                           <Route

@@ -50,6 +50,17 @@ test("Activity is current on its old address, Ask only on its own", () => {
   assert.ok(isCurrent(quality, "/tuning"));
 });
 
+test("Graph exploration and private boards have separate destinations", () => {
+  const { primary, more } = navigation([], everyone);
+  const graph = primary.find((place) => place.id === "graph");
+  const boards = more.find((place) => place.id === "boards");
+  assert.equal(graph.to, "/graph");
+  assert.equal(boards.to, "/boards");
+  assert.ok(isCurrent(graph, "/graph"));
+  assert.ok(isCurrent(boards, "/boards"));
+  assert.ok(!isCurrent(graph, "/boards"));
+});
+
 test("sections keep their order and group consecutive places", () => {
   const grouped = sections(navigation([harness, gtm], everyone).more);
   assert.deepEqual(grouped.map((group) => group.section), ["Build", "Extensions", "This knowledge base", "Workspace"]);

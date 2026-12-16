@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, onApiAuthChanged, request } from "../api/client";
+import { api } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
 import { GraphCanvas } from "../graph/LazyGraphCanvas";
 import { GraphLegend } from "../graph/GraphLegend";
@@ -10,8 +10,6 @@ import { NodeInspector } from "../graph/NodeInspector";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
-import { PrivateCompositions } from "../graph/PrivateCompositions";
-import { PrivateCanvas } from "../graph/PrivateCanvas";
 
 /**
  * The graph at full width, with the diagnostics the Notebook's side panel has
@@ -35,22 +33,6 @@ import { PrivateCanvas } from "../graph/PrivateCanvas";
  */
 export function GraphPage() {
   const { state, dispatch } = useSession();
-  const [identityVersion, setIdentityVersion] = useState(0);
-  const [view, setView] = useState<"explore" | "canvas">(window.location.search || state.selectedId || state.centerId ? "explore" : "canvas");
-  const canvasAvailable = useQuery({
-    queryKey: ["pilot-boards-available", identityVersion],
-    queryFn: () => request<{ boards: unknown[] }>("/pilot/boards", { headers: { "x-pheasant-knowledge-base": "" } }),
-    retry: false,
-  });
-  useEffect(() => {
-    const changed = () => { setView("explore"); setIdentityVersion((version) => version + 1); };
-    window.addEventListener("pheasant:local-auth-changed", changed);
-    const unsubscribe = onApiAuthChanged(changed);
-    return () => {
-      unsubscribe();
-      window.removeEventListener("pheasant:local-auth-changed", changed);
-    };
-  }, []);
   const navigate = useNavigate();
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
   // The side panel folds to a spine so the canvas can take the whole width;
@@ -111,11 +93,9 @@ export function GraphPage() {
 
   const centerLabel = centerId ? (nodeById.get(centerId)?.label ?? centerId) : null;
 
-  if (view === "canvas" && canvasAvailable.isSuccess) return <PrivateCanvas onExplore={() => setView("explore")} />;
   return (
     <div className={`graph-page${sideCollapsed ? " graph-page--side-collapsed" : ""}`}>
       <section className="graph-page__canvas">
-        {canvasAvailable.isSuccess && <button type="button" className="btn btn--small" style={{ position: "absolute", top: 12, right: 12, zIndex: 5 }} onClick={() => setView("canvas")}>Private canvas</button>}
         <div className="graph-overlay">
           <HorizonControls
             mode={mode}
@@ -193,7 +173,6 @@ export function GraphPage() {
         </aside>
       ) : (
       <aside className="graph-page__side">
-        <PrivateCompositions key={identityVersion} />
         <div className="tabs graph-page__tabs">
           <button
             className={tab === "overview" ? "tab active" : "tab"}

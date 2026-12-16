@@ -67,6 +67,16 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["workspace", "knowledge bases", "overview", "switch"],
   },
   {
+    id: "boards",
+    to: "/boards",
+    label: "Private boards",
+    icon: "graph",
+    group: "more",
+    section: "Workspace",
+    order: 20,
+    keywords: ["boards", "canvas", "private canvas"],
+  },
+  {
     id: "watches",
     to: "/watches",
     label: "Watches",
