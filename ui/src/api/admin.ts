@@ -198,7 +198,7 @@ export interface UsageSelection {
   principal?: string;
   organization?: string;
   model?: string;
-  /** A surface: ui, api, mcp, cli, a2a, internal, harness, gtm, indexing. */
+  /** A surface: ui, api, mcp, cli, a2a, internal, gtm, indexing. */
   modality?: string;
 }
 

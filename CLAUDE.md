@@ -67,13 +67,6 @@ pheasant-kb/
 │                                pheasant-kb/ the primary guide
 ├── examples/                  ← demo-agent-framework, vscode MCP config
 ├── extensions/                ← optional Pheasant packages and UI contributions (GTM,
-│                                harness: the agentic runtime, extensions/harness/README.md,
-│                                started from the chat with @harness (an extension chat
-│                                keyword), its telemetry an Admin tab (an extension admin tab);
-│                                a workspace: attach files, work in a repository,
-│                                branch and folder through a connection under an
-│                                operator's action policy, keep the result as an
-│                                artifact or one commit + PR;
 │                                workplace: @pheasant in Slack and Teams)
 ├── scripts/                   ← release_version.py, sync_version.py
 ├── src/pheasant/
@@ -2255,7 +2248,7 @@ operator provisions, the users decide.
   one place its wire reads the provider's `usage` (`providers._record_usage`,
   the embedding client), an answer or search with its duration in a fixed
   histogram, each attributed to the verified caller and to a surface
-  (`telemetry/surface.py`: ui, api, mcp, cli, a2a, internal, harness, gtm,
+  (`telemetry/surface.py`: ui, api, mcp, cli, a2a, internal, gtm,
   indexing -- one vocabulary for the ledger's `modality` and the meter's
   channel). `observe()` sets the channel for the call it records (and
   `telemetry/job_rows` for a job's or a stream's child row, with a fresh span);
@@ -2415,7 +2408,7 @@ operator provisions, the users decide.
   of the usage page reported as the limit. `tests/test_knowledge_base_limit.py`.
 - **The Admin page is the same services again** (`ui/src/pages/AdminPage.tsx`,
   `ui/src/admin/`): Access, Models, Usage, Telemetry, Controls, Knowledge
-  bases, then each extension's `adminTabs` (Harness, GTM). Each tab offers
+  bases, then each extension's `adminTabs` (GTM). Each tab offers
   only what the server says the caller may do.
 - **Telemetry is visible where it is configured** (`telemetry/destinations.py`,
   `services/telemetry_status.py`; `GET /telemetry`, `POST /telemetry/test`, MCP
@@ -2427,17 +2420,17 @@ operator provisions, the users decide.
   `OTEL_EXPORTER_OTLP_*`: keying off `APPLICATIONINSIGHTS_CONNECTION_STRING`
   alone called every documented Azure region "not configured". Addresses and
   tests are an operator admin's. Extensions add a row through
-  `Extension.telemetry`; the harness and GTM also keep their own Admin tabs,
-  emit SDK spans (`pheasant.harness.*` per run, `pheasant.gtm.step` /
+  `Extension.telemetry`; extensions such as GTM can keep their own Admin tabs,
+  emit SDK spans (`pheasant.gtm.step` /
   `.refresh` / `.describe`), `pheasant_<id>_*` metrics, and count model calls
-  under their own usage channel (`harness`, `gtm`), which Usage → By surface
+  under their own usage channel (`gtm`), which Usage → By surface
   shows. **Their cost is the region's arithmetic, never theirs**:
   `services.usage.channel_cost` is the Usage tab's own summing (shared
   `_blank`/`_add`, stored costs, operator-only money) over one channel, and the
   Telemetry tab attaches it to every extension row; a run's own figure comes
   from `telemetry.usage.tally()`, which the meter feeds beside `answer_spend`
   (nested tallies all count), stored where the run's owner cannot read it
-  (`harness_run_costs`, GTM's checkpoint `cost`), and drawn by
+  (GTM's checkpoint `cost`), and drawn by
   `ui/src/admin/CostSummary.tsx`. `tests/test_admin_telemetry.py`.
 
 **Every cited passage can be opened where it is**
@@ -4199,15 +4192,14 @@ they stay for the lesson, not as a description of the code.
   the OTLP log exporter, whose HTTP client checks a log level -- which needs
   the same lock -- so every region with an OTLP endpoint and the SDK installed
   hung before serving its first request. No test configured an endpoint and
-  then reconfigured logging; it was found by pointing the harness demo at a
+  then reconfigured logging; it was found by pointing a demo at a
   local collector. `flush` never waits now, `drain` (from `Tracing.flush`)
   does, and `test_reconfiguring_logging_with_an_exporter_attached_does_not_deadlock`
   runs it in a child, because a hang cannot be caught in-process.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
-  The harness telemetry overview returned it as it came, the payload carried a
+  A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a
-  surface returns is converted where it is read
-  (`pheasant_harness.telemetry._number`), and the test asserts the types.
+  surface returns is converted where it is read, and the test asserts the types.
 
 ---
 

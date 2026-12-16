@@ -606,4 +606,3 @@ def stop(context: ServiceContext, source: str, knowledge_base: str | None = None
         **stopped,
         "activity": catalog_activity.activity(context.state, source),
     }
-

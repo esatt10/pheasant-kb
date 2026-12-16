@@ -196,7 +196,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
         {error ? <p className="error" role="alert">{error}</p> : null}
         {missing.length ? <p className="gtm-registration__validation muted small">Still needed: {missing.join("; ")}.</p> : null}
         <footer className="gtm-registration__footer"><button className="btn btn--ghost" onClick={onClose}>Cancel</button><button className="btn btn--primary" disabled={!nameValid || !folderValid || !validNaics || !limitsValid || nameTaken || !hasTarget || !hasFallbackDetails || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Saving..." : editing ? "Save company" : grouped ? "Add company" : "Register source"}</button></footer>
-      </div>
+      </section>
     </div>
   );
 }

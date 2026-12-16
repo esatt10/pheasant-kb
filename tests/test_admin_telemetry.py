@@ -518,9 +518,7 @@ def test_a_tally_prices_calls_exactly_as_the_usage_tab_does(metered, operator):
     assert cost["totals"]["cost"] == 2.0 and cost["totals"]["model_calls"] == 2
     assert cost["unpriced_models"] == ["no-price-model"]
     assert cost["by_model"][0]["model"] == "gpt-6-luna"
-    surface = next(
-        row for row in usage.describe(metered)["by_channel"] if row["channel"] == "gtm"
-    )
+    surface = next(row for row in usage.describe(metered)["by_channel"] if row["channel"] == "gtm")
     assert surface["cost"] == cost["totals"]["cost"], "one ledger, one arithmetic"
 
 

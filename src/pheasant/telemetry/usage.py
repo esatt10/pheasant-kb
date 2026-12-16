@@ -243,7 +243,7 @@ class CostTally:
         return self.micros / 1_000_000
 
 
-#: Every tally open in this context, outermost first: nested blocks (a harness
+#: Every tally open in this context, outermost first: nested blocks (a research
 #: run asking a deep-research question) each count the calls made inside them.
 _TALLIES: ContextVar[tuple[CostTally, ...]] = ContextVar("pheasant_cost_tallies", default=())
 
@@ -399,7 +399,7 @@ class Meter:
         from pheasant.telemetry import answer_spend
 
         answer_spend.record(spent, model)  # a deep answer's own limit, if one is open
-        for counting in _TALLIES.get():  # a harness run's or GTM step's own cost
+        for counting in _TALLIES.get():  # a research run's or GTM step's own cost
             counting.add(model, spent, fresh, written)
         if row is not None:  # the ledger row this call belongs to
             row.add_call(kind, model, spent, fresh, written, cached)

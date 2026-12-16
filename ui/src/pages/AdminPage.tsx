@@ -66,7 +66,7 @@ const PER_KNOWLEDGE_BASE: Record<string, string> = { web: "web_research", answer
  */
 export function AdminPage() {
   const { can } = usePermissions();
-  // An installed extension's tabs follow the region's own (the Harness tab's
+  // An installed extension's tabs follow the region's own (the GTM tab's
   // telemetry, say), each gated on the permission its server routes ask for.
   const extensionTabs = useUiExtensions().flatMap((extension) =>
     (extension.adminTabs ?? []).map((tab) => ({ ...tab, id: `${extension.id}:${tab.id}` })),

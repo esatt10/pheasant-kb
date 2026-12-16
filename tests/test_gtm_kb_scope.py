@@ -54,20 +54,29 @@ def test_registration_and_catalog_operations_are_isolated_by_selected_kb(loaded_
         foreign = client.get("/gtm/collections/team-bravo~gtm-research", headers=alpha)
         assert foreign.status_code == 404
         # The pre-publication field fallback must not read another KB's company settings.
-        assert client.get(
-            "/gtm/catalogs/team-bravo~gtm-research/companies/acme/fields", headers=alpha
-        ).status_code == 404
-        assert client.get(
-            "/gtm/catalogs/gtm-research/companies/acme/fields", headers=alpha
-        ).status_code == 200
+        assert (
+            client.get(
+                "/gtm/catalogs/team-bravo~gtm-research/companies/acme/fields", headers=alpha
+            ).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                "/gtm/catalogs/gtm-research/companies/acme/fields", headers=alpha
+            ).status_code
+            == 200
+        )
         run = client.post("/gtm/runs", headers=alpha, json=payload["target"])
         assert run.status_code == 201, run.text
         run_id = run.json()["run_id"]
         assert client.get(f"/gtm/runs/{run_id}", headers=alpha).status_code == 200
         assert client.get(f"/gtm/runs/{run_id}").status_code == 404
-        assert client.get(
-            f"/gtm/runs/{run_id}", headers={"X-Pheasant-Knowledge-Base": "team-bravo"}
-        ).status_code == 404
+        assert (
+            client.get(
+                f"/gtm/runs/{run_id}", headers={"X-Pheasant-Knowledge-Base": "team-bravo"}
+            ).status_code
+            == 404
+        )
         tools = PheasantTools(loaded_config)
         queued = []
         context = replace(

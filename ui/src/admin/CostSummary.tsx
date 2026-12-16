@@ -27,7 +27,7 @@ export function CostSummary({
   maxModels = 6,
 }: {
   cost: ChannelCost | null | undefined;
-  /** What the money is for, e.g. "harness runs". */
+  /** What the money is for, e.g. "research runs". */
   label: string;
   maxModels?: number;
 }) {
