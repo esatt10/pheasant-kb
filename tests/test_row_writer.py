@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -53,6 +54,56 @@ def _content(engine):
             for attrs in parallel.values()
         ),
     )
+
+
+@pytest.mark.parametrize("writer", ["resident", "row", "restarted"])
+@pytest.mark.parametrize("separate", [False, True], ids=["internal", "cross-source"])
+def test_exact_target_retracts_only_the_old_suffix_resolution(tmp_path, writer, separate):
+    workspace = tmp_path / "ws"
+    (workspace / "nested").mkdir(parents=True)
+    (workspace / "nested" / "target.py").write_text("def old(): pass\n")
+    config = _config(tmp_path / "state", workspace)
+    importer = workspace
+    if separate:
+        importer = tmp_path / "app"
+        importer.mkdir()
+        config.sources.append(replace(config.sources[0], name="app", path=importer))
+    (importer / "app.py").write_text("import target\n")
+    engine = SyncEngine(config, defer_persisted_graph_load=writer != "resident")
+    expected = "cross_source_resolution" if separate else "internal_resolution"
+
+    def resolutions():
+        return [
+            (a, b)
+            for a, b, raw in _content(engine)[1]
+            if json.loads(raw).get("enrichment_pass") == expected
+        ]
+
+    try:
+        engine.sync_source("docs", "full")
+        if separate:
+            engine.sync_source("app", "full")
+        [(origin, old)] = resolutions()
+        engine.graph_builder.upsert_edge(
+            origin, old, "links_to", {"source_id": "app" if separate else "docs"}
+        )
+        engine.graph_store.save(config.knowledge_base_id, engine.graph_builder.graph)
+        if writer == "restarted":
+            engine.close()
+            engine = SyncEngine(config, defer_persisted_graph_load=True)
+        (workspace / "target.py").write_text("def new(): pass\n")
+        engine.sync_source("docs", "incremental")
+        [(referrer, new)] = resolutions()
+        assert referrer == origin and new != old
+        assert any(
+            (a, b) == (origin, old) and json.loads(raw)["type"] == "links_to"
+            for a, b, raw in _content(engine)[1]
+        )
+        (workspace / "target.py").unlink()
+        engine.sync_source("docs", "incremental")
+        assert resolutions() == [(origin, old)]
+    finally:
+        engine.close()
 
 
 def test_cold_changed_files_match_resident_graph_without_whole_graph_reads(

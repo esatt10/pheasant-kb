@@ -17,9 +17,11 @@ from pheasant.graph.media_links import MEDIA_NODE_TYPES, resolve_image_edges
 from pheasant.graph.okf import artifact_attrs as okf_artifact_attrs
 from pheasant.graph.provenance import NEXT_CHUNK
 from pheasant.graph.retraction import (
+    RESOLUTION_PASSES,
     drop_embeds,
     drop_stale_chunks,
     remove_vanished_artifacts,
+    retract_resolutions,
     retract_stale_enrichment,
 )
 from pheasant.graph.simple import SimpleMultiDiGraph
@@ -578,6 +580,8 @@ class GraphBuilder:
         # walk below says which of them anything still points at.
         detached, self._detached = self._detached, set()
         still_linked: set[str] = set()
+        targets = ARTIFACT_TYPES | MEDIA_NODE_TYPES
+        previous = set()
         with self.graph.reading():
             for node_id, attrs in self.graph.iter_nodes():
                 node_type = attrs.get("type")
@@ -591,6 +595,10 @@ class GraphBuilder:
                     still_linked.add(target)
                 target_attrs = node_map.get(target)
                 if not target_attrs or target_attrs.get("type") != "external_reference":
+                    if target_attrs and target_attrs.get("type") in targets:
+                        for data in edge_map.values():
+                            if data.get("enrichment_pass") in RESOLUTION_PASSES:
+                                previous.add((source, target, data["type"]))
                     continue
                 for data in edge_map.values():
                     edge_type = data.get("type")
@@ -612,6 +620,7 @@ class GraphBuilder:
         resolved = self._resolve_cross_source_edges(nodes, ref_edges)
         if image_edges and media:
             resolved += resolve_image_edges(referrers, media, ext_nodes, image_edges)
+        retract_resolutions(self.graph, previous, resolved)
         for index, edge in enumerate(resolved):
             self.upsert_edge(edge.source, edge.target, edge.type, dict(edge.attrs))
             if index % 500 == 499:
