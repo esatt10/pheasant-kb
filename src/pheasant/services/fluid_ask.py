@@ -18,7 +18,8 @@ def ask(
     """Return attributed excerpts; refuse if the eligible evidence changes."""
     if not isinstance(question, str) or not question.strip():
         raise ValueError("question is required")
-    limit = max(1, min(int(limit), 10))
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+        raise ValueError("limit must be between 1 and 10")
     first = fluid_search.search(
         fluid, actor, composition_id, question, limit, origins, record_receipt=False
     )

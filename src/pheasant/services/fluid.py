@@ -201,6 +201,8 @@ class Fluid:
             for name, revision in expected.items():
                 if (heads[name][0] if name in heads else 0) != revision:
                     raise ValueError("revision conflict")
+            if all(name in heads and heads[name][1] == expr for name, expr in changes.items()):
+                raise ValueError("plan has no changes")
             self._resolve(actor, heads, changes, request["bounds"])
             before = {name: heads[name][1] if name in heads else None for name in changes}
             operation = uuid.uuid4().hex

@@ -21,7 +21,8 @@ def search(
     """Resolve, rank only the resolved revisions, and revalidate before delivery."""
     if not composition_id or not isinstance(query, str) or not query.strip():
         raise ValueError("composition id and query are required")
-    limit = max(1, min(int(limit), MAX_CANDIDATES))
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_CANDIDATES:
+        raise ValueError(f"limit must be between 1 and {MAX_CANDIDATES}")
     scope = fluid.explain(actor, composition_id)
     documents = [
         d for d in scope["documents"][composition_id] if origins is None or d["origin"] in origins

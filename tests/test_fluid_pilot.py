@@ -122,3 +122,44 @@ def test_http_composition_round_trip(loaded_config):
         kb_scope.invalidate()
         assert client.get("/scopes/main/explain").status_code == 400
 
+
+def test_composition_limits_noop_and_stale_preview():
+    from pheasant.services import fluid_ask, fluid_search
+
+    state = StateStore()
+    docs = [{"id": "a", "source": "repo", "path": "a.md", "sha256": "old"}]
+    service = Fluid(state, lambda actor, kb: True, lambda actor, kb: docs)
+    leaf = {"type": "leaf", "kb": "one"}
+    try:
+        with pytest.raises(ValueError, match="too many origins"):
+            service.plan_union("alice", "large", [f"kb-{i}" for i in range(51)], 0, "large")
+        many_sources = Fluid(
+            state,
+            lambda actor, kb: True,
+            lambda actor, kb: [
+                {"id": str(i), "source": f"source-{i}", "path": "a.md", "sha256": "v"}
+                for i in range(257)
+            ],
+        )
+        with pytest.raises(ValueError, match="too many sources"):
+            many_sources.plan("alice", {"large": leaf}, {"large": 0}, "sources")
+        plan = service.plan("alice", {"main": leaf}, {"main": 0}, "create")
+        preview = service.preview("alice", plan)
+        service.apply("alice", plan, preview["token"])
+        with pytest.raises(ValueError, match="no changes"):
+            service.plan("alice", {"main": leaf}, {"main": 1}, "noop")
+        change = {"type": "union", "items": [leaf, leaf]}
+        stale = service.plan("alice", {"main": change}, {"main": 1}, "stale")
+        preview = service.preview("alice", stale)
+        docs[0]["sha256"] = "new"
+        with pytest.raises(ValueError, match="stale preview"):
+            service.apply("alice", stale, preview["token"])
+        assert service.explain("alice", "main")["revision"] == 1
+        with pytest.raises(ValueError, match="limit"):
+            fluid_search.search(service, "alice", "main", "query", 0)
+        with pytest.raises(ValueError, match="limit"):
+            fluid_search.search(service, "alice", "main", "query", 101)
+        with pytest.raises(ValueError, match="limit"):
+            fluid_ask.ask(service, "alice", "main", "query", 11)
+    finally:
+        state.close()
