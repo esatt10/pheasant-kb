@@ -32,4 +32,4 @@ Use `POST /scope-plans` with an expected revision of zero for a new composition,
 
 Each selector accepts up to 1,000 files. Large selections use multiple selectors. Send the same plan body with the returned token as `preview_token` to `POST /scope-plans/{plan_id}/apply`. Verify with `GET /scopes/{id}/explain`.
 
-On the workspace MCP endpoint, pass the same expressions to `plan_composition`, then use `apply_composition` and `explain_composition` with `composition_v1` enabled. A workspace transport restriction remains part of the actor scope.
+On the workspace MCP endpoint, explicitly select the allowed origins (for example, `/mcp/workspace?kb=engineering,delivery`). Pass the same expressions to `plan_composition`, then use `apply_composition` and `explain_composition` with `composition_v1` enabled. A workspace transport restriction remains part of the actor scope.

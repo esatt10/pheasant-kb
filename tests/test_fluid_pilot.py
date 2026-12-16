@@ -183,8 +183,10 @@ def test_exact_file_selection_rechecks_access_and_preserves_joined_paths():
             {"id": "a", "source": "repo", "path": "docs/a.md"},
         ],
     }
+
     def resolve(expr):
         return service._resolve("alice", {}, {"result": expr}, None)["documents"]["result"]
+
     selected = resolve(selection)
     assert len(selected) == 1 and selected[0]["permitted_paths"] == [
         {"source": "repo", "path": "docs/a.md", "sha256": "v"}
