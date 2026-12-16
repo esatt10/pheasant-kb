@@ -182,8 +182,6 @@ def test_each_installed_extension_serves_its_skill(monkeypatch):
         assert f"skill://{owner}/{skill.name}/SKILL.md" in served
         meta = skills.frontmatter(skill.read())
         assert meta["name"] == skill.name and meta["description"], skill
-    if any(e.id == "harness" for e in extensions.installed_extensions()):
-        assert "skill://harness/pheasant-harness/SKILL.md" in served
 
 
 def test_skills_are_readable_by_a_reader():

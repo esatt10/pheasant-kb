@@ -1,4 +1,4 @@
-"""An extension's chat keyword (``@harness …``), answered by the extension.
+"""An extension's chat keyword (an extension command), answered by the extension.
 
 The chat's spelling of an extension operation, the way ``@remove`` is the
 chat's spelling of ``archive_documents``. The service layer resolves the

@@ -145,7 +145,7 @@ def test_the_tab_says_what_is_recorded_and_lists_each_extension(region, operator
     by_id = {row["id"]: row for row in seen["extensions"]}
     import importlib.util
 
-    for installed in ("harness", "gtm"):
+    for installed in ("gtm",):
         if importlib.util.find_spec(f"pheasant_{installed}") is not None:
             assert installed in by_id, f"the {installed} extension contributed no row"
             assert "error" not in by_id[installed], by_id[installed]
@@ -504,22 +504,22 @@ def test_a_tally_prices_calls_exactly_as_the_usage_tab_does(metered, operator):
     from pheasant.services import usage
     from pheasant.telemetry.usage import METER, channel, tally
 
-    with channel("harness"), tally() as run:
+    with channel("gtm"), tally() as run:
         with tally() as step:
             METER.model_call("chat", "gpt-6-luna", 1_000_000, 250_000)  # 1.00 + 1.00
         METER.model_call("chat", "no-price-model", 10, 10)
-    METER.model_call("chat", "gpt-6-luna", 1_000_000, 0)  # chat's, not the harness's
+    METER.model_call("chat", "gpt-6-luna", 1_000_000, 0)  # chat's, not the extension's
     assert step.calls == 1 and step.micros == 2_000_000
     assert run.calls == 2 and run.priced_calls == 1 and run.micros == 2_000_000
     assert run.unpriced == {"no-price-model"}, "an unpriced call is named, never costed at zero"
 
-    cost = usage.channel_cost(metered, "harness", hours=24)
+    cost = usage.channel_cost(metered, "gtm", hours=24)
     assert cost["metered"] is True and cost["cost_visible"] is True
     assert cost["totals"]["cost"] == 2.0 and cost["totals"]["model_calls"] == 2
     assert cost["unpriced_models"] == ["no-price-model"]
     assert cost["by_model"][0]["model"] == "gpt-6-luna"
     surface = next(
-        row for row in usage.describe(metered)["by_channel"] if row["channel"] == "harness"
+        row for row in usage.describe(metered)["by_channel"] if row["channel"] == "gtm"
     )
     assert surface["cost"] == cost["totals"]["cost"], "one ledger, one arithmetic"
 
@@ -564,13 +564,9 @@ def test_without_metering_cost_says_so_rather_than_zero(tmp_path, operator):
 def test_the_telemetry_tab_shows_each_extensions_cost_from_its_channel(metered, operator):
     from pheasant.telemetry.usage import METER, channel
 
-    with channel("harness"):
-        METER.model_call("chat", "gpt-6-luna", 500_000, 0)  # 0.50
     with channel("gtm"):
         METER.model_call("chat", "gpt-6-luna", 0, 250_000)  # 1.00
     rows = {row["id"]: row for row in telemetry_status.describe(metered, 24)["extensions"]}
-    if "harness" in rows:
-        assert rows["harness"]["cost"]["totals"]["cost"] == 0.5
     if "gtm" in rows:
         assert rows["gtm"]["cost"]["totals"]["cost"] == 1.0
 

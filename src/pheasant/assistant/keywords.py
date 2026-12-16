@@ -33,7 +33,7 @@ question so a rule notices. A keyword says it directly:
   ``@taxonomy`` — and are resolved by ``services.scope`` against the
   ``current_document`` / ``current_directory`` the caller sends.
 * **Extensions**: an installed extension may answer a first-word keyword of
-  its own (``@harness`` starts an agentic harness run). Read like ``@remove``:
+  its own command. Read like ``@remove``:
   the words after it are the extension's, nothing is searched and Pheasant
   calls no model. A built-in keyword always wins a name an extension also
   declares, so installing one cannot change what an existing keyword does.
@@ -433,7 +433,7 @@ class Directives:
     remove: tuple[str, ...] | None = None
     #: An answer shape the message pins (``@compose``), the request's ``intent``.
     intent: str | None = None
-    #: An extension's chat keyword (``harness``), its words in ``text``.
+    #: An extension's chat keyword (its keyword), its words in ``text``.
     command: str | None = None
     #: ``watch`` or ``unwatch``; the question or target is ``text``.
     watch: str | None = None

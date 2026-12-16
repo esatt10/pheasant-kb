@@ -20,7 +20,6 @@ Now one table, read everywhere:
 ``cli``     the ``pheasant`` command line
 ``a2a``     agent to agent
 ``internal`` one tier of a region calling another (``/internal/*``)
-``harness`` the agentic runtime's own work
 ``gtm``     the GTM extension's own work
 ``indexing`` syncs, embedding, evaluation and tuning batches
 ``slack``   a question asked in Slack (the workplace extension)
@@ -52,7 +51,6 @@ class Surface(StrEnum):
     CLI = "cli"
     A2A = "a2a"
     INTERNAL = "internal"
-    HARNESS = "harness"
     GTM = "gtm"
     INDEXING = "indexing"
     WATCHES = "watches"
@@ -77,7 +75,6 @@ LABELS: dict[str, str] = {
     "cli": "Command line",
     "a2a": "Agent to agent",
     "internal": "Internal",
-    "harness": "Agentic harness",
     "gtm": "GTM extension",
     "indexing": "Indexing",
     "watches": "Watched questions",

@@ -836,7 +836,6 @@ def test_every_extracted_operation_is_in_the_matrix() -> None:
     public.discard("from_extension")
     # Clearing finished extension entries changes the caller's Activity
     # display, not the run, audit trail or deliverable. HTTP UI only;
-    # tests/test_harness_activity.py exercises the endpoint and isolation.
     public.discard("clear_extension_activity")
     public.discard("memory_enabled")
     # The answer's freshness label, computed inside `services.assistant.answer`

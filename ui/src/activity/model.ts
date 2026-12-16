@@ -269,7 +269,6 @@ export const ORIGIN_LABEL: Record<string, string> = {
   cli: "CLI",
   a2a: "agent",
   internal: "scheduled",
-  harness: "harness",
   gtm: "GTM",
   indexing: "indexer",
 };

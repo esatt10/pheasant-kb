@@ -49,7 +49,6 @@ const CHANNELS: Record<string, string> = {
   cli: "Command line",
   a2a: "Agent to agent",
   internal: "Internal",
-  harness: "Agentic harness",
   gtm: "GTM extension",
   indexing: "Indexing",
   unattributed: "Unattributed",

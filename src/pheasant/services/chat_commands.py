@@ -1,4 +1,4 @@
-"""Chat keywords that act (``@harness``, ``@remove``), as the asker.
+"""Chat keywords that act (``@remove``), as the asker.
 
 The answer service hands the answering pipeline one callable per keyword, so
 the pipeline knows no extension and no archive. Kept apart from
@@ -14,7 +14,7 @@ from pheasant.services import ServiceContext
 
 
 def commander(context: ServiceContext, request: Any) -> Callable[[str, str], dict]:
-    """An extension's chat keyword (``@harness``): its operation, as the asker.
+    """An extension's chat keyword (an extension command): its operation, as the asker.
 
     Resolved here, in the service layer, so the answering pipeline knows no
     extension: it is handed one callable, the way ``@remove`` is handed

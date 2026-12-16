@@ -57,9 +57,6 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: Raised core to 142,000 on 2026-12-13 for offboarding: one offboarding tool
 #: (an action: list, disable, enable, sessions) adds 786 bytes. Measured then:
 #: core 141,542.
-#: Raised harness to 22,200 on 2026-12-13: harness_start_run takes source_names,
-#: as POST /harness/runs does, so an agent on /mcp can start a run that reads
-#: indexed sources (142 bytes on top of 21,967). Measured then: harness 22,109.
 #: Raised core to 144,500 on 2026-12-13 for the sensitive content guard, which
 #: Evan asked to reach from MCP: four tools (set_guard_policy, which reads when
 #: given no changes, list_sensitive_findings, resolve_finding,
@@ -79,16 +76,12 @@ from pheasant.mcp_server.schema_titles import without_generated_titles  # noqa: 
 #: core raised to 149,200 on 2026-12-15 for the ingest monitor's twins
 #: (get_ingest_monitor, recheck_documents' `when`, configure_sync_pipeline's
 #: `fetch`). Measured 148,922.
-OWNER_CEILINGS = {"core": 149_200, "harness": 22_200, "gtm": 20_000}
+OWNER_CEILINGS = {"core": 149_200, "gtm": 20_000}
 #: Where an extension not named above starts.
 NEW_EXTENSION_CEILING = 25_000
 #: No one definition may cost more than this (ask_knowledge_base: 7,200).
 TOOL_CEILING = 7_500
 #: `/mcp/agent` with both extensions (53,275) and with none.
-#: Raised to 58,500 on 2026-12-12 for the harness overhaul (#185): six harness
-#: tools join the agent URL (attach files, wait, resume, approve, cancel,
-#: outputs; 3,136 bytes) so an agent can follow and answer a run without the
-#: operator URL. Measured then: 57,386, and 58,016 with #188's mark_unanswered.
 #: Raised to 58,700 on 2026-12-12 for live sources' live option on the agent
 #: URL's search and answer tools. Measured 2026-12-13 with web research too
 #: (ask_knowledge_base's argument text trimmed to fit): 58,612. Raised to

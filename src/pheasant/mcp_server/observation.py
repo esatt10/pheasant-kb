@@ -65,8 +65,6 @@ POLL_TOOLS = frozenset(
         "get_sync_status",
         "get_evaluation_status",
         "get_retrieval_tuning_status",
-        "harness_run_status",
-        "harness_run_events",
     }
 )
 #: Reading the ledger, the totals and who may use the region: an audit trail.
@@ -90,19 +88,6 @@ _READ_PREFIXES = (
     "explain_",
     "view_",
     "export_",
-    "harness_list_",
-    "harness_get_",
-    "harness_read",
-    "harness_grep",
-    "harness_enumerate",
-    "harness_discover",
-    "harness_contract",
-    "harness_telemetry",
-    "harness_browse_",
-    "harness_usable_",
-    "harness_connection_calls",
-    "harness_connection_policy_history",
-    "harness_attachment_documents",
 )
 #: Arguments that are about who is calling or where, not what was done.
 _CONTEXT_ARGUMENTS = frozenset(
