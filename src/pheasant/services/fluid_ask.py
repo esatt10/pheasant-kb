@@ -1,0 +1,62 @@
+"""Extractive, indexed-only Ask over Fluid's authorized search mask."""
+
+from typing import Any
+
+from pheasant.services import fluid_search
+
+
+def ask(
+    fluid: Any,
+    actor: str,
+    composition_id: str,
+    question: str,
+    limit: int = 3,
+    origins: set[str] | None = None,
+) -> dict:
+    """Return attributed excerpts; refuse if the eligible evidence changes."""
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("question is required")
+    limit = max(1, min(int(limit), 10))
+    first = fluid_search.search(fluid, actor, composition_id, question, limit, origins)
+    citations = []
+    for row in first["results"]:
+        snippet = " ".join((row.get("text") or "").split())[:400].rstrip()
+        if not snippet:
+            continue
+        citations.append(
+            {
+                "index": len(citations) + 1,
+                "origin": row["origin"],
+                "artifact_id": row["artifact_id"],
+                "chunk_id": row["chunk_id"],
+                "source": row["source_id"],
+                "path": row["path"],
+                "sha256": row["sha256"],
+                "heading_path": row.get("heading_path"),
+                "permitted_paths": row["permitted_paths"],
+                "snippet": snippet,
+            }
+        )
+    answer = (
+        "\n".join(f"- {c['snippet']} [{c['index']}]" for c in citations)
+        if citations
+        else "No eligible indexed passages matched this question."
+    )
+    # Search itself rechecks scope and revisions after querying; repeat it at
+    # the delivery boundary so the returned excerpts are still the same ones.
+    current = fluid_search.search(fluid, actor, composition_id, question, limit, origins)
+    if first != current:
+        raise ValueError("composition evidence changed during answer; retry")
+    return {
+        "composition_id": composition_id,
+        "revision": first["revision"],
+        "question": question,
+        "answer": answer,
+        "answer_mode": "extractive",
+        "citations": citations,
+        "coverage": first["coverage"],
+        "limitations": [
+            "Indexed lexical matches only; excerpts are not a synthesized answer.",
+            "Sources without a matching indexed passage are not represented.",
+        ],
+    }

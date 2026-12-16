@@ -1,0 +1,74 @@
+"""One nonempty HTTP Ask round trip with current document permissions."""
+
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from pheasant.api.app import create_app
+from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
+from pheasant.api.fluid_routes import register_fluid_routes
+from pheasant.security.identity import Identity, bind_identity, reset_identity
+from pheasant.services import ServiceContext, kb_scope
+from tests.conftest import seed_source
+
+
+def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config):
+    loaded_config.security.acl_enforced = True
+    host = create_app(config=loaded_config)
+    context = ServiceContext(config=host.state.config, state=host.state.state, searcher=None)
+    state = context.state
+    kb = loaded_config.knowledge_base_id
+    seed_source(state, "demo", kb)
+    for name, acl in (
+        ("allowed", '{"allow":["user:alice@example.com"],"public":false}'),
+        ("hidden", '{"allow":["user:bob@example.com"],"public":false}'),
+    ):
+        state.execute(
+            "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256,acl) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (name, "demo", "document", name, name, name, acl),
+        )
+        state.execute(
+            "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
+            (name, "demo", name, f"quartzsignal {name} passage"),
+        )
+    identity = Identity(principal="alice@example.com", method="entra_token", roles=("Reader",))
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def bind(request: Request, call_next):
+        token = bind_identity(identity)
+        try:
+            return await call_next(request)
+        finally:
+            reset_identity(token)
+
+    register_fluid_routes(app, services=context)
+    register_fluid_ask_routes(app, services=context)
+    kb_scope.invalidate()
+    with TestClient(app) as client:
+        plan = client.post(
+            "/scope-plans/union", json={"id": "main", "origins": [kb], "idempotency_key": "ask"}
+        ).json()
+        assert (
+            client.post(
+                f"/scope-plans/{plan['plan_id']}/apply",
+                json={**plan["apply_body"], "preview_token": plan["token"]},
+            ).status_code
+            == 200
+        )
+        request = {"composition_v1": True, "composition_id": "main", "question": "quartzsignal"}
+        answer = client.post("/compositions/ask", json=request)
+        assert answer.status_code == 200, answer.text
+        result = answer.json()
+        assert result["question"] == "quartzsignal"
+        assert [c["artifact_id"] for c in result["citations"]] == ["allowed"]
+        assert result["citations"][0]["origin"] == kb
+        assert result["citations"][0]["permitted_paths"][0]["path"] == "allowed"
+        assert "hidden" not in result["answer"]
+        state.execute(
+            "UPDATE artifacts SET acl=? WHERE id=?",
+            ('{"allow":["user:bob@example.com"],"public":false}', "allowed"),
+        )
+        revoked = client.post("/compositions/ask", json=request)
+        assert revoked.status_code == 200
+        assert revoked.json()["citations"] == []
