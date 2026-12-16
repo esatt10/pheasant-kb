@@ -1,0 +1,133 @@
+"""Opt-in HTTP adapters for private Fluid composition metadata."""
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+from pheasant.services.fluid import from_context
+
+
+class PlanBody(BaseModel):
+    changes: dict[str, dict[str, Any]]
+    expected: dict[str, int]
+    idempotency_key: str
+    bounds: list[tuple[str, str]] | None = None
+
+
+class ApplyBody(PlanBody):
+    preview_token: str
+
+
+class UnionBody(BaseModel):
+    id: str
+    origins: list[str]
+    expected: int = 0
+    idempotency_key: str
+    bounds: list[tuple[str, str]] | None = None
+
+
+class SplitBody(BaseModel):
+    id: str
+    target_id: str
+    source: str
+    folder: str
+    move: bool = False
+    expected: int
+    target_expected: int = 0
+    idempotency_key: str
+    bounds: list[tuple[str, str]] | None = None
+
+
+class UndoBody(BaseModel):
+    idempotency_key: str
+    bounds: list[tuple[str, str]] | None = None
+
+
+def register_fluid_routes(app: FastAPI, *, services: Any) -> None:
+    @app.get("/scopes")
+    def list_scopes() -> dict:
+        try:
+            fluid, actor = from_context(services)
+            return {"scopes": fluid.list(actor)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/scope-plans/union")
+    def union(body: UnionBody) -> dict:
+        try:
+            fluid, actor = from_context(services)
+            plan_id = fluid.plan_union(
+                actor, body.id, body.origins, body.expected, body.idempotency_key, body.bounds
+            )
+            return {
+                "plan_id": plan_id,
+                "apply_body": fluid.plan_body(actor, plan_id),
+                **fluid.preview(actor, plan_id),
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/scope-plans/split")
+    def split(body: SplitBody) -> dict:
+        try:
+            fluid, actor = from_context(services)
+            plan_id = fluid.plan_split(
+                actor,
+                body.id,
+                body.target_id,
+                body.source,
+                body.folder,
+                body.move,
+                body.expected,
+                body.target_expected,
+                body.idempotency_key,
+                body.bounds,
+            )
+            return {
+                "plan_id": plan_id,
+                "apply_body": fluid.plan_body(actor, plan_id),
+                **fluid.preview(actor, plan_id),
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/scope-operations/{operation_id}/undo")
+    def undo(operation_id: str, body: UndoBody) -> dict:
+        try:
+            fluid, actor = from_context(services)
+            return fluid.undo(actor, operation_id, body.idempotency_key, body.bounds)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/scope-plans")
+    def plan(body: PlanBody) -> dict:
+        try:
+            fluid, actor = from_context(services)
+            plan_id = fluid.plan(
+                actor, body.changes, body.expected, body.idempotency_key, body.bounds
+            )
+            return {"plan_id": plan_id, **fluid.preview(actor, plan_id)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/scope-plans/{plan_id}/apply")
+    def apply(plan_id: str, body: ApplyBody) -> dict:
+        try:
+            fluid, actor = from_context(services)
+            bound_id = fluid.plan(
+                actor, body.changes, body.expected, body.idempotency_key, body.bounds
+            )
+            if bound_id != plan_id:
+                raise ValueError("plan does not match request")
+            return fluid.apply(actor, plan_id, body.preview_token)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/scopes/{scope_id}/explain")
+    def explain(scope_id: str) -> dict:
+        try:
+            fluid, actor = from_context(services)
+            return fluid.explain(actor, scope_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
