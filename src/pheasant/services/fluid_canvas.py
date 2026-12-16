@@ -1,0 +1,443 @@
+"""Private immutable board revisions and bounded task workspaces."""
+
+from __future__ import annotations
+
+import json
+import math
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+
+from pheasant.persistence import fluid as metadata
+from pheasant.persistence import fluid_canvas as storage
+from pheasant.services import fluid_ask, fluid_evidence, fluid_search
+
+MAX_CARDS = 200
+MAX_EDGES = 400
+MAX_TTL = 900
+
+
+def _json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _name(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 128:
+        raise ValueError("invalid identifier")
+    return value
+
+
+def _clock():
+    return datetime.now(UTC)
+
+
+def _ttl(value):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TTL:
+        raise ValueError("ttl_seconds must be between 1 and 900")
+    return value
+
+
+class Canvas:
+    def __init__(self, fluid, actor):
+        self.fluid = fluid
+        self.actor = fluid._actor(actor)
+        self.state = fluid.state
+        storage.initialize(self.state)
+
+    def _check(self, conn, board):
+        heads = self.fluid._heads(conn, self.actor)
+        for card in board["cards"]:
+            if card.get("knowledge_base"):
+                if not self.fluid.authorize_kb(self.actor, card["knowledge_base"]):
+                    raise ValueError("board input unavailable")
+            else:
+                cid = card["composition_id"]
+                if cid not in heads:
+                    raise ValueError("board input unavailable")
+                self.fluid._resolve(self.actor, heads, {cid: heads[cid][1]}, None)
+
+    def _board(self, conn, board_id):
+        row = conn.execute(
+            "SELECT revision,snapshot FROM fluid_boards WHERE owner=? AND id=?",
+            (self.actor, board_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("board unavailable")
+        board = json.loads(row[1])
+        board["revision"] = row[0]
+        self._check(conn, board)
+        return board
+
+    def create_board(self, board_id):
+        board_id = _name(board_id)
+        board = {"id": board_id, "revision": 0, "cards": [], "edges": [], "selected": []}
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            if conn.execute(
+                "SELECT 1 FROM fluid_boards WHERE owner=? AND id=?", (self.actor, board_id)
+            ).fetchone():
+                raise ValueError("board already exists")
+            conn.execute(
+                "INSERT INTO fluid_boards(owner,id,revision,snapshot) VALUES(?,?,?,?)",
+                (self.actor, board_id, 0, _json(board)),
+            )
+            conn.execute(
+                "INSERT INTO fluid_board_revisions(owner,board_id,revision,snapshot) "
+                "VALUES(?,?,?,?)",
+                (self.actor, board_id, 0, _json(board)),
+            )
+        return board
+
+    def list_boards(self):
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            rows = conn.execute(
+                "SELECT id FROM fluid_boards WHERE owner=? ORDER BY id", (self.actor,)
+            ).fetchall()
+            return {"boards": [self._board(conn, row[0]) for row in rows]}
+
+    def get_board(self, board_id):
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            return self._board(conn, _name(board_id))
+
+    def operate(self, board_id, expected_revision, operation_id, action):
+        _name(board_id)
+        _name(operation_id)
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
+            raise ValueError("expected revision required")
+        if not isinstance(action, dict):
+            raise ValueError("action required")
+        request = _json({"expected_revision": expected_revision, "action": action})
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            board = self._board(conn, board_id)
+            old = conn.execute(
+                "SELECT request,result_revision FROM fluid_board_operations WHERE "
+                "owner=? AND board_id=? AND operation_id=?",
+                (self.actor, board_id, operation_id),
+            ).fetchone()
+            if old:
+                if old[0] != request:
+                    raise ValueError("operation id reused")
+                row = conn.execute(
+                    "SELECT snapshot FROM fluid_board_revisions WHERE owner=? "
+                    "AND board_id=? AND revision=?",
+                    (self.actor, board_id, old[1]),
+                ).fetchone()
+                result = json.loads(row[0])
+                self._check(conn, result)
+                return {**result, "operation_id": operation_id}
+            if board["revision"] != expected_revision:
+                raise ValueError("revision conflict")
+            before = deepcopy(board)
+            self._change(conn, board, action)
+            self._check(conn, board)
+            if board == before:
+                raise ValueError("operation has no changes")
+            board["revision"] += 1
+            conn.execute(
+                "UPDATE fluid_boards SET revision=?,snapshot=? WHERE owner=? AND id=?",
+                (board["revision"], _json(board), self.actor, board_id),
+            )
+            conn.execute(
+                "INSERT INTO fluid_board_revisions(owner,board_id,revision,snapshot) "
+                "VALUES(?,?,?,?)",
+                (self.actor, board_id, board["revision"], _json(board)),
+            )
+            conn.execute(
+                "INSERT INTO fluid_board_operations(owner,board_id,operation_id,request,"
+                "before_snapshot,result_revision) "
+                "VALUES(?,?,?,?,?,?)",
+                (self.actor, board_id, operation_id, request, _json(before), board["revision"]),
+            )
+            return {**board, "operation_id": operation_id}
+
+    def _change(self, conn, board, action):
+        kind = action.get("type")
+        cards = {c["id"]: c for c in board["cards"]}
+        edges = {e["id"]: e for e in board["edges"]}
+        if kind == "undo":
+            target = _name(action.get("target_operation_id"))
+            row = conn.execute(
+                "SELECT before_snapshot,result_revision FROM fluid_board_operations "
+                "WHERE owner=? AND board_id=? AND operation_id=?",
+                (self.actor, board["id"], target),
+            ).fetchone()
+            if not row or row[1] != board["revision"]:
+                raise ValueError("undo requires the latest operation")
+            saved = json.loads(row[0])
+            board.update({k: saved[k] for k in ("cards", "edges", "selected")})
+            return
+        if kind == "select":
+            ids = action.get("ids")
+            if (
+                not isinstance(ids, list)
+                or any(not isinstance(i, str) for i in ids)
+                or len(ids) != len(set(ids))
+                or any(i not in cards for i in ids)
+            ):
+                raise ValueError("invalid selection")
+            board["selected"] = ids
+            return
+        ident = _name(action.get("id"))
+        if kind == "add_card":
+            if ident in cards or len(cards) >= MAX_CARDS:
+                raise ValueError("card unavailable or limit reached")
+            comp, kb = action.get("composition_id"), action.get("knowledge_base")
+            if bool(comp) == bool(kb):
+                raise ValueError("card needs exactly one input")
+            input_name = _name(comp or kb)
+            x, y = _position(action)
+            board["cards"].append(
+                {
+                    "id": ident,
+                    "composition_id" if comp else "knowledge_base": input_name,
+                    "x": x,
+                    "y": y,
+                }
+            )
+        elif kind == "move_card":
+            if ident not in cards:
+                raise ValueError("card unavailable")
+            cards[ident]["x"], cards[ident]["y"] = _position(action)
+        elif kind == "remove_card":
+            if ident not in cards:
+                raise ValueError("card unavailable")
+            board["cards"] = [c for c in board["cards"] if c["id"] != ident]
+            board["edges"] = [e for e in board["edges"] if ident not in (e["from_id"], e["to_id"])]
+            board["selected"] = [i for i in board["selected"] if i != ident]
+        elif kind == "add_edge":
+            a, b, label = action.get("from_id"), action.get("to_id"), action.get("label", "")
+            if (
+                ident in edges
+                or len(edges) >= MAX_EDGES
+                or a not in cards
+                or b not in cards
+                or a == b
+            ):
+                raise ValueError("edge unavailable or invalid")
+            if not isinstance(label, str) or len(label) > 256:
+                raise ValueError("invalid edge label")
+            board["edges"].append(
+                {"id": ident, "from_id": a, "to_id": b, "label": label, "attributed_to": self.actor}
+            )
+        elif kind == "remove_edge":
+            if ident not in edges:
+                raise ValueError("edge unavailable")
+            board["edges"] = [e for e in board["edges"] if e["id"] != ident]
+        else:
+            raise ValueError("unknown action")
+
+
+def _position(action):
+    x, y = action.get("x"), action.get("y")
+    if any(
+        isinstance(v, bool)
+        or not isinstance(v, (int, float))
+        or not math.isfinite(v)
+        or abs(v) > 100000
+        for v in (x, y)
+    ):
+        raise ValueError("invalid position")
+    return x, y
+
+
+def _scope(fluid, actor, conn, composition_id):
+    heads = fluid._heads(conn, actor)
+    if composition_id not in heads:
+        raise ValueError("composition unavailable")
+    return {
+        "revision": heads[composition_id][0],
+        **fluid._resolve(actor, heads, {composition_id: heads[composition_id][1]}, None),
+    }
+
+
+def _task_public(row):
+    return {
+        "id": row["id"],
+        "composition_id": row["composition_id"],
+        "generation": row["generation"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "expires_at": row["expires_at"],
+        "server_now": _clock().isoformat(),
+    }
+
+
+def _live(row, generation=None):
+    if (
+        not row
+        or row["status"] != "active"
+        or datetime.fromisoformat(row["expires_at"]) <= _clock()
+    ):
+        raise ValueError("task unavailable or expired")
+    if generation is not None and (
+        isinstance(generation, bool)
+        or not isinstance(generation, int)
+        or row["generation"] != generation
+    ):
+        raise ValueError("task generation conflict")
+    return row
+
+
+def _required_generation(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("task generation required")
+
+
+class Tasks:
+    def __init__(self, fluid, actor):
+        self.fluid, self.actor, self.state = fluid, fluid._actor(actor), fluid.state
+        storage.initialize(self.state)
+
+    def _row(self, conn, task_id, generation=None):
+        row = conn.execute(
+            "SELECT id,composition_id,generation,status,created_at,expires_at,scope_json "
+            "FROM fluid_tasks WHERE owner=? AND id=?",
+            (self.actor, task_id),
+        ).fetchone()
+        row = _live(dict(row) if row else None, generation)
+        if _scope(self.fluid, self.actor, conn, row["composition_id"]) != json.loads(
+            row["scope_json"]
+        ):
+            raise ValueError("task snapshot unavailable or changed")
+        return row
+
+    def create(self, task_id, composition_id, ttl_seconds=120):
+        _name(task_id)
+        _name(composition_id)
+        ttl_seconds = _ttl(ttl_seconds)
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            if conn.execute(
+                "SELECT 1 FROM fluid_tasks WHERE owner=? AND id=?", (self.actor, task_id)
+            ).fetchone():
+                raise ValueError("task id already exists")
+            scope = _scope(self.fluid, self.actor, conn, composition_id)
+            if (
+                len(scope["documents"][composition_id]) > 5000
+                or len(_json(scope).encode()) > 8000000
+            ):
+                raise ValueError("task snapshot exceeds limit")
+            now = _clock()
+            row = {
+                "id": task_id,
+                "composition_id": composition_id,
+                "generation": 1,
+                "status": "active",
+                "created_at": now.isoformat(),
+                "expires_at": (now + timedelta(seconds=ttl_seconds)).isoformat(),
+                "scope_json": _json(scope),
+            }
+            conn.execute(
+                "INSERT INTO fluid_tasks(owner,id,composition_id,generation,status,"
+                "created_at,expires_at,scope_json) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    self.actor,
+                    row["id"],
+                    row["composition_id"],
+                    row["generation"],
+                    row["status"],
+                    row["created_at"],
+                    row["expires_at"],
+                    row["scope_json"],
+                ),
+            )
+            return _task_public(row)
+
+    def get(self, task_id, generation=None):
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            return _task_public(self._row(conn, _name(task_id), generation))
+
+    def extend(self, task_id, expected_generation, ttl_seconds):
+        _required_generation(expected_generation)
+        ttl_seconds = _ttl(ttl_seconds)
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            row = self._row(conn, _name(task_id), expected_generation)
+            row["generation"] += 1
+            row["expires_at"] = (_clock() + timedelta(seconds=ttl_seconds)).isoformat()
+            conn.execute(
+                "UPDATE fluid_tasks SET generation=?,expires_at=? WHERE owner=? AND id=?",
+                (row["generation"], row["expires_at"], self.actor, task_id),
+            )
+            return _task_public(row)
+
+    def end(self, task_id, expected_generation):
+        _required_generation(expected_generation)
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            # Ending remains possible after access to an input was revoked.
+            found = conn.execute(
+                "SELECT id,composition_id,generation,status,created_at,expires_at,scope_json "
+                "FROM fluid_tasks WHERE owner=? AND id=?",
+                (self.actor, _name(task_id)),
+            ).fetchone()
+            row = _live(dict(found) if found else None, expected_generation)
+            row["status"] = "ended"
+            row["generation"] += 1
+            conn.execute(
+                "UPDATE fluid_tasks SET generation=?,status='ended',scope_json='{}' "
+                "WHERE owner=? AND id=?",
+                (row["generation"], self.actor, task_id),
+            )
+            return _task_public(row)
+
+    def _view(self, task_id, generation):
+        _required_generation(generation)
+        task = self.get(task_id, generation)
+        return TaskView(self, task_id, generation, task["composition_id"])
+
+    def search(self, task_id, generation, query, limit=10, idempotency_key=None):
+        view = self._view(task_id, generation)
+        result = fluid_search.search(
+            view, view.subject, view.composition_id, query, limit, idempotency_key=idempotency_key
+        )
+        self.get(task_id, generation)
+        return {**result, "task_id": task_id, "generation": generation}
+
+    def ask(self, task_id, generation, question, limit=3, idempotency_key=None):
+        view = self._view(task_id, generation)
+        result = fluid_ask.ask(
+            view,
+            view.subject,
+            view.composition_id,
+            question,
+            limit,
+            idempotency_key=idempotency_key,
+        )
+        self.get(task_id, generation)
+        return {**result, "task_id": task_id, "generation": generation}
+
+    def receipt(self, task_id, generation, run_id):
+        view = self._view(task_id, generation)
+        result = fluid_evidence.get(view, view.subject, run_id)
+        self.get(task_id, generation)
+        return result
+
+
+class TaskView:
+    """Search adapter whose identity, scope and receipt owner are task-bound."""
+
+    def __init__(self, tasks, task_id, generation, composition_id):
+        self.tasks, self.state = tasks, tasks.state
+        self.task_id, self.generation, self.composition_id = task_id, generation, composition_id
+        self.subject = _json([tasks.actor, "task", task_id, generation])
+
+    def explain(self, actor, composition_id, bounds=None):
+        if actor != self.subject or composition_id != self.composition_id:
+            raise ValueError("task unavailable")
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            row = self.tasks._row(conn, self.task_id, self.generation)
+            result = json.loads(row["scope_json"])
+            if bounds is not None:
+                allowed = {tuple(v) for v in bounds}
+                result["documents"][composition_id] = [
+                    d
+                    for d in result["documents"][composition_id]
+                    if (d["origin"], d["id"]) in allowed
+                ]
+            return result
