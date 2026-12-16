@@ -16,6 +16,7 @@ from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
+from pheasant.mcp_server.fluid_ask_tools import register_fluid_ask_tools
 from pheasant.mcp_server.fluid_search_tools import register_fluid_search_tools
 from pheasant.mcp_server.fluid_tools import register_fluid_tools
 from pheasant.mcp_server.gap_tools import register_gap_tools
@@ -900,6 +901,7 @@ def create_mcp_server(
     register_fleet_tools(mcp, tools, anticipated)
     if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
         register_fluid_search_tools(mcp, tools, anticipated)
+        register_fluid_ask_tools(mcp, tools, anticipated)
         register_fluid_tools(mcp, tools, anticipated)
     register_job_tools(mcp, tools, anticipated)
     register_gap_tools(mcp, tools, anticipated)

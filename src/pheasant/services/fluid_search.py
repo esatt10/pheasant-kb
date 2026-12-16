@@ -97,6 +97,7 @@ def search(
     return {
         "composition_id": composition_id,
         "revision": scope["revision"],
+        "reference_revisions": scope["revisions"],
         "results": results,
         "coverage": {"backend": "lexical_tsvector", "reduced": True},
     }
