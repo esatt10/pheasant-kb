@@ -11,7 +11,8 @@ process.stdin.on('end', async () => {
     if (!['count', 'sum', 'avg'].includes(data.op)) throw Error();
     const validIndex = (n) => Number.isInteger(n) && n >= 0 && n < data.width;
     if (data.op !== 'count' && !validIndex(data.column)) throw Error();
-    if (data.filter && (!validIndex(data.filter.column) || typeof data.filter.value !== 'string' || data.filter.value.length > 4096)) throw Error();
+    const filters = data.filters || [];
+    if (!Array.isArray(filters) || filters.length > 5 || filters.some(f => !validIndex(f.column) || typeof f.value !== 'string' || f.value.length > 4096)) throw Error();
     const dist = path.dirname(require.resolve('@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm'));
     const db = await duck.createDuckDB({mvp:{mainModule:path.join(dist,'duckdb-mvp.wasm'),mainWorker:''}},new duck.VoidLogger(),duck.NODE_RUNTIME);
     await db.instantiate();
@@ -24,7 +25,7 @@ process.stdin.on('end', async () => {
       if (!Number.isInteger(row.number) || !Array.isArray(row.cells) || row.cells.length !== data.width || row.cells.some(c => c !== null && (typeof c !== 'string' || c.length > 4096))) throw Error();
       conn.query(`INSERT INTO data VALUES (${row.number},${row.cells.map(literal).join(',')})`);
     }
-    const where = data.filter ? ` WHERE c${data.filter.column}=${literal(data.filter.value)}` : '';
+    const where = filters.length ? ' WHERE ' + filters.map(f => `c${f.column}=${literal(f.value)}`).join(' AND ') : '';
     if (data.op !== 'count' && data.rows.some(row => row.cells[data.column] !== null &&
       !/^-?\d{1,20}(?:\.\d{1,9})?$/.test(row.cells[data.column]))) throw Error();
     const aggregate = data.op === 'count' ? 'CAST(count(*) AS VARCHAR)' :

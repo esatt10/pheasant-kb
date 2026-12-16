@@ -28,7 +28,7 @@ export function TablesPanel() {
   };
   const compute = async () => {
     if (!selected) return;
-    try { setError(""); setAnswer(await post<Answer>("/tables/query", { ...selected, sheet: sheet || null, question: query })); }
+    try { setError(""); setAnswer(await post<Answer>("/tables/ask", { ...selected, sheet: sheet || null, question: query })); }
     catch (e) { setError((e as Error).message); setAnswer(null); }
   };
   return <details className="panel" onToggle={(event) => { if (event.currentTarget.open) void load(); }}>

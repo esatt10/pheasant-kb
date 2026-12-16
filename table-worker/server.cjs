@@ -6,7 +6,7 @@ const socket = '/run/pheasant-tables/query.sock';
 try { fs.unlinkSync(socket); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 let busy = false;
 net.createServer((client) => {
-  client.setTimeout(12000, () => client.destroy());
+  client.setTimeout(27000, () => client.destroy());
   let chunks = [], size = 0, started = false;
   client.on('data', (data) => {
     if (started) return;
@@ -21,7 +21,7 @@ net.createServer((client) => {
       stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: '/usr/local/bin:/usr/bin:/bin' },
     });
     let output = [], length = 0;
-    const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 25000);
     child.stdout.on('data', (part) => { length += part.length; if (length > 2_000_000) child.kill('SIGKILL'); else output.push(part); });
     child.on('close', (code) => {
       busy = false;

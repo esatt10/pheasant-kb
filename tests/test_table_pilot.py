@@ -20,7 +20,10 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
     worker = Path(__file__).parents[1] / "table-worker" / "calculate.cjs"
     if not shutil.which("node") or not (worker.parent / "node_modules").is_dir():
         pytest.skip("pinned local DuckDB WASM worker is not installed")
-    content = b"region,amount\neast,0.1\neast,0.2\nwest,4\n"
+    content = (
+        b"region,amount,quarter,role\nNortheast,0.1,Q3,Contractor\n"
+        b"Northeast,0.2,Q3,Employee\nWest,4,Q3,Contractor\n"
+    )
     path = tmp_path / "facts.csv"
     path.write_bytes(content)
     state = StateStore()
@@ -65,10 +68,27 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
 
         context = ServiceContext(config=loaded_config, state=state, searcher=None)
         answer = table_pilot.query(
-            context, None, "demo", "facts.csv", question="sum amount where region = east"
+            context,
+            None,
+            "demo",
+            "facts.csv",
+            question="sum amount where region = Northeast and quarter = Q3 and role = Contractor",
         )
-        assert answer["value"] == "0.300000000"
-        assert [row["row"] for row in answer["lineage"]] == [2, 3]
+        assert answer["value"] == "0.100000000"
+        assert [row["row"] for row in answer["lineage"]] == [2]
+        assert [cell["name"] for cell in answer["lineage"][0]["predicate_cells"]] == [
+            "region",
+            "quarter",
+            "role",
+        ]
+        sql = (
+            "SELECT sum(amount) FROM data WHERE region = 'Northeast' "
+            "AND quarter = 'Q3' AND role = 'Contractor'"
+        )
+        assert (
+            table_pilot.parse_query(answer["columns"], sql=sql, question=None)
+            == answer["operation"]
+        )
         assert table_pilot.receipt(context, answer["receipt_id"])["sha256"] == answer["sha256"]
         app = FastAPI()
         register_table_pilot_routes(app, services=context)

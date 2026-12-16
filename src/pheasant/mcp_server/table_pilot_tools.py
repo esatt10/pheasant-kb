@@ -36,5 +36,12 @@ def register_table_pilot_tools(mcp, tools, anticipated):
 
     @mcp.tool()
     @anticipated
+    def ask_table(knowledge_base: str, source: str, path: str, question: str, sheet: str = ""):
+        return table_pilot.query(
+            tools.services, knowledge_base, source, path, question=question, sheet=sheet or None
+        )
+
+    @mcp.tool()
+    @anticipated
     def get_table_receipt(receipt_id: str):
         return table_pilot.receipt(tools.services, receipt_id)

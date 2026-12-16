@@ -240,36 +240,57 @@ def _column(columns: list[str], name: str) -> int:
 def parse_query(columns: list[str], *, sql: str | None, question: str | None) -> dict:
     if bool(sql) == bool(question):
         raise ValueError("provide exactly one SQL query or question")
+    text = sql if sql else question or ""
+    parts = re.split(r"\s+where\s+", text.strip(), flags=re.IGNORECASE)
+    if len(parts) > 2:
+        raise ValueError("unsupported or ambiguous table filter")
+    expression = parts[0]
     if sql:
         match = re.fullmatch(
             r"\s*select\s+(count\(\*\)|sum\([A-Za-z_][\w ]*\)|avg\([A-Za-z_][\w ]*\))"
-            r"\s+from\s+data(?:\s+where\s+([A-Za-z_][\w ]*)\s*=\s*'([^']*)')?\s*",
-            sql,
+            r"\s+from\s+data\s*",
+            expression,
             re.IGNORECASE,
         )
         if not match:
             raise ValueError("unsupported SQL; use one count, sum or avg over data")
-        expression, filter_column, value = match.groups()
-        op, _, inner = expression.lower().partition("(")
+        expression = match.group(1)
+        op, _, _ = expression.lower().partition("(")
         # Retain the caller's original column spelling.
         column = expression[expression.find("(") + 1 : -1]
     else:
         match = re.fullmatch(
-            r"\s*(count\s+rows|sum\s+[A-Za-z_][\w ]*?|average\s+[A-Za-z_][\w ]*?)"
-            r"(?:\s+where\s+([A-Za-z_][\w ]*)\s*=\s*([^\n]+))?\s*",
-            question or "",
+            r"\s*(count\s+rows|sum\s+[A-Za-z_][\w ]*?|average\s+[A-Za-z_][\w ]*?)\s*",
+            expression,
             re.IGNORECASE,
         )
         if not match:
             raise ValueError("question is ambiguous or unsupported")
-        expression, filter_column, value = match.groups()
+        expression = match.group(1)
         op, _, column = expression.partition(" ")
         op = {"count": "count", "sum": "sum", "average": "avg"}[op.lower()]
     result: dict[str, Any] = {"op": op}
     if op != "count":
         result["column"] = _column(columns, column)
-    if filter_column is not None:
-        result["filter"] = {"column": _column(columns, filter_column), "value": value.strip()}
+    filters = []
+    if len(parts) == 2:
+        predicates = re.split(r"\s+and\s+", parts[1], flags=re.IGNORECASE)
+        if not 1 <= len(predicates) <= 5:
+            raise ValueError("unsupported number of table filters")
+        for predicate in predicates:
+            pattern = (
+                r"\s*([A-Za-z_][\w ]*?)\s*=\s*'([^']*)'\s*"
+                if sql
+                else r"\s*([A-Za-z_][\w ]*?)\s*=\s*([^<>=;\n]+?)\s*"
+            )
+            found = re.fullmatch(pattern, predicate, re.IGNORECASE)
+            if not found or re.search(r"\s+or\s+", found.group(2), re.IGNORECASE):
+                raise ValueError("unsupported or ambiguous table filter")
+            filters.append(
+                {"column": _column(columns, found.group(1)), "value": found.group(2).strip()}
+            )
+    if filters:
+        result["filters"] = filters
     return result
 
 
@@ -279,7 +300,7 @@ def _worker(payload: dict) -> dict:
         raise ValueError("table exceeds worker request limit")
     try:
         with socket.socket(socket.AF_UNIX) as connection:
-            connection.settimeout(12)
+            connection.settimeout(30)
             connection.connect(os.environ.get("PHEASANT_TABLE_SOCKET", SOCKET))
             connection.sendall(data)
             chunks, size = [], 0
@@ -328,8 +349,7 @@ def query(
     expected = [
         r["number"]
         for r in table["rows"]
-        if not operation.get("filter")
-        or r["cells"][operation["filter"]["column"]] == operation["filter"]["value"]
+        if all(r["cells"][f["column"]] == f["value"] for f in operation.get("filters", []))
     ]
     if numbers != expected or result.get("operation") != operation["op"]:
         raise ValueError("table worker returned incomplete lineage")
@@ -423,6 +443,14 @@ def _lineage(saved: dict, table: dict) -> list[dict]:
             else None,
             "cells": [
                 {"column": index + 1, "name": name} for index, name in enumerate(saved["columns"])
+            ],
+            "predicate_cells": [
+                {
+                    "column": f["column"] + 1,
+                    "name": saved["columns"][f["column"]],
+                    "value": f["value"],
+                }
+                for f in saved["operation"].get("filters", [])
             ],
         }
         for number in saved["rows"]

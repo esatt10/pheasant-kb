@@ -11,8 +11,9 @@ multiple sheets requires an exact sheet name; use the source viewer to find it.
 With `PHEASANT_TABLES_PILOT=1` on the API, Sources has a Tables panel and
 HTTP/MCP clients can list and describe tables. Questions support `count rows`,
 `sum COLUMN` and `average COLUMN`, optionally followed by `where COLUMN =
-VALUE`. Explicit SQL accepts only a single `SELECT count(*)`, `sum(COLUMN)`
-or `avg(COLUMN)` from `data`, with an optional single quoted equality filter.
+VALUE` and up to four further `and COLUMN = VALUE` predicates. Explicit SQL
+accepts only a single `SELECT count(*)`, `sum(COLUMN)` or `avg(COLUMN)` from
+`data`, with up to five quoted equality filters joined by `AND`.
 Anything else is refused. Decimal arithmetic supports at most 20 integer and
 9 fractional digits. Averages carry their exact sum and count alongside a
 38-digit decimal rendering.
@@ -27,7 +28,7 @@ only a fixed structured operation; it never receives user SQL. If the worker
 is absent or refuses the request, calculation is unavailable, not estimated.
 
 Each successful calculation records a private receipt with the indexed digest,
-operation, result and all matched row and column positions. Receipt reads
+operation, result, matched row and column positions, and predicate cells. Receipt reads
 recheck the person's current access, sensitive-content policy and retained
 digest. The receipt is a current-cut proof, not a retained historical copy of
 the source. A changed or unavailable source makes the receipt unavailable.

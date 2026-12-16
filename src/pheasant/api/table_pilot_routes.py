@@ -48,6 +48,21 @@ def register_table_pilot_routes(app, *, services):
             )
         )
 
+    @app.post("/tables/ask")
+    def ask(body: TableRequest):
+        if body.sql or not body.question:
+            raise HTTPException(status_code=400, detail="provide one unambiguous table question")
+        return call(
+            lambda: table_pilot.query(
+                services,
+                body.knowledge_base,
+                body.source,
+                body.path,
+                question=body.question,
+                sheet=body.sheet,
+            )
+        )
+
     @app.get("/tables/receipts/{receipt_id}")
     def receipt(receipt_id: str):
         return call(lambda: table_pilot.receipt(services, receipt_id))
