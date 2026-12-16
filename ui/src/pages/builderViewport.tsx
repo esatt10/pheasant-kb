@@ -55,7 +55,7 @@ type Pan = {
 
 function isInteractive(target: EventTarget | null) {
   return target instanceof Element &&
-    Boolean(target.closest(".builder-card, .builder-port, button, input, select, textarea, a, [data-builder-no-pan]"));
+    Boolean(target.closest(".builder-card, .builder-port, .builder-target, button, input, select, textarea, a, [data-builder-no-pan]"));
 }
 
 /**

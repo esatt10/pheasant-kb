@@ -69,6 +69,9 @@ function BuilderSession() {
   const view = useBuilderViewport();
   const catalog = view.viewportRef;
   const [right,setRight] = useState(false);
+  const [pinned,setPinned] = useState(false);
+  const [targetPosition,setTargetPosition] = useState({x:480,y:12});
+  const targetDrag = useRef<{pointer:number;x:number;y:number;left:number;top:number} | null>(null);
   const [ask,setAsk] = useState(false);
   const [groups,setGroups] = useState<Group[]>([]);
   const [menu,setMenu] = useState<{x:number;y:number;node?:Focus}|null>(null);
@@ -252,7 +255,7 @@ function BuilderSession() {
         const y = box.top + box.height / 2;
         if (y < clip.top || y > clip.bottom || box.right > clip.right + 1) continue;
         const x = box.right - root.left, finish = end.left - root.left, mid = (x + finish) / 2;
-        if (finish <= x) continue;
+
         const top = y - root.top, bottom = end.top + Math.min(70, end.height / 2) - root.top;
         paths.push(`M${x},${top} C${mid},${top} ${mid},${bottom} ${finish},${bottom}`);
       }
@@ -264,7 +267,7 @@ function BuilderSession() {
     viewport.addEventListener("scroll", update);
     update();
     return () => { cancelAnimationFrame(frame); observer.disconnect(); viewport.removeEventListener("scroll", update); };
-  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask]);
+  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask, pinned, targetPosition]);
 
   function card(node: Focus, expanded: boolean, click: () => void, count?: number) {
     const selected = node.files.filter(file => chosen.has(identity(file))).length;
@@ -333,6 +336,50 @@ function BuilderSession() {
   const visible = bases.filter(k => !input || [k.id, k.name, k.description].join(" ").toLocaleLowerCase().includes(input));
   const displayed = review?.files || files;
   const included = focus && focus.files.length > 0 && focus.files.every(f => chosen.has(identity(f)));
+  const target = <div className={"builder-target" + (drag ? " accepting" : "") + (!pinned ? " floating" : "")} ref={destination}
+      style={!pinned ? {left:targetPosition.x,top:targetPosition.y} : undefined}>
+          <div className="builder-target-controls">
+            {!pinned && <button type="button" className="builder-target-handle" aria-label="Move knowledge base" title="Drag to move" onPointerDown={e=>{
+              if(e.button!==0)return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId);
+              targetDrag.current={pointer:e.pointerId,x:e.clientX,y:e.clientY,left:targetPosition.x,top:targetPosition.y};
+            }} onPointerMove={e=>{
+              const d=targetDrag.current, world=view.worldRef.current;
+              if(!d || d.pointer!==e.pointerId || !world)return;
+              const scale=world.getBoundingClientRect().width / world.offsetWidth || 1;
+              setTargetPosition({x:Math.max(0,d.left+(e.clientX-d.x)/scale),y:Math.max(0,d.top+(e.clientY-d.y)/scale)});
+            }} onPointerUp={()=>{targetDrag.current=null;}} onPointerCancel={()=>{targetDrag.current=null;}}>⠿ Move</button>}
+            <button type="button" className="btn" onClick={()=>setPinned(!pinned)}>{pinned ? "Unpin to canvas" : "Pin to dock"}</button>
+          </div>
+          <small><Glyph kind="kb" /> {saved ? "Composed knowledge base" : review ? "Review selection" : "New knowledge base"}</small>
+          {saved ? <h2>{saved}</h2> : <input aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
+            value={name} onChange={e => setName(e.target.value)} />}
+          <button className="builder-count" onClick={() => setShowFiles(!showFiles)} aria-expanded={showFiles}>
+            {plural(files.length)} from {origins.size} {origins.size === 1 ? "KB" : "KBs"} {showFiles ? "⌃" : "⌄"}
+          </button>
+          {showFiles && <div className="builder-members">{displayed.map(doc => <div key={identity(doc)}>
+            <button onClick={() => inspect({id:identity(doc), file:doc, files:[doc], name:doc.path, kind:"file", kb:doc.origin})}>
+              <strong>{doc.path}</strong><small>{doc.origin} / {doc.source}</small>
+            </button>
+            {mutable && <button aria-label={"Remove " + doc.path} onClick={() => change([doc], true)}>×</button>}
+          </div>)}</div>}
+          {access && <p>{access}</p>}
+          {!saved && !review && <><p>Connect whole files with + or drag a connector here. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
+            <button className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</button>
+            {scopes.some(s => s.id === name.trim()) && <p>This name is already in use.</p>}</>}
+          {review && <><p>Only these files will be linked. New files in selected folders won’t be added automatically.</p>
+            <div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => setReview(null)}>Back</button>
+            <button className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</button></div></>}
+          {saved && <><div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => {
+            const revision=scopes.find(s=>s.id===saved)?.revision;
+            setGroups(prev=>[{uid:crypto.randomUUID(),name:saved,kind:"parent",query:"",scope:"Built KB · revision "+revision,members:files},...prev]);
+            setName(""); setSaved(""); setQuery(""); setHits(null);
+          }}>Use as a starting point</button></div>
+          <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>
+            <input aria-label="Search this KB" value={query} placeholder="Search this KB" onChange={e => setQuery(e.target.value)} />
+            <button className="builder-primary" disabled={!query.trim() || !!busy}>Search</button>
+          </form></>}
+          {busy && <p role="status">{busy}</p>}
+        </div>;
   return <div className="knowledge-builder">
     <header className="builder-header">
       <div><small>Workspace / Catalog</small><h1>Knowledge Builder</h1></div>
@@ -393,7 +440,7 @@ function BuilderSession() {
             }
             collect(members,"drawn","Canvas selection");
           }}>
-          <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={view.worldStyle}>
+          <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={{...view.worldStyle, ...(!pinned ? {minWidth: targetPosition.x + 330, minHeight: targetPosition.y + 400} : {})}}>
           {groups.map(g=><div className="builder-root builder-group" key={g.uid}>
             {card(groupFocus(g),open.has(g.uid),()=>{inspect(groupFocus(g));toggle(g.uid);})}
             {open.has(g.uid) && <ul className="builder-branches">{g.members.map(f=><li key={identity(f)}>
@@ -427,37 +474,7 @@ function BuilderSession() {
         </div>}
       </section>
       <div className="builder-dock">
-        <div className={"builder-target" + (drag ? " accepting" : "")} ref={destination}>
-          <small><Glyph kind="kb" /> {saved ? "Composed knowledge base" : review ? "Review selection" : "New knowledge base"}</small>
-          {saved ? <h2>{saved}</h2> : <input aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
-            value={name} onChange={e => setName(e.target.value)} />}
-          <button className="builder-count" onClick={() => setShowFiles(!showFiles)} aria-expanded={showFiles}>
-            {plural(files.length)} from {origins.size} {origins.size === 1 ? "KB" : "KBs"} {showFiles ? "⌃" : "⌄"}
-          </button>
-          {showFiles && <div className="builder-members">{displayed.map(doc => <div key={identity(doc)}>
-            <button onClick={() => inspect({id:identity(doc), file:doc, files:[doc], name:doc.path, kind:"file", kb:doc.origin})}>
-              <strong>{doc.path}</strong><small>{doc.origin} / {doc.source}</small>
-            </button>
-            {mutable && <button aria-label={"Remove " + doc.path} onClick={() => change([doc], true)}>×</button>}
-          </div>)}</div>}
-          {access && <p>{access}</p>}
-          {!saved && !review && <><p>Connect whole files with + or drag a connector here. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
-            <button className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</button>
-            {scopes.some(s => s.id === name.trim()) && <p>This name is already in use.</p>}</>}
-          {review && <><p>Only these files will be linked. New files in selected folders won’t be added automatically.</p>
-            <div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => setReview(null)}>Back</button>
-            <button className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</button></div></>}
-          {saved && <><div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => {
-            const revision=scopes.find(s=>s.id===saved)?.revision;
-            setGroups(prev=>[{uid:crypto.randomUUID(),name:saved,kind:"parent",query:"",scope:"Built KB · revision "+revision,members:files},...prev]);
-            setName(""); setSaved(""); setQuery(""); setHits(null);
-          }}>Use as a starting point</button></div>
-          <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>
-            <input aria-label="Search this KB" value={query} placeholder="Search this KB" onChange={e => setQuery(e.target.value)} />
-            <button className="builder-primary" disabled={!query.trim() || !!busy}>Search</button>
-          </form></>}
-          {busy && <p role="status">{busy}</p>}
-        </div>
+        {pinned && target}
         <aside className="builder-inspector" aria-label="Selection details">
           {hits && <div><button className="btn" onClick={() => setHits(null)}>Close results</button>
             <h2>{hits.length} results</h2>{hits.map((hit,i) => <article key={i}><strong>{hit.path}</strong><p>{hit.snippet || hit.text}</p></article>)}</div>}

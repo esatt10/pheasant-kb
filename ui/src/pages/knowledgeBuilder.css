@@ -81,7 +81,7 @@
   .builder-header > div { width: 100%; }
   .builder-header select { flex: 1; }
   .builder-surface { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0, .9fr); gap: 10px; }
-  .builder-links { display: none; }
+
   .builder-browser { gap: 4px; }
   .builder-dock { gap: 6px; }
   .builder-target,.builder-inspector { padding: 12px; gap: 7px; }
@@ -116,3 +116,9 @@
 .builder-match button,.builder-ask form input { flex:1;min-width:120px; }
 .builder-match small { display:block; }
 .builder-summary { padding:10px;background:var(--bg-sunken);border-radius:9px; }
+
+.builder-target.floating { position:absolute; width:300px; max-width:none; z-index:2; }
+.builder-target-controls { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.builder-target-handle { border:0; background:transparent; cursor:grab !important; touch-action:none; padding:8px; color:var(--accent-text); }
+.builder-target-handle:active { cursor:grabbing !important; }
+.builder-dock { min-width:0; }
