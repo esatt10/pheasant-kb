@@ -245,7 +245,7 @@ def test_audit_events_list_filter_and_export(context) -> None:
         "access.granted",
     ]
     assert len(audit.list_events(context.state, actor="ana@example.com")["events"]) == 2
-    assert len(audit.list_events(context.state, action_prefix="harness.")["events"]) == 1
+    assert len(audit.list_events(context.state, action_prefix="extension.")["events"]) == 1
 
     csv = audit.export_events(context.state, format="csv", entity_type="source")
     assert csv["media_type"].startswith("text/csv")

@@ -8,7 +8,7 @@ credential and to ``mcp``. The table is append-only in the database
 
 Reading it is an Admin's (``security.manage``): :func:`list_events` pages by
 time with filters, :func:`export_events` writes CSV or JSON lines. An
-extension reads its own slice by passing ``action_prefix`` (``harness.``).
+extension reads its own slice by passing ``action_prefix`` (``extension.``).
 
 Recording is best-effort: the change it describes already happened, and a
 database that refuses the row is logged loudly rather than turned into a
