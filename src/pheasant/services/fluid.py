@@ -18,6 +18,8 @@ MAX_DEPTH = 8
 MAX_ORIGINS = 50
 MAX_SOURCES = 256
 MAX_FILES = 1000
+MAX_GROUPS = 100
+MAX_GROUP_MEMBERS = 1000
 
 
 def _json(value):
@@ -26,6 +28,10 @@ def _json(value):
 
 def _hash(value):
     return hashlib.sha256(_json(value).encode()).hexdigest()
+
+
+def _unique_groups(groups):
+    return list({_json(group): group for group in groups}.values())
 
 
 def _path(value):
@@ -139,7 +145,65 @@ class Fluid:
                     raise ValueError("union requires items")
                 result = {}
                 for child in items:
-                    result.update(visit(child, depth + 1, stack))
+                    for key, doc in visit(child, depth + 1, stack).items():
+                        if key in result:
+                            previous = result[key]
+                            if previous["sha256"] != doc["sha256"]:
+                                raise ValueError("inconsistent revision for one document")
+                            groups = previous.get("groups", []) + doc.get("groups", [])
+                            result[key] = (
+                                {**previous, "groups": _unique_groups(groups)}
+                                if groups
+                                else previous
+                            )
+                        else:
+                            result[key] = doc
+                groups = expr.get("groups", [])
+                if not isinstance(groups, list) or len(groups) > MAX_GROUPS:
+                    raise ValueError("invalid composition groups")
+                total = 0
+                for group in groups:
+                    if (
+                        not isinstance(group, dict)
+                        or set(group) != {"uid", "name", "kind", "query", "scope", "members"}
+                        or any(
+                            not isinstance(group[k], str) or len(group[k]) > 2048
+                            for k in ("uid", "name", "kind", "query", "scope")
+                        )
+                        or not group["uid"]
+                        or not group["name"]
+                        or group["kind"] not in {"drawn", "manual", "shallow", "deep", "parent"}
+                        or not isinstance(group["members"], list)
+                    ):
+                        raise ValueError("invalid composition group")
+                    total += len(group["members"])
+                    if total > MAX_GROUP_MEMBERS:
+                        raise ValueError("too many composition group members")
+                    label = {k: group[k] for k in ("uid", "name", "kind", "query", "scope")}
+                    for member in group["members"]:
+                        if (
+                            not isinstance(member, dict)
+                            or set(member) != {"origin", "id", "source", "path"}
+                            or any(
+                                not isinstance(member[k], str)
+                                or not member[k]
+                                or len(member[k]) > 2048
+                                for k in member
+                            )
+                        ):
+                            raise ValueError("invalid composition group member")
+                        key = (
+                            member["origin"],
+                            member["id"],
+                            member["source"],
+                            _path(member["path"]),
+                        )
+                        if key in result:
+                            doc = result[key]
+                            result[key] = {
+                                **doc,
+                                "groups": _unique_groups(doc.get("groups", []) + [label]),
+                            }
                 return result
             if kind == "files":
                 # Evaluate the leaf afresh so access revocation and document moves
@@ -202,6 +266,10 @@ class Fluid:
                     grouped[identity] = {**doc, "permitted_paths": []}
                 elif grouped[identity]["sha256"] != doc["sha256"]:
                     raise ValueError("inconsistent revision for one document")
+                if doc.get("groups"):
+                    grouped[identity]["groups"] = _unique_groups(
+                        grouped[identity].get("groups", []) + doc["groups"]
+                    )
                 grouped[identity]["permitted_paths"].append(path)
             for doc in grouped.values():
                 doc["permitted_paths"].sort(key=lambda p: (p["source"], p["path"]))

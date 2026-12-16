@@ -229,3 +229,40 @@ def test_exact_file_selection_rejects_invalid_payloads(selection):
     service.documents = lambda actor, kb: []
     with pytest.raises(ValueError):
         service._resolve("alice", {}, {"result": selection}, None)
+
+
+def test_union_group_provenance_is_exact_and_survives_references():
+    docs = [
+        {"id": "a", "source": "repo", "path": "a.md", "sha256": "a"},
+        {"id": "b", "source": "repo", "path": "b.md", "sha256": "b"},
+    ]
+    service = object.__new__(Fluid)
+    service.authorize_kb = lambda actor, kb: True
+    service.documents = lambda actor, kb: docs
+    group = {
+        "uid": "g1",
+        "name": "Chosen",
+        "kind": "manual",
+        "query": "",
+        "scope": "kb",
+        "members": [{"origin": "kb", "id": "a", "source": "repo", "path": "a.md"}],
+    }
+    inner = {"type": "union", "items": [{"type": "leaf", "kb": "kb"}], "groups": [group]}
+    expr = {
+        "type": "union",
+        "items": [{"type": "ref", "id": "inner"}, {"type": "leaf", "kb": "kb"}],
+    }
+
+    def resolve():
+        return service._resolve("alice", {"inner": (1, inner)}, {"outer": expr}, None)["documents"][
+            "outer"
+        ]
+
+    result = resolve()
+    assert result[0]["groups"] == [{k: v for k, v in group.items() if k != "members"}]
+    assert not result[1].get("groups")
+    docs.pop(0)
+    assert not resolve()[0].get("groups")
+    group["members"][0]["path"] = "../private"
+    with pytest.raises(ValueError):
+        resolve()
