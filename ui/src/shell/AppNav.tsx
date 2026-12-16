@@ -144,6 +144,7 @@ function PlaceLink({
       end={place.to === "/"}
       className={`appnav__link${current ? " appnav__link--current" : ""}`}
       aria-current={current ? "page" : undefined}
+      title={place.label}
     >
       <span className="appnav__icon">
         <Icon name={place.icon} />

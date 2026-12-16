@@ -8,7 +8,7 @@
      600 – 1239px   medium    a rail of icons with short labels
      1240px and up  expanded  a rail with full labels and More open in it
 
-   The places are the same five, in the same order, at every width. Sizes go
+   The places are in one order at every width. Sizes go
    through --fs and --sp like the rest of the app, so the density settings
    and both themes apply here unchanged. */
 
@@ -132,44 +132,6 @@
 .topbar__account-label {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.topbar__middle {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--sp));
-  flex: 0 1 560px;
-  min-width: 0;
-  margin-inline: auto;
-}
-
-.topbar__middle .topbar__search {
-  flex: 1 1 360px;
-  margin: 0;
-}
-
-.topbar__builder {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: calc(7px * var(--sp));
-  flex: none;
-  min-height: 34px;
-  padding: 0 calc(12px * var(--sp));
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: calc(13px * var(--fs));
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.topbar__builder:hover,
-.topbar__builder--active {
-  background: var(--accent);
-  color: #fff;
 }
 
 /* ------------------------------------------------------------- menus */
@@ -562,6 +524,17 @@
     display: none;
   }
 
+  .appnav--collapsed .appnav__label {
+    position: static;
+    width: auto;
+    height: auto;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip: auto;
+    border: 0;
+  }
+
   .appnav__primary > li {
     flex: 1 1 0;
     min-width: 0;
@@ -639,29 +612,6 @@
     margin-right: 0;
     justify-content: center;
     padding: 0;
-  }
-
-  .topbar__middle {
-    flex: none;
-    gap: 6px;
-    margin-left: auto;
-    margin-right: 0;
-  }
-
-  .topbar__middle .topbar__search {
-    flex: none;
-    width: 44px;
-    height: 44px;
-  }
-
-  .topbar__builder {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-  }
-
-  .topbar__builder span {
-    display: none;
   }
 
   .topbar__account-btn {

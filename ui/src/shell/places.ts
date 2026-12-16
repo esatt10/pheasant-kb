@@ -2,7 +2,7 @@
  * Where a person can go, declared once.
  *
  * The bottom bar on a phone, the rail on a tablet, the rail with its panel on
- * a desktop and the command bar all read this list, so the five primary places
+ * a desktop and the command bar all read this list, so the primary places
  * appear in the same order everywhere and no page draws a second navigation
  * for them. Before this the top bar held nine links that folded into a menu
  * below 860px, and the Notebook drew its own tabs for Graph and Artifacts on
@@ -39,12 +39,13 @@ export interface Place {
   keywords?: readonly string[];
 }
 
-export const PRIMARY_LIMIT = 5;
+export const PRIMARY_LIMIT = 6;
 
 export const CORE_PLACES: readonly Place[] = [
   { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question"] },
   { id: "sources", to: "/sources", label: "Sources", icon: "sources", group: "primary", order: 20, keywords: ["add", "sync", "index"] },
   { id: "graph", to: "/graph", label: "Graph", icon: "graph", group: "primary", order: 30, keywords: ["knowledge", "nodes", "path"] },
+  { id: "builder", to: "/builder", label: "Knowledge Builder", icon: "agent", group: "primary", order: 35, keywords: ["build", "documents", "knowledge builder"] },
   { id: "artifacts", to: "/artifacts", label: "Artifacts", icon: "artifacts", group: "primary", order: 40, keywords: ["reports", "files", "kept"] },
   {
     id: "activity",
@@ -147,10 +148,10 @@ export interface ExtensionPlaces {
 }
 
 /**
- * Every place a person may go, split into the primary five and the rest.
+ * Every place a person may go, split into primary places and the rest.
  *
  * Extension pages always join More, under the section they name ("Extensions"
- * when they name none): five primary places is the limit a bottom bar holds,
+ * when they name none): six primary places fit the responsive bottom bar,
  * and an installed extension must not push Activity off a phone. Quality is
  * one place covering Effectiveness and Tuning, so Tuning is listed in More only
  * for the command bar's sake (`commandsOnly`).

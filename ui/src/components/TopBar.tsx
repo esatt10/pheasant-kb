@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NavLink } from "react-router-dom";
 import {
   api,
   apiBase,
@@ -117,26 +116,16 @@ export function TopBar() {
         <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />
       </div>
 
-      <div className="topbar__middle">
-        <button
-          type="button"
-          className="topbar__search"
-          onClick={() => askShell(SHELL_EVENTS.openCommands)}
-          aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
-        >
-          <Icon name="search" size={16} />
-          <span className="topbar__search-label">Search or jump to…</span>
-          <kbd className="topbar__search-key">{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
-        </button>
-        <NavLink
-          to="/builder"
-          className={({ isActive }) => `topbar__builder${isActive ? " topbar__builder--active" : ""}`}
-          aria-label="Knowledge Builder"
-        >
-          <Icon name="agent" size={16} />
-          <span>Knowledge Builder</span>
-        </NavLink>
-      </div>
+      <button
+        type="button"
+        className="topbar__search"
+        onClick={() => askShell(SHELL_EVENTS.openCommands)}
+        aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
+      >
+        <Icon name="search" size={16} />
+        <span className="topbar__search-label">Search or jump to…</span>
+        <kbd className="topbar__search-key">{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
+      </button>
 
       <div className="topbar__right">
         <HealthBadge />

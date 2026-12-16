@@ -8,10 +8,10 @@ const nobody = () => false;
 const harness = { id: "harness", routes: [{ path: "/harness", label: "Harness" }], nav: { section: "Build", icon: "agent" } };
 const gtm = { id: "gtm", routes: [{ path: "/gtm", label: "GTM" }] };
 
-test("the five primary places, in one order, whatever is installed (UI-1)", () => {
+test("the six primary places, in one order, whatever is installed (UI-1)", () => {
   const bare = navigation([], everyone).primary.map((place) => place.label);
   const loaded = navigation([harness, gtm], everyone).primary.map((place) => place.label);
-  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Artifacts", "Activity"]);
+  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Knowledge Builder", "Artifacts", "Activity"]);
   assert.deepEqual(loaded, bare);
   assert.equal(bare.length, PRIMARY_LIMIT);
 });
@@ -75,6 +75,6 @@ test("Watches is in More, under This knowledge base, and found by @watch", () =>
   const watches = more.find((place) => place.id === "watches");
   // A watched question belongs to the knowledge base it was asked in.
   assert.equal(watches.section, "This knowledge base");
-  assert.ok(!primary.some((place) => place.id === "watches"), "the five primary places stay five");
+  assert.ok(!primary.some((place) => place.id === "watches"), "watches stay in More");
   assert.ok(watches.keywords.includes("@watch"));
 });
