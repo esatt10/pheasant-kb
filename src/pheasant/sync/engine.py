@@ -1872,6 +1872,10 @@ class SyncEngine:
         self, task: Any, *, on_progress: ProgressHook | None = None
     ) -> SyncResult:
         operation = str((getattr(task, "payload", None) or {}).get("operation") or "")
+        if operation == "recover_links":
+            from pheasant.sync.link_recovery import recover
+
+            return recover(self, task)
         if operation in {"project_artifacts", "prune_documents"}:
             from pheasant.sync.mutation_tasks import apply
 

@@ -90,6 +90,23 @@ def _scheduler(
 # --------------------------------------------------------------------------
 
 
+def test_link_recovery_yields_to_waiting_work_and_preserves_live_capacity() -> None:
+    queue = _FakeQueue()
+    lanes = _scheduler(queue, lambda task: None, lanes=2, live_lanes=1)
+    release = threading.Event()
+    try:
+        assert lanes.offer_recovery(_task("owed"), lambda: release.wait(10))
+        lanes.admit(_task("bulk", mode="full"))
+        assert lanes.next() is None
+        lanes.admit(_task("live"))
+        assert lanes.next().source == "live"
+    finally:
+        release.set()
+        lanes.join(10)
+    assert not lanes.offer_recovery(_task("another"), lambda: None)
+    assert not queue.acked and not queue.nacked
+
+
 def test_priority_is_read_off_the_task() -> None:
     assert priority_of(_task("a")) == LIVE
     assert priority_of(_task("a", mode="full")) == BULK

@@ -87,6 +87,13 @@ individual file in a batch.
   links in the chat's inventory listings get a **catching up** pill, and the
   ingest monitor shows a chip.
 
+On a partitioned indexer with multiple lanes, the owner checks for abandoned
+link passes every 15 seconds. A pass must be at least a minute old and the
+scheduler idle. The writer checks the partition epoch, source lease, manifest
+digest and publication sequence. A repair leaves the connector cursor and
+write receipt alone. A changed input or an older record without a digest
+waits for the next sync. Ordinary linking still runs in the publishing task.
+
 Ask with `GET /visibility/wait?token=…` or MCP `wait_for_visible` (at most
 55 s a call; call again while `timed_out`). `state` is `received` or
 `searchable`.

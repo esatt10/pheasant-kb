@@ -9,6 +9,7 @@ puts under the resident vector copy, and the operation on both surfaces.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -408,6 +409,73 @@ def test_partial_link_failure_preserves_debt(tmp_path: Path, monkeypatch: pytest
             engine.sync_source("notes", "incremental")
         assert not visibility.status(_context(engine), token)["links"]["catching_up"]
     finally:
+        engine.close()
+
+
+def test_idle_recovery_checks_ownership_and_manifest_without_resync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.sync import enrich_passes, link_recovery
+    from pheasant.sync.partitions import partition_of
+
+    engine = SyncEngine(_config(tmp_path, queue=True))
+    state, kb = engine.state, engine.config.knowledge_base_id
+    owner = PartitionOwnership(state, "link-owner")
+    try:
+        owner.step()
+        token = visibility.issue(state, "notes")
+        with monkeypatch.context() as patch:
+            patch.setattr(enrich_passes, "link", lambda *args: False)
+            engine.sync_source("notes", "incremental")
+        before = commit_fence.watermark(state, kb, "notes")
+        assert _wait(engine, token)["links"]["catching_up"]
+        assert link_recovery.pending(state, kb, owner) is None
+        task = link_recovery.pending(state, kb, owner, age=0)
+        assert task is not None
+        with monkeypatch.context() as patch:
+            patch.setattr(state, "get_manifest", lambda name: {"changed": True})
+            assert engine.apply_index_task(task).status == "skipped"
+        assert reconcile_outbox.owed(state, kb, "notes")
+        assert engine.apply_index_task(task).status == "healthy"
+        assert engine.apply_index_task(task).status == "skipped"
+        assert not _wait(engine, token)["links"]["catching_up"]
+        assert commit_fence.watermark(state, kb, "notes") == before
+        commit_fence.take_over(state, partition_of(kb, "notes"), "new-owner")
+        with pytest.raises(commit_fence.FencedOut):
+            engine.apply_index_task(task)
+    finally:
+        owner.stop()
+        engine.close()
+
+
+def test_idle_recovery_rotates_past_a_failing_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pheasant.sync import enrich_passes, link_recovery
+
+    config = _config(tmp_path, queue=True)
+    second = tmp_path / "other"
+    second.mkdir()
+    (second / "b.md").write_text("# Other\n\nTest.\n", encoding="utf-8")
+    config.sources.append(replace(config.sources[0], name="other", path=second))
+    engine = SyncEngine(config)
+    owner = PartitionOwnership(engine.state, "recover-owner")
+    try:
+        owner.step()
+        monkeypatch.setattr(enrich_passes, "link", lambda *args: False)
+        for source in ("notes", "other"):
+            visibility.issue(engine.state, source)
+            engine.sync_source(source, "incremental")
+        first = link_recovery.pending(engine.state, config.knowledge_base_id, owner, age=0)
+        assert first and first.source_id == "notes"
+        assert engine.apply_index_task(first).status == "degraded"
+        other = link_recovery.pending(
+            engine.state, config.knowledge_base_id, owner, age=0, after=first.source_id
+        )
+        assert other and other.source_id == "other"
+        assert reconcile_outbox.lag(engine.state, config.knowledge_base_id)["pending"] == 2
+    finally:
+        owner.stop()
         engine.close()
 
 

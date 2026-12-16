@@ -306,6 +306,20 @@ class LaneScheduler:
                 continue  # the claim itself waited for a message
             self.admit(task)
 
+    def offer_recovery(self, task: Any, work: Callable[[], Any]) -> bool:
+        """Only admit link repair in spare bulk capacity, behind queued edits."""
+        with self.cond:
+            if (
+                self.stop.is_set()
+                or self.running
+                or any(self.waiting.values())
+                or not self.bulk_lanes
+            ):
+                return False
+            source = task.source_id
+            self._start(Waiting(task, source, self.kb_of(source), BULK, now_iso()), work)
+            return True
+
     def _maybe_extra(self) -> None:
         """Start the durable non-broker intent, when there is one. Holds ``cond``."""
 

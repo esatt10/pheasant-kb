@@ -32,6 +32,7 @@ base's watermark is the set of its sources'.
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import logging
 from collections.abc import Iterator
@@ -382,13 +383,16 @@ def finish_source(
     """
 
     mark = MARK.get() if visible else None
+    encoded = json.dumps(manifest, sort_keys=True, default=str)
+    if outbox is not None:
+        outbox = {**outbox, "manifest_sha256": hashlib.sha256(encoded.encode()).hexdigest()}
     with state.conn:
         check(state)
         state.conn.execute(
             "INSERT INTO manifests(source_name,payload_json,updated_at) VALUES(?,?,?)"
             " ON CONFLICT(source_name) DO UPDATE SET payload_json=excluded.payload_json,"
             " updated_at=excluded.updated_at",
-            (source_id, json.dumps(manifest, sort_keys=True, default=str), _now()),
+            (source_id, encoded, _now()),
         )
         if mark is not None:
             advance(

@@ -13,10 +13,9 @@ interval, one row per commit, written in the commit's own transaction:
 * **lag** is what the surfaces say: a link listing whose source owes a pass is
   labelled *catching up* rather than presented as complete.
 
-A row left owed by a crash is picked up by the source's next sync, which
-links the whole source rather than only what it changed. ``partition`` is the
-commit's index partition (`sync/partitions.py`): the writer that owns it is
-the one that reconciles it.
+A partition owner can retry an abandoned pass against its exact manifest
+while the lanes are idle. The next sync also includes any outstanding
+document IDs. Older rows without an input digest wait for that sync.
 """
 
 from __future__ import annotations
@@ -42,6 +41,7 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
     changed = payload.get("changed")
     body = {
         "mode": payload.get("mode"),
+        "manifest_sha256": payload.get("manifest_sha256"),
         "changed": sorted(changed)[:MAX_CHANGED]
         if changed and len(changed) <= MAX_CHANGED
         else None,

@@ -34,6 +34,7 @@ def migrate_derived_indexes(store: Any) -> None:
     _artifact_terms_node_lookup(store)
     _graph_edges_hierarchy(store)
     _graph_artifact_lookup(store)
+    _pending_links(store)
     _source_mutation_lookup(store)
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
@@ -110,6 +111,18 @@ def _graph_edges_hierarchy(store: Any) -> None:
     store.conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_graph_edges_hierarchy "
         f"ON graph_edges(kb_id, source, target) WHERE type = '{HIERARCHY_EDGE_TYPE}'"
+    )
+    _record(store, marker)
+
+
+def _pending_links(store: Any) -> None:
+    """Keep recovery scans and lag checks off the historical outbox."""
+    marker = "reconcile_pending_v1"
+    if _applied(store, marker):
+        return
+    store.conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_reconcile_pending "
+        "ON reconcile_outbox(kb_id,source_id,seq) WHERE done_at IS NULL"
     )
     _record(store, marker)
 

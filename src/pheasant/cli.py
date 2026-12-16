@@ -770,7 +770,9 @@ class _QueueDrainer:
             self.lanes.lanes,
             self.lanes.lanes - self.lanes.bulk_lanes,
         )
-        self.lanes.run()
+        from pheasant.sync import link_recovery
+
+        link_recovery.run(self.lanes, queue, worker, engine)
 
 
 def _own_partitions(queue, state, owner: str):
