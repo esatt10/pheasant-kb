@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent, MouseEvent as ReactMouseEvent } from "react";
+
+/**
+ * Reversible, canvas-local hiding for nodes. This never changes the underlying
+ * catalog, linked files, or groups; callers only omit hidden nodes at render.
+ * Right-click and a stationary 550ms pointer hold hide a node. Moving 10px,
+ * releasing, or cancelling the pointer before the hold expires cancels it.
+ */
+export function useCanvasRemoval<T extends { id: string }>() {
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const start = useRef<{ pointerId: number; x: number; y: number; node: T } | null>(null);
+
+  const clear = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    start.current = null;
+  }, []);
+
+  useEffect(() => clear, [clear]);
+
+  const hide = useCallback((node: T) => {
+    setHiddenIds(previous => {
+      if (previous.has(node.id)) return previous;
+      const next = new Set(previous);
+      next.add(node.id);
+      return next;
+    });
+  }, []);
+
+  const restore = useCallback((id?: string) => {
+    setHiddenIds(previous => {
+      if (!previous.size) return previous;
+      if (id === undefined) return new Set();
+      if (!previous.has(id)) return previous;
+      const next = new Set(previous);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const onContextMenu = useCallback((event: ReactMouseEvent, node: T) => {
+    event.preventDefault();
+    event.stopPropagation();
+    hide(node);
+  }, [hide]);
+
+  const onPointerDown = useCallback((event: ReactPointerEvent, node: T) => {
+    // Mouse right-click is handled by contextmenu; only primary mouse/touch/pen
+    // can start a hold gesture.
+    if ((event.pointerType === "mouse" && event.button !== 0) || event.button > 0) return;
+    clear();
+    start.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, node };
+    const pending = start.current;
+    timer.current = setTimeout(() => {
+      if (start.current === pending) {
+        clear();
+        hide(node);
+      }
+    }, 550);
+  }, [clear, hide]);
+
+  const onPointerMove = useCallback((event: ReactPointerEvent) => {
+    const pending = start.current;
+    if (!pending || pending.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > 10) clear();
+  }, [clear]);
+
+  const onPointerEnd = useCallback((event: ReactPointerEvent) => {
+    if (start.current?.pointerId === event.pointerId) clear();
+  }, [clear]);
+
+  return {
+    hiddenIds,
+    hide,
+    restore,
+    restoreAll: () => restore(),
+    removalHandlers: (node: T) => ({
+      onContextMenu: (event: ReactMouseEvent) => onContextMenu(event, node),
+      onPointerDown: (event: ReactPointerEvent) => onPointerDown(event, node),
+      onPointerMove,
+      onPointerUp: onPointerEnd,
+      onPointerCancel: onPointerEnd,
+      onLostPointerCapture: onPointerEnd,
+    }),
+  };
+}
