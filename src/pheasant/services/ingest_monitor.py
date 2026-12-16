@@ -85,6 +85,7 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
                     **_freshness(mark, now),
                     "target": target_for(source, context),
                     "measured": measured.get(name),
+                    "detection": detection_for(context, source),
                 },
                 "links": {"catching_up": name in owed},
                 "unreadable": _unreadable(context, source, renderer),
@@ -104,6 +105,60 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
         "links": {"pending": lag["pending"], "oldest_seconds": lag["oldest_seconds"]},
         "renderer": renderer,
         "sources": rows,
+    }
+
+
+def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, Any]:
+    """Describe configured detection and only provider checks actually recorded."""
+    from pheasant.services.sync_pipelines import (
+        WATCHED_TYPES,
+        _schedule,
+        _source_config,
+        _web_schedule,
+    )
+
+    name = str(source["name"])
+    kind = str(source.get("type") or "")
+    config = _source_config(context, name)
+    schedule = _schedule(context, config, kind) if config is not None else None
+    scheduler = context.config.sync.scheduler
+    if not scheduler.enabled or scheduler.interval_seconds <= 0:
+        triggers = []
+        if (
+            kind in WATCHED_TYPES
+            and config is not None
+            and getattr(config.sync, "on_file_change", False)
+        ):
+            triggers.append("file change")
+        if (
+            kind == "repository"
+            and config is not None
+            and getattr(config.sync, "on_git_commit", False)
+        ):
+            triggers.append("git commit")
+        schedule = {
+            "mode": "triggers" if triggers else "disabled",
+            "label": f"{' / '.join(triggers)} · scheduler disabled"
+            if triggers
+            else "Scheduler disabled",
+        }
+    checked = []
+    coverage = None
+    if kind in WEB_TYPES:
+        validators, watermark = _web_schedule(context, name)
+        for entry in validators.values():
+            if entry.get("status") in (200, 304) and isinstance(
+                entry.get("checked_at"), int | float
+            ):
+                checked.append(float(entry["checked_at"]))
+        coverage = {"checked": len(checked), "listed": watermark.get("item_count")}
+    return {
+        "mode": schedule.get("mode") if schedule else "unknown",
+        "schedule": schedule.get("label") if schedule else "Unknown",
+        "last_provider_check_at": datetime.fromtimestamp(max(checked), UTC).isoformat()
+        if checked
+        else None,
+        "coverage": coverage,
     }
 
 

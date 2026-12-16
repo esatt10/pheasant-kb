@@ -54,6 +54,7 @@ export function SourcesPage() {
     // this list when an item starts or ends, so an idle page keeps no timer.
     refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : false),
   });
+  const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
   const [quickAdd, setQuickAdd] = useState(false);
   const [showWizard, setShowWizard] = useState(false);
   const [editingSource, setEditingSource] = useState<SourceRecord | null>(null);
@@ -206,6 +207,7 @@ export function SourcesPage() {
           {sources.data?.map((source: SourceRecord) => {
             const extension = sourceExtensions.find((entry) => entry.type === source.type);
             const appearance = extension?.appearance(source);
+            const detection = monitor.data?.sources.find((row) => row.source === source.name)?.freshness.detection;
             return (
             <Fragment key={source.id}>
             <tr className={source.enabled ? "" : "row--disabled"}>
@@ -239,6 +241,11 @@ export function SourcesPage() {
                 ) : (
                   <SourceStatus source={source} />
                 )}
+                <div>
+                  Detection: {detection?.schedule ?? "Unknown"} · Provider check: {detection?.last_provider_check_at
+                    ? new Date(detection.last_provider_check_at).toLocaleString() : "unknown"}
+                  {detection?.coverage ? ` · ${detection.coverage.checked}/${detection.coverage.listed ?? "?"} pages checked` : ""}
+                </div>
                 {source.repository?.managed ? (
                   <div
                     className={

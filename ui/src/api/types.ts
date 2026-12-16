@@ -2473,6 +2473,12 @@ export interface IngestMonitor {
       target: { kind: "pushed" | "connector" | "scheduled"; seconds: number | null; label: string };
       /** Change-to-searchable over the last day, when anything was committed. */
       measured: { p50_seconds: number | null; p95_seconds: number | null; documents: number } | null;
+      detection?: {
+        mode: string;
+        schedule: string;
+        last_provider_check_at: string | null;
+        coverage: { checked: number; listed: number | null } | null;
+      };
     };
     links: { catching_up: boolean };
     unreadable: {

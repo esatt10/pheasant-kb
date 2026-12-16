@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Citation } from "../api/types";
 import type { OpenFile } from "../state/browserNavigation";
@@ -82,6 +82,7 @@ export function SourceStrip({
   onOpen?: (citation: Citation) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
   const ordered = [...citations].sort((a, b) => Number(b.used) - Number(a.used) || a.index - b.index);
   const hiddenCount = Math.max(0, ordered.length - SOURCE_PREVIEW_COUNT);
   const visible = expanded ? ordered : ordered.slice(0, SOURCE_PREVIEW_COUNT);
@@ -91,6 +92,13 @@ export function SourceStrip({
         const section = sectionLabel(citation.heading_path);
         const knowledge = citation.artifact ?? citation.memory;
         const web = webLink(citation);
+        const detection = monitor.data?.sources.find((row) => row.source === citation.source_id)?.freshness.detection;
+        const provider = detection?.last_provider_check_at
+          ? `Source provider last checked ${new Date(detection.last_provider_check_at).toLocaleString()}`
+          : "Source provider check unknown";
+        const coverage = detection?.coverage
+          ? ` · ${detection.coverage.checked}/${detection.coverage.listed ?? "?"} pages checked`
+          : " · coverage unknown";
         return (
           <span key={citation.index} className="source-chip-wrap">
           <button
@@ -99,7 +107,7 @@ export function SourceStrip({
             }`}
             aria-pressed={activeChunkId ? citation.chunk_id === activeChunkId : undefined}
             onClick={() => onSelect(citation)}
-            title={chipTooltip(citation)}
+            title={`${chipTooltip(citation)}\n\n${provider} · ${detection?.schedule ?? "Detection schedule unknown"}${coverage}`}
           >
             <span className="source-chip__n">{citation.index}</span>
             <span className="source-chip__label">
@@ -134,6 +142,7 @@ export function SourceStrip({
               </span>
             ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
+            <span className="source-chip__section">{detection?.last_provider_check_at ? "source checked" : "check unknown"}</span>
           </button>
           {citation.origin === "live" ? <LiveActions citation={citation} /> : null}
           {web ? (
