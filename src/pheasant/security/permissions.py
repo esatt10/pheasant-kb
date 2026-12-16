@@ -4,6 +4,14 @@ Update this inventory alongside a new public operation; coverage tests enforce i
 """
 
 HTTP_PERMISSIONS = {
+    ("GET", "/composition-history"): "knowledge.use",
+    ("GET", "/composition-history/{run_id}"): "knowledge.use",
+    ("GET", "/composition-history/{run_id}/replay"): "knowledge.use",
+    ("POST", "/composition-history/compare"): "knowledge.use",
+    ("GET", "/pilot/tasks/{task_id}/history"): "knowledge.use",
+    ("GET", "/pilot/tasks/{task_id}/history/{run_id}"): "knowledge.use",
+    ("GET", "/pilot/tasks/{task_id}/history/{run_id}/replay"): "knowledge.use",
+    ("POST", "/pilot/tasks/{task_id}/history-compare"): "knowledge.use",
     ("GET", "/pilot/entities/{entity_id}"): "knowledge.use",
     ("POST", "/pilot/entity-plans"): "sources.manage",
     ("POST", "/pilot/entity-plans/{operation_id}/apply"): "sources.manage",
@@ -320,6 +328,13 @@ HTTP_PERMISSIONS = {
 }
 
 MCP_PERMISSIONS = {
+    "list_composition_history": "knowledge.use",
+    "get_composition_history": "knowledge.use",
+    "replay_composition_history": "knowledge.use",
+    "compare_composition_history": "knowledge.use",
+    "list_pilot_task_history": "knowledge.use",
+    "get_pilot_task_history": "knowledge.use",
+    "compare_pilot_task_history": "knowledge.use",
     "get_pilot_entity": "knowledge.use",
     "plan_pilot_entity_change": "sources.manage",
     "apply_pilot_entity_change": "sources.manage",
