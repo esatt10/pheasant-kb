@@ -135,7 +135,31 @@ def test_a_seed_gathers_its_names_and_a_shared_alias_joins_neither() -> None:
     assert by_name.key == by_domain.key == "seed:gtm:1"
     assert by_name.seed_label == "Contoso Ltd"
     assert by_domain.signal == "seed:domain"
-    assert resolve("Northwind", seeds=seeds).key == "name:northwind", "ambiguous alias"
+    assert resolve("Northwind", seeds=seeds) is None
+
+
+def test_ambiguous_seed_retracts_a_prior_link_without_merging_the_claimants(tmp_path):
+    from pheasant.graph.builder import GraphBuilder
+
+    builder = GraphBuilder(PheasantConfig.model_validate(_raw(tmp_path, tmp_path / "ws")))
+    builder.upsert_node("mention", "entity", "Northwind", {"source_id": "notes"})
+    first = {
+        "id": "one",
+        "names": ["Northwind LLC"],
+        "domains": ["shared.example.com"],
+        "emails": ["shared@example.com"],
+    }
+    seeds = Seeds.from_entries([first])
+    assert entity_registry.link_source(builder, "notes", seeds=seeds)["linked"] == 1
+    ambiguous = Seeds.from_entries([first, {**first, "id": "two", "names": ["Northwind Inc"]}])
+    assert resolve("Northwind", seeds=ambiguous) is None
+    assert resolve("shared.example.com", seeds=ambiguous) is None
+    assert resolve("shared@example.com", seeds=ambiguous) is None
+    assert resolve("Northwind", {"company_id": "one"}, ambiguous).key == "company:one"
+    result = entity_registry.link_source(builder, "notes", seeds=ambiguous)
+    assert result["linked"] == 0 and result["moved"] == 1
+    assert _canonical_view(builder.graph) == ([], [])
+    assert builder.graph.has_node("mention")
 
 
 def test_two_keys_never_share_a_node_id() -> None:
@@ -143,6 +167,21 @@ def test_two_keys_never_share_a_node_id() -> None:
     ids = {canonical_id("kb", key) for key in keys}
     assert len(ids) == len(keys)
     assert canonical_id("kb", "name:terraform") == "canonical_entity:kb:name:terraform"
+
+
+def test_public_name_benchmark_counts_collisions_and_abstentions():
+    from scripts.benchmark_entity_names import evaluate
+
+    records = {"a": ["Northwind Inc", "Northwind"], "b": ["Northwind LLC"]}
+    baseline = evaluate(records)
+    assert baseline["correct_merges"] == 1
+    assert baseline["cross_id_merges"] == 2
+    assert baseline["precision"] == pytest.approx(1 / 3)
+    seeds = Seeds.from_entries({"id": key, "names": names[:1]} for key, names in records.items())
+    guarded = evaluate(records, seeds)
+    assert guarded["abstained"] == 3
+    assert guarded["precision"] is None
+    assert guarded["duplicate_reduction"] == 0
 
 
 # ---------------------------------------------------------------------------
