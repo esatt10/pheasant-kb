@@ -72,3 +72,15 @@
 
 .private-canvas__review { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-raised); }
 .private-canvas__pending { display: inline-block; margin-left: 8px; color: var(--muted); }
+
+.private-canvas__side .task-inspector { padding: 0; border: 0; }
+.task-inspector p { margin: 5px 0; line-height: 1.5; }
+.task-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.task-actions > strong { margin-right: auto; color: var(--accent-text); font-size: 12px; }
+.task-actions > button { flex: 1 0 auto; }
+.private-canvas .task-actions > button { padding: 7px; }
+.task-inspector textarea { width: 100%; min-height: 64px; resize: vertical; }
+.private-canvas__card:has([data-kind="composition"]) { background: var(--accent-soft); border-color: var(--accent-border); }
+.private-canvas__card:has([data-kind="evidence"]) { background: var(--warn-soft); border-color: var(--warn); }
+.private-canvas__select strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.canvas-hint { position: absolute; left: 40px; top: 40px; width: 210px; padding: 18px; border: 1px dashed var(--accent); background: var(--accent-soft); color: var(--accent-text); border-radius: 10px; }

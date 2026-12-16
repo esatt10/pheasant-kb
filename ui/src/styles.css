@@ -712,9 +712,8 @@ select.text-input {
   font-family: var(--font-mono);
   font-size: calc(11px * var(--fs));
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .source-dot {
