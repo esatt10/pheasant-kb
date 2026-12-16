@@ -31,7 +31,7 @@ same role filtering:
 |---|---|
 | `/mcp` | every tool the caller may call (unchanged) |
 | `/mcp/agent` | 36 core tools an agent needs to search, read, answer, add content, follow jobs, watch questions, find saved artifacts and check quality (`AGENT_CORE_TOOLS` in `mcp_server/profiles.py`), plus the few each installed extension nominates (`Extension.mcp_profiles`) |
-| `/mcp/<extension>` | one extension's tools (`/mcp/harness`, `/mcp/gtm`, `/mcp/workplace`) plus `list_knowledge_bases`, `get_job`, `wait_for_job` and `get_region_status` |
+| `/mcp/<extension>` | one extension's tools (for example, `/mcp/gtm` or `/mcp/workplace`) plus `list_knowledge_bases`, `get_job`, `wait_for_job` and `get_region_status` |
 
 A call to a tool outside the profile is refused with where it is served
 (`grant_access is not served at /mcp/agent; connect /mcp`), never "unknown
@@ -258,7 +258,7 @@ The committed template contains no host-specific paths. `.vscode/mcp.json` is ig
 | `connect_organization` | Let a customer's Microsoft Entra tenant sign in (Admin): its tenant id, optional domains and a default role (Reader or Contributor) for every member. Returns the admin-consent link its directory admin opens once and the sign-in link for its people. Same operation as `POST /access/organizations`. |
 | `disconnect_organization` | Disconnect an organization and remove every grant made to its people (Admin). |
 | `set_default_models` | Choose the region's default answering (`chat`) and judgement (`decision`) models by `list_models` id (Admin); `"deployment"` returns a kind to the deployment's default. Same operation as `PUT /models/defaults`. |
-| `list_usage_sessions` | The sessions behind the usage totals (Admin), newest first, for a `person`, `organization` or `model` over `days` (`calls`: `questions` by default, or `all`; `match`: a wildcard search over each call's question, answer, operation and session, `*` any characters and `?` one), with a KQL query for their spans and how far back the ledger reaches. Same operation as `GET /usage/sessions`. Narrowed further by `modality` (the surface: `ui`, `api`, `mcp`, `cli`, `internal`, `harness`, `gtm`, `indexing`), `operation`, `client`, `token`, `kind` and `job`; `calls` also takes `actions` and `jobs`; a page ends at `next_cursor`, passed back as `before`. |
+| `list_usage_sessions` | The sessions behind the usage totals (Admin), newest first, for a `person`, `organization` or `model` over `days` (`calls`: `questions` by default, or `all`; `match`: a wildcard search over each call's question, answer, operation and session, `*` any characters and `?` one), with a KQL query for their spans and how far back the ledger reaches. Same operation as `GET /usage/sessions`. Narrowed further by `modality` (the surface: `ui`, `api`, `mcp`, `cli`, `internal`, `gtm`, `indexing`), `operation`, `client`, `token`, `kind` and `job`; `calls` also takes `actions` and `jobs`; a page ends at `next_cursor`, passed back as `before`. |
 | `get_usage_session` | One session's calls (Admin): each question and answer, its models and route, the steps it took with tokens and timings, and a KQL query for its spans; with `match`, only the calls it finds. Same operation as `GET /usage/sessions/{session}`; the JSON-lines export is HTTP only. Takes the same filters as `list_usage_sessions`; `session` may be left out when `job` is given (one job's rows and the call that started it); a page ends at `next_cursor`, passed back as `after`. Each call carries its depth in the trace, kind, client, models, tokens and cost. |
 | `get_model_prices` | What each catalog model costs per million tokens (operator admin): `catalog`, any runtime `override`, `effective` (charged now; null is unpriced), and `history` (who changed which price, when, from what to what). Same operation as `GET /models/prices`. |
 | `set_model_prices` | Set or clear prices by catalog id (operator admin): `prices` maps an id to `{input, output, cached_input}` (omitted fields keep the catalog's) or null for the catalog's price. Applies to calls made after it; what was already spent keeps its price. Same operation as `PUT /models/prices`. |
@@ -296,7 +296,7 @@ is not interchangeable with `submit_documents` for receipt-based workflows.
 
 `search_context` is retrieval with no model in the path — three arms fused by
 reciprocal rank fusion, nothing planned, graded or written. `ask_knowledge_base`
-is the region's own answering workflow on top of the same retrieval. A harness
+is the region's own answering workflow on top of the same retrieval. A client
 that runs its own evaluation, reranking or synthesis wants the first, and
 `expand` gives it the structure around each hit as well, so it can follow
 imports, calls, references, headings and memory supersession without the
@@ -439,8 +439,7 @@ pheasant://evaluation/taxonomy
 Skills are resources too: `skill://pheasant/<name>/SKILL.md` for each guide
 under `.agents/skills/` (`pheasant-ingest`, `pheasant-retrieval`,
 `pheasant-compose`, `pheasant-deploy`) and `skill://<extension>/<name>/SKILL.md`
-for an installed extension's (`skill://harness/pheasant-harness/SKILL.md`,
-`skill://gtm/gtm-research/SKILL.md`), served byte for byte to any role that may
+for an installed extension (for example, `skill://gtm/gtm-research/SKILL.md`), served byte for byte to any role that may
 use the knowledge base. A client that understands skills loads one when it needs
 it; any other client sees an ordinary Markdown resource.
 

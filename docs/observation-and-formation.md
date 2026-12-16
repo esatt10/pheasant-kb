@@ -250,7 +250,7 @@ Observations are dimensioned by four things, on every row:
 |---|---|---|
 | **Identity** | `user:<id>` / `group:<id>` | the caller's asserted `principal`, as everywhere else |
 | **Session** | opaque string | `X-Pheasant-Session`, or the `session` tool argument |
-| **Modality** | `ui` · `api` · `mcp` · `cli` · `a2a` · `internal` · `harness` · `gtm` · `indexing` | the surface the call arrived on (`telemetry/surface.py`) |
+| **Modality** | `ui` · `api` · `mcp` · `cli` · `a2a` · `internal` · `gtm` · `indexing` | the surface the call arrived on (`telemetry/surface.py`) |
 | **Criteria** | the query's own filter object | `source_name`, `node_types`, `section`, … |
 
 Modality is the one that did not previously exist in any usable form.
@@ -271,7 +271,7 @@ usage meter's channel read, so a usage total can always be traced to rows:
 | `cli` | the `pheasant` command line | `cli.main`, for every command but the serving ones |
 | `a2a` | agent to agent | reserved |
 | `internal` | one tier calling another | the `/internal/*` route itself; a claim of `internal` is never honoured |
-| `harness`, `gtm` | an extension's own work | the extension's coordinator |
+| `gtm` | an extension's own work | the extension's coordinator |
 | `indexing` | syncs, embedding, scheduled evaluation and tuning | the sync engine, the vector indexer, the scheduler beat |
 
 An unrecognised claim is never coerced: the row is the computed surface and
