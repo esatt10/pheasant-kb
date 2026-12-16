@@ -405,3 +405,15 @@ def test_an_agentic_answer_over_http_cites_the_web_from_inside_its_search(
     assert body["web"]["mode"] == "agentic"
     assert wired["search"].queries, "the answer's own search asked the web"
     assert "research_plan" in body
+
+def test_blocked_web_search_is_not_reported_as_completed(wired: dict[str, Any]) -> None:
+    context = wired["context"]
+    request = _request(web="agentic")
+    outside = agentic_web.attach(context, request, request.question, None)
+    outside.web.allowed = set()
+    outside.run("unrelated withheld terms", 5)
+    assert not wired["search"].queries
+    block = agentic_web.finish(context, request, {}, {}, outside, None, lambda *a: None)
+    assert block["ran"] is False
+    assert "no search completed" in block["reason"]
+    assert agentic_web.search_block(outside, {})["ran"] is False

@@ -138,8 +138,12 @@ def finish(
     report = arm.report()
     block.update(
         {
-            "ran": bool(report["searches"] or report["steps"]),
-            "reason": "the web was searched inside the answer's search loop",
+            "ran": bool(report["searches"]),
+            "reason": (
+                "the web was searched inside the answer's search loop"
+                if report["searches"]
+                else "the web joined the search loop but no search completed"
+            ),
             "queries": report["queries"],
             "considered": report["searches"],
             "read": report["read"],
@@ -283,7 +287,7 @@ def search_block(query: Any, block: dict[str, Any]) -> dict[str, Any]:
     report = arm.report()
     block.update(
         {
-            "ran": bool(report["searches"] or report["steps"]),
+            "ran": bool(report["searches"]),
             "queries": report["queries"],
             "considered": report["searches"],
             "read": report["read"],
