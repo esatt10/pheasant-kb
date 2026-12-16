@@ -22,10 +22,14 @@ Calculation needs the separate `table-worker` image and its dedicated Unix
 socket at `/run/pheasant-tables/query.sock`. Keep it on a no-network container
 with a read-only root, no source, credential or Docker mounts, limited memory
 and processes, and a socket volume accessible only to the API and worker.
-The worker runs pinned DuckDB WASM, creates a fresh in-memory database in a
-disposable time-limited child, disables external database access and accepts
+The worker prewarms one pinned DuckDB WASM child, creates a fresh in-memory
+database for one request and then destroys that child and its data. Each
+request is time-limited; a child that fails to warm is retried at most three
+times before the worker must be restarted. It disables external database access and accepts
 only a fixed structured operation; it never receives user SQL. If the worker
 is absent or refuses the request, calculation is unavailable, not estimated.
+Unsupported questions, unit conversions, extra predicates and tables exceeding
+the 1 MB, 1,000-row, 32-column or complete-lineage output bounds are refused.
 
 Each successful calculation records a private receipt with the indexed digest,
 operation, result, matched row and column positions, and predicate cells. Receipt reads

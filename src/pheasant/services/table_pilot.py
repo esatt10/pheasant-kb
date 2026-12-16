@@ -286,9 +286,8 @@ def parse_query(columns: list[str], *, sql: str | None, question: str | None) ->
             found = re.fullmatch(pattern, predicate, re.IGNORECASE)
             if not found or re.search(r"\s+or\s+", found.group(2), re.IGNORECASE):
                 raise ValueError("unsupported or ambiguous table filter")
-            filters.append(
-                {"column": _column(columns, found.group(1)), "value": found.group(2).strip()}
-            )
+            value = found.group(2) if sql else found.group(2).strip()
+            filters.append({"column": _column(columns, found.group(1)), "value": value})
     if filters:
         result["filters"] = filters
     return result

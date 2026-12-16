@@ -1,6 +1,13 @@
 // Only this fixed grammar reaches DuckDB. Client SQL is never executed here.
 const path = require('node:path');
 const duck = require('@duckdb/duckdb-wasm/blocking');
+const ready = (async () => {
+  const dist = path.dirname(require.resolve('@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm'));
+  const db = await duck.createDuckDB({mvp:{mainModule:path.join(dist,'duckdb-mvp.wasm'),mainWorker:''}},new duck.VoidLogger(),duck.NODE_RUNTIME);
+  await db.instantiate();
+  if (process.send) process.send({ready: true});
+  return db;
+})();
 let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => { input += chunk; if (input.length > 2_000_000) process.exit(1); });
@@ -13,9 +20,7 @@ process.stdin.on('end', async () => {
     if (data.op !== 'count' && !validIndex(data.column)) throw Error();
     const filters = data.filters || [];
     if (!Array.isArray(filters) || filters.length > 5 || filters.some(f => !validIndex(f.column) || typeof f.value !== 'string' || f.value.length > 4096)) throw Error();
-    const dist = path.dirname(require.resolve('@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm'));
-    const db = await duck.createDuckDB({mvp:{mainModule:path.join(dist,'duckdb-mvp.wasm'),mainWorker:''}},new duck.VoidLogger(),duck.NODE_RUNTIME);
-    await db.instantiate();
+    const db = await ready;
     const conn = db.connect();
     conn.query('SET enable_external_access=false');
     const cols = Array.from({length:data.width}, (_,i) => `c${i} VARCHAR`).join(',');
@@ -36,4 +41,5 @@ process.stdin.on('end', async () => {
     process.stdout.write(JSON.stringify({value: answer, rows, operation: data.op, numeric_count: numericCount}) + '\n');
     conn.close();
   } catch (_) { process.stderr.write('calculation failed\n'); process.exitCode = 1; }
+  finally { if (process.connected) process.disconnect(); }
 });
