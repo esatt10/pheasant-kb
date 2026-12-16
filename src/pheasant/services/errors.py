@@ -72,14 +72,6 @@ class ServiceError(ValueError):
         }
 
 
-class PublicationPending(ServiceError):
-    """The reader cannot yet serve the requested publication."""
-
-    status = 409
-    code = "PUBLICATION_PENDING"
-    retryable = True
-
-
 class UnknownKnowledgeBase(ServiceError):
     status = 404
     code = "UNKNOWN_KNOWLEDGE_BASE"

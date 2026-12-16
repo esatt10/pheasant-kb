@@ -21,7 +21,8 @@ from pheasant.mcp_server.tools import PheasantTools
 from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.search.vector_resident import ResidentVectors, reading_at_least
 from pheasant.services import ServiceContext, visibility
-from pheasant.services.errors import InvalidRequest, PublicationPending, SourceNotFound
+from pheasant.services.errors import InvalidRequest, SourceNotFound
+from pheasant.services.visibility import PublicationPending
 from pheasant.sync.engine import SyncEngine
 from pheasant.sync.partitioned_queue import PartitionedNatsQueue
 from pheasant.sync.partitions import PartitionOwnership

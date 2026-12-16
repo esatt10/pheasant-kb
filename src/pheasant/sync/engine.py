@@ -92,6 +92,7 @@ from pheasant.sync.fingerprint import (
     SOURCE_SCOPE,
     embedding_change,
     embedding_fingerprint,
+    needs_rebuild,
     source_fingerprint,
 )
 from pheasant.sync.graph_events import notifier_from_config as graph_notifier_from_config
@@ -2074,16 +2075,6 @@ class SyncEngine:
         # this source was last indexed with against what it is configured with
         # now; only a real difference escalates to a full pass.
         fingerprint = source_fingerprint(source, self.config.ingestion.extractor, state=self.state)
-        previous_fingerprint = self.state.get_fingerprint(SOURCE_SCOPE.format(name=source.name))
-        config_changed = previous_fingerprint is not None and previous_fingerprint != fingerprint
-        if config_changed and mode in {"incremental", "repair"} and not _resume_interrupted_full:
-            logger.info(
-                "Source %s config changed since it was indexed (globs/chunking) — "
-                "escalating %s sync to full",
-                source.name,
-                mode,
-            )
-            mode = "full"
         # Test-only hook (Synapse 21.2 crash-safety tests): widens the window
         # between per-artifact writes so a kill -9 can land mid-sync.
         slow_sync_s = float(os.environ.get("PHEASANT_TEST_SLOW_SYNC_MS", "0") or 0) / 1000.0
@@ -2098,13 +2089,8 @@ class SyncEngine:
             self._source_write_lock(source.name) as lease_owner,
             SyncRun(self.state, source.name, owner=lease_owner) as run,
         ):
-            # After an interrupted clear the old manifest can still describe
-            # missing rows. Only a checkpointed retry can safely use a delta.
-            if (
-                mode in {"incremental", "repair"}
-                and not _resume_interrupted_full
-                and self.state.get_fingerprint(FULL_RESUME_SCOPE.format(name=source.name))
-            ):
+            if needs_rebuild(self.state, source.name, fingerprint, mode, _resume_interrupted_full):
+                logger.info("Source %s needs a rebuild, escalating %s to full", source.name, mode)
                 mode = "full"
             remote_state: dict[str, Any] | None = None
             if source.type.value == "repository":

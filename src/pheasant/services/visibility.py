@@ -35,13 +35,21 @@ from typing import Any
 
 from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.services import ServiceContext, kb_scope
-from pheasant.services.errors import InvalidRequest, PublicationPending, SourceNotFound
+from pheasant.services.errors import InvalidRequest, ServiceError, SourceNotFound
 
 #: The longest one call waits, as for `wait_for_sync`.
 MAX_WAIT_SECONDS = 55.0
 DEFAULT_WAIT_SECONDS = 30.0
 #: One indexed read of one row a look.
 POLL_SECONDS = 0.5
+
+
+class PublicationPending(ServiceError):
+    """The reader cannot yet serve the requested publication."""
+
+    status = 409
+    code = "PUBLICATION_PENDING"
+    retryable = True
 
 
 @dataclass(frozen=True)
