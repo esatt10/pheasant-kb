@@ -1,0 +1,22 @@
+.private-canvas { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; overflow: auto; }
+.private-canvas__header, .private-canvas__toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.private-canvas__header p { margin: 0.3rem 0 0; }
+.private-canvas label { display: inline-flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
+.private-canvas input, .private-canvas select, .private-canvas textarea { max-width: 100%; min-width: 0; }
+.private-canvas__layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 1rem; min-height: 0; flex: 1; }
+.private-canvas__main { display: flex; flex-direction: column; min-width: 0; gap: 0.6rem; }
+.private-canvas__side { min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 1rem; }
+.private-canvas__side details, .private-canvas__side section { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem; border: 1px solid var(--border, #ccc); border-radius: 0.5rem; }
+.private-canvas__side label { display: flex; margin: 0.5rem 0; }
+.private-canvas__viewport { flex: 1; min-height: 420px; overflow: auto; border: 1px solid var(--border, #ccc); border-radius: 0.5rem; background-image: radial-gradient(#8885 1px, transparent 1px); background-size: 20px 20px; }
+.private-canvas__world { position: relative; }
+.private-canvas__plane { position: absolute; width: 1200px; height: 800px; transform-origin: top left; }
+.private-canvas__edges { position: absolute; inset: 0; pointer-events: none; }
+.private-canvas__edges line { stroke: currentColor; stroke-width: 2; opacity: 0.6; }
+.private-canvas__edges text { fill: currentColor; font-size: 12px; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.private-canvas__card { position: absolute; width: 160px; min-height: 70px; display: flex; border: 1px solid var(--border-strong); border-radius: 0.5rem; background: var(--bg-raised); color: var(--text); box-shadow: 0 2px 8px #0002; }
+.private-canvas__card.is-selected { outline: 3px solid #5185c5; }
+.private-canvas__handle { border: 0; border-right: 1px solid var(--border, #ccc); background: transparent; cursor: grab; touch-action: none; }
+.private-canvas__select { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left; border: 0; background: transparent; color: inherit; padding: 0.55rem; overflow-wrap: anywhere; }
+.private-canvas__list-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.4rem 0; }
+@media (max-width: 850px) { .private-canvas__layout { display: flex; flex-direction: column; } .private-canvas__viewport { min-height: 360px; } .private-canvas__side { overflow: visible; } }

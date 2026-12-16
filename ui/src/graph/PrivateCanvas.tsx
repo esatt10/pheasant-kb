@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { request } from "../api/client";
+import { knowledgeBases } from "../api/knowledgeBases";
+import { PrivateCompositions } from "./PrivateCompositions";
+import "./privateCanvas.css";
+
+type EvidenceRef = { task_id: string; generation: number; run_id: string; origin: string; document_id: string; chunk_id: string; source: string; path: string; sha256: string; chunk_sha256: string };
+type Card = { id: string; composition_id?: string | null; knowledge_base?: string | null; evidence?: EvidenceRef; x: number; y: number };
+type Edge = { id: string; from_id: string; to_id: string; label: string };
+type Board = { id: string; revision: number; cards: Card[]; edges: Edge[]; selected: string[]; operation_id?: string };
+type Scope = { id: string; revision: number };
+type ScopePreview = { plan_id: string; apply_body: Record<string, unknown>; token: string; documents: Record<string, unknown[]> };
+type Task = { id: string; composition_id: string; generation: number; status: string; server_now: string; created_at: string; expires_at: string };
+type Passage = { origin?: string; source?: string; source_id?: string; path?: string; text?: string; snippet?: string };
+type Answer = { answer?: string; results?: Passage[]; citations?: Passage[]; limitations?: string[]; run_id?: string };
+type Receipt = { revision: number; occurrences: { origin: string; document_id: string; chunk_id: string; source: string; path: string; sha256: string; chunk_sha256: string; stages: string[]; permitted_paths: { source: string; path: string }[] }[] };
+const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
+const get = <T,>(path: string) => request<T>(path, unbound);
+const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
+const key = () => crypto.randomUUID();
+const idPath = (value: string) => encodeURIComponent(value);
+const title = (card: Card) => card.composition_id || card.knowledge_base || card.evidence?.path || card.id;
+
+/** A private board only stores annotations. It never changes a knowledge base. */
+export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
+  const [boards, setBoards] = useState<Board[]>([]);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [boardName, setBoardName] = useState("");
+  const [bases, setBases] = useState<{ id: string; name: string }[]>([]);
+  const [scopes, setScopes] = useState<Scope[]>([]);
+  const [scopeName, setScopeName] = useState("");
+  const [scopePreview, setScopePreview] = useState<ScopePreview | null>(null);
+  const [kind, setKind] = useState<"knowledge_base" | "composition_id">("knowledge_base");
+  const [origin, setOrigin] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [reason, setReason] = useState("");
+  const [lastOperation, setLastOperation] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [dragging, setDragging] = useState<{ id: string; x: number; y: number } | null>(null);
+  const dragStart = useRef<{ id: string; x: number; y: number; clientX: number; clientY: number } | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const panStart = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const [task, setTask] = useState<Task | null>(null);
+  const [taskInputs, setTaskInputs] = useState<{ bases: string[]; compositions: string[] }>({ bases: [], compositions: [] });
+  const [clock, setClock] = useState(() => Date.now());
+  const clockAnchor = useRef<{ server: number; client: number } | null>(null);
+  const [query, setQuery] = useState("");
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const boardPath = board ? `/pilot/boards/${idPath(board.id)}` : "";
+  const refreshBoards = async () => setBoards((await get<{ boards: Board[] }>("/pilot/boards")).boards);
+  const refreshChoices = async () => {
+    const [list, available] = await Promise.all([knowledgeBases.list(), get<{ scopes: Scope[] }>("/scopes")]);
+    setBases(list.knowledge_bases.filter((b) => b.kind === "configured" || b.lifecycle === "active").map((b) => ({ id: b.id, name: b.name })));
+    setScopes(available.scopes);
+  };
+  useEffect(() => {
+    void Promise.all([refreshBoards(), refreshChoices()]).catch((e: unknown) => setError(e instanceof Error ? e.message : "Canvas unavailable"));
+  }, []);
+  useEffect(() => {
+    if (!task || task.status !== "active") return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [task]);
+  useEffect(() => {
+    if (!board) return;
+    let current = true;
+    const verify = async () => {
+      try {
+        const next = await get<Board>(`/pilot/boards/${idPath(board.id)}`);
+        if (current) setBoard((old) => old?.id === next.id && next.revision >= old.revision ? next : old);
+        if (task && task.status === "active") await get<Task>(`/pilot/tasks/${idPath(task.id)}`);
+      } catch {
+        if (current) { setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setError("Canvas access or the frozen task scope changed. Reopen the board to continue."); }
+      }
+    };
+    const timer = window.setInterval(() => void verify(), 10_000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [board?.id, task?.id, task?.status]);
+  const acceptTask = (next: Task) => {
+    clockAnchor.current = { server: Date.parse(next.server_now), client: Date.now() };
+    setClock(Date.now()); setTask(next);
+  };
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true); setError("");
+    try { await work(); }
+    catch (e) {
+      setError(e instanceof Error ? e.message : "Request failed");
+      // A failed re-read clears private data when access was withdrawn.
+      if (boardPath) { try { setBoard(await get<Board>(boardPath)); } catch { setBoard(null); setTask(null); setAnswer(null); setReceipt(null); } }
+      if (taskPath) { try { acceptTask(await get<Task>(taskPath)); } catch { setTask(null); setAnswer(null); setReceipt(null); } }
+    } finally { setBusy(false); }
+  };
+  const operate = async (action: Record<string, unknown>) => {
+    if (!board) return;
+    const operation = key();
+    const next = await post<Board>(`${boardPath}/operations`, { expected_revision: board.revision, operation_id: operation, action });
+    setBoard(next); setLastOperation(operation); setScopePreview(null);
+  };
+  const position = (card: Card) => dragging?.id === card.id ? dragging : card;
+  const selectedCompositions = board?.cards.filter((card) => board.selected.includes(card.id) && card.composition_id) || [];
+  const selectedBases = [...new Set(board?.cards.filter((card) => board.selected.includes(card.id) && card.knowledge_base).map((card) => card.knowledge_base!) || [])];
+  const selectedCompositionIds = [...new Set(selectedCompositions.map((card) => card.composition_id!))];
+  const newBases = selectedBases.filter((id) => !taskInputs.bases.includes(id));
+  const newCompositions = selectedCompositionIds.filter((id) => !taskInputs.compositions.includes(id));
+  const remaining = task && clockAnchor.current && Number.isFinite(clockAnchor.current.server)
+    ? Math.max(0, Math.ceil((Date.parse(task.expires_at) - (clockAnchor.current.server + clock - clockAnchor.current.client)) / 1000)) : null;
+  const taskPath = task ? `/pilot/tasks/${idPath(task.id)}` : "";
+  useEffect(() => {
+    if (task?.status === "active" && remaining === 0) {
+      setTask(null); setAnswer(null); setReceipt(null);
+      setError("The task expired. Start a new task to use the current scope.");
+      if (boardPath) void get<Board>(boardPath).then(setBoard).catch(() => setBoard(null));
+    }
+  }, [task?.id, task?.status, remaining]);
+
+  function beginDrag(event: ReactPointerEvent<HTMLButtonElement>, card: Card) {
+    if (event.button !== 0 || busy) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragStart.current = { id: card.id, x: card.x, y: card.y, clientX: event.clientX, clientY: event.clientY };
+  }
+  function moveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    const start = dragStart.current;
+    if (!start) return;
+    setDragging({ id: start.id, x: Math.min(1040, Math.max(0, start.x + (event.clientX - start.clientX) / zoom)), y: Math.min(730, Math.max(0, start.y + (event.clientY - start.clientY) / zoom)) });
+  }
+  function endDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    const start = dragStart.current;
+    dragStart.current = null;
+    if (!start) return;
+    const x = Math.min(1040, Math.max(0, start.x + (event.clientX - start.clientX) / zoom));
+    const y = Math.min(730, Math.max(0, start.y + (event.clientY - start.clientY) / zoom));
+    setDragging(null);
+    if (Math.abs(x - start.x) + Math.abs(y - start.y) > 2) void run(() => operate({ type: "move_card", id: start.id, x, y }));
+  }
+
+  return <main className="private-canvas">
+    <header className="private-canvas__header"><div><button className="btn btn--small" onClick={onExplore}>← Explore</button> <strong>Private canvas</strong><p className="muted small">Personal annotations; connections do not change access or knowledge-base membership.</p></div></header>
+    {error && <div className="banner banner--error" role="alert">{error}</div>}
+    <div className="private-canvas__toolbar">
+      <label>Board <select value={board?.id || ""} onChange={(e) => { const id = e.target.value; setBoard(null); setTask(null); setAnswer(null); setReceipt(null); setScopePreview(null); setLastOperation(""); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</select></label>
+      <label>New board <input value={boardName} onChange={(e) => setBoardName(e.target.value)} /></label>
+      <button disabled={busy || !boardName.trim()} onClick={() => void run(async () => { const next = await post<Board>("/pilot/boards", { id: boardName.trim() }); setBoard(next); setBoardName(""); setTask(null); setAnswer(null); await refreshBoards(); })}>Create board</button>
+      <button disabled={busy || !board || !lastOperation} onClick={() => void run(async () => { await operate({ type: "undo", target_operation_id: lastOperation }); setLastOperation(""); })}>Undo last change</button>
+    </div>
+    {board && <div className="private-canvas__layout">
+      <section className="private-canvas__main" aria-label="Canvas workspace">
+        <div className="private-canvas__toolbar">
+          <label>Card type <select value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setOrigin(""); }}><option value="knowledge_base">Knowledge base</option><option value="composition_id">Composition</option></select></label>
+          <label>Source <select value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">Select</option>{(kind === "knowledge_base" ? bases.map((b) => ({ id: b.id, name: b.name })) : scopes.map((s) => ({ id: s.id, name: s.id }))).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <button disabled={busy || !origin} onClick={() => void run(() => operate({ type: "add_card", id: key(), [kind]: origin, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }))}>Add card</button>
+          <button onClick={() => setZoom((z) => Math.max(0.4, z - 0.2))} aria-label="Zoom out">−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom((z) => Math.min(2, z + 0.2))} aria-label="Zoom in">+</button><button onClick={() => { const box = viewport.current; if (box) { setZoom(Math.max(0.2, Math.min(1, box.clientWidth / 1200, box.clientHeight / 800))); box.scrollTo(0, 0); } }}>Fit</button>
+        </div>
+        <div ref={viewport} className="private-canvas__viewport" tabIndex={0} aria-label="Canvas; drag the background or scroll to pan. Cards can also be selected and moved in the card list." onPointerDown={(event) => { if (event.button !== 0 || (event.target as Element).closest(".private-canvas__card")) return; event.currentTarget.setPointerCapture(event.pointerId); panStart.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; }} onPointerMove={(event) => { const p = panStart.current; if (p) { event.currentTarget.scrollLeft = p.left - (event.clientX - p.x); event.currentTarget.scrollTop = p.top - (event.clientY - p.y); } }} onPointerUp={() => { panStart.current = null; }} onPointerCancel={() => { panStart.current = null; }}>
+          <div className="private-canvas__world" style={{ width: 1200 * zoom, height: 800 * zoom }}>
+            <div className="private-canvas__plane" style={{ transform: `scale(${zoom})` }}>
+              <svg className="private-canvas__edges" width="1200" height="800" aria-hidden="true">{board.edges.map((edge) => { const a = board.cards.find((c) => c.id === edge.from_id); const b = board.cards.find((c) => c.id === edge.to_id); if (!a || !b) return null; const p = position(a); const q = position(b); return <g key={edge.id}><line x1={p.x + 80} y1={p.y + 35} x2={q.x + 80} y2={q.y + 35} /><text x={(p.x + q.x) / 2 + 80} y={(p.y + q.y) / 2 + 25}>{edge.label}</text></g>; })}</svg>
+              {board.cards.map((card) => { const p = position(card); return <div className={`private-canvas__card${board.selected.includes(card.id) ? " is-selected" : ""}`} key={card.id} style={{ left: p.x, top: p.y }}>
+                <button type="button" className="private-canvas__handle" onPointerDown={(e) => beginDrag(e, card)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={() => { dragStart.current = null; setDragging(null); }} aria-label={`Move ${title(card)} by dragging`}>⋮⋮</button>
+                <button type="button" className="private-canvas__select" disabled={busy} onClick={() => void run(() => operate({ type: "select", ids: board.selected.includes(card.id) ? board.selected.filter((id) => id !== card.id) : [...board.selected, card.id] }))}><small>{card.evidence ? "Task evidence" : card.composition_id ? "Composition" : "Knowledge base"}</small><strong>{title(card)}</strong></button>
+              </div>; })}
+            </div>
+          </div>
+        </div>
+        <details><summary>Card list and keyboard controls</summary><p className="muted small">Choose a card, then use the move buttons. Selection is saved with the board.</p>{board.cards.map((card) => <div className="private-canvas__list-row" key={card.id}><button disabled={busy} onClick={() => void run(() => operate({ type: "select", ids: board.selected.includes(card.id) ? board.selected.filter((id) => id !== card.id) : [...board.selected, card.id] }))} aria-pressed={board.selected.includes(card.id)}>{title(card)}</button>{[["←", -20, 0], ["↑", 0, -20], ["↓", 0, 20], ["→", 20, 0]].map(([label, dx, dy]) => <button key={String(label)} aria-label={`Move ${title(card)} ${label}`} disabled={busy} onClick={() => void run(() => operate({ type: "move_card", id: card.id, x: Math.min(1040, Math.max(0, card.x + Number(dx))), y: Math.min(730, Math.max(0, card.y + Number(dy))) }))}>{label}</button>)}<button disabled={busy} onClick={() => void run(() => operate({ type: "remove_card", id: card.id }))}>Remove</button></div>)}</details>
+      </section>
+      <aside className="private-canvas__side">
+        <details><summary>Connect cards</summary><label>From <select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</select></label><label>To <select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</select></label><label>Reason <input value={reason} onChange={(e) => setReason(e.target.value)} /></label><button disabled={busy || !from || !to || from === to || !reason.trim()} onClick={() => void run(async () => { await operate({ type: "add_edge", id: key(), from_id: from, to_id: to, label: reason.trim() }); setReason(""); })}>Connect</button>{board.edges.map((e) => <p key={e.id}>{title(board.cards.find((c) => c.id === e.from_id) || { id: e.from_id, x: 0, y: 0 })} → {title(board.cards.find((c) => c.id === e.to_id) || { id: e.to_id, x: 0, y: 0 })}: {e.label} <button disabled={busy} onClick={() => void run(() => operate({ type: "remove_edge", id: e.id }))}>Remove</button></p>)}</details>
+        <details><summary>Build a scope from selected knowledge bases</summary><p className="muted small">Selected: {selectedBases.length ? selectedBases.join(", ") : "none"}</p><label>Composition name <input value={scopeName} onChange={(e) => setScopeName(e.target.value)} /></label><button disabled={busy || !scopeName.trim() || selectedBases.length < 2} onClick={() => void run(async () => setScopePreview(await post<ScopePreview>("/scope-plans/union", { id: scopeName.trim(), origins: selectedBases, expected: 0, idempotency_key: key() })))}>Preview scope</button>{scopePreview && <div><p>Eligible documents: {Object.entries(scopePreview.documents).map(([id, docs]) => `${id}: ${docs.length}`).join(", ")}</p><button disabled={busy} onClick={() => void run(async () => { await post(`/scope-plans/${idPath(scopePreview.plan_id)}/apply`, { ...scopePreview.apply_body, preview_token: scopePreview.token }); setScopePreview(null); await refreshChoices(); })}>Save scope</button></div>}</details>
+        <PrivateCompositions />
+        <button onClick={() => void run(refreshChoices)}>Refresh compositions</button>
+        <section><h2>Scoped task</h2><p className="muted small">Select knowledge-base or composition cards. The scope and source revisions are frozen for each run; a change or loss of access stops it.</p>
+          <button disabled={busy || (!selectedBases.length && !selectedCompositionIds.length) || Boolean(task && task.status === "active")} onClick={() => void run(async () => { acceptTask(await post<Task>("/pilot/tasks", { id: key(), knowledge_bases: selectedBases, composition_ids: selectedCompositionIds, ttl_seconds: 120 })); setTaskInputs({ bases: selectedBases, compositions: selectedCompositionIds }); setAnswer(null); setReceipt(null); })}>Start task</button>
+          {task && <><p>{task.status} · {task.composition_id}{remaining !== null && ` · ${remaining}s remaining`}</p><button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120 })); setAnswer(null); setReceipt(null); setBoard(await get<Board>(boardPath)); })}>Extend 2 min</button> <button disabled={busy || task.status !== "active"} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/end`, { expected_generation: task.generation })); setAnswer(null); setReceipt(null); setBoard(await get<Board>(boardPath)); })}>End task</button>
+            <p className="muted small">Frozen inputs: {[...taskInputs.bases, ...taskInputs.compositions].join(", ")}</p><button disabled={busy || task.status !== "active" || remaining === 0 || (!newBases.length && !newCompositions.length)} onClick={() => void run(async () => { acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120, add_knowledge_bases: newBases, add_composition_ids: newCompositions })); setTaskInputs({ bases: [...taskInputs.bases, ...newBases], compositions: [...taskInputs.compositions, ...newCompositions] }); setAnswer(null); setReceipt(null); setBoard(await get<Board>(boardPath)); })}>Add selected inputs</button>
+            <label>Search or ask <textarea value={query} onChange={(e) => setQuery(e.target.value)} /></label><button disabled={busy || !query.trim() || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { setAnswer(await post<Answer>(`${taskPath}/search`, { expected_generation: task.generation, query, limit: 10 })); setReceipt(null); })}>Search</button> <button disabled={busy || !query.trim() || task.status !== "active" || remaining === 0} onClick={() => void run(async () => { setAnswer(await post<Answer>(`${taskPath}/ask`, { expected_generation: task.generation, question: query, limit: 3 })); setReceipt(null); })}>Ask</button>
+          </>}
+          {answer && <div>{answer.answer && <p style={{ whiteSpace: "pre-wrap" }}>{answer.answer}</p>}{answer.run_id && task && <button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(async () => setReceipt(await get<Receipt>(`${taskPath}/evidence/${idPath(answer.run_id!)}?generation=${task.generation}`)))}>View evidence</button>}{(answer.limitations || []).map((line) => <p className="muted small" key={line}>{line}</p>)}<p className="muted small">Results use reduced lexical coverage.</p>{[...(answer.results || []), ...(answer.citations || [])].map((p, i) => <div key={i}><strong>{p.origin}</strong> {p.source || p.source_id} / {p.path}<p>{p.snippet || p.text}</p></div>)}</div>}
+          {receipt && <div><p>Scope revision {receipt.revision}</p>{receipt.occurrences.map((item, i) => <div key={i}><p>{item.origin} · {item.source} / {item.path} ({item.stages.join(", ")})</p>{item.permitted_paths.map((p, j) => <p className="muted small" key={j}>{p.source} / {p.path}</p>)}{task && answer?.run_id && <button disabled={busy || task.status !== "active" || remaining === 0} onClick={() => void run(() => operate({ type: "add_card", id: key(), x: 100 + (board.cards.length % 4) * 200, y: 100 + (Math.floor(board.cards.length / 4) % 5) * 130, evidence: { task_id: task.id, generation: task.generation, run_id: answer.run_id, origin: item.origin, document_id: item.document_id, chunk_id: item.chunk_id, source: item.source, path: item.path, sha256: item.sha256, chunk_sha256: item.chunk_sha256 } }))}>Place evidence on canvas</button>}</div>)}</div>}
+        </section>
+      </aside>
+    </div>}
+  </main>;
+}
