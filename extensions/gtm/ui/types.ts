@@ -1,6 +1,9 @@
 import type { ChannelCost } from "@pheasant/ui/api/admin";
 export interface GtmCatalogQuery {
   company_id?: string;
+  search?: string;
+  sort?: "company" | "industry" | "segment" | "domain";
+  descending?: boolean;
   segment?: string;
   industry_code?: string;
   naics_code?: string;
@@ -389,3 +392,4 @@ export interface GtmCatalogActivity {
   last_activity: { company_id: string; text: string; at: number } | null;
   read_at: number;
 }
+

@@ -149,6 +149,24 @@ def test_catalog_indexes_company_folders_and_queries_published_provenance(
         assert listing["has_more"]
         page_two = client.post(prefix + "/query", json={"offset": 1}).json()
         assert [row["company_id"] for row in page_two["companies"]] == ["bravo"]
+        # Search is case-insensitive and treats wildcard characters literally.
+        for term in ("ACM", "ACME.EXAMPLE", "brAvO"):
+            matches = client.post(prefix + "/query", json={"search": term}).json()
+            assert [row["company_id"] for row in matches["companies"]] == [
+                "bravo" if term == "brAvO" else "acme"
+            ]
+        assert client.post(prefix + "/query", json={"search": "%"}).json()["companies"] == []
+        for sort in ("company", "domain"):
+            listing = client.post(prefix + "/query", json={
+                "sort": sort, "descending": True, "limit": 1,
+            }).json()
+            assert [row["company_id"] for row in listing["companies"]] == ["bravo"]
+            assert listing["has_more"]
+            page = client.post(prefix + "/query", json={
+                "sort": sort, "descending": True, "offset": 1,
+            }).json()
+            assert [row["company_id"] for row in page["companies"]] == ["acme"]
+        assert client.post(prefix + "/query", json={"sort": "invalid"}).status_code == 422
         bravo = client.get(prefix + "/companies/bravo").json()
         assert bravo["identity_method"] == "official_fallback"
         assert bravo["domain"] == "investors.bravo.example"
@@ -808,3 +826,4 @@ def test_an_input_source_is_named_as_the_sources_list_shows_it():
         _input_source(context, "team-a", "team-b~web")
     with pytest.raises(InvalidRequest):
         _input_source(context, "main", "team-b~web")
+

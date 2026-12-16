@@ -45,6 +45,9 @@ _PROFILE = "CAST(p.profile_json AS jsonb)"
 
 class CatalogQuery(Model):
     company_id: gtm_collections.CompanyId | None = None
+    search: str | None = Field(default=None, max_length=200)
+    sort: Literal["company", "industry", "segment", "domain"] | None = None
+    descending: bool = False
     segment: gtm_collections.Segment | None = None
     industry_code: str | None = Field(default=None, max_length=5)
     naics_code: str | None = Field(default=None, max_length=6)
@@ -111,6 +114,14 @@ def query(
         _PUBLICATIONS,
     ]
     params = [source, MEMORY_ARTIFACT_TYPE]
+    if criteria.search:
+        # strpos treats SQL wildcard characters as literal text.
+        sql.append(
+            f"AND (strpos(lower(p.company_id), lower(?)) > 0 OR "
+            f"strpos(lower(COALESCE({_PROFILE}->>'company', '')), lower(?)) > 0 OR "
+            f"strpos(lower(COALESCE({_PROFILE}->>'domain', '')), lower(?)) > 0)"
+        )
+        params.extend((criteria.search,) * 3)
     if criteria.company_id is not None:
         sql.append("AND p.company_id=?")
         params.append(criteria.company_id)
@@ -155,7 +166,20 @@ def query(
                 f"{field}->'value' @> jsonb_build_array(CAST(? AS jsonb)))"
             )
             params.extend((criteria.field, value, criteria.field, value))
-    sql.append('ORDER BY p.company_id COLLATE "C"')
+    if criteria.sort:
+        sort_expression = {
+            "company": f"{_PROFILE}->>'company'",
+            "industry": f"{_PROFILE}#>>'{{classification,industry}}'",
+            "segment": f"{_PROFILE}->>'segment'",
+            "domain": f"{_PROFILE}->>'domain'",
+        }[criteria.sort]
+        direction = "DESC" if criteria.descending else "ASC"
+        sql.append(
+            f'ORDER BY lower({sort_expression}) COLLATE "C" {direction} NULLS LAST, '
+            'p.company_id COLLATE "C" ASC'
+        )
+    else:
+        sql.append('ORDER BY p.company_id COLLATE "C"')
     admit = reader(context, None, None)
     if admit is None:
         sql.append("LIMIT ? OFFSET ?")
@@ -582,3 +606,4 @@ def stop(context: ServiceContext, source: str, knowledge_base: str | None = None
         **stopped,
         "activity": catalog_activity.activity(context.state, source),
     }
+
