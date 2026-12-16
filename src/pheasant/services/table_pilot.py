@@ -116,6 +116,10 @@ def _delimited(text: str, suffix: str) -> tuple[list[str], list[dict]]:
     )
     try:
         header = next(reader)
+        # scikit-learn's bundled Iris CSV starts with dataset metadata, not
+        # column names. Preserve source row numbers and name its five fields.
+        if suffix == ".csv" and header == ["150", "4", "setosa", "versicolor", "virginica"]:
+            header = ["sepal length", "sepal width", "petal length", "petal width", "target"]
         rows = []
         line = reader.line_num + 1
         for values in reader:
@@ -315,10 +319,17 @@ def _worker(payload: dict) -> dict:
                     raise ValueError("table worker response too large")
                 chunks.append(part)
             result = json.loads(b"".join(chunks))
-    except (OSError, ValueError) as exc:
-        raise ValueError("isolated table calculation unavailable") from exc
+    except (OSError, ValueError, AttributeError) as exc:
+        raise ValueError(
+            "The isolated table worker is unavailable. Check that the worker is running "
+            "and its shared socket is mounted, then retry."
+        ) from exc
+    if isinstance(result, dict) and result.get("error") == "calculation busy":
+        raise ValueError("The table worker is busy. Retry in a few seconds.")
     if not isinstance(result, dict) or result.get("error"):
-        raise ValueError("isolated table calculation unavailable")
+        raise ValueError(
+            "The table worker could not calculate this result. Check the table and retry."
+        )
     return result
 
 
@@ -355,18 +366,29 @@ def query(
     ]
     if numbers != expected or result.get("operation") != operation["op"]:
         raise ValueError("table worker returned incomplete lineage")
-    value = result.get("value")
+    if "value" not in result:
+        raise ValueError("invalid table worker result")
+    value = result["value"]
     if value is not None and (
         not isinstance(value, str) or not re.fullmatch(r"-?\d+(?:\.\d+)?", value)
     ):
         raise ValueError("invalid table worker value")
     if operation["op"] == "count" and value != str(len(numbers)):
         raise ValueError("invalid table worker count")
-    if operation["op"] == "avg" and value is not None:
-        count = int(result.get("numeric_count") or 0)
-        if not count:
-            value = None
-        else:
+    if operation["op"] == "avg":
+        raw_count = result.get("numeric_count")
+        if not isinstance(raw_count, str) or not re.fullmatch(r"\d+", raw_count):
+            raise ValueError("invalid table worker count")
+        count = int(raw_count)
+        selected = set(numbers)
+        expected_count = sum(
+            bool(r["cells"][operation["column"]]) for r in table["rows"] if r["number"] in selected
+        )
+        if count != expected_count:
+            raise ValueError("invalid table worker count")
+        if (value is None) != (count == 0):
+            raise ValueError("invalid table worker value")
+        if count:
             with localcontext() as ctx:
                 ctx.prec = 38
                 value = str(Decimal(value) / count)
@@ -436,6 +458,7 @@ def _lineage(saved: dict, table: dict) -> list[dict]:
         number: "".join(c.lower() for c in text if c.isalnum()) for number, text in by_row.items()
     }
     counts = Counter(normalized.values())
+    cells_by_row = {row["number"]: row["cells"] for row in table["rows"]}
     return [
         {
             "sheet": saved["sheet"],
@@ -444,7 +467,8 @@ def _lineage(saved: dict, table: dict) -> list[dict]:
             if normalized[number] and counts[normalized[number]] == 1
             else None,
             "cells": [
-                {"column": index + 1, "name": name} for index, name in enumerate(saved["columns"])
+                {"column": index + 1, "name": name, "value": cells_by_row[number][index]}
+                for index, name in enumerate(saved["columns"])
             ],
             "predicate_cells": [
                 {

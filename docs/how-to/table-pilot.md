@@ -23,12 +23,12 @@ Calculation needs the separate `table-worker` image and its dedicated Unix
 socket at `/run/pheasant-tables/query.sock`. Keep it on a no-network container
 with a read-only root, no source, credential or Docker mounts, limited memory
 and processes, and a socket volume accessible only to the API and worker.
-The worker prewarms one pinned DuckDB WASM child, creates a fresh in-memory
-database for one request and then destroys that child and its data. Each
-request is time-limited; a child that fails to warm is retried at most three
-times before the worker must be restarted. It disables external database access and accepts
-only a fixed structured operation; it never receives user SQL. If the worker
-is absent or refuses the request, calculation is unavailable, not estimated.
+The worker starts one isolated child per request. It evaluates a fixed
+structured operation using integer arithmetic scaled to nine decimal places.
+It never receives user SQL. Blank numeric cells contribute to neither the sum
+nor the average denominator. The child exits after replying, discarding its
+data. Requests have a timeout and startup failures are retried at most three
+times. If the worker is absent or refuses a request, calculation is unavailable.
 Unsupported questions, unit conversions, extra predicates and tables exceeding
 the 1 MB, 1,000-row, 32-column or complete-lineage output bounds are refused.
 
@@ -37,3 +37,6 @@ operation, result, matched row and column positions, and predicate cells. Receip
 recheck the person's current access, sensitive-content policy and retained
 digest. The receipt is a current-cut proof, not a retained historical copy of
 the source. A changed or unavailable source makes the receipt unavailable.
+
+Open a matching row in Sources to inspect its cells. The API and MCP expose
+the same values through the authorized response in `lineage[].cells[].value`.

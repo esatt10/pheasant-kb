@@ -1133,3 +1133,17 @@
 .msg__entities {
   margin: calc(4px * var(--sp)) 0 calc(8px * var(--sp));
 }
+
+/* Wide workspaces keep all five primary destinations above the canvas. */
+@media (min-width: 960px) {
+  .app.shell { grid-template-columns: minmax(0,1fr); grid-template-rows: var(--topbar-h) 44px minmax(0,1fr); grid-template-areas: "top" "nav" "content"; }
+  .shell .appnav { width: auto; overflow: visible; border: 0; border-bottom: 1px solid var(--border); background: var(--bg-sunken); padding-inline: 20px; }
+  .shell .appnav__primary { flex-direction: row; align-items: center; gap: 14px; padding: 0; }
+  .shell .appnav__primary > li { width: auto; display: block; }
+  .shell .appnav__primary .appnav__link { min-height: 43px; font-size: 14px; padding: 0 10px; border-radius: 0; border-bottom: 3px solid transparent; flex-direction: row; }
+  .shell .appnav__primary .appnav__link--current { background: transparent; border-color: var(--accent); }
+  .shell .appnav__primary .appnav__icon, .shell .appnav__primary .icon { display: none; }
+  .shell .appnav__more-item { margin-left: auto; }
+  .shell .appnav__more { display: none; position: absolute; inset: 100% 16px auto auto; width: 260px; max-height: 70dvh; overflow: auto; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 8px; }
+  .shell .appnav--more-open .appnav__more { display: block; }
+}

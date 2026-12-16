@@ -471,6 +471,9 @@ export function errorDetail(body: unknown, fallback: string): string {
 }
 
 function invalidJsonResponse(requestPath: string, contentType: string | null): string {
+  if (/^\/(?:api\/)?tables\/(ask|query)(?:\?|$)/.test(requestPath)) {
+    return "No calculation was returned. Check the API and isolated table worker, then retry.";
+  }
   const responseType = contentType || "an unrecognized content type";
   return (
     "The API request to " +

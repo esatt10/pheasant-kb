@@ -48,7 +48,7 @@ export function PrivateCompositions() {
   const key = () => crypto.randomUUID();
   const revision = scopes?.find((scope) => scope.id === selected)?.revision ?? 0;
   if (!scopes) return null;
-  return <details className="pane__body pane__body--pad">
+  return <details className="pane__body pane__body--pad scope-tools">
     <summary>Private compositions (pilot)</summary>
     <p className="muted small">A composition is private to your verified identity. Native Ask keeps its current knowledge base.</p>
     {error && <div role="alert" className="banner banner--error">{error}</div>}
@@ -69,7 +69,7 @@ export function PrivateCompositions() {
     <button disabled={busy || !selected || !query} onClick={() => void run(async () => { const next = await post<Output>("/compositions/search", { composition_v1: true, composition_id: selected, query, limit: 10 }); setResult(next); setReceipts([]); })}>Search</button>
     <button disabled={busy || !selected || !query} onClick={() => void run(async () => { const next = await post<Output>("/compositions/ask", { composition_v1: true, composition_id: selected, question: query, limit: 3 }); setResult(next); setReceipts([]); })}>Ask this composition</button>
     <p className="muted small">Search uses reduced lexical coverage.</p>
-    {result && <div>
+    {result && <div className="scope-results">
       {result.answer && <p style={{ whiteSpace: "pre-wrap" }}>{result.answer}</p>}
       {result.run_id && <button disabled={busy} onClick={() => void run(async () => setReceipts([await request<Receipt>(`/composition-evidence/${encodeURIComponent(result.run_id!)}`, unbound)]))}>View evidence</button>}
       {(result.limitations || []).map((item) => <p className="muted small" key={item}>{item}</p>)}

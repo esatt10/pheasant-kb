@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, request } from "../api/client";
+import { api, onApiAuthChanged, request } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
 import { GraphCanvas } from "../graph/LazyGraphCanvas";
 import { GraphLegend } from "../graph/GraphLegend";
@@ -34,8 +34,9 @@ import { PrivateCanvas } from "../graph/PrivateCanvas";
  * hidden types you set here are the ones you come back to there.
  */
 export function GraphPage() {
+  const { state, dispatch } = useSession();
   const [identityVersion, setIdentityVersion] = useState(0);
-  const [view, setView] = useState<"explore" | "canvas">("explore");
+  const [view, setView] = useState<"explore" | "canvas">(window.location.search || state.selectedId || state.centerId ? "explore" : "canvas");
   const canvasAvailable = useQuery({
     queryKey: ["pilot-boards-available", identityVersion],
     queryFn: () => request<{ boards: unknown[] }>("/pilot/boards", { headers: { "x-pheasant-knowledge-base": "" } }),
@@ -44,9 +45,12 @@ export function GraphPage() {
   useEffect(() => {
     const changed = () => { setView("explore"); setIdentityVersion((version) => version + 1); };
     window.addEventListener("pheasant:local-auth-changed", changed);
-    return () => window.removeEventListener("pheasant:local-auth-changed", changed);
+    const unsubscribe = onApiAuthChanged(changed);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("pheasant:local-auth-changed", changed);
+    };
   }, []);
-  const { state, dispatch } = useSession();
   const navigate = useNavigate();
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
   // The side panel folds to a spine so the canvas can take the whole width;

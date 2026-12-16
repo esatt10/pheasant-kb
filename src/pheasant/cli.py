@@ -2228,8 +2228,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     if args.command in {"local-account-bootstrap", "local-account-allowlist"}:
-        import sys
-
         from pheasant.config.loader import load_config
         from pheasant.persistence.state_store import StateStore
         from pheasant.services.local_account import bootstrap, replace_allowed_kbs

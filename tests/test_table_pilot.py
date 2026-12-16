@@ -1,4 +1,4 @@
-"""One synthetic table exercises exact WASM totals and current-cut safety."""
+"""One synthetic table exercises exact worker totals and current-cut safety."""
 
 import hashlib
 import io
@@ -18,8 +18,8 @@ from tests.conftest import seed_source
 
 def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_path, monkeypatch):
     worker = Path(__file__).parents[1] / "table-worker" / "calculate.cjs"
-    if not shutil.which("node") or not (worker.parent / "node_modules").is_dir():
-        pytest.skip("pinned local DuckDB WASM worker is not installed")
+    if not shutil.which("node"):
+        pytest.skip("Node.js is not installed")
     content = (
         b"region,amount,quarter,role\nNortheast,0.1,Q3,Contractor\n"
         b"Northeast,0.2,Q3,Employee\nWest,4,Q3,Contractor\n"
@@ -101,6 +101,13 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
         with TestClient(app) as client:
             response = client.post("/tables/describe", json={"source": "demo", "path": "facts.csv"})
             assert response.status_code == 200 and response.json()["row_count"] == 3
+            response = client.post(
+                "/tables/ask",
+                json={"source": "demo", "path": "facts.csv", "question": "count rows"},
+            )
+            assert response.status_code == 200
+            http_answer = response.json()
+            assert http_answer["lineage"][0]["cells"][1]["value"] == "0.1"
 
         class MCP:
             def __init__(self):
@@ -120,6 +127,14 @@ def test_local_table_exact_total_lineage_and_revalidation(loaded_config, tmp_pat
                 "row_count"
             ]
             == 3
+        )
+        mcp_answer = mcp.tools["ask_table"](
+            loaded_config.knowledge_base_id, "demo", "facts.csv", "count rows"
+        )
+        assert mcp_answer["lineage"] == http_answer["lineage"]
+        assert (
+            mcp.tools["get_table_receipt"](http_answer["receipt_id"])["lineage"]
+            == (http_answer["lineage"])
         )
         with pytest.raises(ValueError):
             table_pilot.query(
@@ -184,3 +199,69 @@ def test_xlsx_rows_keep_original_cell_positions_and_refuse_formulas():
     with pytest.raises(ValueError, match="specify a sheet"):
         table_pilot._xlsx(multi.getvalue())
     assert table_pilot._xlsx(multi.getvalue(), "West")[1] == [{"number": 5, "cells": ["2"]}]
+
+
+def test_sklearn_iris_metadata_is_not_a_header():
+    header, rows = table_pilot._delimited(
+        "150,4,setosa,versicolor,virginica\n5.1,3.5,1.4,0.2,0\n", ".csv"
+    )
+    assert header == ["sepal length", "sepal width", "petal length", "petal width", "target"]
+    assert rows == [{"number": 2, "cells": ["5.1", "3.5", "1.4", "0.2", "0"]}]
+
+
+def test_missing_worker_value_is_refused(monkeypatch):
+    from types import SimpleNamespace
+
+    table = {"columns": ["amount"], "rows": [{"number": 2, "cells": ["3"]}]}
+    monkeypatch.setattr(table_pilot, "_actor", lambda: "owner")
+    monkeypatch.setattr(table_pilot, "_projection", lambda *args: table)
+    monkeypatch.setattr(table_pilot, "_worker", lambda payload: {"operation": "sum", "rows": [2]})
+    context = SimpleNamespace(knowledge_base=lambda kb: "kb")
+    with pytest.raises(ValueError, match="invalid table worker result"):
+        table_pilot.query(context, "kb", "source", "facts.csv", question="sum amount")
+
+
+def test_lineage_exposes_authorized_row_values():
+    table = {"rows": [{"number": 2, "cells": ["east", "3"]}]}
+    saved = {"sheet": None, "columns": ["region", "amount"], "rows": [2], "operation": {}}
+    assert table_pilot._lineage(saved, table)[0]["cells"] == [
+        {"column": 1, "name": "region", "value": "east"},
+        {"column": 2, "name": "amount", "value": "3"},
+    ]
+
+
+def test_absent_table_worker_is_actionable(monkeypatch, tmp_path):
+    monkeypatch.setenv("PHEASANT_TABLE_SOCKET", str(tmp_path / "absent.sock"))
+    with pytest.raises(ValueError, match="worker is unavailable.*shared socket"):
+        table_pilot._worker({})
+
+
+@pytest.mark.parametrize(
+    ("values", "expected", "count"),
+    [
+        (["-0.000000001", "0.1", "", None], "0.099999999", "2"),
+        (["", None], None, "0"),
+        (["99999999999999999999", "1"], "100000000000000000000.000000000", "2"),
+    ],
+)
+def test_worker_exact_decimal_and_blank_cells(values, expected, count):
+    if not shutil.which("node"):
+        pytest.skip("Node.js is not installed")
+    worker = Path(__file__).parents[1] / "table-worker" / "calculate.cjs"
+    payload = {
+        "op": "avg",
+        "column": 0,
+        "width": 1,
+        "rows": [{"number": i, "cells": [v]} for i, v in enumerate(values, 2)],
+    }
+    result = subprocess.run(
+        ["node", str(worker)],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    response = json.loads(result.stdout)
+    assert response["value"] == expected
+    assert response["numeric_count"] == count
