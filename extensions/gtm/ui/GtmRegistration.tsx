@@ -12,6 +12,7 @@ import type { GtmEnrichmentSettings } from "./types";
 
 /** The catalog new companies are filed in unless the person names another. */
 export const DEFAULT_CATALOG = "gtm-research";
+const localSourceName = (value: string) => value.replace(/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]~/, "");
 
 interface Props {
   source?: SourceRecord;
@@ -26,7 +27,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const editing = Boolean(source);
   const initial = sourceConfig(source);
   // A new registration files the company in the general catalog unless another is named.
-  const [name, setName] = useState(String(initial.name ?? catalogName ?? (editing ? "" : DEFAULT_CATALOG)));
+  const [name, setName] = useState(localSourceName(String(initial.name ?? catalogName ?? (editing ? "" : DEFAULT_CATALOG))));
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [syncNow, setSyncNow] = useState(!editing);
   // "" keeps what the source has (on demand for a new one); a number turns on automatic refresh.
@@ -35,7 +36,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
   const known = useQuery({ queryKey: ["sources"], queryFn: api.sources });
   const [grouped, setGrouped] = useState(!editing);
   const [directory, setDirectory] = useState("");
-  const knownSource = known.data?.find((entry) => entry.name === name.trim());
+  const knownSource = known.data?.find((entry) => localSourceName(entry.name) === name.trim());
   const nameTaken = !editing && !!knownSource && !(grouped && isGtmCatalog(knownSource));
   const gtmSettings = (initial.extension_settings ?? initial.gtm ?? {}) as Record<string, unknown>;
   const gtmTarget = (gtmSettings.target ?? {}) as Record<string, unknown>;
@@ -111,10 +112,11 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
     });
     },
     onSuccess: (result) => {
-      for (const queryKey of [["sources"], ["graph"], ["index-queue"], ["taxonomy", name], ["gtm-catalog", name.trim()]]) {
+      const registeredName = typeof result.source.name === "string" ? result.source.name : name.trim();
+      for (const queryKey of [["sources"], ["graph"], ["index-queue"], ["taxonomy", registeredName], ["gtm-catalog", registeredName]]) {
         void queryClient.invalidateQueries({ queryKey });
       }
-      if (onGtmRegistered) onGtmRegistered(name.trim(), result.company_id);
+      if (onGtmRegistered) onGtmRegistered(registeredName, result.company_id);
       else onClose();
     },
     onError: (err) => setError((err as Error).message),
@@ -201,7 +203,7 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
               <span>{grouped ? "Catalog source name" : "Source name"}</span>
               <input className="text-input" disabled={editing} value={name} onChange={(e) => setName(e.target.value)} list={grouped ? "gtm-registration-catalogs" : undefined} placeholder={grouped ? DEFAULT_CATALOG : "example-gtm"} aria-invalid={nameTaken || !!name && !nameValid} />
               {grouped ? <datalist id="gtm-registration-catalogs">
-                {(known.data ?? []).filter(isGtmCatalog).map((entry) => <option key={entry.name} value={entry.name} />)}
+                {(known.data ?? []).filter(isGtmCatalog).map((entry) => <option key={entry.name} value={localSourceName(entry.name)} />)}
               </datalist> : null}
               {grouped && !editing ? <span className="muted small">{knownSource && isGtmCatalog(knownSource)
                 ? "Adds this company to the existing catalog."

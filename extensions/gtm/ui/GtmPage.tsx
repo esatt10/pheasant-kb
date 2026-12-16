@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "@pheasant/ui/api/client";
+import { api, onKnowledgeBaseChanged } from "@pheasant/ui/api/client";
 import { SourceSyncProgress } from "@pheasant/ui/components/SyncProgress";
 import { GtmRegistration } from "./GtmRegistration";
 import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
@@ -8,6 +9,15 @@ import { GtmResearchActivity } from "./GtmResearchActivity";
 
 export function GtmPage() {
   const [search, setSearch] = useSearchParams();
+  useEffect(() => onKnowledgeBaseChanged(() => {
+    setSearch((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("catalog");
+      next.delete("company");
+      next.delete("add");
+      return next;
+    }, { replace: true });
+  }), [setSearch]);
   const showAdd = search.get("add") === "1";
   const setShowAdd = (open: boolean) => {
     const params = new URLSearchParams(search);

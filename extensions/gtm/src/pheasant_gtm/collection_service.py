@@ -12,9 +12,10 @@ from urllib.parse import urlsplit
 from pydantic import Field, StringConstraints, model_validator
 
 from pheasant.config.schema import PLACEHOLDER_SOURCE_PATH
+from pheasant.registry.kb_names import owner_of, qualify
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, knowledge_bases
 from pheasant.services.errors import InvalidRequest, ServiceError, SourceNotFound
 from pheasant_gtm import catalog_store as gtm_catalog
 from pheasant_gtm import collection_store as gtm_collections
@@ -81,7 +82,12 @@ def register(
 ) -> dict[str, Any]:
     require_permission("sources.manage")
     kb_id = context.knowledge_base(knowledge_base)
-    existing = context.state.get_source(request.name)
+    knowledge_bases.require_writable(context, kb_id)
+    source_name = qualify(kb_id, request.name, context.config.knowledge_base_id)
+    existing = context.state.get_source(source_name)
+    removed = bool(existing and context.state.source_removed(source_name))
+    if existing and existing["knowledge_base_id"] != kb_id:
+        raise SourceNotFound(source_name)
     if existing and existing["type"] != SOURCE_TYPE:
         raise CollectionConflict("A source with this name already has another connector type")
     if request.target.review or request.target.decisions:
@@ -113,7 +119,7 @@ def register(
         dict(before)
         if before is not None
         else {
-            "name": request.name,
+            "name": source_name,
             "type": SOURCE_TYPE,
             "path": PLACEHOLDER_SOURCE_PATH,
             "description": "Curated GTM company context",
@@ -143,7 +149,7 @@ def register(
         payload["sync"] = {**payload.get("sync", {}), "schedule": "auto"}
         if not catalog:
             payload["sync"]["min_interval_seconds"] = request.refresh_interval_seconds
-    if payload != before:
+    if payload != before or removed:
         source = SourceRegistry(context.config, context.state).install(payload)
         stored = source.model_dump(mode="json")
     else:
@@ -152,7 +158,7 @@ def register(
     if catalog:
         company_changed = gtm_catalog.register(
             context.state,
-            request.name,
+            source_name,
             request.company_id,
             {
                 **settings,
@@ -162,14 +168,14 @@ def register(
             request.refresh_interval_seconds,
         )
         if request.sync_now:
-            gtm_catalog.request_refresh(context.state, request.name, request.company_id)
+            gtm_catalog.request_refresh(context.state, source_name, request.company_id)
     sync = (
-        context.indexing.start_sync(request.name) if request.sync_now and context.indexing else None
+        context.indexing.start_sync(source_name) if request.sync_now and context.indexing else None
     )
     return {
         "knowledge_base": kb_id,
         "status": "registered"
-        if not existing
+        if not existing or removed
         else "updated"
         if payload != before or company_changed
         else "unchanged",
@@ -180,7 +186,7 @@ def register(
                 "company_id": request.company_id,
                 "path": gtm_catalog.path(request.company_id),
                 "company_pending": company_changed
-                or gtm_catalog.needs_publication(context.state, request.name, request.company_id),
+                or gtm_catalog.needs_publication(context.state, source_name, request.company_id),
             }
             if catalog
             else {}
@@ -191,8 +197,6 @@ def register(
 def _input_source(context: ServiceContext, kb_id: str, name: str | None) -> str | None:
     """The input web collection's stored name, refused when it is another knowledge base's."""
 
-    from pheasant.registry.kb_names import owner_of, qualify
-
     if not name:
         return None
     configured = context.config.knowledge_base_id
@@ -202,10 +206,25 @@ def _input_source(context: ServiceContext, kb_id: str, name: str | None) -> str 
     return qualify(kb_id, name, configured)
 
 
-def _source(context: ServiceContext, name: str, knowledge_base: str | None) -> tuple[str, dict]:
+def _qualified_source(
+    context: ServiceContext, name: str, knowledge_base: str | None
+) -> tuple[str, str]:
     kb_id = context.knowledge_base(knowledge_base)
-    row = context.state.get_source(name)
-    if not row or row["type"] != SOURCE_TYPE or row["knowledge_base_id"] != kb_id:
+    configured = context.config.knowledge_base_id
+    if owner_of(name, configured) not in {configured, kb_id}:
+        raise SourceNotFound(name)
+    return kb_id, qualify(kb_id, name, configured)
+
+
+def _source(context: ServiceContext, name: str, knowledge_base: str | None) -> tuple[str, dict]:
+    kb_id, stored = _qualified_source(context, name, knowledge_base)
+    row = context.state.get_source(stored)
+    if (
+        not row
+        or context.state.source_removed(stored)
+        or row["type"] != SOURCE_TYPE
+        or row["knowledge_base_id"] != kb_id
+    ):
         raise SourceNotFound(name)
     return kb_id, row
 
@@ -213,6 +232,7 @@ def _source(context: ServiceContext, name: str, knowledge_base: str | None) -> t
 def describe(context: ServiceContext, name: str, knowledge_base: str | None = None) -> dict:
     require_permission("knowledge.use")
     kb_id, row = _source(context, name, knowledge_base)
+    name = row["name"]
     checkpoint = context.state.get_source_checkpoint(name) or {}
     state = gtm_collections.load(context.state, name)
     pending = (state.get("pending") or {}).get("run") or {}
@@ -254,7 +274,8 @@ def describe(context: ServiceContext, name: str, knowledge_base: str | None = No
 
 def evidence(context: ServiceContext, name: str, knowledge_base: str | None = None) -> dict:
     require_permission("sources.manage")
-    kb_id, _ = _source(context, name, knowledge_base)
+    kb_id, row = _source(context, name, knowledge_base)
+    name = row["name"]
     snapshot = gtm_collections.load(context.state, name).get("snapshot") or {}
     if not snapshot:
         raise SourceNotFound(f"{name} curated evidence")
@@ -283,7 +304,9 @@ def evidence(context: ServiceContext, name: str, knowledge_base: str | None = No
 
 def refresh(context: ServiceContext, name: str, knowledge_base: str | None = None) -> dict:
     require_permission("sources.manage")
-    kb_id, _ = _source(context, name, knowledge_base)
+    kb_id, row = _source(context, name, knowledge_base)
+    knowledge_bases.require_writable(context, kb_id)
+    name = row["name"]
     if context.indexing is None:
         raise InvalidRequest("This region has no source sync adapter")
     return {"knowledge_base": kb_id, "source_name": name, "sync": context.indexing.start_sync(name)}

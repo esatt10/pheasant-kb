@@ -41,6 +41,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import Any
 
+from pheasant.registry.kb_names import owner_of
 from pheasant_gtm import enrichment
 from pheasant_gtm.catalog import Enrichment, FieldSpec
 from pheasant_gtm.guard import suspicious
@@ -703,7 +704,7 @@ def describe(
         request = AnswerRequest(
             question=asked.question.replace("{company}", company)
             + (_LISTED if as_items else _PLAIN),
-            knowledge_base=config.knowledge_base_id,
+            knowledge_base=owner_of(source, config.knowledge_base_id),
             source_name=source,
             path_prefix=prefix,
             exclude_documents=secondary,
@@ -888,7 +889,7 @@ def classify(
     seed_vectors(state, searcher, [CLASSIFY.search])
     request = AnswerRequest(
         question=CLASSIFY.question.replace("{company}", company) + _PLAIN,
-        knowledge_base=config.knowledge_base_id,
+        knowledge_base=owner_of(source, config.knowledge_base_id),
         source_name=source,
         path_prefix=prefix,
         depth="short",
