@@ -12,6 +12,7 @@ from pheasant.services.errors import ServiceError
 
 __all__ = [
     "ConfiguredKnowledgeBase",
+    "DependentsAcknowledgementRequired",
     "KnowledgeBaseArchived",
     "KnowledgeBaseExists",
     "KnowledgeBaseLimit",
@@ -29,6 +30,17 @@ class KnowledgeBaseExists(ServiceError):
 
     def __init__(self, kb_id: str) -> None:
         super().__init__(f"A knowledge base named {kb_id!r} already exists on this region")
+
+
+class DependentsAcknowledgementRequired(ServiceError):
+    status = 409
+    code = "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Saved compositions depend on this knowledge base; "
+            "acknowledge dependents before removal"
+        )
 
 
 class KnowledgeBaseArchived(ServiceError):
@@ -138,3 +150,4 @@ class KnowledgeBaseNotServedHere(ServiceError):
             f"This MCP URL serves {', '.join(repr(k) for k in served)}, not {kb_id!r}: "
             f"connect /k/{kb_id}/mcp or /mcp/workspace to reach it"
         )
+

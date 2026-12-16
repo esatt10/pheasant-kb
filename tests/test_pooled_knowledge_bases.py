@@ -712,3 +712,41 @@ def test_the_ask_pane_overview_lists_only_the_knowledge_base_s_own_sources(
     assert POOLED_SOURCE not in names(configured) and "docs" in names(configured)
     assert pooled["indexed_artifacts"] >= len(LAUNCH), "counts its own documents"
     assert configured["indexed_artifacts"] > 0
+
+
+def test_removal_preflight_requires_acknowledgement(region: dict[str, Any]) -> None:
+    import json
+
+    from pheasant.persistence import fluid as fluid_storage
+
+    tools, client = region["tools"], region["client"]
+    state = tools.services.state
+    kb_service.create(tools.services, kb_service.CreateRequest(name="Dependent target"))
+    fluid_storage.initialize(state)
+    owner = json.dumps(["tenant", "private-owner", "workspace", None])
+    try:
+        with state.backend.conn as conn:
+            conn.execute(
+                "INSERT INTO fluid_heads(owner,id,revision,expression) VALUES(?,?,?,?)",
+                (owner, "private-build", 1, json.dumps({"type": "leaf", "kb": "dependent-target"})),
+            )
+        impact = client.get("/knowledge-bases/dependent-target/removal-impact")
+        assert impact.status_code == 200, impact.text
+        assert impact.json()["has_dependents"] is True
+        assert impact.json()["dependents"] == []
+        assert impact.json()["other_dependents"] is True
+        preflight = tools.manage_knowledge_base("dependent-target", "removal_impact")
+        assert preflight["knowledge_base"]["has_dependents"] is True
+        denied = client.delete("/knowledge-bases/dependent-target")
+        assert denied.status_code == 409
+        assert denied.json()["code"] == "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
+        denied_now = client.post(
+            "/knowledge-bases/dependent-target/remove-now", json={"confirm": "dependent-target"}
+        )
+        assert denied_now.status_code == 409
+        assert denied_now.json()["code"] == "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
+        scheduled = client.delete("/knowledge-bases/dependent-target?acknowledge_dependents=true")
+        assert scheduled.status_code == 200
+    finally:
+        with state.backend.conn as conn:
+            conn.execute("DELETE FROM fluid_heads WHERE owner=?", (owner,))

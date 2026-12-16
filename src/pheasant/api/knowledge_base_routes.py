@@ -78,6 +78,7 @@ class CreateBody(BaseModel):
 
 class RemoveNowBody(BaseModel):
     confirm: str | None = None
+    acknowledge_dependents: bool = False
 
 
 class AccessBody(BaseModel):
@@ -175,17 +176,23 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
             ),
         )
 
+    @app.get("/knowledge-bases/{kb_id}/removal-impact")
+    def knowledge_base_removal_impact(kb_id: str) -> dict:
+        return kb_service.removal_impact(services, kb_id)
+
     @app.delete("/knowledge-bases/{kb_id}")
-    def remove_knowledge_base(kb_id: str) -> dict:
+    def remove_knowledge_base(kb_id: str, acknowledge_dependents: bool = False) -> dict:
         """Schedules the removal; `cancel-removal` undoes it until the grace period ends."""
 
-        return kb_service.schedule_purge(services, kb_id)
+        return kb_service.schedule_purge(services, kb_id, acknowledge_dependents)
 
     @app.post("/knowledge-bases/{kb_id}/remove-now")
     def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
         """An admin's override of the grace period; `confirm` names the knowledge base again."""
 
-        return kb_service.remove_now(services, kb_id, body.confirm, remove_source)
+        return kb_service.remove_now(
+            services, kb_id, body.confirm, remove_source, body.acknowledge_dependents
+        )
 
     @app.post("/knowledge-bases/{kb_id}/archive")
     def archive_knowledge_base(kb_id: str) -> dict:

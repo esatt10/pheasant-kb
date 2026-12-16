@@ -509,12 +509,85 @@ def restore(context: ServiceContext, kb_id: str) -> dict[str, Any]:
     return describe(context, kb_id)
 
 
-def schedule_purge(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
+    """Find direct and transitive composition dependencies without exposing owners."""
+    import json
+
+    from pheasant.persistence import fluid as storage
+
+    row = _require_pooled(context, kb_id)
+    _require_manager(row)
+    storage.initialize(context.state)
+    with context.state.backend.conn as conn:
+        storage.lock(conn)
+        rows = conn.execute("SELECT owner,id,revision,expression FROM fluid_heads").fetchall()
+    heads: dict[str, dict[str, tuple[int, Any]]] = {}
+    for owner, name, revision, expression in rows:
+        heads.setdefault(owner, {})[name] = (int(revision), json.loads(expression))
+
+    def references(expr: Any, owned: dict, visited: set[str]) -> bool:
+        if isinstance(expr, list):
+            return any(references(child, owned, visited) for child in expr)
+        if not isinstance(expr, dict):
+            return False
+        if expr.get("type") == "leaf" and expr.get("kb") == kb_id:
+            return True
+        if expr.get("type") == "ref":
+            name = expr.get("id")
+            if isinstance(name, str) and name not in visited and name in owned:
+                return references(owned[name][1], owned, visited | {name})
+        return any(references(value, owned, visited) for value in expr.values())
+
+    from pheasant.services.fluid import builder_context, shared_builder_identity
+
+    identity = current_identity()
+    shared_owner = builder_context(context)[1] if shared_builder_identity() else None
+    mine = []
+    other = False
+    for owner, owned in heads.items():
+        try:
+            actor = json.loads(owner)
+            own = owner == shared_owner or bool(
+                identity
+                and identity.is_person
+                and isinstance(actor, list)
+                and len(actor) == 4
+                and actor[0] == identity.tenant_id
+                and actor[1] == identity.principal.lower()
+            )
+        except (ValueError, TypeError):
+            own = False
+        for name, (revision, expr) in owned.items():
+            if references(expr, owned, {name}):
+                if own:
+                    mine.append({"id": name, "revision": revision})
+                else:
+                    other = True
+    mine.sort(key=lambda item: (item["id"], item["revision"]))
+    return {
+        "knowledge_base": kb_id,
+        "has_dependents": bool(mine or other),
+        "dependents": mine,
+        "other_dependents": other,
+    }
+
+
+def _acknowledge_dependents(context: ServiceContext, kb_id: str, acknowledged: bool) -> None:
+    if not acknowledged and removal_impact(context, kb_id)["has_dependents"]:
+        from pheasant.services.kb_errors import DependentsAcknowledgementRequired
+
+        raise DependentsAcknowledgementRequired()
+
+
+def schedule_purge(
+    context: ServiceContext, kb_id: str, acknowledge_dependents: bool = False
+) -> dict[str, Any]:
     """Remove a knowledge base after the grace period; reversible until then."""
 
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] != "purge_scheduled":
+        _acknowledge_dependents(context, kb_id, acknowledge_dependents)
         when = _now() + timedelta(hours=int(_settings(context).purge_grace_hours))
         _set(
             context,
@@ -576,6 +649,7 @@ def remove_now(
     kb_id: str,
     confirm: str | None,
     remove_source: Callable[[str], Any],
+    acknowledge_dependents: bool = False,
 ) -> dict[str, Any]:
     """Remove a pooled knowledge base at once, skipping the grace period.
 
@@ -591,6 +665,7 @@ def remove_now(
     require_permission("security.manage")
     if (confirm or "").strip() != kb_id:
         raise RemovalConfirmationRequired(kb_id)
+    _acknowledge_dependents(context, kb_id, acknowledge_dependents)
     moment = _now()
     _set(
         context,
