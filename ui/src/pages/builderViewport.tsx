@@ -124,8 +124,18 @@ export function useBuilderViewport(): BuilderViewport {
     if (!viewport || !world) return;
     const bounds = world.getBoundingClientRect();
     const previous = scaleRef.current;
-    const width = Math.max(1, bounds.width / previous);
-    const height = Math.max(1, bounds.height / previous);
+    // Transforms do not change the world's layout box. Measure the rendered
+    // cards and floating target as well so Fit includes manually moved nodes.
+    const items = Array.from(world.querySelectorAll<HTMLElement>(".builder-card, .builder-target"));
+    const boxes = items.map(item => item.getBoundingClientRect());
+    const left = boxes.length ? Math.min(...boxes.map(box => box.left)) : bounds.left;
+    const top = boxes.length ? Math.min(...boxes.map(box => box.top)) : bounds.top;
+    const right = boxes.length ? Math.max(...boxes.map(box => box.right)) : bounds.right;
+    const bottom = boxes.length ? Math.max(...boxes.map(box => box.bottom)) : bounds.bottom;
+    const originX = (left - bounds.left) / previous;
+    const originY = (top - bounds.top) / previous;
+    const width = Math.max(1, (right - left) / previous);
+    const height = Math.max(1, (bottom - top) / previous);
     const availableWidth = Math.max(1, viewport.clientWidth - FIT_GUTTER);
     const availableHeight = Math.max(1, viewport.clientHeight - FIT_GUTTER);
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(availableWidth / width, availableHeight / height)));
@@ -134,8 +144,8 @@ export function useBuilderViewport(): BuilderViewport {
     requestAnimationFrame(() => {
       const current = viewportRef.current;
       if (current) {
-        current.scrollLeft = 0;
-        current.scrollTop = 0;
+        current.scrollLeft = Math.max(0, originX * next - FIT_GUTTER / 2);
+        current.scrollTop = Math.max(0, originY * next - FIT_GUTTER / 2);
       }
       notifyLinks();
     });
