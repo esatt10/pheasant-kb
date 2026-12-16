@@ -204,8 +204,10 @@ def publish_item(engine: Any, source: str, path: str, digest: str, manifest: dic
         if task.get("operation") != "publish" or task.get("_sync_source") != source:
             continue
         payload = json.loads(task["payload_json"])
-        if payload.get("index", True) and payload.get("files") and (
-            f"{task['folder']}/{payload['files'][0][0]}" == path
+        if (
+            payload.get("index", True)
+            and payload.get("files")
+            and (f"{task['folder']}/{payload['files'][0][0]}" == path)
         ):
             matches.append(task)
     if not matches:
@@ -229,6 +231,16 @@ def publish_item(engine: Any, source: str, path: str, digest: str, manifest: dic
                 " AND EXISTS(SELECT 1 FROM artifacts a WHERE a.source_id=?"
                 " AND a.relative_path=? AND a.sha256=? AND EXISTS"
                 " (SELECT 1 FROM chunks c WHERE c.artifact_id=a.id))",
-                (version, task["kb_id"], task["revision"], digest, task["kb_id"],
-                 task["folder"], task["revision"], source, path, digest),
+                (
+                    version,
+                    task["kb_id"],
+                    task["revision"],
+                    digest,
+                    task["kb_id"],
+                    task["folder"],
+                    task["revision"],
+                    source,
+                    path,
+                    digest,
+                ),
             )

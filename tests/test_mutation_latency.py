@@ -140,8 +140,10 @@ def test_report_is_searchable_before_later_work_finishes(loaded_config, monkeypa
             assert all(s["watermark"] == before for s in states)
             search = HybridSearch(SearchStore(engine.state))
             result = search.search_context(
-                engine.config.knowledge_base_id, "quartzsignal",
-                graph=engine.graph_builder.graph, mode="text",
+                engine.config.knowledge_base_id,
+                "quartzsignal",
+                graph=engine.graph_builder.graph,
+                mode="text",
             )
             assert result["results"]
             observed.append(states)
