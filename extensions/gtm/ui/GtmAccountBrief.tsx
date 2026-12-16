@@ -164,7 +164,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
   const audiences = customerSegments?.detail?.items ?? [];
   const salesBrief = profile.sales_brief;
   return <>
-    <section id="gtm-overview" className="gtm-brief-section" aria-label="Account snapshot">
+    <section id="gtm-overview" data-detail-section="overview" className="gtm-brief-section" aria-label="Account snapshot">
       <div className="gtm-brief-heading">
         <h3>Account snapshot</h3>
         {industry ? <span className="pill" title={classificationTitle(industry)}>
@@ -186,7 +186,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </div> : null}
     </section>
 
-    <section id="gtm-briefing" className="gtm-brief-section" aria-label="Sales briefing">
+    <section id="gtm-briefing" data-detail-section="sales" className="gtm-brief-section" aria-label="Sales briefing">
       <h3>Sales briefing</h3>
       {salesBrief?.fit ? <><h4>Seller fit</h4>
         <p>{salesBrief.fit.status === "fit_signal" ? "Fit signal found" :
@@ -207,7 +207,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </li>)}</ul></> : null}
     </section>
 
-    <section id="gtm-offerings" className="gtm-brief-section" aria-label="Products and services">
+    <section id="gtm-offerings" data-detail-section="offerings" className="gtm-brief-section" aria-label="Products and services">
       <div className="gtm-brief-heading">
         <h3>Products and services</h3>
         {profile.offering_research ? <span className="muted small">
@@ -224,7 +224,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       {support ? <><h4>Customer support</h4>{support}</> : null}
     </section>
 
-    <section className="gtm-brief-section" aria-label="Sales signals">
+    <section data-detail-section="sales" className="gtm-brief-section" aria-label="Sales signals">
       <div className="gtm-brief-heading">
         <h3>Sales signals</h3>
         {profile.signal_coverage ? <span className="muted small">{profile.signal_coverage.jobs} hiring sources · {profile.signal_coverage.news} news sources</span> : null}
@@ -243,7 +243,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </div> : <p className="muted small">No initiatives or outreach hypotheses met the evidence requirements.</p>}
     </section>
 
-    <section id="gtm-technology" className="gtm-brief-section" aria-label="Technology landscape">
+    <section id="gtm-technology" data-detail-section="technology" className="gtm-brief-section" aria-label="Technology landscape">
       <div className="gtm-brief-heading">
         <h3>Technology landscape</h3>
         {technologies.length ? <label className="gtm-technology-filter"><span className="sr-only">Technology evidence type</span>
@@ -273,7 +273,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </div></GtmScrollArea>
     </section>
 
-    {profile.coverage ? <details className="gtm-brief-section">
+    {profile.coverage ? <details data-detail-section="overview" className="gtm-brief-section">
       <summary><strong>Evidence coverage</strong></summary>
       <dl className="gtm-firmographics">
         {Object.entries(profile.coverage).map(([section, item]) => <div key={section}>
@@ -284,7 +284,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
         </div>)}
       </dl>
     </details> : null}
-    {profile.hubspot?.length ? <details className="gtm-brief-section">
+    {profile.hubspot?.length ? <details data-detail-section="research" className="gtm-brief-section">
       <summary><strong>HubSpot property review</strong></summary>
       <GtmScrollArea label="HubSpot company properties" className="table-scroll"><table className="data-table">
         <thead><tr><th scope="col">Company property</th><th scope="col">Suggested value</th><th scope="col">Review status</th></tr></thead>

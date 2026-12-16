@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { GtmAccountBrief, fieldValueText } from "./GtmAccountBrief";
 import type { GtmCompanyProfile } from "./types";
 import "./detail.css";
@@ -17,6 +17,13 @@ type Props = {
 };
 
 export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchOfferings, onEnableDeepResearch, onRemove, refreshPending, removePending, refreshSuccess, children }: Props) {
+  const [activeSection, setActiveSection] = useState("overview");
+  const selectTabByKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const tabs = [...(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]") ?? [])];
+    const index = tabs.indexOf(event.currentTarget);
+    const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+    if (next >= 0) { event.preventDefault(); tabs[next]?.focus(); tabs[next]?.click(); }
+  };
   const initials = profile.company.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
   const location = [profile.fields.city?.value, profile.fields.region?.value, profile.fields.country_code?.value].filter(Boolean).join(", ");
   const size = fieldValueText(profile.fields.employees) ?? fieldValueText(profile.fields.employee_range);
@@ -50,9 +57,15 @@ export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchO
           <br />{profile.research.excerpts != null ? `${profile.research.excerpts}/${profile.research.excerpt_limit} excerpts saved` : `${profile.research.fields_with_passages} fields with matching passages`}</p></div> : null}
       </aside>
       <main className="gtm-record__content">
-        <nav className="gtm-record__nav" aria-label="Company record sections"><a href="#gtm-overview">Overview</a><a href="#gtm-briefing">Sales briefing</a><a href="#gtm-offerings">Offerings</a><a href="#gtm-technology">Technology</a><a href="#gtm-research">Research settings</a></nav>
-        <div className="gtm-record__brief"><GtmAccountBrief profile={profile} openDocument={openDocument} /></div>
-        <section id="gtm-research" className="gtm-record__settings"><div className="gtm-record__section-heading"><span>RESEARCH WORKSPACE</span><h3>Research &amp; field settings</h3><p>Manage the evidence and research used to build this company record.</p></div>{children}</section>
+        <div className="gtm-record__workspace">
+          <nav className="gtm-record__nav" aria-label="Company record sections" role="tablist">
+            {[ ["overview", "Overview"], ["sales", "Sales briefing"], ["offerings", "Offerings"], ["technology", "Technology"], ["research", "Research settings"] ].map(([id, label]) => <button key={id} id={`gtm-tab-${id}`} type="button" role="tab" aria-selected={activeSection === id} aria-controls="gtm-detail-panel" tabIndex={activeSection === id ? 0 : -1} onClick={() => setActiveSection(id)} onKeyDown={selectTabByKey}>{label}</button>)}
+          </nav>
+          <div id="gtm-detail-panel" className="gtm-record__panels" role="tabpanel" aria-labelledby={`gtm-tab-${activeSection}`} data-active-section={activeSection}>
+            <div className="gtm-record__brief"><GtmAccountBrief profile={profile} openDocument={openDocument} /></div>
+            <section className="gtm-record__settings"><div className="gtm-record__section-heading"><span>RESEARCH WORKSPACE</span><h3>Research &amp; field settings</h3><p>Manage the evidence and research used to build this company record.</p></div>{children}</section>
+          </div>
+        </div>
       </main>
     </div>
   </div>;
