@@ -90,7 +90,9 @@ def card(
         if kb_scope.owner_of(str(row["source_id"]), configured) == kb_id
     }
     visible = {mention for mention, docs in named_by.items() if docs & readable.keys()}
-    if not visible:
+    # A regional entity can be public even when the requested spelling occurs
+    # only in a private document. Do not confirm that mention's identity.
+    if not visible or (wanted in mentions and wanted not in visible):
         raise EntityNotFound(wanted or asked)
     attrs = _node_attributes(graph, sorted(visible))
     labels = Counter(
