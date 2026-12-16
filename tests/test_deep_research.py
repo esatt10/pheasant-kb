@@ -209,7 +209,7 @@ def test_research_stops_at_once_when_the_knowledge_base_has_nothing():
     result = _run("how does the pipeline work?", llm, _Empty(), depth="long")
 
     details = [s.detail for s in result.steps if s.name == "research"]
-    assert any("holds nothing that answers this" in d for d in details)
+    assert any("no matching passages were found in the searched scope" in d for d in details)
     assert result.counts["retrieval_rounds"] == 1
     assert not any("plan a long, sectioned answer" in s for s, _, _ in llm.calls)
 

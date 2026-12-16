@@ -83,12 +83,12 @@ its own right: passages that all come from documentation when the question \
 needs source, or all from one directory when the question spans several, are \
 a miss even when each one reads plausibly.
 
-Be strict about sufficiency but realistic: if the passages substantially \
-answer the question, say true. Only say false when a specific, nameable \
-piece of information is missing that a different search might find — and let \
-"next_query" go after that gap by name (a symbol, a path, a file type).
+Mark evidence sufficient only if it supports each material part. Otherwise \
+name the gap even if another search cannot fix it. Suggest a distinct \
+"next_query" only when it could address the gap, or leave it empty.
 
-If direct, in-scope evidence contradicts a premise, explain the correction. \
+When direct evidence corrects a mistaken premise, judge whether the \
+correction resolves the question within the requested scope and time. \
 Do not infer nonexistence from missing matches or a contradiction in one \
 source; identify unresolved conflicts and check every remaining part of the \
 question before declaring the evidence sufficient.

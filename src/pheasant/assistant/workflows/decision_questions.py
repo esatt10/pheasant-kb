@@ -26,16 +26,12 @@ MISS_KINDS: dict[str, str] = {
 #: as "missing: none" beside "insufficient".
 UNCLEAR = "Below the sufficiency threshold, with no specific gap named."
 
-#: A question can rest on a premise the corpus contradicts ("What replaced
-#: PDFium?" of a region where PDFium is what replaced MuPDF). The correct
-#: answer is then the correction, and the passages that state it are enough;
-#: judged as "nothing answers what replaced it", the loop spent its rounds
-#: searching for a successor that does not exist and stamped a correct answer
-#: with an "absent" evidence gap.
+#: A documented correction can resolve a question, but silence cannot.
 PREMISE = (
-    " If the passages show that the question rests on a mistaken premise (it assumes "
-    "something the passages contradict), that is enough: the correct answer is the "
-    "correction."
+    " A correction of a mistaken premise is sufficient only when direct evidence "
+    "settles the question within the requested scope and time. Do not infer absence "
+    "from silence or a reversed relationship. Check every requested part and flag "
+    "material disagreements that the passages cannot resolve."
 )
 SUFFICIENCY = (
     "Taken together, do the passages contain enough evidence to answer the question "

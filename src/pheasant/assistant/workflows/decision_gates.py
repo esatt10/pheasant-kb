@@ -13,7 +13,7 @@ here take the *judgements* out of that call:
 * **followup** — a choice among follow-up searches built from the evidence
   itself (the directories and symbols the hits carry, the question's own
   terms). The API writes nothing, so it can only *pick*; "none of these"
-  hands the round to the model planner, as before.
+  ends replanning unless a different retrieval arm remains.
 * **prune** — a relevance predicate per passage, asked in the same request,
   so the answer is written from what bears on the question rather than from
   every hit.
@@ -342,8 +342,8 @@ def _ask_sufficiency(state: dict, ctx: dict, options: dict, acting: bool) -> dic
     if sufficient:
         detail = f"evidence is sufficient (p={probability:.2f})"
     else:
-        detail = f"missing: {miss_kind} (p={probability:.2f})" + (
-            f"; next: “{chosen}”" if chosen else ""
+        detail = f"missing: {miss_kind} (sufficiency p={probability:.2f})" + (
+            f"; next: “{chosen}”" if chosen else "; no new query selected"
         )
     log = [
         {

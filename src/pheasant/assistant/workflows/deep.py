@@ -15,7 +15,7 @@ would otherwise hold a deep answer to 16 passages, as it already held ``long``.
 **When research stops** (:func:`stop_reason`, after each grade):
 
 * the evidence is judged sufficient -- the loop's own rule, unchanged;
-* the knowledge base holds nothing for it: a planned round found no passages;
+* a planned search returned no passages in scope;
 * another round would not help: a follow-up added no new evidence;
 * the cost: what this answer has spent plus what writing it is projected to
   cost reached 95% of the per-answer limit (``telemetry/answer_spend.py``).
@@ -125,7 +125,7 @@ def stop_reason(state: dict, update: dict, ctx: dict, options: dict) -> str | No
         return None  # the loop already writes now; nothing to add
     passages = update.get("passages", state.get("passages")) or []
     if not passages:
-        return "the knowledge base holds nothing that answers this"
+        return "no matching passages were found in the searched scope"
     if update.get("no_new_evidence", state.get("no_new_evidence")):
         return "another round found nothing new; answering from what the knowledge base holds"
     spend = answer_spend.current()
