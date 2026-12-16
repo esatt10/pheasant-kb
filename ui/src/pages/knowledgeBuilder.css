@@ -126,5 +126,8 @@
 .builder-branch-list { width:max-content; min-width:365px; }
 .builder-branch-list .builder-note { max-width:365px; }
 .builder-card .builder-node { user-select:none; -webkit-touch-callout:none; }
+.builder-branches > li:before, .builder-branches > li:after, .tree-right .builder-branches::before { display:none; }
+.builder-card .builder-node { cursor:grab; touch-action:none; }
+.builder-card .builder-node:active { cursor:grabbing; }
 .builder-target.floating { box-shadow:0 8px 24px #30251914; }
 .builder-target-controls .btn { font-size:12px; padding:6px 10px; }

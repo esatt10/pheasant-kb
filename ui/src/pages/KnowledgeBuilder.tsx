@@ -65,6 +65,10 @@ function BuilderSession() {
   const [showFiles, setShowFiles] = useState(false);
   const [drag, setDrag] = useState<{x:number;y:number;toX:number;toY:number;node:Focus} | null>(null);
   const [lines, setLines] = useState<string[]>([]);
+  const [positions, setPositions] = useState<Record<string, {x:number;y:number}>>({});
+  const nodeDrag = useRef<{id:string;pointer:number;x:number;y:number;left:number;top:number;moved:boolean}|null>(null);
+  const suppressNodeClick = useRef(false);
+  const nodeStyle = (id:string) => positions[id] ? {transform:`translate(${positions[id].x}px, ${positions[id].y}px)`} : undefined;
   const board = useRef<HTMLDivElement>(null);
   const destination = useRef<HTMLDivElement>(null);
   const view = useBuilderViewport();
@@ -211,7 +215,7 @@ function BuilderSession() {
     });
   }
   function reset() {
-    removal.restoreAll();setTargetPosition(null);setGroups([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
+    removal.restoreAll();setPositions({});setTargetPosition(null);setGroups([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
     setError(""); setShowFiles(false); setQuery("");
   }
   async function run(label: string, fn: () => Promise<void>) {
@@ -286,6 +290,14 @@ function BuilderSession() {
         const top = y - root.top, bottom = end.top + Math.min(70, end.height / 2) - root.top;
         paths.push(`M${x},${top} C${mid},${top} ${mid},${bottom} ${finish},${bottom}`);
       }
+      for (const child of surface.querySelectorAll<HTMLElement>(".builder-branches > li > .builder-card")) {
+        const parent = child.parentElement?.parentElement?.parentElement?.querySelector<HTMLElement>(":scope > .builder-card");
+        if (!parent) continue;
+        const a = parent.getBoundingClientRect(), b = child.getBoundingClientRect();
+        if (a.bottom < clip.top || b.top > clip.bottom || a.right < clip.left || b.left > clip.right) continue;
+        const x1=a.right-root.left, y1=a.top+a.height/2-root.top, x2=b.left-root.left, y2=b.top+b.height/2-root.top, mid=(x1+x2)/2;
+        paths.push(`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+      }
       setLines(paths);
     }
     const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); };
@@ -296,17 +308,24 @@ function BuilderSession() {
     viewport.addEventListener("scroll", update);
     update();
     return () => { cancelAnimationFrame(frame); observer.disconnect(); dock?.removeEventListener("scroll",update); viewport.removeEventListener("scroll", update); };
-  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask, pinned, targetPosition.x, targetPosition.y, removal.hiddenIds]);
+  }, [chosen, open, trees, mode, filter, pages, bases, focus, review, saved, showFiles, locked, groups, view.zoom, right, ask, pinned, targetPosition.x, targetPosition.y, removal.hiddenIds, positions]);
 
   function card(node: Focus, expanded: boolean, click: () => void, count?: number) {
     const selected = node.files.filter(file => chosen.has(identity(file))).length;
     const all = !!selected && selected === node.files.length && (node.kind !== "kb" || !!catalogs[node.kb]);
     const linked = selected > 0 && (!expanded || !!node.file);
     const label = node.file ? node.file.path : node.name;
+    const hold = removal.removalHandlers(node);
     return <div className={`builder-card${focus?.id === node.id ? " focused" : ""}${selected ? " allocated" : ""}`}
       ref={el=>{if(el)nodes.current.set(el,node);}}
       data-linked={linked} data-kind={node.kind}>
-      <button type="button" className="builder-node" {...removal.removalHandlers(node)} onClick={click} title={node.description || label}
+      <button type="button" className="builder-node" {...hold}
+        onPointerDown={e=>{hold.onPointerDown(e);if(e.button!==0 || drawing)return;e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);const pos=positions[node.id] ?? {x:0,y:0};nodeDrag.current={id:node.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,left:pos.x,top:pos.y,moved:false};}}
+        onPointerMove={e=>{hold.onPointerMove(e);const d=nodeDrag.current, world=view.worldRef.current;if(!d || d.pointer!==e.pointerId || !world)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved && Math.hypot(dx,dy)<10)return;d.moved=true;const scale=world.getBoundingClientRect().width/world.offsetWidth || 1;setPositions(prev=>({...prev,[d.id]:{x:d.left+dx/scale,y:d.top+dy/scale}}));}}
+        onPointerUp={e=>{hold.onPointerUp(e);if(nodeDrag.current?.pointer===e.pointerId){suppressNodeClick.current=nodeDrag.current.moved;nodeDrag.current=null;}}}
+        onPointerCancel={e=>{hold.onPointerCancel(e);nodeDrag.current=null;}}
+        onClickCapture={e=>{hold.onClickCapture(e);if(suppressNodeClick.current){suppressNodeClick.current=false;e.preventDefault();e.stopPropagation();}}}
+        onClick={click} title={node.description || label}
         aria-expanded={node.file ? undefined : expanded} aria-pressed={node.file ? focus?.id === node.id : undefined}>
         <Glyph kind={node.kind} />
         <span><strong>{node.name}</strong><small>{loading.has(node.kb) ? "Loading…" :
@@ -354,7 +373,7 @@ function BuilderSession() {
           file: branch.file, description: branch.file?.description ?? (branch.kind === "topic" ?
             "This topic links the whole files in its branch, including those under nested headings." : undefined) };
         const expanded = open.has(branch.key);
-        return <li key={branch.key}>{card(node, expanded, () => { inspect(node); if (!branch.file) toggle(branch.key); })}
+        return <li key={branch.key} style={nodeStyle(branch.key)}>{card(node, expanded, () => { inspect(node); if (!branch.file) toggle(branch.key); })}
           {expanded && !branch.file && children(kb, branch.children, branch.key)}
         </li>;
       })}
@@ -438,7 +457,7 @@ function BuilderSession() {
           <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
           <button onClick={()=>setOpen(new Set())}>Collapse all</button>
           {removal.hiddenIds.size>0 && <button onClick={removal.restoreAll} title="Restore hidden canvas items">Restore hidden ({removal.hiddenIds.size})</button>}
-          {manualPosition && !pinned && <button onClick={()=>{setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange target</button>}
+          <button onClick={()=>{setPositions({});setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange canvas</button>
           {view.toolbar}
         </div>
         {ask && <BuilderAsk bases={bases} focus={focus} files={files} close={()=>setAsk(false)}
@@ -473,11 +492,11 @@ function BuilderSession() {
           <div className={"builder-viewport-world"+(right?" tree-right":"")} ref={view.worldRef} style={{...view.worldStyle, ...(!pinned ? {minWidth: targetPosition.x + 330, minHeight: targetPosition.y + targetHeight + 20} : {})}}>
           {!pinned && target}
           <div className="builder-branch-list" ref={branchList}>
-          {groups.filter(g=>!removal.hiddenIds.has(g.uid)).map(g=><div className="builder-root builder-group" key={g.uid}>
+          {groups.filter(g=>!removal.hiddenIds.has(g.uid)).map(g=><div className="builder-root builder-group" key={g.uid} style={nodeStyle(g.uid)}>
             {card(groupFocus(g),open.has(g.uid),()=>{inspect(groupFocus(g));toggle(g.uid);})}
             {open.has(g.uid) && <ul className="builder-branches">{g.members.map(f=>{
               const child={...fileFocus(f),id:g.uid+":"+identity(f)};
-              return removal.hiddenIds.has(child.id)?null:<li key={child.id}>{card(child,false,()=>inspect(child))}</li>;
+              return removal.hiddenIds.has(child.id)?null:<li key={child.id} style={nodeStyle(child.id)}>{card(child,false,()=>inspect(child))}</li>;
             })}</ul>}
           </div>)}
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
@@ -490,7 +509,7 @@ function BuilderSession() {
               files: loaded ? loaded.map(doc => ({ ...doc, origin: kb.id })) : connected };
             const expanded = open.has(id);
             const waiting = mode === "Taxonomy" && loaded?.length && !loaded[0].taxonomy;
-            return <div className="builder-root" key={kb.id}>
+            return <div className="builder-root" key={kb.id} style={nodeStyle(id)}>
               {card(node, expanded, () => void expandBase(kb, node), catalogs[kb.id]?.length ?? kb.documents)}
               {expanded && (waiting ? <p role="status">Loading topics…</p> : trees.get(kb.id)?.size ? children(kb.id, trees.get(kb.id)!, id) : <p>No accessible files.</p>)}
             </div>;
