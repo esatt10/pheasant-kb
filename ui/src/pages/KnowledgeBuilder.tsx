@@ -70,7 +70,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [initial, setInitial] = useState(true);
   const [showFiles, setShowFiles] = useState(false);
   const [drag, setDrag] = useState<{x:number;y:number;toX:number;toY:number;node:Focus} | null>(null);
-  const [clipBounds,setClipBounds]=useState("");
+  const [clipBounds,setClipBounds]=useState({x:0,y:0,width:0,height:0});
   const [lines, setLines] = useState<string[]>([]);
   const [positions, setPositions] = useState<Record<string, {x:number;y:number}>>({});
   const nodeDrag = useRef<{id:string;pointer:number;x:number;y:number;left:number;top:number;moved:boolean}|null>(null);
@@ -318,7 +318,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     function draw() {
       if (!surface || !target || !viewport) return;
       const root = surface.getBoundingClientRect(), end = target.getBoundingClientRect(), clip = viewport.getBoundingClientRect();
-      setClipBounds(`inset(${Math.max(0,clip.top-root.top)}px ${pinned?0:Math.max(0,root.right-clip.right)}px ${Math.max(0,root.bottom-clip.bottom)}px 0px)`);
+      setClipBounds({x:Math.max(0,clip.left-root.left-18),y:pinned?0:clip.top-root.top,
+        width:pinned?root.width:clip.width+18,height:pinned?root.height:clip.height});
       const paths: string[] = [];
       for (const node of surface.querySelectorAll<HTMLElement>("[data-linked='true']")) {
         const box = node.getBoundingClientRect();
@@ -494,7 +495,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     {!persistence.ready && !persistence.failure && <p role="status">Opening canvas…</p>}
     <div className="builder-surface" ref={board} style={{visibility:persistence.ready?"visible":"hidden"}}>
       <svg className="builder-links" aria-hidden="true">
-        <g style={{clipPath:clipBounds}}>{lines.map((path, i) => <path key={i} d={path} />)}</g>
+        <defs><clipPath id="builder-clip" clipPathUnits="userSpaceOnUse"><rect {...clipBounds} /></clipPath></defs>
+        <g clipPath="url(#builder-clip)">{lines.map((path, i) => <path key={i} d={path} />)}</g>
         {drag && <path className="dragging" d={`M${drag.x} ${drag.y} L${drag.toX} ${drag.toY}`} />}
       </svg>
       <section className="builder-browser" aria-label="Knowledge catalog">

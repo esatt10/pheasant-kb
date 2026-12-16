@@ -191,8 +191,8 @@ function RemovalDialog({
                 {impact.data!.dependents.map((dependent) => <li key={dependent.id}>{dependent.id} (revision {dependent.revision})</li>)}
                 {impact.data!.other_dependents ? <li>One or more private builds you cannot view</li> : null}
               </ul>
-              <label className="field">
-                <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+              <label style={{display:"flex",alignItems:"flex-start",gap:8}}>
+                <input type="checkbox" style={{width:"auto",flex:"none"}} checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
                 I understand these knowledge bases may lose access to files and search results.
               </label>
             </div>
