@@ -120,3 +120,85 @@ def test_workspace_mcp_composition_bounds_and_revocation(monkeypatch):
             assert call["undo_composition"](True, plan["plan_id"], "undo")
     finally:
         state.close()
+
+
+def test_vector_scans_only_authorized_chunks_and_refuses_remote_embedder(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from pheasant.search.ranking import DEFAULT_RANKING
+    from pheasant.search.vector_store import NumpyVectorStore, StubEmbedder, VectorSearcher
+
+    monkeypatch.setenv("PHEASANT_FLUID_VECTOR", "1")
+    state = StateStore()
+    seed_source(state)
+    try:
+        for name in ("allowed", "hidden"):
+            state.execute(
+                "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256)"
+                " VALUES(?,?,?,?,?,?)",
+                (name, "demo", "document", name, name, name),
+            )
+            state.execute(
+                "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
+                (name, "demo", name, "unrelated words"),
+            )
+        embedder = StubEmbedder()
+        store = NumpyVectorStore(tmp_path)
+        store.upsert(["allowed", "hidden"], embedder.embed(["signal", "signal"]), [{}, {}])
+        seen = []
+        original = store.vectors_for
+
+        def audited(ids):
+            seen.append(list(ids))
+            return original(ids)
+
+        monkeypatch.setattr(store, "vectors_for", audited)
+        vector = VectorSearcher(embedder, store, state)
+        searcher = SimpleNamespace(vector=vector, ranking_parameters=lambda: DEFAULT_RANKING)
+
+        class Scope:
+            def __init__(self):
+                self.state = state
+                self.context = SimpleNamespace(searcher=searcher)
+
+            def explain(self, actor, composition_id, bounds=None):
+                docs = [
+                    {
+                        "origin": "demo",
+                        "id": "allowed",
+                        "source": "demo",
+                        "path": "allowed",
+                        "sha256": "allowed",
+                        "permitted_paths": [
+                            {"source": "demo", "path": "allowed", "sha256": "allowed"}
+                        ],
+                    }
+                ]
+                if bounds is not None:
+                    docs = [d for d in docs if (d["origin"], d["id"]) in bounds]
+                return {"revision": 1, "revisions": {}, "documents": {composition_id: docs}}
+
+        scope = Scope()
+        result = search(scope, "alice", "chosen", "signal", record_receipt=False)
+        assert [row["chunk_id"] for row in result["results"]] == ["allowed"]
+        assert result["results"][0]["retrieved_by"] == "vector"
+        from pheasant.services.fluid_evidence import _occurrence
+
+        assert _occurrence(result["results"][0])["retrieved_by"] == "vector"
+        assert seen == [["allowed"]]
+        calls = embedder.calls
+        assert (
+            search(scope, "alice", "chosen", "signal", origins=set(), record_receipt=False)[
+                "results"
+            ]
+            == []
+        )
+        assert embedder.calls == calls
+        vector.embedder = SimpleNamespace(
+            embed=lambda _: pytest.fail("network embedding attempted")
+        )
+        result = search(scope, "alice", "chosen", "signal", record_receipt=False)
+        assert result["coverage"]["vector"] == "offline_embedder_required"
+        assert result["results"] == []
+    finally:
+        state.close()

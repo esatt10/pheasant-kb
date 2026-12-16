@@ -476,4 +476,6 @@ def from_context(context, workspace=None):
         except Exception:  # policy or authorization uncertainty is never permission
             return False
 
-    return Fluid(context.state, authorize, documents, retain), actor
+    instance = Fluid(context.state, authorize, documents, retain)
+    instance.context = context
+    return instance, actor

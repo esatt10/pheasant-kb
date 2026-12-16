@@ -39,10 +39,10 @@ def search(
                 raise ValueError("ambiguous document identity")
             identities[key] = doc
     rows = []
+    keys = list(identities)
     if identities:
         if not fluid.state.rows("SELECT to_regclass('idx_chunks_fts_vector') AS name")[0]["name"]:
             raise ValueError("composition lexical index unavailable")
-        keys = list(identities)
         rows = fluid.state.rows(
             "WITH allowed AS (SELECT * FROM unnest(?::text[],?::text[],?::text[],?::text[])"
             " AS m(id,source,path,digest)), q AS (SELECT plainto_tsquery('simple', ?) AS query)"
@@ -62,6 +62,31 @@ def search(
                 limit,
             ),
         )
+    from pheasant.services import fluid_vector
+
+    vector_rows, vector_state = fluid_vector.candidates(fluid, query, keys, limit)
+    if vector_rows:
+        from pheasant.search.fusion import Candidate, fuse
+        from pheasant.search.ranking import DEFAULT_RANKING
+
+        context = getattr(fluid, "context", None)
+        searcher = getattr(context, "searcher", None)
+        resolver = getattr(searcher, "ranking_parameters", None)
+        ranking = resolver() if callable(resolver) else DEFAULT_RANKING
+        arms = {"text": rows, "vector": vector_rows}
+        by_arm = {
+            arm: [Candidate(key=str(row["chunk_id"]), kind="chunk") for row in candidates]
+            for arm, candidates in arms.items()
+        }
+        selected = fuse(by_arm, max_results=limit, ranking=ranking).selected
+        rows = [
+            {
+                **dict(arms[item.arm][item.position]),
+                "score": item.score,
+                "retrieved_by": item.retrieved_by,
+            }
+            for item in selected
+        ]
     current = fluid.explain(
         actor, composition_id, bounds={(d["origin"], d["id"]) for d in documents}
     )
@@ -103,7 +128,11 @@ def search(
         "revision": scope["revision"],
         "reference_revisions": scope["revisions"],
         "results": results,
-        "coverage": {"backend": "lexical_tsvector", "reduced": True},
+        "coverage": {
+            "backend": "lexical_tsvector+vector_exact" if vector_rows else "lexical_tsvector",
+            "reduced": True,
+            "vector": vector_state,
+        },
     }
     if record_receipt:
         from pheasant.services import fluid_evidence

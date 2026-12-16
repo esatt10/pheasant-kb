@@ -30,3 +30,13 @@ does not recreate a historical index, run a model, fetch the source, or make
 outbound calls. A changed current document version can be compared only while
 its same document and paths remain currently authorized. This is a private,
 subject-bound pilot, not a compliance archive.
+
+An independent, default-off `PHEASANT_FLUID_VECTOR=1` pilot adds an exact
+vector arm to composition search only when the configured embedder is the
+built-in offline stub and the vector store is local. It selects authorized
+chunk IDs and document digests before scoring, caps the scan at 10,000 chunks,
+and uses the region's existing reciprocal-rank fusion controls. If those
+conditions are not met, it reports lexical-only coverage and the reason; it
+never calls an external embedding provider or remote vector store. Results
+and receipts record which arm retrieved each passage. Graph search is not part
+of this pilot, so coverage remains reduced.
