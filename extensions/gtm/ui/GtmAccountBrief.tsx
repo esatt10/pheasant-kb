@@ -164,7 +164,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
   const audiences = customerSegments?.detail?.items ?? [];
   const salesBrief = profile.sales_brief;
   return <>
-    <section className="gtm-brief-section" aria-label="Account snapshot">
+    <section id="gtm-overview" className="gtm-brief-section" aria-label="Account snapshot">
       <div className="gtm-brief-heading">
         <h3>Account snapshot</h3>
         {industry ? <span className="pill" title={classificationTitle(industry)}>
@@ -186,7 +186,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </div> : null}
     </section>
 
-    <section className="gtm-brief-section" aria-label="Sales briefing">
+    <section id="gtm-briefing" className="gtm-brief-section" aria-label="Sales briefing">
       <h3>Sales briefing</h3>
       {salesBrief?.fit ? <><h4>Seller fit</h4>
         <p>{salesBrief.fit.status === "fit_signal" ? "Fit signal found" :
@@ -207,7 +207,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </li>)}</ul></> : null}
     </section>
 
-    <section className="gtm-brief-section" aria-label="Products and services">
+    <section id="gtm-offerings" className="gtm-brief-section" aria-label="Products and services">
       <div className="gtm-brief-heading">
         <h3>Products and services</h3>
         {profile.offering_research ? <span className="muted small">
@@ -243,7 +243,7 @@ export function GtmAccountBrief({ profile, openDocument }: {
       </div> : <p className="muted small">No initiatives or outreach hypotheses met the evidence requirements.</p>}
     </section>
 
-    <section className="gtm-brief-section" aria-label="Technology landscape">
+    <section id="gtm-technology" className="gtm-brief-section" aria-label="Technology landscape">
       <div className="gtm-brief-heading">
         <h3>Technology landscape</h3>
         {technologies.length ? <label className="gtm-technology-filter"><span className="sr-only">Technology evidence type</span>
@@ -297,3 +297,4 @@ export function GtmAccountBrief({ profile, openDocument }: {
     </details> : null}
   </>;
 }
+
