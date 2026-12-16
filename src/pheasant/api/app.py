@@ -5325,6 +5325,8 @@ UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with t
         "/config",
         "/admin",
         "/workspace",
+        "/builder",
+        "/boards",
         "/gaps",
     }
 )

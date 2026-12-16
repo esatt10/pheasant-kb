@@ -950,6 +950,8 @@ def test_refreshing_a_tab_that_is_also_an_api_route_loads_the_ui(
     routes = (
         "/sources",
         "/graph",
+        "/builder",
+        "/boards",
         "/config",
         "/artifacts",
         "/evaluation",

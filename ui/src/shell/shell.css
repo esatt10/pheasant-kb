@@ -1221,3 +1221,7 @@
 .msg__entities {
   margin: calc(4px * var(--sp)) 0 calc(8px * var(--sp));
 }
+
+@media (min-width:600px) and (max-width:1239px) {
+  .appnav--collapsed .appnav__more .appnav__label { position: static; width: auto; height: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; }
+}

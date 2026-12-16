@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -32,6 +33,7 @@ const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(naviga
  * `askShell`, so there is one copy of each.
  */
 export function TopBar() {
+  const central = ["/builder", "/boards"].includes(useLocation().pathname);
   const [theme, toggleTheme] = useTheme();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);
@@ -95,7 +97,7 @@ export function TopBar() {
 
   // The name only. Activity refreshes it when a sync starts or ends, so it
   // needs no timer of its own.
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000 });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
 
   const account = identity?.person
     ? identity.display_name || identity.principal
@@ -113,7 +115,7 @@ export function TopBar() {
           <PheasantMark />
         </span>
         <span className="topbar__name">pheasant</span>
-        <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />
+        {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
       </div>
 
       <button

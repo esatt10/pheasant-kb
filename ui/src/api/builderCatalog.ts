@@ -17,7 +17,7 @@ function scoped(kb: string): RequestInit {
   return { headers: { "x-pheasant-knowledge-base": kb } };
 }
 
-function physicalPath(file: InventoryDocument): string[][] {
+function physicalPath(file: CatalogFile): string[][] {
   const folders = file.path.split(/[\\/]+/).filter(Boolean).slice(0, -1);
   return [[file.source, ...folders]];
 }
@@ -42,6 +42,14 @@ export async function loadCatalog(kb: string): Promise<CatalogFile[]> {
     offset += rows.length;
   }
 
+  return documents.map(({ id, source, path, size_bytes }) => ({
+    id, source, path, ...(size_bytes != null ? { size: size_bytes } : {}),
+  }));
+}
+
+// Folder browsing never waits for the optional heading indexes.
+export async function addTaxonomy(kb: string, documents: CatalogFile[]): Promise<CatalogFile[]> {
+  const options = scoped(kb);
   const outlines = new Map<string, Map<string, string[][]>>();
   const sources = [...new Set(documents.map((document) => document.source))];
   // Bound concurrent calls on a large workspace. A source with no outline,
@@ -63,11 +71,8 @@ export async function loadCatalog(kb: string): Promise<CatalogFile[]> {
       }
     }));
   }
-  return documents.map((document) => ({
-    id: document.id,
-    source: document.source,
-    path: document.path,
-    ...(document.size_bytes != null ? { size: document.size_bytes } : {}),
+  return documents.map(document => ({
+    ...document,
     taxonomy: outlines.get(document.source)?.get(document.path) ?? physicalPath(document),
   }));
 }
@@ -75,8 +80,8 @@ export async function loadCatalog(kb: string): Promise<CatalogFile[]> {
 export async function previewFile(kb: string, file: CatalogFile): Promise<string> {
   const params = new URLSearchParams({ source_name: file.source, path: file.path });
   const result = await request<DocumentContent>(`/documents/content?${params}`, scoped(kb));
-  if (result.document.id !== file.id || result.document.source !== file.source || result.document.path !== file.path) {
+  if (result.knowledge_base !== kb || result.document.id !== file.id || result.document.source !== file.source || result.document.path !== file.path) {
     throw new Error("The selected document has changed. Refresh the catalog and try again.");
   }
-  return result.content ?? "";
+  return result.content ? result.content.slice(0, 24000) + (result.truncated || result.content.length > 24000 ? "\n… Preview truncated" : "") : "";
 }
