@@ -91,13 +91,19 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     const list=branchList.current, target=destination.current;
     if(!list || !target)return;
     const measure=()=>{
-      setCatalogWidth(list.offsetWidth);
+      const box=list.getBoundingClientRect();
+      const scale=box.width/list.offsetWidth || 1;
+      let extent=list.offsetWidth;
+      for(const el of list.querySelectorAll(".builder-card")) {
+        extent=Math.max(extent,(el.getBoundingClientRect().right-box.left)/scale);
+      }
+      setCatalogWidth(Math.ceil(extent));
       setTargetHeight(target.offsetHeight);
     };
     const observer=new ResizeObserver(measure);
     observer.observe(list);observer.observe(target);measure();
     return ()=>observer.disconnect();
-  },[pinned,locked]);
+  },[pinned,locked,positions,open,right,mode,catalogs]);
   const targetDrag = useRef<{pointer:number;x:number;y:number;left:number;top:number} | null>(null);
   const [ask,setAsk] = useState(false);
   const [groups,setGroups] = useState<Group[]>([]);

@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS fluid_operations (
 
 def initialize(state):
     with state.backend.conn as conn:
+        # Parallel first visits can otherwise race on PostgreSQL's type catalog,
+        # even for CREATE TABLE IF NOT EXISTS.
+        lock(conn)
         conn.executescript(SCHEMA)
 
 
