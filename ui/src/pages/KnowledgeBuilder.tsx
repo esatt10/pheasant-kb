@@ -270,6 +270,14 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       change(docs.map(doc => ({...doc, origin: kb.id})));
     } catch (e) { setError(message(e)); }
   }
+  async function addAllResults() {
+    if (!mutable) return;
+    try {
+      const loaded = await Promise.all(visible.map(async kb => ({kb, docs: catalogs[kb.id] ?? await loadCatalog(kb.id)})));
+      setCatalogs(prev => ({...prev, ...Object.fromEntries(loaded.map(({kb, docs})=>[kb.id, docs]))}));
+      change(loaded.flatMap(({kb, docs})=>docs.map(doc=>({...doc, origin:kb.id}))));
+    } catch(e) { setError(message(e)); }
+  }
   function change(members: Member[], remove = false) {
     if (!mutable) return;
     setError(""); setUnavailable([]);
@@ -595,6 +603,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
           {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
           <details open><summary>Knowledge bases ({visible.length})</summary>
+          <button className="btn" disabled={!mutable || !visible.length} onClick={()=>void addAllResults()}>Add all results</button>
           {visible.map(kb => {
             const id = "kb:" + kb.id;
             const loaded = catalogs[kb.id];
@@ -638,7 +647,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             {focus.description && <p>{focus.description}</p>}
             <p>{plural(focus.files.length)} selected · {focus.files.filter(f=>chosen.has(identity(f))).length} linked to the draft</p>
             <details><summary>Provenance</summary><p>Each file retains its original knowledge base, source and path when the new KB is built.</p>{focus.files.map(f=><details key={identity(f)}><summary>{f.path}</summary><p>Knowledge base: {f.origin} · Source: {f.source}</p><p>Groups: {groups.filter(g=>g.members.some(member=>identity(member)===identity(f))).map(g=>g.name).join(", ") || "None"}</p><button className="btn" onClick={()=>inspect(fileFocus(f))}>Inspect file</button></details>)}</details>
-            {!focus.file && <div><button className="btn" onClick={()=>setSelectionSummary(`${plural(focus.files.length)} from ${new Set(focus.files.map(f=>f.source)).size} sources across ${new Set(focus.files.map(f=>f.origin)).size} knowledge bases; ${focus.files.filter(f=>chosen.has(identity(f))).length} linked to the draft.`)}>Summarize selection</button>{selectionSummary && <p>{selectionSummary}</p>}</div>}
+            {!focus.file && <div><button className="btn" onClick={()=>{
+              const counts = new Map<string,number>();
+              for(const file of focus.files) counts.set(file.source,(counts.get(file.source) ?? 0)+1);
+              const top = [...counts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([source,count])=>`${source} (${count})`).join(", ");
+              const examples = focus.files.slice(0,3).map(f=>f.path).join(", ");
+              setSelectionSummary(`${plural(focus.files.length)} from ${counts.size} sources across ${new Set(focus.files.map(f=>f.origin)).size} knowledge bases; ${focus.files.filter(f=>chosen.has(identity(f))).length} linked. ${top ? `Top sources: ${top}. ` : ""}${examples ? `Example files: ${examples}.` : "Expand this item to load its files."}`);
+            }}>Summarize selection</button>{selectionSummary && <p>{selectionSummary}</p>}</div>}
             {focus.file && previewKey && <div className="builder-summary">
               {summary?.text ? <p>{summary.text}</p> : <>
                 <button className="btn" disabled={!!summary && !summary.error} onClick={()=>void summarize(focus.file!,previewKey)}>
