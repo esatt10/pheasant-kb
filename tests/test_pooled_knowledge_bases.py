@@ -222,6 +222,25 @@ def test_the_configured_knowledge_base_no_longer_sees_the_pooled_sources(
     assert clause and params == [region["configured"]]
 
 
+def test_workspace_token_must_be_in_scope_and_published(
+    region: dict[str, Any], launched: dict[str, Any]
+) -> None:
+    from pheasant.services import visibility
+
+    client, tools = region["client"], region["tools"]
+    token = visibility.issue(tools.engine.state, POOLED_SOURCE)["token"]
+    request = {"query": "zeppelin", "visible_after": token, "knowledge_bases": [KB]}
+    outside = client.post("/search", json={**request, "knowledge_bases": [region["configured"]]})
+    assert outside.status_code == 404, outside.text
+    pending = client.post("/search", json=request)
+    assert pending.status_code == 409, pending.text
+    assert pending.json()["code"] == "PUBLICATION_PENDING"
+    tools.engine.sync_source(POOLED_SOURCE, "incremental")
+    result = client.post("/search", json=request)
+    assert result.status_code == 200, result.text
+    assert _sources(result.json()) == {POOLED_SOURCE}
+
+
 def test_one_workspace_search_spans_knowledge_bases_with_a_share_each(
     region: dict[str, Any], launched: dict[str, Any]
 ) -> None:
@@ -693,3 +712,41 @@ def test_the_ask_pane_overview_lists_only_the_knowledge_base_s_own_sources(
     assert POOLED_SOURCE not in names(configured) and "docs" in names(configured)
     assert pooled["indexed_artifacts"] >= len(LAUNCH), "counts its own documents"
     assert configured["indexed_artifacts"] > 0
+
+
+def test_removal_preflight_requires_acknowledgement(region: dict[str, Any]) -> None:
+    import json
+
+    from pheasant.persistence import fluid as fluid_storage
+
+    tools, client = region["tools"], region["client"]
+    state = tools.services.state
+    kb_service.create(tools.services, kb_service.CreateRequest(name="Dependent target"))
+    fluid_storage.initialize(state)
+    owner = json.dumps(["tenant", "private-owner", "workspace", None])
+    try:
+        with state.backend.conn as conn:
+            conn.execute(
+                "INSERT INTO fluid_heads(owner,id,revision,expression) VALUES(?,?,?,?)",
+                (owner, "private-build", 1, json.dumps({"type": "leaf", "kb": "dependent-target"})),
+            )
+        impact = client.get("/knowledge-bases/dependent-target/removal-impact")
+        assert impact.status_code == 200, impact.text
+        assert impact.json()["has_dependents"] is True
+        assert impact.json()["dependents"] == []
+        assert impact.json()["other_dependents"] is True
+        preflight = tools.manage_knowledge_base("dependent-target", "removal_impact")
+        assert preflight["knowledge_base"]["has_dependents"] is True
+        denied = client.delete("/knowledge-bases/dependent-target")
+        assert denied.status_code == 409
+        assert denied.json()["code"] == "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
+        denied_now = client.post(
+            "/knowledge-bases/dependent-target/remove-now", json={"confirm": "dependent-target"}
+        )
+        assert denied_now.status_code == 409
+        assert denied_now.json()["code"] == "DEPENDENTS_ACKNOWLEDGEMENT_REQUIRED"
+        scheduled = client.delete("/knowledge-bases/dependent-target?acknowledge_dependents=true")
+        assert scheduled.status_code == 200
+    finally:
+        with state.backend.conn as conn:
+            conn.execute("DELETE FROM fluid_heads WHERE owner=?", (owner,))

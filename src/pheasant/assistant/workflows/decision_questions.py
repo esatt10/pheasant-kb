@@ -26,16 +26,12 @@ MISS_KINDS: dict[str, str] = {
 #: as "missing: none" beside "insufficient".
 UNCLEAR = "Below the sufficiency threshold, with no specific gap named."
 
-#: A question can rest on a premise the corpus contradicts ("What replaced
-#: PDFium?" of a region where PDFium is what replaced MuPDF). The correct
-#: answer is then the correction, and the passages that state it are enough;
-#: judged as "nothing answers what replaced it", the loop spent its rounds
-#: searching for a successor that does not exist and stamped a correct answer
-#: with an "absent" evidence gap.
+#: A documented correction can resolve a question, but silence cannot.
 PREMISE = (
-    " If the passages show that the question rests on a mistaken premise (it assumes "
-    "something the passages contradict), that is enough: the correct answer is the "
-    "correction."
+    " A correction of a mistaken premise is sufficient only when direct evidence "
+    "settles the question within the requested scope and time. Do not infer absence "
+    "from silence or a reversed relationship. Check every requested part and flag "
+    "material disagreements that the passages cannot resolve."
 )
 SUFFICIENCY = (
     "Taken together, do the passages contain enough evidence to answer the question "
@@ -91,10 +87,11 @@ RESPONSIVE = (
 #: what the previews did not, most often by correcting the question's premise.
 #: The gap line is added only when this says the answer leaves part unsettled.
 SETTLED = (
-    "Does the ANSWER settle the QUESTION from the passages: answering every part of it, or "
-    "showing from the passages that the question rests on a mistaken premise and saying what "
-    "is true instead? Say no if part of what was asked is left unanswered for lack of "
-    "evidence."
+    "Does the ANSWER address the core of the QUESTION from the passages? Say yes if it "
+    "covers the requested main comparison or explanation, or corrects a mistaken premise "
+    "using the passages, even if it clearly caveats unavailable optional precision. Say no "
+    "if a requested essential facet is missing, if it only describes what is unknown, "
+    "or if it refuses to answer."
 )
 
 _STOPWORDS = frozenset(

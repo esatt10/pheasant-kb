@@ -32,6 +32,7 @@ base's watermark is the set of its sources'.
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import logging
 from collections.abc import Iterator
@@ -45,6 +46,7 @@ logger = logging.getLogger(__name__)
 #: Fixed. To grow, double: a key in bucket b moves to b or b + N, so one
 #: bucket at a time is drained and fenced (`docs/how-to/index-partitions.md`).
 PARTITIONS = 256
+FULL_RESUME_SCOPE = "source:{name}:full_sync_phase"
 
 FENCE_SCHEMA = """
 -- Who may commit each index partition, and under which epoch
@@ -66,6 +68,20 @@ CREATE TABLE IF NOT EXISTS source_watermark (
   PRIMARY KEY (kb_id, source_id)
 );
 CREATE SEQUENCE IF NOT EXISTS pheasant_write_seq;
+CREATE TABLE IF NOT EXISTS artifact_receipts (
+  kb_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  seq BIGINT NOT NULL,
+  subject TEXT NOT NULL,
+  target TEXT NOT NULL,
+  artifact_id TEXT NOT NULL,
+  digest TEXT,
+  outcome TEXT NOT NULL,
+  lance_version BIGINT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (kb_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_artifact_receipts_target ON artifact_receipts(kb_id,target);
 -- A commit made visible before its cross-source links were drawn, until
 -- they are (`persistence/reconcile_outbox.py`).
 CREATE TABLE IF NOT EXISTS reconcile_outbox (
@@ -93,6 +109,7 @@ REQUIRED_COLUMNS = {
     "graph_generations": "source_seqs",
     "indexer_members": "heartbeat_at",
     "reconcile_outbox": "done_at",
+    "artifact_receipts": "outcome",
 }
 
 
@@ -102,6 +119,29 @@ def migrate(state: Any) -> None:
     columns = state.backend.table_columns("graph_generations")
     if columns and "source_seqs" not in columns:
         state.conn.execute("ALTER TABLE graph_generations ADD COLUMN source_seqs TEXT")
+
+
+class StaleGraphInput(RuntimeError):
+    """A concurrent graph delta invalidated an isolated link pass."""
+
+
+LINK_INPUT: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
+    "link_input", default=None
+)
+
+
+def graph_input_version(state: Any, kb_id: str) -> str:
+    """Include committed deltas even before their generation is announced."""
+    from pheasant.persistence.graph_codec import _digest
+
+    rows = state.rows(
+        "SELECT node_fold, edge_fold, nodes, edges FROM graph_generations WHERE kb_id=?",
+        (kb_id,),
+    )
+    if not rows:
+        return ""
+    row = rows[0]
+    return _digest(*(str(row[k]) for k in ("node_fold", "edge_fold", "nodes", "edges")))[:16]
 
 
 class FencedOut(RuntimeError):
@@ -368,7 +408,7 @@ def finish_source(
     lance_version: int | None = None,
     visible: bool = True,
     outbox: dict[str, Any] | None = None,
-) -> None:
+) -> int | None:
     """Commit a source's manifest and advance its watermark, fenced, in one transaction.
 
     The manifest is what an incremental pass trusts and the watermark is what
@@ -381,13 +421,16 @@ def finish_source(
     """
 
     mark = MARK.get() if visible else None
+    encoded = json.dumps(manifest, sort_keys=True, default=str)
+    if outbox is not None:
+        outbox = {**outbox, "manifest_sha256": hashlib.sha256(encoded.encode()).hexdigest()}
     with state.conn:
         check(state)
         state.conn.execute(
             "INSERT INTO manifests(source_name,payload_json,updated_at) VALUES(?,?,?)"
             " ON CONFLICT(source_name) DO UPDATE SET payload_json=excluded.payload_json,"
             " updated_at=excluded.updated_at",
-            (source_id, json.dumps(manifest, sort_keys=True, default=str), _now()),
+            (source_id, encoded, _now()),
         )
         if mark is not None:
             advance(
@@ -401,7 +444,15 @@ def finish_source(
         if outbox is not None:
             from pheasant.persistence import reconcile_outbox
 
-            reconcile_outbox.enqueue(state, kb_id, source_id, mark, outbox)
+            if outbox.get("mode") == "full":
+                # This is the early publication, before linking. A crash during
+                # linking leaves the outbox owed but the rebuilt rows readable.
+                state.conn.execute(
+                    "DELETE FROM sync_fingerprints WHERE scope=?",
+                    (FULL_RESUME_SCOPE.format(name=source_id),),
+                )
+            return reconcile_outbox.enqueue(state, kb_id, source_id, mark, outbox)
+    return None
 
 
 def lance_version(vectors: Any) -> int | None:

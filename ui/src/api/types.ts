@@ -914,6 +914,8 @@ export interface ResearchPlan {
 }
 
 export interface ChatAnswer {
+  termination_reason?: string;
+  insufficient_evidence?: boolean;
   /** The answer's research when web search ran inside it (`assistant.web.mode: agentic`). */
   research_plan?: ResearchPlan;
   /** Disagreements among the cited sources (on when `assistant.conflicts.mode`). */
@@ -2471,6 +2473,12 @@ export interface IngestMonitor {
       target: { kind: "pushed" | "connector" | "scheduled"; seconds: number | null; label: string };
       /** Change-to-searchable over the last day, when anything was committed. */
       measured: { p50_seconds: number | null; p95_seconds: number | null; documents: number } | null;
+      detection?: {
+        mode: string;
+        schedule: string;
+        last_provider_check_at: string | null;
+        coverage: { checked: number; listed: number | null } | null;
+      };
     };
     links: { catching_up: boolean };
     unreadable: {
@@ -2486,6 +2494,8 @@ export interface EntityCard {
   entity: {
     id: string;
     label: string;
+    type?: string;
+    related?: { id: string; label: string; documents: number }[];
     aliases: { items: string[]; total: number };
     mentions: number;
     sources: { source: string; documents: number }[];

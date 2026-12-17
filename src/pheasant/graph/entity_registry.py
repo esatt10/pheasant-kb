@@ -57,7 +57,8 @@ PASS_NAME = "entity_registry"
 #: links all of its mentions on its next sync, of any mode, then only what
 #: each commit changes. "2": a pass that linked without indexing anything
 #: recorded "1" and never saved what it drew, so no "1" can be trusted.
-REVISION = "2"
+#: "3" removes old name-only links when multiple seeds claim the same alias.
+REVISION = "3"
 
 #: Dropped from the front of a name: they are how a sentence led into it.
 LEADING_WORDS = frozenset(
@@ -229,6 +230,8 @@ def resolve(
     email = email_key(attrs.get("email")) or email_key(label)
     if email:
         seed = seeds.emails.get(email)
+        if seed is None and email in seeds.emails:
+            return None
         if seed:
             return Match(seed, "seed:email", seeds.labels.get(seed))
         return Match(f"email:{email}", "email")
@@ -239,6 +242,8 @@ def resolve(
     )
     if domain:
         seed = seeds.domains.get(domain)
+        if seed is None and domain in seeds.domains:
+            return None
         if seed:
             return Match(seed, "seed:domain", seeds.labels.get(seed))
         return Match(f"domain:{domain}", "domain")
@@ -246,6 +251,8 @@ def resolve(
     if not key:
         return None
     seed = seeds.names.get(key)
+    if seed is None and key in seeds.names:
+        return None
     if seed:
         return Match(seed, "seed:name", seeds.labels.get(seed))
     return Match(f"name:{key}", "name")
@@ -322,19 +329,23 @@ def link_source(
         # have lost its last one, or the spelling it was named by.
         touched |= _canonicals(graph)
     matches = {
-        node_id: (str(attrs.get("label") or ""), match)
+        node_id: (
+            str(attrs.get("label") or ""),
+            resolve(str(attrs.get("label") or ""), attrs, seeds),
+        )
         for node_id, attrs in _mentions(graph, source_name, artifact_ids).items()
-        if (match := resolve(str(attrs.get("label") or ""), attrs, seeds)) is not None
     }
     _warm(graph, builder.kb_id, matches)
     for node_id, (label, match) in matches.items():
-        target = canonical_id(builder.kb_id, match.key)
+        target = canonical_id(builder.kb_id, match.key) if match else None
         for _source, old, edges in list(graph.out_edges(node_id)):
             values = edges.values() if hasattr(edges, "values") else edges
             if old != target and any(data.get("type") == REFERS_TO for data in values):
                 graph.remove_edges_where(node_id, old, lambda data: data.get("type") == REFERS_TO)
                 touched.add(str(old))
                 moved += 1
+        if match is None or target is None:
+            continue
         if not graph.has_node(target):
             builder.upsert_node(
                 target,
@@ -350,7 +361,7 @@ def link_source(
     return {"linked": linked, "moved": moved, "pruned": settle(builder, touched)}
 
 
-def _warm(graph: Any, kb_id: str, matches: dict[str, tuple[str, Match]]) -> None:
+def _warm(graph: Any, kb_id: str, matches: dict[str, tuple[str, Match | None]]) -> None:
     """Read what the loop below asks of the row working set in a few batched
     statements, not three per mention: 1,612 statements for one full sync's
     pass, about 50 s at the hosted region's round trips, under the commit mutex."""
@@ -358,7 +369,11 @@ def _warm(graph: Any, kb_id: str, matches: dict[str, tuple[str, Match]]) -> None
     if not callable(getattr(graph, "prefetch_pairs", None)):
         return  # the resident graph holds it all already
     mentions = sorted(matches)
-    targets = {node: canonical_id(kb_id, match.key) for node, (_label, match) in matches.items()}
+    targets = {
+        node: canonical_id(kb_id, match.key)
+        for node, (_label, match) in matches.items()
+        if match is not None
+    }
     for start in range(0, len(mentions), 1_000):
         graph.out_edges_batch(mentions[start : start + 1_000])
     graph.prefetch_nodes(sorted(set(targets.values())))

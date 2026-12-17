@@ -2,7 +2,7 @@
 
 Every place a Pheasant process sends telemetry, described the same way for the
 region's own Telemetry tab (``services/telemetry_status.py``) and for any
-extension that lists its destinations (the harness's tab does):
+extension that lists its destinations:
 
 * ``prometheus`` -- ``GET /metrics``, always on.
 * ``stdout`` -- one ``otel.span`` JSON line per sync/run span, always on;

@@ -75,14 +75,17 @@ function Target({ freshness }: { freshness: Source["freshness"] }) {
       className="muted small ingest__target"
       title={
         measured
-          ? `Change to searchable over the last day: p50 ${median ?? "–"} s, p95 ${measured.p95_seconds ?? "–"} s, ${measured.documents} documents`
+          ? measured.documents === 1
+            ? `Change to sync end over the last day: ${median ?? "–"} s for 1 document`
+            : `Change to sync end over the last day: p50 ${median ?? "–"} s, p95 ${measured.p95_seconds ?? "–"} s, ${measured.documents} documents`
           : "Nothing committed in the last day"
       }
     >
-      Target {target.label}
+      {target.seconds != null ? "Target " : ""}{target.label}
       {median != null ? (
         <span className={missed ? "state-chip state-chip--warn ingest__chip" : "ingest__measured"}>
-          {missed ? `p50 ${median} s` : ` · p50 ${median} s`}
+          {missed ? "" : " · "}
+          Sync time {measured?.documents === 1 ? `${median} s for 1 document` : `p50 ${median} s`}
         </span>
       ) : null}
     </div>

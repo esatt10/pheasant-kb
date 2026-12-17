@@ -231,8 +231,11 @@ def test_the_endpoint_getter_follows_no_redirect() -> None:
 
     from pheasant.web.search import endpoint_getter
 
+    sent = []
+
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:  # noqa: N802
+            sent.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
             if self.path.startswith("/search"):
                 self.send_response(302)
                 self.send_header("Location", "http://example.invalid/elsewhere")
@@ -252,6 +255,7 @@ def test_the_endpoint_getter_follows_no_redirect() -> None:
         base = f"http://127.0.0.1:{server.server_port}"
         assert endpoint_getter(f"{base}/search?q=x", {}, 5.0)[0] == 302
         assert endpoint_getter(f"{base}/ok", {}, 5.0)[0] == 200
+        assert sent == [("/search", b"q=x"), ("/ok", b"")]
     finally:
         server.shutdown()
         server.server_close()
@@ -330,6 +334,8 @@ def test_when_web_research_runs() -> None:
     assert web_research.should_run("off", _payload())[0] is False
     assert web_research.should_run("fallback", _payload())[0] is True, "nothing was cited"
     assert web_research.should_run("fallback", _payload(citations=cited))[0] is False
+    rejected = {**_payload(citations=cited), "decisions": {"accepted": False}}
+    assert web_research.should_run("fallback", rejected)[0] is True
     assert (
         web_research.should_run(
             "fallback", _payload(citations=cited, termination_reason="insufficient_evidence")
@@ -344,3 +350,27 @@ def test_when_web_research_runs() -> None:
         _payload(workflow="unwatch"),
     ):
         assert web_research.should_run("always", skipped)[0] is False
+
+
+def test_searxng_diversifies_without_losing_site_results() -> None:
+    urls = [
+        "https://a.test/a?utm_source=news",
+        "https://a.test/a#ref",
+        "https://[bad",
+        "https://user:pass@a.test/x",
+        "https://a.test/b",
+        "https://a.test/c",
+        "https://other.test/item",
+        "https://a.test/b?id=2",
+    ]
+    body = json.dumps({"results": [{"url": url} for url in urls]})
+    assert [h.url for h in parse_searxng(body)] == [urls[i] for i in [0, 4, 6, 5, 7]]
+    assert parse_searxng(body, 0) == []
+    assert parse_searxng('{"results": []}') == []
+    for bad in [
+        "{}",
+        '{"results": {}}',
+        '{"results": [], "unresponsive_engines": [["x","timeout"]]}',
+    ]:
+        with pytest.raises(SearchUnavailable):
+            parse_searxng(bad)

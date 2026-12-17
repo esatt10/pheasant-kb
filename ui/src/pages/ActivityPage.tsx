@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { useActivity } from "../activity/ActivityProvider";
 import { IndexingTimings } from "../activity/IndexingTimings";
 import { IngestMonitor } from "../activity/IngestMonitor";
+import { SyncPreview } from "../activity/SyncPreview";
 import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
@@ -114,6 +115,7 @@ export function ActivityPage() {
         <IngestMonitor />
       ) : (
         <>
+          {can("sources.manage") ? <SyncPreview onStarted={refresh} /> : null}
           <div className="activity__tools">
             <div className="chip-row" role="group" aria-label="Show">
               <FilterChip value="all" current={filter} onPick={setFilter} label="All" count={items.length} />
@@ -278,7 +280,7 @@ function ActivityRow({ item, onClear, clearing }: {
                 {row.total ? ` ${row.current ?? 0}/${row.total}` : ""}
               </span>
               {item.kind === "sync" && row.active ? (
-                <CancelSyncButton source={row.source} className="btn btn--small btn--quiet" label="Cancel" />
+                <CancelSyncButton source={row.source} className="btn btn--small btn--quiet" label="Stop" />
               ) : null}
             </li>
           ))}
@@ -287,7 +289,7 @@ function ActivityRow({ item, onClear, clearing }: {
 
       {cancellable || again || item.files.length || item.link || onClear ? (
         <div className="activity-row__actions">
-          {cancellable ? <CancelSyncButton source={item.source!} className="btn btn--small" label="Cancel" /> : null}
+          {cancellable ? <CancelSyncButton source={item.source!} className="btn btn--small" label="Stop" /> : null}
           {again ? (
             <button
               type="button"

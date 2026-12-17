@@ -39,6 +39,7 @@ def register_ingestion_routes(
     *,
     config: Any,
     state: Any,
+    services: Any,
     landing: Any,
     audit: Callable[..., None],
     index: Callable[..., dict],
@@ -155,6 +156,7 @@ def register_ingestion_routes(
     async def upload_documents(
         files: Annotated[list[UploadFile], File()],
         source_name: Annotated[str, Form()] = "uploads",
+        knowledge_base: Annotated[str | None, Form()] = None,
         sync_now: Annotated[bool, Form()] = True,
         wait: Annotated[bool, Form()] = False,
         background: Annotated[bool, Form()] = False,
@@ -179,14 +181,16 @@ def register_ingestion_routes(
         """
         import anyio.to_thread
 
-        from pheasant.api.uploads import safe_filename
         from pheasant.ingestion.landing_service import LandingServiceError
         from pheasant.services import ingestion as ingestion_service
         from pheasant.services.errors import LandingZoneUnwritable
 
         if not files:
             raise HTTPException(status_code=400, detail="No files uploaded")
-        name = safe_filename(source_name or "uploads", fallback="uploads")
+        kb_id = ingestion_service.resolve_write_kb(services, knowledge_base)
+        name = ingestion_service.scoped_landing_name(
+            services, kb_id, source_name, fallback="uploads"
+        )
         # Whoever can write. On a standalone container that is this process,
         # writing exactly where it always did; on a fleet api replica, whose
         # `/state` is read-only because the indexer is the sole writer of
@@ -203,6 +207,7 @@ def register_ingestion_routes(
             raise HTTPException(status_code=refusal.status, detail=str(refusal)) from exc
         except LandingServiceError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        ingestion_service.require_landing_source(config, state, name, directory)
         limits = config.sync.limits
         max_bytes = (limits.max_file_size_mb or 0) * 1024 * 1024 or None
 
@@ -212,7 +217,7 @@ def register_ingestion_routes(
         # (wait=True) syncing are blocking too; keeping the whole sequence off
         # the event loop lets concurrent readiness requests finish promptly.
 
-        def _finish_upload(
+        def _finish_upload_in_scope(
             items: list[tuple[str | None, int | None, Callable[[int], bytes]]] | None = None,
             progress: Callable[[int, int, str], None] | None = None,
         ) -> dict:
@@ -282,6 +287,7 @@ def register_ingestion_routes(
                     detail="; ".join(item["error"] for item in rejected) or "Nothing stored",
                 )
 
+            ingestion_service.resolve_write_kb(services, kb_id)
             ingestion_service.register_landing_source(config, state, name, directory)
             audit(name, "upload_documents", {"files": [item["filename"] for item in stored]})
 
@@ -306,6 +312,7 @@ def register_ingestion_routes(
                     syncing = job_id is not None or bool(queued)
             return {
                 "status": "stored" if stored else "unchanged",
+                "knowledge_base": kb_id,
                 "source_name": name,
                 "path": str(directory),
                 "stored": stored,
@@ -318,11 +325,21 @@ def register_ingestion_routes(
                 "visibility": token,
             }
 
+        def _finish_upload(*args: Any) -> dict:
+            from pheasant.services import kb_scope
+
+            with kb_scope.bound(kb_id):
+                ingestion_service.resolve_write_kb(services, kb_id)
+                ingestion_service.require_landing_source(config, state, name, directory)
+                return _finish_upload_in_scope(*args)
+
         if not background or jobs is None:
             return await anyio.to_thread.run_sync(_finish_upload)
 
         from pheasant.api.upload_jobs import start_upload_job
 
         return await anyio.to_thread.run_sync(
-            lambda: start_upload_job(jobs, name, files, max_bytes, _finish_upload)
+            lambda: start_upload_job(
+                jobs, name, files, max_bytes, _finish_upload, knowledge_base=kb_id
+            )
         )

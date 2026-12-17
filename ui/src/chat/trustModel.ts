@@ -55,9 +55,7 @@ const ANSWERED_BY_RETRIEVAL = new Set(["llm", "extractive", "search"]);
 
 /**
  * The chips above an answer, in the order they matter: what it rests on, how
- * fresh that is, who vouched for it, where its sources disagree. A gap chip
- * appears only when retrieval found nothing -- a gap is no results, never a
- * score threshold.
+ * fresh that is, who vouched for it, where its sources disagree. Keep explicit gaps visible even with partial citations.
  */
 export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
   const chips: TrustChip[] = [];
@@ -85,6 +83,16 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       tone: "gap",
     });
   }
+  const insufficient = answer.insufficient_evidence || answer.counts?.insufficient_evidence ||
+    answer.termination_reason === "insufficient_evidence";
+  if (insufficient && !chips.some((chip) => chip.key === "gap")) {
+    chips.push({
+      key: "gap",
+      label: "Insufficient evidence",
+      title: "The available evidence does not fully answer this question",
+      tone: "gap",
+    });
+  }
   const fresh = answer.freshness;
   const when = ago(fresh?.newest_visible_at, now);
   if (fresh && when) {
@@ -94,10 +102,10 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       title: `The newest cited document${fresh.newest_path ? ` (${fresh.newest_path})` : ""} became searchable ${when}`,
       tone: "plain",
     });
-  } else if (fresh) {
+  } else if (fresh || chips.length) {
     // Cited, but nothing cited is in the index yet: say so rather than go quiet.
     chips.push(
-      fresh.live
+      fresh?.live
         ? { key: "freshness", label: "Read live", title: `${plural(fresh.live, "passage")} read from the web as asked, not yet indexed`, tone: "plain" }
         : { key: "freshness", label: "Index time unknown", title: "No cited document has a recorded index time", tone: "plain" },
     );
@@ -128,6 +136,11 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       title: "Cited sources say different things; see below",
       tone: "warn",
     });
+  }
+  // On narrow screens keep a disagreement visible ahead of verification.
+  if (chips.length > MOBILE_TRUST_CHIPS) {
+    const verified = chips.findIndex((chip) => chip.key === "verified");
+    if (verified >= 0) chips.push(...chips.splice(verified, 1));
   }
   return chips;
 }

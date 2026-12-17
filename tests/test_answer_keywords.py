@@ -257,6 +257,66 @@ def test_search_lists_the_hits_without_a_model(region: dict[str, Any], model: _M
     assert over_mcp["steps"][0]["detail"].startswith("skipped: @search")
 
 
+def test_search_is_one_direct_hybrid_lookup_on_http_and_mcp(region, monkeypatch):
+    from pheasant.search.hybrid import HybridSearch
+
+    calls = []
+    original = HybridSearch.search_context
+
+    def counted(self, *args, **kwargs):
+        calls.append((args, kwargs))
+        return original(self, *args, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("@search attempted an answer evaluation or an extra model workflow")
+
+    monkeypatch.setattr(HybridSearch, "search_context", counted)
+    for target in (
+        "pheasant.services.model_routing.select",
+        "pheasant.services.conflicts.check",
+        "pheasant.services.web_research.augment",
+        "pheasant.services.answer_reuse.lookup",
+        "pheasant.services.source_guides.next_questions",
+        "pheasant.assistant.answering.resolve_llm",
+    ):
+        monkeypatch.setattr(target, forbidden)
+    options = {"conflicts": "on", "grade_evidence": True}
+    result = region["tools"].ask_knowledge_base(
+        region["kb"], "@search gateway rotates credentials", options=options
+    )
+    assert len(calls) == 1 and calls[0][0][2] == "hybrid"
+    assert result["mode"] == "search" and result["provider_call_count"] == 0
+    assert result["citations"] and all(c.get("source_id") == "notes" for c in result["citations"])
+    assert any(c.get("relative_path") == "vault.md" for c in result["citations"])
+    assert "decisions" not in result and "conflicts" not in result
+    calls.clear()
+    response = region["client"].post(
+        "/assistant/chat",
+        json={"question": "@search gateway rotates credentials", "options": options},
+    )
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1 and calls[0][0][2] == "hybrid"
+    assert response.json()["answer"] == result["answer"]
+    calls.clear()
+    stream = region["client"].post(
+        "/assistant/chat/stream",
+        json={"question": "@search gateway rotates credentials", "options": options},
+    )
+    assert stream.status_code == 200
+    import json
+
+    events = [
+        json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")
+    ]
+    assert len(calls) == 1 and calls[0][0][2] == "hybrid"
+    assert not any(event.get("name") in {"grade", "decide", "replan", "accept"} for event in events)
+    streamed = next(event["answer"] for event in events if event.get("type") == "answer")
+    assert streamed["answer"] == result["answer"]
+    calls.clear()
+    inventory_words = region["tools"].ask_knowledge_base(region["kb"], "@search list sources")
+    assert len(calls) == 1 and inventory_words["mode"] == "search"
+
+
 def test_search_pages_go_deeper(region: dict[str, Any]) -> None:
     from pheasant.assistant import search_answer
 

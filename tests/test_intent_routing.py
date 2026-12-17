@@ -46,6 +46,10 @@ LABELLED = [
     ("show me the deploy pipeline diagram", "short", "image"),
     ("find the architecture image in the design doc", "short", "image"),
     ("where is the screenshot of the settings page?", "short", "image"),
+    ("No diagram, compare the two workflows", "medium", "none"),
+    ("Do not draw a timeline, give a detailed explanation", "long", "none"),
+    ("Not a brief answer, explain in detail", "long", "none"),
+    ("Without a detailed report, compare costs", "medium", "none"),
     # The false positives the patterns were narrowed against.
     ("how do I configure visual studio code for this repo?", "short", "none"),
     ("help me figure out why sync is slow", "short", "none"),

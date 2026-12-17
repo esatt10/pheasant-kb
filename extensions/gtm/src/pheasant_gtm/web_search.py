@@ -73,19 +73,24 @@ class RegionSearch:
     def search(
         self, query: str, *, since: date | None = None, until: date | None = None
     ) -> list[str]:
-        from pheasant.web.search import SearchUnavailable
+        from pheasant.web.search import SearchUnavailable, accepts_time_range
         from pheasant_gtm.guard import suspicious
         from pheasant_gtm.sources import FetchError
 
+        sent_query = self.prepare_query(query)
+        if sent_query is None:
+            raise FetchError("web search query refused by public egress screening")
         kwargs = {}
         window = time_range(since, until)
         if window is not None:
             kwargs["time_range"] = window
         try:
-            hits = self.provider.search(query, self.results, **kwargs)
-        except TypeError:
-            # A provider without date filtering (a plugin's) is asked plainly.
-            hits = self.provider.search(query, self.results)
+            # A provider that does not implement SearXNG's optional date
+            # parameter is called once without it. Do not catch TypeError from
+            # inside a provider and accidentally repeat its outbound request.
+            if kwargs and not accepts_time_range(self.provider.search):
+                kwargs.clear()
+            hits = self.provider.search(sent_query, self.results, **kwargs)
         except SearchUnavailable as exc:
             _count(self.name, "unavailable")
             raise FetchError(str(exc), retryable=True) from exc
@@ -93,13 +98,31 @@ class RegionSearch:
         _count(self.name, "results" if urls else "empty")
         return urls
 
+    def prepare_query(self, query: str) -> str | None:
+        """Screen a public search query before the run records or sends it."""
+        from pheasant.security import egress
 
-def time_range(since: date | None, until: date | None) -> str | None:
-    """The narrowest SearXNG window covering ``since``..``until`` (or today)."""
+        decision = egress.check(query, destination="web.search", public=True)
+        if not decision.allowed:
+            _count(self.name, "refused")
+            return None
+        return decision.query
+
+
+def time_range(since: date | None, until: date | None, *, today: date | None = None) -> str | None:
+    """Recent SearXNG window when it covers the requested interval.
+
+    SearXNG windows count back from now. A historical interval ending before
+    today cannot be represented, so leave filtering to downstream date checks.
+    """
 
     if since is None:
         return None
-    days = ((until or date.today()) - since).days
+    today = today or date.today()
+    end = until or today
+    if end < today or since > today:
+        return None
+    days = (today - since).days
     for limit, name in ((1, "day"), (7, "week"), (31, "month"), (366, "year")):
         if days <= limit:
             return name

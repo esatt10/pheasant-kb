@@ -52,7 +52,7 @@ class Command:
 
 @dataclass(frozen=True)
 class ChatCommand:
-    """A first-word chat keyword an extension answers (``@harness …``).
+    """A first-word chat keyword an extension answers (``@example …``).
 
     The chat reads it like ``@remove``: only as the message's first word, with
     no search, no history rewrite and no model call on Pheasant's side. ``run``

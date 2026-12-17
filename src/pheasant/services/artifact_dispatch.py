@@ -7,9 +7,9 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from pheasant.services import ServiceContext
+from pheasant.services import ServiceContext, artifact_receipts
 from pheasant.services.artifact_binary import encode
-from pheasant.services.artifact_files import source_files
+from pheasant.services.artifact_files import INDEX_FILE, source_files
 from pheasant.services.artifact_scope import ARTIFACTS_SOURCE, source_of
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ def _deferred(context: ServiceContext) -> bool:
     return context.indexing is not None and not context.indexing.local
 
 
-def _enqueue(context: ServiceContext, record: dict, operation: str) -> None:
+def _enqueue(context: ServiceContext, record: dict, operation: str) -> dict | None:
     from pheasant.persistence import artifact_outbox
     from pheasant.services import artifact_settings
 
@@ -40,7 +40,7 @@ def _enqueue(context: ServiceContext, record: dict, operation: str) -> None:
     files = source_files(record)
     # Under the bound knowledge base: the writer projects it into that
     # knowledge base's own artifacts source (`sync.artifact_projection`).
-    artifact_outbox.enqueue(
+    revision = artifact_outbox.enqueue(
         context.state,
         context.knowledge_base(),
         record["payload"]["folder"],
@@ -55,6 +55,11 @@ def _enqueue(context: ServiceContext, record: dict, operation: str) -> None:
             "index": settings.index_on_save,
         },
     )
+    if settings.index_on_save:
+        return artifact_receipts.issue(
+            context, revision, record["payload"]["folder"], record["id"], dict(files)[INDEX_FILE]
+        )
+    return None
 
 
 def _defer_removal(
@@ -65,12 +70,12 @@ def _defer_removal(
     *,
     artifact_id: str | None = None,
     watch_actor: str | None = None,
-) -> None:
+) -> dict | None:
     from pheasant.persistence import artifact_outbox
 
     kb_id, source = context.knowledge_base(), source_of(context)
     with context.state.conn:
-        artifact_outbox.enqueue(context.state, kb_id, folder, "remove", {"names": names})
+        revision = artifact_outbox.enqueue(context.state, kb_id, folder, "remove", {"names": names})
         context.state.conn.executemany(
             "INSERT INTO archived_documents("
             "source_id,relative_path,artifact_id,kind,archived_at,archived_by) "
@@ -86,6 +91,8 @@ def _defer_removal(
                 "DELETE FROM saved_artifacts WHERE id=? AND kb_id=?",
                 (artifact_id, kb_id),
             )
+            return artifact_receipts.issue(context, revision, folder, artifact_id, None)
+    return None
 
 
 _wake_lock = threading.Lock()

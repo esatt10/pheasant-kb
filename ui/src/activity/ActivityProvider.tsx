@@ -76,6 +76,8 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(() => Date.now());
   const [generation, setGeneration] = useState(0);
   const last = useRef<ActivityListing | null>(null);
+  const authEpoch = useRef(0);
+  const activeStream = useRef<AbortController | null>(null);
 
   const accept = useCallback(
     (next: ActivityListing) => {
@@ -100,8 +102,22 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => onApiAuthChanged(() => setGeneration((value) => value + 1)), []);
+  useEffect(() => {
+    const changed = () => {
+      authEpoch.current += 1;
+      activeStream.current?.abort();
+      last.current = null;
+      setListing(null);
+      setPending([]);
+      setConnection("connecting");
+      setGeneration((value) => value + 1);
+    };
+    window.addEventListener("pheasant:local-auth-changed", changed);
+    return () => window.removeEventListener("pheasant:local-auth-changed", changed);
+  }, []);
 
   useEffect(() => {
+    const epoch = authEpoch.current;
     let stopped = false;
     let controller: AbortController | null = null;
     let timer: number | null = null;
@@ -119,7 +135,9 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     async function poll(until: number) {
       if (stopped || document.hidden) return;
       try {
-        accept(await request<ActivityListing>(`/activity?limit=${STREAM_LIMIT}`));
+        const next = await request<ActivityListing>(`/activity?limit=${STREAM_LIMIT}`);
+        if (stopped || epoch !== authEpoch.current) return;
+        accept(next);
         setConnection("polling");
       } catch {
         setConnection("offline");
@@ -136,6 +154,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       controller?.abort();
       const own = new AbortController();
       controller = own;
+      activeStream.current = own;
       setConnection((value) => (value === "live" ? value : "connecting"));
       let gotSnapshot = false;
       const watchdog = window.setTimeout(() => {
@@ -165,6 +184,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
           const parsed = parseEvents(buffer);
           buffer = parsed.rest;
           for (const event of parsed.events) {
+            if (stopped || epoch !== authEpoch.current) return;
             if (event.event !== "snapshot") continue;
             gotSnapshot = true;
             failures = 0;
@@ -229,7 +249,10 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(() => {
-    void request<ActivityListing>(`/activity?limit=${STREAM_LIMIT}`).then(accept).catch(() => undefined);
+    const epoch = authEpoch.current;
+    void request<ActivityListing>(`/activity?limit=${STREAM_LIMIT}`).then((next) => {
+      if (epoch === authEpoch.current) accept(next);
+    }).catch(() => undefined);
   }, [accept]);
 
   const value = useMemo(

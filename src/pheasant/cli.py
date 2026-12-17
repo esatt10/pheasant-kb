@@ -314,14 +314,10 @@ def _extension_background(app_obj, cfg, config_path: str, policy) -> list:
 
 
 class _OrchestrationSupervisor:
-    """Elect one active indexer per knowledge-base shard, with failover.
+    """Elect one scheduler and watcher. Partition consumers run on every member.
 
-    Preparation workers are the scalable tier. The graph, manifests, vectors
-    and graph-node FTS are one coordinated commit stream, so starting the
-    watcher, scheduler and queue drainer on every indexer creates duplicate
-    scans and stale whole-graph overwrites. A durable database lease leaves
-    extra indexers as hot standbys and promotes one automatically when the
-    leader dies or loses its database session.
+    Single-lane deployments still serialize producers and consumers under
+    the elected leader. Partitioned lanes fence each claim in PostgreSQL.
     """
 
     def __init__(
@@ -332,6 +328,7 @@ class _OrchestrationSupervisor:
         watcher,
         scheduler,
         drainer,
+        partitioned=False,
         on_promote=None,
         promotion_lock=None,
         poll_interval: float = 1.0,
@@ -343,7 +340,10 @@ class _OrchestrationSupervisor:
         self.owner = owner_id()
         self.watcher = watcher
         self.scheduler = scheduler
-        self.drainer = drainer
+        self.drainer = None if partitioned else drainer
+        self.consumer = drainer if partitioned else None
+        if self.consumer is not None:
+            self.consumer.is_orchestrator = lambda: self.leader
         self.on_promote = on_promote
         self.promotion_lock = promotion_lock
         self.poll_interval = max(0.1, float(poll_interval))
@@ -363,6 +363,8 @@ class _OrchestrationSupervisor:
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop = threading.Event()
+        if self.consumer is not None:
+            self.consumer.start()
         self._thread = threading.Thread(
             target=self._run, name="pheasant-orchestrator-election", daemon=True
         )
@@ -372,6 +374,8 @@ class _OrchestrationSupervisor:
         if self._stop is not None:
             self._stop.set()
         if self._thread is not None:
+            if self.consumer is not None:
+                self.consumer.stop()
             self._thread.join(timeout=35)
             self._thread = None
         if self._promotion_thread is not None:
@@ -542,12 +546,15 @@ def _orchestration_supervisor(
             sum(result.skipped_artifacts for result in results),
         )
 
+    from pheasant.sync.lanes import lanes_enabled
+
     return _OrchestrationSupervisor(
         app_obj.state.state,
         cfg.knowledge_base_id,
         watcher=watcher if policy.runs_watcher else None,
         scheduler=scheduler if policy.runs_scheduler else None,
         drainer=drainer,
+        partitioned=lanes_enabled(cfg),
         on_promote=reconcile_on_promotion,
         promotion_lock=sync_lock,
     )
@@ -561,6 +568,7 @@ class _QueueDrainer:
     """
 
     def __init__(self, cfg, config_path: str, *, sync_lock=None) -> None:
+        self.is_orchestrator = lambda: True
         self.cfg = cfg
         self.config_path = config_path
         self.sync_lock = sync_lock
@@ -750,7 +758,11 @@ class _QueueDrainer:
             kb_of=lambda source: owner_of(source, configured),
             stop=self._stop,
             keepalive=lambda task: _keepalive(queue, task, visibility),
-            extra_work=lambda: pending_work(worker, engine, self.cfg, self._stop, log),
+            extra_work=lambda: (
+                pending_work(worker, engine, self.cfg, self._stop, log)
+                if self.is_orchestrator()
+                else None
+            ),
             on_claim_failure=lambda exc, failures: _drain_failed(log, exc, failures),
         )
         log.info(
@@ -758,7 +770,9 @@ class _QueueDrainer:
             self.lanes.lanes,
             self.lanes.lanes - self.lanes.bulk_lanes,
         )
-        self.lanes.run()
+        from pheasant.sync import link_recovery
+
+        link_recovery.run(self.lanes, queue, worker, engine)
 
 
 def _own_partitions(queue, state, owner: str):
@@ -1697,6 +1711,17 @@ def main(argv: list[str] | None = None) -> int:
         description="pheasant knowledge graph indexing server",
     )
     sub = parser.add_subparsers(dest="command")
+    local_account_p = sub.add_parser(
+        "local-account-bootstrap", help="issue one local enrollment credential"
+    )
+    local_account_p.add_argument("--config", "-c", default="pheasant.yaml")
+    local_account_p.add_argument("--allow-kb", action="append", default=[], metavar="ID")
+    local_allow_p = sub.add_parser(
+        "local-account-allowlist", help="replace the local account KB ceiling"
+    )
+    local_allow_p.add_argument("--config", "-c", default="pheasant.yaml")
+    local_allow_p.add_argument("--allow-kb", action="append", default=[], metavar="ID")
+    local_allow_p.add_argument("--clear", action="store_true", help="remove all additional KBs")
     setup_p = sub.add_parser(
         "setup",
         help="interactive, sectioned wizard: explains every option, writes "
@@ -2201,6 +2226,27 @@ def main(argv: list[str] | None = None) -> int:
         enter_channel("cli")
     if args.command in {None, "--help"}:
         parser.print_help()
+        return 0
+    if args.command in {"local-account-bootstrap", "local-account-allowlist"}:
+        from pheasant.config.loader import load_config
+        from pheasant.persistence.state_store import StateStore
+        from pheasant.services.local_account import bootstrap, replace_allowed_kbs
+
+        if not sys.stdout.isatty() or not sys.stdin.isatty():
+            raise SystemExit("local enrollment must be issued directly to an interactive terminal")
+        cfg = load_config(Path(args.config))
+        state = StateStore.from_config(cfg)
+        try:
+            if args.command == "local-account-bootstrap":
+                token = bootstrap(state, args.allow_kb)
+                print(f"Local enrollment credential (expires in 10 minutes): {token}")
+            else:
+                if args.clear == bool(args.allow_kb):
+                    raise SystemExit("choose --clear or one or more --allow-kb IDs")
+                replace_allowed_kbs(state, args.allow_kb)
+                print("Local account allowlist replaced; local credentials revoked.")
+        finally:
+            state.close()
         return 0
     if args.command == "setup":
         return _run_setup(args)

@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 
 from pheasant import outbound
 from pheasant.security import egress
+from pheasant.web.search import TIME_RANGES, accepts_time_range
 
 #: How much of the web one answer may use, by effort.
 EFFORTS: dict[str, dict[str, int]] = {
@@ -53,6 +54,88 @@ HOST_CAP = 2
 SEARCH_DESTINATION = "web.search"
 _TERM = re.compile(r"[^\W\d_]{3,}")
 _PARAGRAPH = re.compile(r"\n\s*\n|\n")
+_FRESH_FACTS = re.compile(
+    r"\b(?:latest|up[ -]to[ -]date|most recent)\b|"
+    r"\bcurrent\s+(?:price|prices|cost|rate|rates|president|prime minister|"
+    r"ceo|governor|mayor|officeholder|officeholders)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_fresh_facts(question: str) -> bool:
+    return bool(_FRESH_FACTS.search(question or ""))
+
+
+def planned_queries(question: str, limit: int = 3) -> list[str]:
+    """Search the question and, for separate questions, each requested aspect.
+
+    Only the person's words are used: retrieved passages and generated gap
+    descriptions must not become queries to a public search engine.
+    """
+    question = " ".join((question or "").split())
+    if not question or limit <= 0:
+        return []
+    parts = [part.strip() for part in re.split(r"(?<=\?)\s+", question) if part.strip()]
+    # Strip output-format instructions before submitting a research topic.
+    topic = re.sub(
+        r"^(?:please )?(?:write|draft|generate|prepare|create|produce) "
+        r"(?:(?:a|an|the|brief|detailed|research|short|long|technical|comprehensive) )*"
+        r"(?:report|summary|brief|overview|article|guide|knowledge base|comparison) "
+        r"(?:about|on|of|for) ",
+        "",
+        question,
+        flags=re.IGNORECASE,
+    )
+    queries = [topic or question]
+    if len(parts) > 1:
+        queries.extend(part for part in parts if len(egress.words(part)) >= 3)
+    return list(dict.fromkeys(queries))[:limit]
+
+
+def search_plan(
+    provider: Any,
+    question: str,
+    count: int,
+    deadline: float,
+    domains: list[str] | None = None,
+    *,
+    recency: str | None = None,
+    effort: str = "medium",
+) -> tuple:
+    """Run a small, deduplicated plan under one search-and-read deadline."""
+    queries, batches = [], []
+    held: dict[str, int] = {}
+    for candidate in planned_queries(question, EFFORTS.get(effort, EFFORTS["medium"])["searches"]):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        decision = egress.check(candidate, destination=SEARCH_DESTINATION, public=True)
+        for kind, amount in decision.held.items():
+            held[kind] = held.get(kind, 0) + amount
+        text = decision.query
+        if not decision.allowed or text in queries:
+            continue
+        searcher = copy.copy(provider)
+        if hasattr(searcher, "_timeout"):
+            searcher._timeout = min(float(searcher._timeout), remaining)
+        try:
+            kwargs = {}
+            if recency in TIME_RANGES and accepts_time_range(searcher.search):
+                kwargs["time_range"] = recency
+            found = searcher.search(text, count, **kwargs)
+        except Exception:
+            if not queries:
+                raise
+            break
+        queries.append(text)
+        batches.append([hit for hit in found if not domains or _in_domains(hit.url, domains)])
+    hits, seen = [], set()
+    for rank in range(max((len(batch) for batch in batches), default=0)):
+        for batch in batches:
+            if rank < len(batch) and batch[rank].url not in seen:
+                seen.add(batch[rank].url)
+                hits.append(batch[rank])
+    return queries, hits, held
 
 
 def site_of(url: str) -> str:
@@ -174,13 +257,10 @@ class WebArm:
             provider = copy.copy(self.provider)
             if hasattr(provider, "_timeout"):
                 provider._timeout = seconds
-            kwargs = {"time_range": self.recency} if self.recency else {}
-            try:
-                return provider.search(text, self.results_per_search, **kwargs)
-            except TypeError:
-                if not kwargs:
-                    raise
-                return provider.search(text, self.results_per_search)
+            kwargs = {}
+            if self.recency in TIME_RANGES and accepts_time_range(provider.search):
+                kwargs["time_range"] = self.recency
+            return provider.search(text, self.results_per_search, **kwargs)
 
         try:
             with outbound.bind(self.budget):

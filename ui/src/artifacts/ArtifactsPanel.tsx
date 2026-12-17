@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { ArtifactSummary } from "../api/types";
+import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
 import { artifactFolder } from "./folders";
 
@@ -329,7 +330,8 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
   });
   const remove = useMutation({
     mutationFn: () => api.deleteArtifact(id),
-    onSuccess: () => {
+    onSuccess: ({ visibility }) => {
+      if (visibility) trackWrite({ label: "Report removal", source: visibility.source_id, token: visibility, removal: true });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       // Its files left the index too: the taxonomy and the overview are stale.
       queryClient.invalidateQueries({ queryKey: ["browse"] });

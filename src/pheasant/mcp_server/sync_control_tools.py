@@ -139,9 +139,10 @@ def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     ) -> dict:
         """Wait (up to 55 s) until one write is searchable.
 
-        ``token`` is ``visibility.token`` from a write's answer. Call again
-        while ``timed_out``; ``sync.state`` then says why (``not_started``:
-        call sync_source). Pass it as search_context's ``visible_after``.
+        Pass the complete ``visibility.token`` from the write. Retry while
+        ``timed_out``. Only a searchable token can be used as search_context's
+        ``visible_after``. Removal ends with ``state=removed`` and ``visible=false``.
+        Check for failed or superseded operations before continuing.
         """
 
         return tools.wait_for_visible(knowledge_base, token, timeout_seconds)

@@ -16,6 +16,7 @@ from pheasant.graph.enrichment import (
     _resolve_reference,
 )
 from pheasant.graph.media_links import MEDIA_NODE_TYPES, resolve_image_edges
+from pheasant.graph.retraction import RESOLUTION_PASSES
 from pheasant.persistence.graph_codec import edge_attrs_dict
 
 _KINDS = ARTIFACT_NODE_TYPES | MEDIA_NODE_TYPES | {"external_reference"}
@@ -32,9 +33,7 @@ class ReferenceCatalog:
         self.references: dict[str, list[tuple]] = {}
         self.resolved: dict[tuple, dict] = {}
         for row in graph.rows.state.rows(
-            "SELECT e.* FROM graph_nodes n JOIN graph_edges e "
-            "ON e.kb_id=n.kb_id AND e.target=n.node_id "
-            "WHERE n.kb_id=? AND n.type='external_reference' "
+            "SELECT e.* FROM graph_edges e WHERE e.kb_id=? "
             "AND e.type IN ('imports','references','embeds') "
             "ORDER BY e.source,e.target,e.type,e.seq",
             (graph.kb_id,),
@@ -42,6 +41,12 @@ class ReferenceCatalog:
             a, b = str(row["source"]), str(row["target"])
             if b in self.nodes:
                 attrs = edge_attrs_dict(row)
+                if self.nodes[b]["type"] != "external_reference":
+                    if attrs.get("enrichment_pass") in RESOLUTION_PASSES:
+                        # Re-evaluate every old resolution on cold start, even
+                        # if its last reference stub disappeared while offline.
+                        self.resolved[a, b, attrs["type"]] = {}
+                    continue
                 self.references.setdefault(a, []).append(
                     (a, b, attrs["type"], attrs.get("reference_type"))
                 )

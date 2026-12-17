@@ -92,6 +92,7 @@ class FleetTools:
         owner: str | None = None,
         add_members: list[str] | None = None,
         remove_members: list[str] | None = None,
+        acknowledge_dependents: bool = False,
     ) -> dict:
         from pheasant.services import kb_access, kb_members
         from pheasant.services import knowledge_bases as kbs
@@ -101,10 +102,11 @@ class FleetTools:
             "describe": lambda: kbs.describe(self.services, kb_id),
             "archive": lambda: kbs.archive(self.services, kb_id),
             "restore": lambda: kbs.restore(self.services, kb_id),
-            "remove": lambda: kbs.schedule_purge(self.services, kb_id),
+            "removal_impact": lambda: kbs.removal_impact(self.services, kb_id),
+            "remove": lambda: kbs.schedule_purge(self.services, kb_id, acknowledge_dependents),
             "cancel_removal": lambda: kbs.cancel_purge(self.services, kb_id),
             "remove_now": lambda: kbs.remove_now(
-                self.services, kb_id, confirm, self._remove_source
+                self.services, kb_id, confirm, self._remove_source, acknowledge_dependents
             ),
             "members": lambda: kb_members.list_members(self.services, kb_id),
             "add_member": lambda: kb_members.add_member(self.services, kb_id, member or ""),
@@ -202,15 +204,17 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         owner: str | None = None,
         add_members: list[str] | None = None,
         remove_members: list[str] | None = None,
+        acknowledge_dependents: bool = False,
     ) -> dict:
         """Describe or change a knowledge base made on this region.
 
-        ``action``: describe; archive (read-only); restore; remove (after a
+        ``action``: describe; removal_impact; archive (read-only); restore; remove (after a
         grace period; cancel_removal undoes it); remove_now (admin, no grace,
         ``confirm`` its id); update (the other fields;
         ``visibility`` everyone, owner or members); members, add_member and
         remove_member (``member``: a sign-in name or email) for a team space;
-        access; set_access (visibility, owner, add_/remove_members at once)."""
+        access; set_access (visibility, owner, add_/remove_members at once).
+        Removal requires ``acknowledge_dependents`` when compositions depend on it."""
 
         return tools.manage_knowledge_base(
             knowledge_base,
@@ -224,6 +228,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             owner,
             add_members,
             remove_members,
+            acknowledge_dependents,
         )
 
     @mcp.tool()

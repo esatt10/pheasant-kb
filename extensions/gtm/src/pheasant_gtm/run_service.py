@@ -53,9 +53,12 @@ class ParserUnavailable(ServiceError):
 
 def operation(context: ServiceContext, kb: str | None, action, *args, **kwargs):
     identity = current_identity()
-    store = RunStore(
-        context.state, context.knowledge_base(kb), identity.principal if identity else ""
-    )
+    kb_id = context.knowledge_base(kb)
+    if action in {start, step, control, apply_review}:
+        from pheasant.services import knowledge_bases
+
+        knowledge_bases.require_writable(context, kb_id)
+    store = RunStore(context.state, kb_id, identity.principal if identity else "")
     try:
         return action(store, *args, **kwargs)
     except UnknownRun as exc:

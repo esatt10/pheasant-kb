@@ -73,6 +73,15 @@ export interface KnowledgeBaseOverview {
   };
 }
 
+/** Local compositions that would stop working if a knowledge base is removed. */
+export interface KnowledgeBaseRemovalImpact {
+  knowledge_base: string;
+  has_dependents: boolean;
+  dependents: { id: string; revision: number }[];
+  /** A private composition owned by someone else also depends on this KB. */
+  other_dependents: boolean;
+}
+
 export interface NewKnowledgeBase {
   name: string;
   description?: string;
@@ -100,12 +109,14 @@ export const knowledgeBases = {
     request<KnowledgeBaseEntry>(path(id), { method: "PATCH", ...json(body) }),
   archive: (id: string) => request<KnowledgeBaseEntry>(`${path(id)}/archive`, { method: "POST", ...unbound }),
   restore: (id: string) => request<KnowledgeBaseEntry>(`${path(id)}/restore`, { method: "POST", ...unbound }),
-  remove: (id: string) => request<KnowledgeBaseEntry>(path(id), { method: "DELETE", ...unbound }),
+  removalImpact: (id: string) => request<KnowledgeBaseRemovalImpact>(`${path(id)}/removal-impact`, unbound),
+  remove: (id: string, acknowledgeDependents = false) =>
+    request<KnowledgeBaseEntry>(`${path(id)}${acknowledgeDependents ? "?acknowledge_dependents=true" : ""}`, { method: "DELETE", ...unbound }),
   cancelRemoval: (id: string) =>
     request<KnowledgeBaseEntry>(`${path(id)}/cancel-removal`, { method: "POST", ...unbound }),
   /** Skip the grace period (Admins only). `confirm` must be the knowledge base's id. */
-  removeNow: (id: string, confirm: string) =>
-    request<RemovedNow>(`${path(id)}/remove-now`, { method: "POST", ...json({ confirm }) }),
+  removeNow: (id: string, confirm: string, acknowledgeDependents = false) =>
+    request<RemovedNow>(`${path(id)}/remove-now`, { method: "POST", ...json({ confirm, acknowledge_dependents: acknowledgeDependents }) }),
   /** Who can open each knowledge base, and (Admin) what each person can open. */
   access: () => request<KnowledgeBaseAccess>("/knowledge-bases/access", unbound),
   /** Visibility, owner and members in one change, all applied or none. */

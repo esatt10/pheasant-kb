@@ -259,7 +259,7 @@ rather than for reading, and folds the polling and admin reads under one line.
 
 **Usage by surface.** The totals are split by the surface a call arrived on:
 the web app (`ui`), the HTTP API (`api`), MCP (`mcp`), the command line
-(`cli`), the tiers' own calls (`internal`), an extension (`harness`, `gtm`) and
+(`cli`), the tiers' own calls (`internal`), an extension (`gtm`) and
 indexing (`indexing`). Each row of **By surface** opens the drill-down for
 that surface (`modality=` on both surfaces). Before this release `api` held
 the web app's traffic and the HTTP API's alike; rows written then keep it.

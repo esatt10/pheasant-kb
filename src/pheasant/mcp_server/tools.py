@@ -175,7 +175,10 @@ class PheasantTools(
         )
 
     def _sync_for_archive(self, source_name: str) -> dict:
-        job = self.start_sync_source(self.config.knowledge_base_id, source_name, "incremental")
+        from pheasant.services import kb_scope
+
+        kb_id = kb_scope.owner_of(source_name, self.config.knowledge_base_id)
+        job = self.start_sync_source(kb_id, source_name, "incremental")
         task = (job.get("result") or {}).get("task_id")
         status = "queued" if self._remote_graph else "syncing"
         return {"status": status, "job_id": job.get("id"), "queued_tasks": [task] if task else []}

@@ -7,7 +7,7 @@ from typing import Any
 
 def apply(engine: Any, task: Any, on_progress: Any = None) -> Any:
     from pheasant.sync import archived
-    from pheasant.sync.artifact_projection import acknowledge
+    from pheasant.sync.artifact_projection import EARLY_TASKS, acknowledge
     from pheasant.sync.artifact_projection import apply as project
     from pheasant.sync.engine import SyncResult
 
@@ -18,26 +18,26 @@ def apply(engine: Any, task: Any, on_progress: Any = None) -> Any:
         return SyncResult(str(task.source_id), removed, 0, nodes, edges, "removed")
     completed, index, tasks, record_sources = project(engine)
     synced = {"healthy", "degraded", "unchanged"}
-    # Records a serving replica handed over are indexed now, so a record is
-    # searchable one projection after it was written, as a saved artifact is.
-    records_ok = True
-    for name in record_sources:
-        result = engine.sync_source(name, "incremental", on_progress=on_progress)
-        records_ok = records_ok and result.status in synced
-    if index:
-        # Each knowledge base's own artifacts source that received files.
-        indexed_ok = True
-        for name in index:
+    # A later KB's sync must never delay or invalidate a completed receipt.
+    # Removals have already run suppression and need no incremental scan.
+    by_source: dict[str | None, list[dict]] = {}
+    for intent in tasks:
+        by_source.setdefault(intent["_sync_source"], []).append(intent)
+    if None in by_source:
+        acknowledge(engine, by_source[None])
+    failed = result = None
+    for name in dict.fromkeys([*record_sources, *index]):
+        scoped = EARLY_TASKS.set(tuple(by_source.get(name, ())))
+        try:
             result = engine.sync_source(name, "incremental", on_progress=on_progress)
-            indexed_ok = indexed_ok and result.status in synced
-        if indexed_ok and records_ok:
-            acknowledge(engine, tasks)
-        return result
-    if record_sources:
-        if records_ok:
-            acknowledge(engine, tasks)
-        return result
-    acknowledge(engine, tasks)
+        finally:
+            EARLY_TASKS.reset(scoped)
+        if result.status in synced:
+            acknowledge(engine, by_source[name])
+        elif failed is None:
+            failed = result
+    if result is not None:
+        return failed or result
     nodes, edges = engine._graph_counts()
     return SyncResult("artifacts", 0, 0, nodes, edges, "healthy", {"projected": completed})
 

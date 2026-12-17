@@ -43,6 +43,19 @@ SOURCE_SCOPE = "source:{name}"
 EMBEDDING_SCOPE = "embeddings"
 
 
+def needs_rebuild(state: Any, name: str, fingerprint: str, mode: str, resume: bool) -> bool:
+    """Check under the source lease so a cancelled clear cannot race the decision."""
+    from pheasant.persistence.commit_fence import FULL_RESUME_SCOPE
+
+    if resume or mode not in {"incremental", "repair"}:
+        return False
+    previous = state.get_fingerprint(SOURCE_SCOPE.format(name=name))
+    if previous is not None and previous != fingerprint:
+        return True
+    # An interrupted clear can leave the prior manifest describing absent rows.
+    return bool(state.get_fingerprint(FULL_RESUME_SCOPE.format(name=name)))
+
+
 def _digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, default=str).encode("utf-8")

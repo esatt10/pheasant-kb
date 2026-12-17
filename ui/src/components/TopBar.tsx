@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  apiBase,
   getApiToken,
   onApiAuthChanged,
   onApiAuthRequired,
+  requestHeaders,
   type AuthIdentity,
 } from "../api/client";
 import { ApiTokenDialog } from "./ApiTokenDialog";
 import { HealthBadge } from "./HealthBadge";
+import { LocalAccount } from "./LocalAccount";
 import { KnowledgeBaseSwitcher } from "./KnowledgeBaseSwitcher";
 import { McpDialog } from "./McpDialog";
 import { useTheme } from "../hooks/useTheme";
@@ -29,11 +33,13 @@ const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(naviga
  * `askShell`, so there is one copy of each.
  */
 export function TopBar() {
+  const central = ["/builder", "/boards"].includes(useLocation().pathname);
   const [theme, toggleTheme] = useTheme();
   const [showMcp, setShowMcp] = useState(false);
   const [showApiAuth, setShowApiAuth] = useState(false);
   const [apiToken, setApiTokenState] = useState(getApiToken);
   const [identity, setIdentity] = useState<AuthIdentity | null>(null);
+  const [identityGeneration, setIdentityGeneration] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -70,22 +76,32 @@ export function TopBar() {
 
   // Who the tab's credential names, for the account button.
   useEffect(() => {
+    let active = true;
     if (!apiToken) {
       setIdentity(null);
-      return;
+      void fetch(`${apiBase()}/auth/me`, { headers: requestHeaders() }).then((response) => {
+        if (response.ok) return response.json() as Promise<AuthIdentity>;
+        return null;
+      }).then((value) => { if (active) setIdentity(value); }).catch(() => {});
+      return () => { active = false; };
     }
-    api.me().then(setIdentity).catch(() => setIdentity(null));
-  }, [apiToken]);
+    api.me().then((value) => { if (active) setIdentity(value); }).catch(() => { if (active) setIdentity(null); });
+    return () => { active = false; };
+  }, [apiToken, identityGeneration]);
+
+  useEffect(() => {
+    const changed = () => { setIdentity(null); setIdentityGeneration((value) => value + 1); void queryClient.resetQueries(); };
+    window.addEventListener("pheasant:local-auth-changed", changed);
+    return () => window.removeEventListener("pheasant:local-auth-changed", changed);
+  }, [queryClient]);
 
   // The name only. Activity refreshes it when a sync starts or ends, so it
   // needs no timer of its own.
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000 });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
 
-  const account = apiToken
-    ? identity?.person
-      ? identity.display_name || identity.principal
-      : "API connected"
-    : "Connect API";
+  const account = identity?.person
+    ? identity.display_name || identity.principal
+    : apiToken ? "API connected" : "Connect API";
 
   function choose(action: () => void) {
     setMenuOpen(false);
@@ -99,7 +115,7 @@ export function TopBar() {
           <PheasantMark />
         </span>
         <span className="topbar__name">pheasant</span>
-        <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />
+        {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
       </div>
 
       <button
@@ -115,6 +131,7 @@ export function TopBar() {
 
       <div className="topbar__right">
         <HealthBadge />
+        <LocalAccount />
         <div className="topbar__account" ref={menuRef}>
           <button
             type="button"

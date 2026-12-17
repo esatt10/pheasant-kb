@@ -8,8 +8,8 @@ sequence at claim time, so a pass that started after the write covers it, and
 when that pass commits the source's watermark moves to that number in the same
 fenced transaction as its manifest (`persistence/commit_fence.py`).
 
-So "searchable" is one comparison: ``source_watermark.seq >= token.seq``. Two
-things this module adds around it:
+The watermark must cover the token and the source must be outside the
+destructive part of a full rebuild. Two additional checks apply:
 
 * **The vectors on this replica.** The text arm reads Postgres, which is
   current the moment the watermark is. A resident vector copy
@@ -35,7 +35,7 @@ from typing import Any
 
 from pheasant.persistence import commit_fence, reconcile_outbox
 from pheasant.services import ServiceContext, kb_scope
-from pheasant.services.errors import InvalidRequest, SourceNotFound
+from pheasant.services.errors import InvalidRequest, ServiceError, SourceNotFound
 
 #: The longest one call waits, as for `wait_for_sync`.
 MAX_WAIT_SECONDS = 55.0
@@ -44,16 +44,26 @@ DEFAULT_WAIT_SECONDS = 30.0
 POLL_SECONDS = 0.5
 
 
+class PublicationPending(ServiceError):
+    """The reader cannot yet serve the requested publication."""
+
+    status = 409
+    code = "PUBLICATION_PENDING"
+    retryable = True
+
+
 @dataclass(frozen=True)
 class Token:
     source_id: str
     seq: int
+    operation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "source_id": self.source_id,
             "seq": self.seq,
-            "token": f"{self.source_id}:{self.seq}",
+            "token": f"{self.source_id}:{self.seq}"
+            + (f"!{self.operation}" if self.operation else ""),
         }
 
 
@@ -82,18 +92,23 @@ def started(token: dict[str, Any] | None, job_id: Any, queued: Any) -> dict[str,
 
 
 def parse(token: Any) -> Token:
-    """``{"source_id", "seq"}`` or ``"<source>:<seq>"``, refused otherwise."""
+    """Preserve an operation suffix when the caller supplies a complete token."""
 
     if isinstance(token, Token):
         return token
     source: Any
     seq: Any
+    operation = None
     if isinstance(token, dict):
-        if token.get("token") and not token.get("seq"):
+        if token.get("token") and (not token.get("seq") or "!" in str(token["token"])):
             return parse(token["token"])
         source, seq = token.get("source_id"), token.get("seq")
     elif isinstance(token, str) and ":" in token:
         source, _, seq = token.strip().rpartition(":")
+        if "!" in seq:
+            seq, _, operation = seq.partition("!")
+            if len(operation) != 32 or not all(c in "0123456789abcdef" for c in operation):
+                raise InvalidRequest("Invalid operation token")
     else:
         raise InvalidRequest("token must be {source_id, seq} or '<source>:<seq>'")
     try:
@@ -102,7 +117,7 @@ def parse(token: Any) -> Token:
         raise InvalidRequest("token seq must be a whole number") from exc
     if not source or number < 1:
         raise InvalidRequest("token must name a source and a positive seq")
-    return Token(str(source), number)
+    return Token(str(source), number, operation)
 
 
 def _vector_store(context: ServiceContext) -> Any:
@@ -118,12 +133,19 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
 
     parsed = parse(token)
     kb_id = context.knowledge_base(knowledge_base)
+    if parsed.operation:
+        from pheasant.services import artifact_receipts
+
+        return artifact_receipts.status(context, kb_id, parsed)
     _require_source(context, kb_id, parsed.source_id)
     # The writer keys a watermark by the region's own knowledge base; a pooled
     # one's sources are ``<kb>~<name>`` under it (`registry/kb_names.py`).
     writer_kb = context.config.knowledge_base_id
     mark = commit_fence.watermark(context.state, writer_kb, parsed.source_id)
-    committed = mark is not None and mark["seq"] >= parsed.seq
+    rebuilding = context.state.get_fingerprint(
+        commit_fence.FULL_RESUME_SCOPE.format(name=parsed.source_id)
+    )
+    committed = mark is not None and mark["seq"] >= parsed.seq and not rebuilding
     lance = mark.get("lance_version") if mark else None
     store = _vector_store(context) if committed else None
     vectors_ready = True if store is None else bool(store.covers(lance))
@@ -132,6 +154,7 @@ def status(context: ServiceContext, token: Any, knowledge_base: str | None = Non
         "knowledge_base": kb_id,
         "token": parsed.as_dict(),
         "state": "searchable" if visible else "received",
+        **({"reason": "source_rebuilding"} if rebuilding else {}),
         "visible": visible,
         "watermark": mark,
         "vectors": {"lance_version": lance, "ready": vectors_ready},
@@ -192,11 +215,12 @@ def wait_for_visible(
     while True:
         answer = status(context, token, knowledge_base)
         waited = clock() - started
-        if answer["visible"] or waited >= budget:
+        finished = answer["visible"] or answer["state"] in ("removed", "failed", "superseded")
+        if finished or waited >= budget:
             break
         sleep(min(POLL_SECONDS, max(0.0, budget - waited)))
     answer["waited_seconds"] = round(clock() - started, 3)
-    answer["timed_out"] = not answer["visible"]
+    answer["timed_out"] = not finished
     if answer["timed_out"]:
         answer["sync"] = _sync_state(context, answer)
     return answer
@@ -235,9 +259,7 @@ def search_floor(
 
     if not token:
         return None
-    parsed = parse(token)
-    context.knowledge_base(knowledge_base)
-    mark = commit_fence.watermark(context.state, context.config.knowledge_base_id, parsed.source_id)
-    if mark is None or mark["seq"] < parsed.seq:
-        return None
-    return mark.get("lance_version")
+    receipt = status(context, token, knowledge_base)
+    if not receipt["visible"]:
+        raise PublicationPending("Publication pending. Wait for visibility and retry the search.")
+    return receipt["vectors"]["lance_version"]

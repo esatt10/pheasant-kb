@@ -26,6 +26,25 @@ TEXT_DERIVED_EDGE_TYPES = frozenset({"imports", "calls", "mentions"})
 #: does. Owned symbols (with an `artifact_id`) are not among them.
 SHARED_ENRICHMENT_NODE_TYPES = frozenset({"external_reference", "symbol", "entity"})
 
+RESOLUTION_PASSES = frozenset(
+    {"internal_resolution", "cross_source_resolution", "image_resolution"}
+)
+
+
+def retract_resolutions(graph: Any, previous: set[tuple], resolved: list) -> None:
+    """An exact path can displace a suffix match without editing either endpoint."""
+    previous.difference_update((edge.source, edge.target, edge.type) for edge in resolved)
+    if previous and getattr(graph, "is_row_working_set", False):
+        graph.prefetch_pairs((a, b) for a, b, _ in previous)
+    for source, target, kind in sorted(previous):
+        graph.remove_edges_where(
+            source,
+            target,
+            lambda attrs, kind=kind: (
+                attrs.get("type") == kind and attrs.get("enrichment_pass") in RESOLUTION_PASSES
+            ),
+        )
+
 
 def drop_stale_chunks(graph: Any, artifact_id: str, current: set[str]) -> int:
     """Remove chunk nodes an earlier index of this artifact left behind.

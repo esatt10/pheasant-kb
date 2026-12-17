@@ -104,11 +104,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def register_gtm_collection(knowledge_base: str, request: _CollectionRequest) -> dict:
-        """Add or update one company in a GTM catalog (default: gtm-research).
-
-        Reuse the catalog name for multiple companies. See the GTM research skill
-        for discovery settings and wait_for_sync.
-        """
+        """Upsert a company. Reuse the catalog (default gtm-research) for more companies."""
         return gtm_collections.register(tools.services, request, knowledge_base)
 
     @mcp.tool()
@@ -116,10 +112,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     def query_gtm_catalog(
         knowledge_base: str, source_name: str, criteria: gtm_catalog.CatalogQuery | None = None
     ) -> dict:
-        """List indexed companies by industry, normalized technology, or exact field filters.
-
-        Technology accepts named products, common aliases, or categories such as ERP and WMS.
-        """
+        """Search and sort companies by name, domain, industry, technology or field."""
         return gtm_catalog.query(
             tools.services, source_name, criteria or gtm_catalog.CatalogQuery(), knowledge_base
         )
@@ -127,11 +120,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool()
     @anticipated
     def list_gtm_playbooks(knowledge_base: str) -> dict:
-        """List the industry playbooks (one per NAICS sector, plus a few narrower ones).
-
-        Pass an id as target.industry_pack; unset, one is chosen from the NAICS
-        code or industry. Same as GET /gtm/playbooks.
-        """
+        """List NAICS playbooks. Set target.industry_pack or let industry select it."""
         tools.services.knowledge_base(knowledge_base)
         return research_inputs.listing()
 
@@ -155,10 +144,7 @@ def register_gtm_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 100,
         offset: int = 0,
     ) -> dict:
-        """List technology families with counts, or one family's technologies a page at a time.
-
-        Use the names and family IDs in a research request's technologies selection.
-        """
+        """List family counts or page through a family. Use IDs in technologies."""
         tools.services.knowledge_base(knowledge_base)
         return technology_listing(
             family=family, tier=tier, kind=kind, query=query, limit=limit, offset=offset

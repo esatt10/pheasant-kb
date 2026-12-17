@@ -191,7 +191,6 @@ RULES: tuple[Rule, ...] = (
             "/verifications",
             "/watches",
             # Extensions register their own families.
-            "/harness",
             "/gtm",
             "/workplace",
         )

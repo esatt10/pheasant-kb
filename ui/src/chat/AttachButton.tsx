@@ -3,7 +3,7 @@ import { useRef } from "react";
 /**
  * The composer's "+": choose files (or a folder) to add. What happens to them
  * is the caller's: the chat sends them to the `uploads` source in the
- * background (the drop zone's path), the harness attaches them to a run. The
+ * background (the drop zone's path). The
  * input accepts every type, because the server decides what it can read --
  * the same rule as the Sources page's drop zone.
  */

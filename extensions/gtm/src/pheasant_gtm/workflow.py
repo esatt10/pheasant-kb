@@ -463,20 +463,42 @@ def _rate_limited(run: dict, address: str, error: Exception) -> bool:
 def _search(run: dict, query: dict, searcher: Any) -> None:
     """Run one queued search with the region's web search
     (``web_search.RegionSearch``, or a test's stand-in)."""
+    if run.get("web_search", {}).get("circuit_open"):
+        query.update(done=True, outcome="provider circuit open")
+        return
     query["attempts"] += 1
+    provider_attempted = False
     try:
+        prepare_query = getattr(searcher, "prepare_query", None)
+        if prepare_query is not None:
+            query["query"] = prepare_query(query["query"])
+            if query["query"] is None:
+                query["query"] = ""
+                raise FetchError("web search query refused by public egress screening")
         since = until = None
         if query["kind"] == "news":
             until = date.fromisoformat(run["as_of"])
             since = until - timedelta(days=run["request"]["signal_days"])
+        provider_attempted = True
         results = searcher.search(query["query"], since=since, until=until)
-    except (FetchError, ValueError) as exc:
+    except Exception as exc:  # provider adapters can surface varied network failures
         web_search.record(run, searcher, query, None, str(exc))
+        if provider_attempted:
+            run["consecutive_search_failures"] = run.get("consecutive_search_failures", 0) + 1
         query["done"] = not (getattr(exc, "retryable", False) and query["attempts"] < 2)
         if query["kind"] == "regulatory":
             query["outcome"] = "search unavailable"
         _error(run, "search", query["query"], str(exc), retrying=not query["done"])
+        if run.get("consecutive_search_failures", 0) >= 2:
+            held = run.setdefault("web_search", {})
+            held["circuit_open"] = True
+            held["circuit_reason"] = "two consecutive provider failures; remaining searches skipped"
+            for queued in run.get("queries", []):
+                if not queued.get("done"):
+                    queued.update(done=True, outcome="provider circuit open")
+            _error(run, "search", "", held["circuit_reason"])
         return
+    run["consecutive_search_failures"] = 0
     web_search.record(run, searcher, query, len(results))
     query["done"] = True
     if query["kind"] == "regulatory":
@@ -1865,6 +1887,17 @@ def _deep_research(run: dict, request: Request, fields: list[FieldSpec], search_
                     "kind": "external",
                     "attempts": 0,
                     "first_party": True,
+                }
+            )
+            # Search beyond the company's own domain as well. These results
+            # remain leads: collection and attribution apply the normal source
+            # credibility checks before anything can support a field.
+            run["queries"].append(
+                {
+                    "query": f'"{run["company"]}" ({query})',
+                    "kind": "external",
+                    "attempts": 0,
+                    "supplement_track": label,
                 }
             )
             if label not in attempted:

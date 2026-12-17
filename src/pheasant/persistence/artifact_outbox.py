@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from datetime import UTC, datetime
 from typing import Any
 
 
-def enqueue(state: Any, kb: str, folder: str, operation: str, payload: dict) -> None:
+def enqueue(state: Any, kb: str, folder: str, operation: str, payload: dict) -> str:
+    revision = secrets.token_hex(16)
     # The caller owns the transaction, together with the saved-artifact row.
     state.conn.execute(
         "INSERT INTO artifact_outbox(kb_id,folder,revision,operation,payload_json,created_at) "
@@ -18,12 +20,19 @@ def enqueue(state: Any, kb: str, folder: str, operation: str, payload: dict) -> 
         (
             kb,
             folder,
-            secrets.token_hex(12),
+            revision,
             operation,
             json.dumps(payload),
             datetime.now(UTC).isoformat(),
         ),
     )
+    if operation in ("publish", "remove"):
+        state.conn.execute(
+            "UPDATE artifact_receipts SET outcome='superseded' WHERE kb_id=? AND target=?"
+            " AND outcome IN ('received','projected','removed')",
+            (kb, hashlib.sha256(folder.encode()).hexdigest()),
+        )
+    return revision
 
 
 def pending(state: Any, kb: str, limit: int = 20) -> list[dict]:

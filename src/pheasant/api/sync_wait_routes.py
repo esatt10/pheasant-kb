@@ -41,9 +41,9 @@ def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
     ) -> dict:
         """Wait (up to 55 s) until the write a token names is searchable.
 
-        ``token`` is the ``visibility.token`` a write returned
-        (``<source>:<seq>``). ``visible`` is true once the source's watermark
-        has passed it; call again while ``timed_out``, whose ``sync`` says
-        what the source's sync is doing."""
+        Pass the complete ``visibility.token`` unchanged. Call again while
+        ``timed_out``. A fleet report also requires its exact indexed page.
+        Removal completes with ``state=removed`` and ``visible=false``.
+        Failed and superseded operations stop the wait without success."""
 
         return visibility.wait_for_visible(services, token, timeout_seconds=timeout_seconds)

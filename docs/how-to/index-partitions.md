@@ -65,8 +65,17 @@ files land and before the sync is published. The indexer that claims the sync
 reads the sequence at claim time. When that pass commits, the source's
 `source_watermark` row moves to that number in the same fenced transaction.
 
-So "searchable" is one comparison: the watermark's `seq` is at least the
-token's. Two further rules apply:
+The watermark's `seq` must reach the token's sequence before the reader can
+confirm publication. A source watermark alone cannot prove the outcome of an
+individual file in a batch.
+
+- **Full rebuilds.** The writer marks a full sync before clearing any rows.
+  An earlier receipt returns `visible: false` with `reason: source_rebuilding`
+  during the rebuild. After an interruption a new incremental sync restarts
+  the rebuild unless a queued retry can resume from a durable checkpoint.
+  Searches with a pending `visible_after` token return a retryable
+  `PUBLICATION_PENDING` error (HTTP 409). Wait for visibility before retrying.
+  Ordinary searches can still see partial results during a full rebuild.
 
 - **Vectors on this replica.** A replica holding a resident vector copy is
   told to load the commit's Lance version at once, and the token is not
@@ -78,9 +87,24 @@ token's. Two further rules apply:
   links in the chat's inventory listings get a **catching up** pill, and the
   ingest monitor shows a chip.
 
+On a partitioned indexer with multiple lanes, the owner checks for abandoned
+link passes every 15 seconds. A pass must be at least a minute old and the
+scheduler idle. The writer checks the partition epoch, source lease, manifest
+digest and publication sequence. A repair leaves the connector cursor and
+write receipt alone. A changed input or an older record without a digest
+waits for the next sync. Ordinary linking still runs in the publishing task.
+
 Ask with `GET /visibility/wait?token=…` or MCP `wait_for_visible` (at most
-55 s a call; call again while `timed_out`). `state` is `received` or
-`searchable`.
+55 s a call; call again while `timed_out`). For a source sync, `state` is
+`received` or `searchable`.
+
+Fleet report saves and removals have an operation-specific receipt. Each
+completed source in a batch is acknowledged separately. A later source
+failure leaves earlier confirmations intact. A save checks the exact page
+digest and indexed chunks before reporting `searchable`. A removal reports
+`removed` with `visible: false` once suppression and the reader check pass.
+An operation can also be `failed` or `superseded`. A higher source watermark
+alone cannot establish the outcome of that operation.
 
 In the web UI every write shows a receipt in the corner: **Received** as soon
 as the token comes back, and **Searchable now** only once the region answers

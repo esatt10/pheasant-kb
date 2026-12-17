@@ -1,0 +1,93 @@
+{
+  "source": "https://api.gleif.org/api/v1/lei-records",
+  "license": "https://www.gleif.org/en/about/open-data",
+  "date": "2026-12-16",
+  "query": {
+    "filter[entity.legalAddress.country]": "US",
+    "filter[entity.status]": "ACTIVE",
+    "page[size]": 200,
+    "sort": "lei"
+  },
+  "selection": "GENERAL only. Distinct LEIs across both samples. Each name is counted once per LEI.",
+  "projection": {
+    "id": "data[].id",
+    "name": "attributes.entity.legalName.name",
+    "alternates": "attributes.entity.otherNames[{name,type}]"
+  },
+  "runner": "python scripts/benchmark_entity_names.py <snapshot.json>",
+  "reference_commit": "7fc9eed586563fcecd89e70e3e069f40294d3ece",
+  "candidate": "Abstain on shared seed aliases",
+  "limitations": "Legal identity is a proxy. Renames and trade names may have unrelated spellings. Only 20 merges on held-out data. Independent of the author-labeled pairs and of production GTM.",
+  "samples": {
+    "diagnostic": {
+      "pages": "1-12",
+      "snapshot_sha256": "db05fefd414bd496d92417b88b9daeb53bacd54e61a1185ab1d68b27feb6ca23",
+      "entities": 2042,
+      "names_only": {
+        "names": 2335,
+        "abstained": 1,
+        "same_id_pairs": 357,
+        "different_id_pairs": 2724588,
+        "correct_merges": 32,
+        "cross_id_merges": 3,
+        "precision": 0.9142857142857143,
+        "duplicate_reduction": 0.0896358543417367
+      },
+      "directory_baseline": {
+        "names": 2335,
+        "abstained": 1,
+        "same_id_pairs": 357,
+        "different_id_pairs": 2724588,
+        "correct_merges": 32,
+        "cross_id_merges": 3,
+        "precision": 0.9142857142857143,
+        "duplicate_reduction": 0.0896358543417367
+      },
+      "directory_candidate": {
+        "names": 2335,
+        "abstained": 5,
+        "same_id_pairs": 357,
+        "different_id_pairs": 2724588,
+        "correct_merges": 32,
+        "cross_id_merges": 1,
+        "precision": 0.9696969696969697,
+        "duplicate_reduction": 0.0896358543417367
+      }
+    },
+    "held_out": {
+      "pages": "13-24",
+      "snapshot_sha256": "b7f6aa1d29f58c2ea7130acc7f9cf5f45c1e780bb7f207bf0c6b1ce1359f55c8",
+      "entities": 2212,
+      "names_only": {
+        "names": 2367,
+        "abstained": 0,
+        "same_id_pairs": 218,
+        "different_id_pairs": 2799943,
+        "correct_merges": 20,
+        "cross_id_merges": 0,
+        "precision": 1.0,
+        "duplicate_reduction": 0.09174311926605505
+      },
+      "directory_baseline": {
+        "names": 2367,
+        "abstained": 0,
+        "same_id_pairs": 218,
+        "different_id_pairs": 2799943,
+        "correct_merges": 20,
+        "cross_id_merges": 0,
+        "precision": 1.0,
+        "duplicate_reduction": 0.09174311926605505
+      },
+      "directory_candidate": {
+        "names": 2367,
+        "abstained": 0,
+        "same_id_pairs": 218,
+        "different_id_pairs": 2799943,
+        "correct_merges": 20,
+        "cross_id_merges": 0,
+        "precision": 1.0,
+        "duplicate_reduction": 0.09174311926605505
+      }
+    }
+  }
+}

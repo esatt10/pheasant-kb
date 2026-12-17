@@ -405,3 +405,58 @@ def test_an_agentic_answer_over_http_cites_the_web_from_inside_its_search(
     assert body["web"]["mode"] == "agentic"
     assert wired["search"].queries, "the answer's own search asked the web"
     assert "research_plan" in body
+
+
+def test_blocked_web_search_is_not_reported_as_completed(wired: dict[str, Any]) -> None:
+    context = wired["context"]
+    request = _request(web="agentic")
+    outside = agentic_web.attach(context, request, request.question, None)
+    outside.web.allowed = set()
+    outside.run("unrelated withheld terms", 5)
+    assert not wired["search"].queries
+    block = agentic_web.finish(context, request, {}, {}, outside, None, lambda *a: None)
+    assert block["ran"] is False
+    assert "no search completed" in block["reason"]
+    assert agentic_web.search_block(outside, {})["ran"] is False
+
+
+def test_explicit_web_generation_retrieves_before_writing(wired):
+    question = "Generate a Kubernetes manifest for nginx"
+    context = wired["context"]
+    request = _request(web="always", question=question)
+    assert agentic_web.attach(context, request, question, None).web
+    request.options["outbound"] = "off"
+    assert agentic_web.attach(context, request, question, None) is None
+    request.options.clear()
+    request.web = "off"
+    assert agentic_web.attach(context, request, question, None) is None
+
+
+def test_research_queries_use_the_topic_and_obey_effort_and_recency():
+    from pheasant.web.arm import planned_queries, search_plan
+
+    assert planned_queries("Draft a research report on solar fuel cells") == ["solar fuel cells"]
+    sent = []
+
+    class OneSearch:
+        def search(self, text, count, *, time_range=None):
+            sent.append((text, time_range))
+            return []
+
+    search_plan(
+        OneSearch(),
+        "How do cells work? What is their cost?",
+        6,
+        time.monotonic() + 8,
+        recency="month",
+        effort="low",
+    )
+    assert sent == [("How do cells work? What is their cost?", "month")]
+
+
+def test_effort_cannot_expand_the_configured_page_budget():
+    settings = SimpleNamespace(effort="medium", max_pages=4)
+    assert agentic_web.page_limit(settings, {"web_effort": "low"}) == 2
+    assert agentic_web.page_limit(settings, {"web_effort": "high"}) == 4
+    settings.max_pages = 1
+    assert agentic_web.page_limit(settings, {}) == 1

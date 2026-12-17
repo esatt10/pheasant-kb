@@ -15,7 +15,7 @@ host's CPU count.
 | Part | Limited by | Watch | Knobs |
 |---|---|---|---|
 | [Workers](#workers-ingest-throughput) | Parsing and extraction (PDFs, Office files) | `pheasant_index_preparation_backlog`, `pheasant_index_files_per_second` | `PHEASANT_WORKERS`, `PHEASANT_WORKER_THREADS`, `PHEASANT_WORKER_MEMORY`, `PHEASANT_WORKER_CPUS` |
-| [Indexer](#indexer-the-single-writer) | Corpus size (memory) and commit rate | `pheasant_commit_authority_saturation`, container memory | `PHEASANT_INDEXER_MEMORY`, `PHEASANT_INDEXER_CPUS` |
+| [Indexer](#indexer-partition-ownership) | Corpus size (memory) and commit rate | `pheasant_commit_authority_saturation`, container memory | `PHEASANT_INDEXER_MEMORY`, `PHEASANT_INDEXER_CPUS` |
 | [Embeddings](#embeddings) | Your OpenAI rate limits | `429` responses in the indexer log | `sync.concurrency.max_parallel_embeddings`, `search.embeddings.batch_size` |
 | [API](#api-requests-and-answers) | Concurrent requests and answers | `pheasant_requests_inflight`, `429` responses, `pheasant_search_duration_seconds` | `PHEASANT_API_MEMORY`, `PHEASANT_API_CPUS`, `server.api.max_concurrent_requests`, `assistant.latency.max_concurrent_answers` |
 | [Vector store](#the-vector-store) | Chunks × dimensions | api memory, vector search time | `search.vector_store.resident`, `resident_max_mb`, `ann_index`, `PHEASANT_API_MEMORY` |
@@ -76,7 +76,7 @@ range across all of them.
 
 Workers never speed up embeddings; those are bounded by your OpenAI quota.
 
-## Indexer: the single writer
+## Indexer: partition ownership
 
 The indexer is the only service that writes: it claims syncs from the queue,
 commits chunks, graph rows and vectors in order, and runs the enrichment
@@ -100,14 +100,14 @@ an out-of-memory restart, which looks like an unexplained restart mid-sync.
 `pheasant scan` projects memory, disk and time for a folder before you index
 it.
 
-There is exactly one active indexer. A second one is a **hot standby**, not more
-throughput: it takes over within a lease interval if the first dies.
+The default stack runs one indexer. In the December 15 production check,
+one active member owned all 256 partitions and there were no standbys.
+The ingest monitor reports current ownership. Additional members may take
+partitions, with a new epoch fencing the previous owner. A member with zero
+partitions is a standby. Keep one owner until maintenance isolation and
+failover have been verified for the deployment.
 
-```bash
-docker compose up -d --scale indexer=2
-```
-
-The ceiling of one writer is a metric, not a guess:
+Measure saturation per owner:
 `pheasant_commit_authority_saturation` is the busy fraction of the last five
 minutes. Sustained above 0.8, more workers will not help, and the answer is to
 split the corpus into a second knowledge base. `pheasant shard plan --emit DIR`

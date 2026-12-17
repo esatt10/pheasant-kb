@@ -75,6 +75,17 @@ heading, roughly 300–600 words in all. Every section cites the passages it \
 rests on.""",
 }
 
+_NEGATED_LENGTH = re.compile(
+    r"\b(?:not|no|without|avoid|don't|do not) (?:give me |write |be |keep it |make it )?"
+    r"(?:a |an )?(?:brief(?:ly)?|short|quick|detailed|comprehensive|long|thorough)"
+    r"(?: (?:overview|answer|report|write-up|explanation))?\b"
+)
+_NO_VISUAL = re.compile(
+    r"\b(?:text[- ]only|no (?:diagrams?|images?|visuals?|charts?|graphics?)|"
+    r"without (?:a |any )?(?:diagram|visual|chart|image)s?|"
+    r"(?:don't|do not|never) (?:draw|plot|visuali[sz]e|sketch|"
+    r"show (?:a |an )?(?:diagram|image|chart)))\b"
+)
 _SHORT = re.compile(
     r"\b(?:tl;?dr|briefly|brief(?:ly)?|quick(?:ly)?|in (?:one|a) (?:line|sentence|word)|"
     r"short answer|one[- ]liner|just (?:tell|say))\b"
@@ -228,6 +239,7 @@ def classify_depth(question: str, configured: Any = None) -> tuple[str, str, str
     if pinned:
         return pinned, "pinned by the caller", "pinned"
     text = " ".join((question or "").lower().split())
+    text = _NEGATED_LENGTH.sub(" ", text)
     if _SHORT.search(text):
         return "short", "asks for a brief answer", "rule"
     if _LONG.search(text):
@@ -247,6 +259,8 @@ def classify_visual(question: str, configured: Any = None) -> tuple[str, str, st
         # ``visual: "timeline"`` is a diagram, drawn as a timeline.
         return "diagram", "pinned by the caller", "pinned"
     text = " ".join((question or "").lower().split())
+    if _NO_VISUAL.search(text):
+        return "none", "asks for text without a visual", "rule"
     if _IMAGE.search(text):
         return "image", "asks to see an image the corpus holds", "rule"
     if _DIAGRAM.search(text) or _MADE_SHAPE.search(text):

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -133,12 +133,16 @@ def test_resolve_prefers_an_explicit_environment() -> None:
 
 def test_a_window_maps_to_the_narrowest_time_range() -> None:
     today = date(2026, 12, 13)
-    assert web_search.time_range(None, today) is None
-    assert web_search.time_range(date(2026, 12, 12), today) == "day"
-    assert web_search.time_range(date(2026, 12, 6), today) == "week"
-    assert web_search.time_range(date(2026, 11, 13), today) == "month"
-    assert web_search.time_range(date(2026, 1, 1), today) == "year"
-    assert web_search.time_range(date(2020, 1, 1), today) is None
+    assert web_search.time_range(None, today, today=today) is None
+    assert web_search.time_range(today - timedelta(days=1), today, today=today) == "day"
+    assert web_search.time_range(today - timedelta(days=7), today, today=today) == "week"
+    assert web_search.time_range(today - timedelta(days=31), today, today=today) == "month"
+    assert web_search.time_range(today - timedelta(days=366), today, today=today) == "year"
+    assert web_search.time_range(date(2020, 1, 1), today, today=today) is None
+    assert (
+        web_search.time_range(today - timedelta(days=1), today - timedelta(days=1), today=today)
+        is None
+    )
 
 
 def test_searxng_sends_the_time_range_only_when_it_is_one_it_knows() -> None:
@@ -159,7 +163,8 @@ def test_region_search_drops_suspicious_results_and_counts(monkeypatch) -> None:
     monkeypatch.setattr(telemetry, "web_search", lambda p, o: counted.append((p, o)))
     provider = FakeProvider([SITE, INJECTED, SITE + "about"])
     searcher = web_search.RegionSearch(provider)
-    urls = searcher.search("acme", since=date(2026, 12, 1), until=date(2026, 12, 13))
+    today = date.today()
+    urls = searcher.search("acme", since=today - timedelta(days=31), until=today)
     assert urls == [SITE, SITE + "about"]
     assert provider.calls == [("acme", web_search.RESULTS, "month")]
     assert counted == [("searxng", "results")]
@@ -169,6 +174,39 @@ def test_region_search_drops_suspicious_results_and_counts(monkeypatch) -> None:
         down.search("acme")
     assert raised.value.retryable
     assert counted[-1] == ("searxng", "unavailable")
+
+
+def test_region_search_filters_public_contact_details_before_sending() -> None:
+    provider = FakeProvider([SITE])
+    searcher = web_search.RegionSearch(provider)
+    searcher.search("Acme contact jane@example.com company news")
+    assert provider.calls[0][0] == "Acme contact company news"
+    run = workflow.initialize(Request(company="Acme", search=False))
+    query = {
+        "query": "Acme contact jane@example.com company news",
+        "kind": "external",
+        "attempts": 0,
+    }
+    workflow._search(run, query, searcher)
+    assert run["web_search"]["last_query"] == "Acme contact company news"
+
+
+def test_provider_type_error_is_not_retried_as_an_unfiltered_search() -> None:
+    class BrokenProvider:
+        name = "broken"
+
+        def __init__(self):
+            self.calls = 0
+
+        def search(self, query: str, count: int = 6, *, time_range: str | None = None):
+            self.calls += 1
+            raise TypeError("provider failed internally")
+
+    provider = BrokenProvider()
+    searcher = web_search.RegionSearch(provider)
+    with pytest.raises(TypeError, match="failed internally"):
+        searcher.search("Acme news", since=date.today() - timedelta(days=7))
+    assert provider.calls == 1
 
 
 # -------------------------------------------------------- on the run itself
@@ -195,6 +233,47 @@ def test_a_failed_search_is_counted_and_retried_once() -> None:
     workflow._search(run, query, searcher)
     assert query["done"]
     assert run["web_search"]["failures"] == 2 and "502" in run["web_search"]["last_error"]
+
+
+def test_two_consecutive_provider_failures_open_a_run_circuit_and_keep_partial_results() -> None:
+    class SequenceSearch:
+        name = "searxng"
+
+        def __init__(self):
+            self.calls = 0
+
+        def search(self, query: str, *, since=None, until=None):
+            self.calls += 1
+            if self.calls == 1:
+                return ["https://publisher.example/acme-news"]
+            raise sources.FetchError("upstream CAPTCHA", retryable=True)
+
+    run = workflow.initialize(Request(website=SITE, search=True))
+    kept = sources.Document("https://acme.example/about", "About", "official", "Existing evidence")
+    run["documents"][kept.url] = kept.dump()
+    queries = [
+        {"query": "Acme news", "kind": "external", "attempts": 0},
+        {"query": "Acme careers", "kind": "external", "attempts": 0},
+        {"query": "Acme filings", "kind": "external", "attempts": 0},
+        {"query": "Acme leadership", "kind": "external", "attempts": 0},
+    ]
+    run["queries"] = queries
+    searcher = SequenceSearch()
+
+    workflow._search(run, queries[0], searcher)
+    workflow._search(run, queries[1], searcher)
+    workflow._search(run, queries[1], searcher)
+    workflow._search(run, queries[2], searcher)
+
+    assert searcher.calls == 3
+    assert queries[0]["done"] and queries[1]["done"]
+    assert all(
+        query["done"] and query["outcome"] == "provider circuit open" for query in queries[2:]
+    )
+    assert run["web_search"]["circuit_open"] is True
+    assert run["consecutive_search_failures"] == 2
+    assert kept.url in run["documents"]
+    assert any(task["url"] == "https://publisher.example/acme-news" for task in run["tasks"])
 
 
 def test_deep_research_reaches_only_first_party_results_through_the_region() -> None:

@@ -67,13 +67,6 @@ pheasant-kb/
 │                                pheasant-kb/ the primary guide
 ├── examples/                  ← demo-agent-framework, vscode MCP config
 ├── extensions/                ← optional Pheasant packages and UI contributions (GTM,
-│                                harness: the agentic runtime, extensions/harness/README.md,
-│                                started from the chat with @harness (an extension chat
-│                                keyword), its telemetry an Admin tab (an extension admin tab);
-│                                a workspace: attach files, work in a repository,
-│                                branch and folder through a connection under an
-│                                operator's action policy, keep the result as an
-│                                artifact or one commit + PR;
 │                                workplace: @pheasant in Slack and Teams)
 ├── scripts/                   ← release_version.py, sync_version.py
 ├── src/pheasant/
@@ -282,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 307 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 314 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -721,8 +714,9 @@ flat in the mention count) each fail without their half.
 `sync/doc_timing.py`, table `document_timings`, 14 days; `GET
 /indexing/timings`, MCP `get_indexing_timings`, Activity → Indexing times).
 `enqueued_at` is stamped on publish, `claimed_at`/`started_at` by the drain,
-`prepared_at`/`committed_at` around the commit mutex, `visible_at` once the
-sync's vectors are flushed; p50/p95/p99 per source and stage come from
+`prepared_at`/`committed_at` around the commit mutex and legacy `visible_at`
+on sync exit, including interrupted runs. Use `wait_for_visible` for reader
+confirmation. Per-source and per-stage p50/p95/p99 come from
 `percentile_cont`. Written after the sync, best-effort, never on the commit
 path. An answer carries `freshness` (`services/indexing_timings.freshness`:
 the newest `visible_at` among the documents it cited, else
@@ -745,17 +739,23 @@ claimed nothing, found by running the suite on 2.11. The shipped stacks run
 2.11; CI and the test commands stay on 2.10, where the fence alone holds.
 Log-tier batches are keyed apart from index tasks. Prod runs one indexer.
 
-**A write is "Received", then "Searchable now", and only the watermark says
-which** (`services/visibility.py`; MCP `wait_for_visible`, `GET
+**A write is "Received" until a reader confirms publication**
+(`services/visibility.py`; MCP `wait_for_visible`, `GET
 /visibility/wait`, `search_context`'s `visible_after`). Every write that
 starts a sync returns `visibility: {source_id, seq, token}`, `seq` from one
 Postgres sequence (pheasant_write_seq, not a metric) taken after the bytes land and before the
 publish; a claim reads the sequence, so a pass claimed earlier cannot pass a
-later token. Visible = `source_watermark.seq >= token.seq` and this replica's
-resident vectors cover the commit's Lance version. Cross-source links are owed
+later token. For a sync token, the source watermark must cover the sequence,
+the source must be outside a full rebuild and this replica's resident vectors
+must cover the commit's Lance version. Fleet report receipts also check the
+actor and the individual operation (`services/artifact_receipts.py`). Report
+removal ends in `removed` with `visible: false`. Cross-source links are owed
 as a `reconcile_outbox` row (`sync/reconcile.py`) after the source's own
 documents are visible, reported as `links.catching_up` and a "catching up"
-pill. The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
+pill. On multi-lane indexers, `PHEASANT_INDEPENDENT_LINKS=1` lets a
+separate writer consume fenced link work in a spare bulk lane. This is
+opt-in. See `docs/how-to/worker-fleet.md` for recovery and rollback.
+The UI's receipts (`ui/src/activity/receipt.ts`, `state/receipts.ts`,
 `components/WriteReceipts.tsx`) move to searchable only on a `visible` answer
 for that exact token, never on a job's state; `tests/test_receipt_browser.py`
 lies to the UI in Chromium and fails a rule that trusts `visible` alone.
@@ -787,10 +787,10 @@ chips under the answer that open the card in place.
 **The ingest monitor says what each source is doing and how to fix what did
 not read** (`services/ingest_monitor.py`; MCP `get_ingest_monitor`, `GET
 /ingest/monitor`, Activity -> Ingest). Per source: lane (partition, owner),
-freshness with its target beside the last day's measured p50/p95
-(`target_for`: pushed content "usually under 5 s", a connector such as
-SharePoint "about a minute", a repository or web collection "on its sync
-schedule"), links catching up, and unreadable items with the fixes that apply:
+the update mechanism beside the last day's sync times, links catching up,
+and unreadable items with the fixes that apply. `target_for` reports the
+configured connector schedule when known. A polling interval does not
+guarantee freshness. The available fixes include
 `retry_now` and `retry_tonight` (`recheck_documents` `when`, 02:00 UTC, web
 only, starts nothing), `use_rendered` (`sources[].sync.fetch: rendered`, which
 re-reads a script shell through `Extension.page_renderer`; GTM's renderer,
@@ -1878,6 +1878,11 @@ workflow must get, a plugin included. `docs/how-to/conversations-and-visuals.md`
   lands in the `artifacts` source (standalone uses `services.ingestion.submit`;
   a fleet commits `artifact_outbox` with the saved row and its reusable writer
   projects the files asynchronously). Saves do not wait for a sleeping indexer.
+  Indexed fleet saves and removals return operation-bound visibility tokens.
+  Preserve the entire token. `services/artifact_receipts.py` checks the actor,
+  exact projected index page and reader version. A completed removal returns
+  `state=removed` and `visible=false`. Failed and superseded operations also
+  stop the wait. A later source watermark alone cannot certify a report.
   Row-backed removals use `sync/removal.py`'s targeted deltas and retrieval
   honors tombstones while cleanup is pending. The source is a
   landing-zone `document_folder`, registered like the drop zone's, at
@@ -2243,7 +2248,7 @@ operator provisions, the users decide.
   one place its wire reads the provider's `usage` (`providers._record_usage`,
   the embedding client), an answer or search with its duration in a fixed
   histogram, each attributed to the verified caller and to a surface
-  (`telemetry/surface.py`: ui, api, mcp, cli, a2a, internal, harness, gtm,
+  (`telemetry/surface.py`: ui, api, mcp, cli, a2a, internal, gtm,
   indexing -- one vocabulary for the ledger's `modality` and the meter's
   channel). `observe()` sets the channel for the call it records (and
   `telemetry/job_rows` for a job's or a stream's child row, with a fresh span);
@@ -2403,7 +2408,7 @@ operator provisions, the users decide.
   of the usage page reported as the limit. `tests/test_knowledge_base_limit.py`.
 - **The Admin page is the same services again** (`ui/src/pages/AdminPage.tsx`,
   `ui/src/admin/`): Access, Models, Usage, Telemetry, Controls, Knowledge
-  bases, then each extension's `adminTabs` (Harness, GTM). Each tab offers
+  bases, then each extension's `adminTabs` (GTM). Each tab offers
   only what the server says the caller may do.
 - **Telemetry is visible where it is configured** (`telemetry/destinations.py`,
   `services/telemetry_status.py`; `GET /telemetry`, `POST /telemetry/test`, MCP
@@ -2415,17 +2420,17 @@ operator provisions, the users decide.
   `OTEL_EXPORTER_OTLP_*`: keying off `APPLICATIONINSIGHTS_CONNECTION_STRING`
   alone called every documented Azure region "not configured". Addresses and
   tests are an operator admin's. Extensions add a row through
-  `Extension.telemetry`; the harness and GTM also keep their own Admin tabs,
-  emit SDK spans (`pheasant.harness.*` per run, `pheasant.gtm.step` /
+  `Extension.telemetry`; extensions such as GTM can keep their own Admin tabs,
+  emit SDK spans (`pheasant.gtm.step` /
   `.refresh` / `.describe`), `pheasant_<id>_*` metrics, and count model calls
-  under their own usage channel (`harness`, `gtm`), which Usage → By surface
+  under their own usage channel (`gtm`), which Usage → By surface
   shows. **Their cost is the region's arithmetic, never theirs**:
   `services.usage.channel_cost` is the Usage tab's own summing (shared
   `_blank`/`_add`, stored costs, operator-only money) over one channel, and the
   Telemetry tab attaches it to every extension row; a run's own figure comes
   from `telemetry.usage.tally()`, which the meter feeds beside `answer_spend`
   (nested tallies all count), stored where the run's owner cannot read it
-  (`harness_run_costs`, GTM's checkpoint `cost`), and drawn by
+  (GTM's checkpoint `cost`), and drawn by
   `ui/src/admin/CostSummary.tsx`. `tests/test_admin_telemetry.py`.
 
 **Every cited passage can be opened where it is**
@@ -2519,9 +2524,9 @@ pheasant-kb is already split by role. Four independent axes:
 | Corpus size | `pheasant shard plan` packs **whole sources** per region | graph nodes |
 | Observation volume | `--role logger` draining its **own** JetStream stream, never the index queue's | `pheasant_log_queue_depth` |
 
-The second axis has a ceiling the others do not: one indexer is the sole commit
-authority per shard, so extra indexers are elected hot standbys and the third
-axis is the only way past it. What 35.10 changed is *where* that ceiling sits:
+Queued work has one fenced owner per partition. Live indexers divide 256
+partitions (240–255 reserved), and only members holding none are standbys.
+Graph commits still serialize per KB. What 35.10 changed is where that ceiling sits:
 publishing a generation used to cost O(total graph) per commit, so the ceiling
 moved down as the corpus grew. With the graph in rows a commit costs what the
 change costs, and the third axis is a decision about the indexer's own working
@@ -4187,15 +4192,14 @@ they stay for the lesson, not as a description of the code.
   the OTLP log exporter, whose HTTP client checks a log level -- which needs
   the same lock -- so every region with an OTLP endpoint and the SDK installed
   hung before serving its first request. No test configured an endpoint and
-  then reconfigured logging; it was found by pointing the harness demo at a
+  then reconfigured logging; it was found by pointing a demo at a
   local collector. `flush` never waits now, `drain` (from `Tracing.flush`)
   does, and `test_reconfiguring_logging_with_an_exporter_attached_does_not_deadlock`
   runs it in a child, because a hang cannot be caught in-process.
 - **PostgreSQL's `AVG` is a `numeric`, and `numeric` is not a JSON number.**
-  The harness telemetry overview returned it as it came, the payload carried a
+  A telemetry overview returned it as it came, the payload carried a
   string, and the Admin tab crashed calling `toFixed` on it. Every aggregate a
-  surface returns is converted where it is read
-  (`pheasant_harness.telemetry._number`), and the test asserts the types.
+  surface returns is converted where it is read, and the test asserts the types.
 
 ---
 

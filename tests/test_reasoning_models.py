@@ -244,7 +244,7 @@ def test_a_rewrite_that_fails_says_why_in_the_trace() -> None:
 
 def _agent_reply(system: str) -> str:
     if "plan retrieval" in system:
-        return json.dumps({"queries": ["hash"], "reasoning": "planned by the model"})
+        return json.dumps({"queries": ["hash"], "reasoning": "private planner note"})
     if "judge whether" in system:
         return json.dumps({"sufficient": True})
     if "plan a long, sectioned answer" in system:
@@ -306,6 +306,7 @@ def test_the_whole_agent_loop_runs_on_a_thinking_model(
 
     assert result.mode == "llm"
     assert "planned by the model" in steps["plan"]
+    assert "private planner note" not in steps["plan"]
     assert steps["grade"] == "evidence is sufficient"
     if depth == "long":
         assert steps["outline"] == "2 sections, planned by the model"

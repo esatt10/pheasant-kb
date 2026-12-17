@@ -59,7 +59,7 @@ An agent that searches, reads, answers and adds content does not need the
 operator's tools. Point it at `/mcp/agent` instead of `/mcp`
 (`http://127.0.0.1:8765/mcp/agent`, same header): about a third of the tool
 definitions, the same sign-in. An extension's own tools are at
-`/mcp/<extension>` (`/mcp/harness`, `/mcp/gtm`). Over stdio, add
+`/mcp/<extension>` (for example, `/mcp/gtm`). Over stdio, add
 `--profile agent` to `pheasant client-config`. The full list is
 [Smaller tool lists: profiles](mcp_tools.md#smaller-tool-lists-profiles).
 

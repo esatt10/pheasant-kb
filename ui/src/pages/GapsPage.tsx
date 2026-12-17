@@ -97,7 +97,7 @@ export function GapsPage() {
           <h1>Knowledge gaps</h1>
           <p className="muted">
             Questions asked in the last {data?.window_days ?? 14} days that found nothing, got an answer that cited
-            nothing, or that someone marked as not answered. A gap closes when asking it again finds a new document.
+            nothing, or that someone reported as unanswered. A gap closes when asking it again finds a new document.
           </p>
         </div>
         <div className="segmented" role="tablist" aria-label="Sort">
@@ -158,7 +158,7 @@ export function GapsPage() {
         <div className="empty-state">
           <h2>{status === "working" ? "No open gaps" : `No ${STATUS_LABEL[status].toLowerCase()} gaps`}</h2>
           <p>
-            Gaps appear when questions find nothing, or when someone presses Not answered under an answer.
+            Gaps appear when questions find nothing, or when someone reports an answer as unanswered.
           </p>
         </div>
       ) : (
@@ -342,7 +342,7 @@ const FORM_LABEL: Record<string, string> = {
 function signalLabel(signal: string): string {
   if (signal === "zero_results") return "found nothing";
   if (signal === "unsupported") return "answer cited nothing";
-  if (signal === "not_answered") return "marked not answered";
+  if (signal === "not_answered") return "reported unanswered";
   return signal;
 }
 

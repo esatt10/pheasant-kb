@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, uploadPath } from "../api/client";
+import { api, getActiveKnowledgeBase, uploadPath } from "../api/client";
 import { trackWrite } from "./receipts";
 
 /**
@@ -20,6 +20,7 @@ import { trackWrite } from "./receipts";
 export type Transfer = {
   id: string;
   source: string;
+  knowledgeBase: string;
   names: string[];
   signature: string;
   loaded: number;
@@ -49,28 +50,28 @@ function update(id: string, change: Partial<Transfer>): void {
   emit();
 }
 
-function signatureOf(files: File[], source: string): string {
+function signatureOf(files: File[], source: string, knowledgeBase: string): string {
   const parts = files.map((f) => `${uploadPath(f)}:${f.size}:${f.lastModified}`).sort();
-  return `${source}|${parts.join("|")}`;
+  return `${knowledgeBase}|${source}|${parts.join("|")}`;
 }
 
 /** Send `files` to `source` in the background. `false` when the same drop is already sending. */
-export function startUpload(files: File[], source: string): boolean {
-  const signature = signatureOf(files, source);
+export function startUpload(files: File[], source: string, knowledgeBase = getActiveKnowledgeBase()): boolean {
+  const signature = signatureOf(files, source, knowledgeBase);
   if (transfers.some((t) => t.signature === signature && t.status === "uploading")) return false;
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const total = files.reduce((sum, f) => sum + f.size, 0);
   transfers = [
     ...transfers,
-    { id, source, names: files.map(uploadPath), signature, loaded: 0, total, status: "uploading" },
+    { id, source, knowledgeBase, names: files.map(uploadPath), signature, loaded: 0, total, status: "uploading" },
   ];
   emit();
   api
-    .uploadInBackground(files, source, (loaded, sent) => update(id, { loaded, total: sent }))
+    .uploadInBackground(files, source, (loaded, sent) => update(id, { loaded, total: sent }), knowledgeBase)
     .then((accepted) => {
       update(id, { status: "accepted", loaded: total, jobId: accepted.job_id });
       // "Received" now; "Searchable now" once the job's token is passed.
-      trackWrite({ label: describeFiles(files), source, jobId: accepted.job_id });
+      trackWrite({ label: describeFiles(files), source: accepted.source_name, jobId: accepted.job_id, knowledgeBase });
       // The server's job carries it from here; the tray lists that instead.
       setTimeout(() => {
         transfers = transfers.filter((t) => t.id !== id);

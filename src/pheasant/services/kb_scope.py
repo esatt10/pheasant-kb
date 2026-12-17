@@ -163,12 +163,19 @@ def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
     the identity provider's group sync (stale mapping admits nobody).
     """
 
+    from pheasant.security.identity import current_identity
+    from pheasant.services.local_account import TENANT, allowed_kbs
+
+    identity = current_identity()
+    kb_id = str(row.get("kb_id") or row.get("id") or "")
+    if identity is not None and identity.tenant_id == TENANT:
+        configured = getattr(config, "knowledge_base_id", None)
+        if state is None or (kb_id != configured and kb_id not in allowed_kbs(state)):
+            return False
     if row.get("visibility") not in {"owner", "members"}:
         return True
     from pheasant.security.authorization import allowed
-    from pheasant.security.identity import current_identity
 
-    identity = current_identity()
     if identity is None or allowed("security.manage"):
         return True
     principal = (identity.principal or "").lower()
@@ -219,6 +226,13 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
     if name == context.config.knowledge_base_alias:
         # The configured knowledge base by its label (``pheasant.display_name``).
         name = configured
+    from pheasant.security.identity import current_identity
+    from pheasant.services.local_account import TENANT, allowed_kbs
+
+    identity = current_identity()
+    if identity is not None and identity.tenant_id == TENANT and name != configured:
+        if name not in allowed_kbs(context.state):
+            raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
         if (

@@ -1,0 +1,162 @@
+.gtm-registration-scrim {
+  padding: clamp(12px, 3vw, 30px);
+}
+
+.gtm-registration {
+  width: min(760px, 100%);
+  max-height: min(88vh, 880px);
+  max-height: min(88dvh, 880px);
+  padding: clamp(18px, 2.6vw, 28px);
+}
+
+.gtm-registration__header {
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 4px;
+}
+
+.gtm-registration__header h2 {
+  margin: 3px 0 0;
+  font-size: 1.45rem;
+  letter-spacing: -0.025em;
+}
+
+.gtm-registration__eyebrow {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+}
+
+.gtm-registration__header .btn {
+  min-width: 34px;
+  padding: 4px 9px;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.gtm-registration__intro {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.gtm-registration__primary {
+  display: grid;
+  gap: 13px;
+}
+
+.gtm-registration .field {
+  gap: 5px;
+}
+
+.gtm-registration .text-input,
+.gtm-registration .text-area {
+  width: 100%;
+  min-width: 0;
+}
+
+.gtm-registration__identity {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 14px;
+}
+
+.gtm-registration__advanced {
+  margin-top: 19px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.gtm-registration__advanced > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  font-weight: 650;
+  list-style-position: inside;
+}
+
+.gtm-registration__advanced > summary small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.gtm-registration__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding: 4px 14px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.gtm-registration__section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.gtm-registration__section h3 {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.gtm-registration__section .checkbox,
+.gtm-registration__schedule .checkbox {
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.gtm-registration__json {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.gtm-registration__json > summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.83rem;
+}
+
+.gtm-registration__json .field {
+  margin-top: 10px;
+}
+
+.gtm-registration__schedule {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.7fr) minmax(0, 1.3fr);
+  align-items: start;
+  gap: 16px;
+  padding: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.gtm-registration__validation {
+  margin: 12px 0 0;
+}
+
+.gtm-registration__footer {
+  position: sticky;
+  bottom: calc(-1 * clamp(18px, 2.6vw, 28px));
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin: 18px calc(-1 * clamp(18px, 2.6vw, 28px)) calc(-1 * clamp(18px, 2.6vw, 28px));
+  padding: 12px clamp(18px, 2.6vw, 28px);
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+@media (max-width: 640px) {
+  .gtm-registration__identity,
+  .gtm-registration__grid,
+  .gtm-registration__schedule {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

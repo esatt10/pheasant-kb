@@ -258,7 +258,7 @@ def _store(
             ),
         )
         if deferred:
-            _enqueue(context, record, "publish")
+            token = _enqueue(context, record, "publish")
         if published:
             from pheasant.artifacts.publications import publish
 
@@ -276,6 +276,8 @@ def _store(
 
             keep_version(context.state, _kb(context), artifact_id, record)
     if deferred:
+        if token:
+            record["visibility"] = token
         _wake_projection(context)
     else:
         _publish(context, record)
@@ -570,6 +572,7 @@ def _with_payload(context: ServiceContext, record: dict[str, Any]) -> dict[str, 
     publication = publications.status(context.state, _kb(context), record["id"])
     return {
         **summary_of(record),
+        **({"visibility": record["visibility"]} if record.get("visibility") else {}),
         **(
             {"revision_id": publication["revision_id"], "publication_status": publication["status"]}
             if publication
@@ -699,7 +702,7 @@ def delete(
     folder = (record.get("payload") or {}).get("folder")
     names = [name for name, _text in source_files(record)]
     if folder and _deferred(context):
-        _defer_removal(
+        receipt = _defer_removal(
             context,
             folder,
             names,
@@ -708,7 +711,12 @@ def delete(
             watch_actor=_actor(principal),
         )
         _wake_projection(context)
-        return {"deleted": record["id"], "title": record["title"], "removed_files": names}
+        return {
+            "deleted": record["id"],
+            "title": record["title"],
+            "removed_files": names,
+            "visibility": receipt,
+        }
     removed = _remove(context, folder, names, owner(principal)) if folder else []
     _forget(context, artifact_id, actor=_actor(principal))
     return {"deleted": record["id"], "title": record["title"], "removed_files": removed}

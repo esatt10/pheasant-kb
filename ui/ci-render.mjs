@@ -119,10 +119,10 @@ for (const route of ['/', '/sources', '/graph', '/artifacts', '/activity', '/mem
   if (width > 390) tooWide.push(`${route} laid out ${width}px wide`);
 }
 
-// The same five places, in the same order, on a phone, a tablet and a
+// The same six places, in the same order, on a phone, a tablet and a
 // desktop (UI-1). On a phone they sit in a bar along the bottom edge; the
 // rest of the app is one tap away under More.
-const PLACES = ['Ask', 'Sources', 'Graph', 'Artifacts', 'Activity'];
+const PLACES = ['Ask', 'Sources', 'Graph', 'Knowledge Builder', 'Artifacts', 'Activity'];
 const navFailures = [];
 const primaryLabels = (target) =>
   target.locator('nav[aria-label="Main"] .appnav__primary > li:not(.appnav__more-item) .appnav__label').allTextContents();
@@ -247,4 +247,4 @@ if (marks === 0) {
   console.error('no sweep marks were drawn; the charts rendered empty');
   process.exit(1);
 }
-console.log(`tuning page rendered clean: ${marks} sweep marks, no console errors; every page fits a phone; the five places match at 390, 820 and 1440px`);
+console.log(`tuning page rendered clean: ${marks} sweep marks, no console errors; every page fits a phone; the six places match at 390, 820 and 1440px`);

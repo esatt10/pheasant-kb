@@ -1,26 +1,7 @@
 """The default agentic workflow, built as a LangGraph state graph.
 
-```
-        ┌────────┐
-        │  plan  │◄──────────────┐
-        └───┬────┘               │
-            ▼                    │ evidence is thin and
-      ┌──────────┐               │ budget remains
-      │ retrieve │               │
-      └────┬─────┘               │
-           ▼                     │
-      ┌─────────┐                │
-      │ expand  │  graph walk    │
-      └────┬────┘                │
-           ▼                     │
-       ┌───────┐                 │
-       │ grade │─────────────────┘
-       └───┬───┘
-           ▼ sufficient / out of budget
-     ┌─────────────┐     ┌────────┐     ┌────────┐
-     │ synthesize  │────►│ verify │────►│ accept │ (one rewrite if rejected)
-     └─────────────┘     └────────┘     └────────┘
-```
+Plan, retrieve, expand, then grade. Retry only for a new query or a
+new retrieval arm within the budget. Synthesize and verify the answer.
 
 Why a graph and not a chain: the `grade → plan` edge is conditional. A
 question whose first search comes back thin gets a *different* query — one
@@ -432,20 +413,36 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
             # that ran and chose the literal question.
             notes = f"planner unavailable ({_why_not(llm, raw)}); {notes}"
         if parsed:
-            planned = [str(q).strip() for q in parsed.get("queries", []) if str(q).strip()]
+            candidates = parsed.get("queries")
+            planned = (
+                [q.strip() for q in candidates if isinstance(q, str) and q.strip()]
+                if isinstance(candidates, list)
+                else []
+            )
             if planned:
                 # Always keep the original question: a planner that drifts
                 # should not be able to lose the user's actual words.
                 queries = _dedupe([searched, *planned])[: planned_queries + 1]
-                notes = str(parsed.get("reasoning") or "planned")
-            planned_modes = [str(m) for m in parsed.get("modes", []) if m in capabilities.modes]
+                notes = "planned by the model — " + (
+                    "original question plus distinct targeted searches"
+                    if len(queries) > 1
+                    else "original question only"
+                )
+            modes = parsed.get("modes")
+            planned_modes = (
+                list(
+                    dict.fromkeys(
+                        m for m in modes if isinstance(m, str) and m in capabilities.modes
+                    )
+                )
+                if isinstance(modes, list)
+                else []
+            )
             # In the standard flow an explicit retrieval_modes list pins the
             # fan-out. Staged mode searches only arms not already covered.
             if planned_modes and "retrieval_modes" not in state.get("explicit_options", []):
                 available = planned_modes
-            # The planner reads the question with the corpus in front of it,
-            # so it is allowed to overturn the heuristic — but only when the
-            # intent was left on "auto", never when it was pinned.
+            # Only auto intent can change.
             planned_intent = str(parsed.get("intent") or "").strip().lower()
             pinned = str(options.get("intent") or "auto").lower() in INTENTS
             if planned_intent in INTENTS and planned_intent != intent and not pinned:
@@ -756,7 +753,7 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
         return {
             "round": round_index,
             "broadening_grade_pending": False,
-            "grade": {"sufficient": True, "missing": "", "next_query": ""},
+            "grade": {"sufficient": None, "stop": True, "next_query": ""},
             "steps": [
                 *state.get("steps", []),
                 WorkflowStep(
@@ -769,17 +766,7 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
             ],
         }
 
-    # Grading stays on snippets, not whole files: it is a routing decision
-    # about whether to search again, it runs every round, and re-reading
-    # everything here would buy a better-argued "yes" for the same answer at
-    # the cost of the loop the reader is waiting on.
-    #
-    # Metadata is the exception, because it is nearly free and it is most of
-    # what the decision turns on. Eight markdown notes under docs/ in answer
-    # to "how do I call this" is a miss no snippet reveals — the prose reads
-    # fine, it is the *shape* of the result set that is wrong. Handing the
-    # grader paths, types, languages and the symbols each file defines lets it
-    # say so, and name a next query that goes after the code.
+    # Grade snippets with file metadata so a documentation hit is distinguishable from code.
     shapes = ctx["retriever"].metadata([p.node_id for p in passages[:8] if p.node_id])
     evidence = "\n\n".join(
         f"[{i + 1}] {p.title}{_describe(shapes.get(p.node_id or ''))}\n{p.snippet[:500]}"
@@ -795,17 +782,27 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
         json_mode=True,
     )
     parsed = _parse_json(raw)
-    # An unusable grade ends the loop, as it always has — retrying rounds on a
-    # grader that cannot answer would only spend them — but it says so. A
-    # grader that silently read as "sufficient" is how a model switch turned
-    # off every follow-up retrieval round without anything showing it.
-    unavailable = None if parsed is not None else _why_not(llm, raw)
-    parsed = parsed or {"sufficient": True}
+    valid = isinstance(parsed, dict) and isinstance(parsed.get("sufficient"), bool)
+    unavailable = None if valid else (_why_not(llm, raw) if parsed is None else "invalid grade")
+    parsed = parsed if valid else {}
+    query = parsed.get("next_query")
     grade = {
-        "sufficient": bool(parsed.get("sufficient", True)),
+        "sufficient": parsed.get("sufficient"),
+        "stop": not valid,
         "missing": str(parsed.get("missing") or ""),
-        "next_query": str(parsed.get("next_query") or ""),
+        "next_query": query.strip() if isinstance(query, str) else "",
     }
+    detail = "evidence is sufficient"
+    if unavailable:
+        detail = f"grader unavailable ({unavailable}); answering with what was found"
+    elif not grade["sufficient"]:
+        detail = f"missing: {grade['missing'] or 'unclear'}"
+        if round_index >= int(options["max_rounds"]):
+            detail += "; round limit reached"
+        elif not _novel_query(grade, state) and (
+            not options.get("staged_retrieval") or state.get("fallback_done")
+        ):
+            detail += "; no new query to try"
     return {
         "round": round_index,
         "broadening_grade_pending": False,
@@ -814,11 +811,7 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
             *state.get("steps", []),
             WorkflowStep(
                 name="grade",
-                detail=f"grader unavailable ({unavailable}); answering with what was found"
-                if unavailable
-                else "evidence is sufficient"
-                if grade["sufficient"]
-                else f"missing: {grade['missing'] or 'unclear'}",
+                detail=detail,
                 passages=len(passages),
             ),
         ],
@@ -872,8 +865,9 @@ def combined_grade_and_answer_node(state: AgentState, ctx: dict) -> dict:
             "provisional answer text as it is generated. "
             "If evidence is insufficient, say what is missing and provide only "
             "queries that could find that specific information. When the passages "
-            "show that the question rests on a mistaken premise, the evidence is "
-            "sufficient: answer with the correction."
+            "directly contradict a premise, explain the correction, but do not infer "
+            "nonexistence from missing matches. Identify unresolved conflicts and "
+            "check every part of the question before marking evidence sufficient."
         )
         word_caps = options.get("answer_max_words") or {"short": 150, "medium": 400}
         word_cap = int(word_caps.get(str(state.get("depth") or "short"), 150))
@@ -928,6 +922,8 @@ def combined_grade_and_answer_node(state: AgentState, ctx: dict) -> dict:
         next_queries = _dedupe(
             [str(query).strip() for query in parsed.get("next_queries", []) if str(query).strip()]
         )[:2]
+        if answer and (not refs or any(r not in allowed for r in refs)):
+            raise ValueError("combined answer omitted valid evidence citations")
         if not sufficient and not parsed["missing"].strip():
             raise ValueError("an insufficient result must identify the missing evidence")
         if not sufficient and parsed["sufficient"]:
@@ -936,7 +932,10 @@ def combined_grade_and_answer_node(state: AgentState, ctx: dict) -> dict:
         next_queries = [query for query in next_queries if _query_key(query) not in searched]
         missing = parsed["missing"].strip()
         exhausted = round_index >= int(options["max_rounds"])
-        if not sufficient and (not next_queries or exhausted):
+        graph_fallback = _defer_graph_for_request(state, ctx, options) and not state.get(
+            "graph_fallback_done"
+        )
+        if not sufficient and (exhausted or (not next_queries and not graph_fallback)):
             gap = "Evidence gap: " + (missing or "the available passages are incomplete")
             answer = f"{answer}\n\n{gap}" if answer else gap
             if exhausted:
@@ -1169,6 +1168,11 @@ def verify_node(state: AgentState, ctx: dict) -> dict:
     }
 
 
+def _novel_query(grade: dict, state: AgentState) -> bool:
+    query = _query_key(grade.get("next_query") or "")
+    return bool(query) and all(query != _query_key(q) for q in state.get("searched_queries", []))
+
+
 def should_retry(state: AgentState, ctx: dict) -> str:
     """Choose broadening, a replan, or synthesis from the current grade."""
     options = resolve_options(state)
@@ -1178,7 +1182,7 @@ def should_retry(state: AgentState, ctx: dict) -> str:
         return decided
     grade = state.get("grade") or {}
     if options.get("combine_grade_and_answer") and (
-        state.get("combined_error") or state.get("combined_answer")
+        state.get("combined_error") or "combined_answer" in state
     ):
         graph_fallback = (
             _defer_graph_for_request(state, ctx, options)
@@ -1192,17 +1196,13 @@ def should_retry(state: AgentState, ctx: dict) -> str:
         ):
             return "plan"
         return "verify"
-    if grade.get("sufficient", True):
+    if grade.get("stop") or grade.get("sufficient", True):
         return "synthesize"
     if options.get("staged_retrieval") and not state.get("fallback_done"):
         return "broaden"
     if state.get("round", 0) >= int(options["max_rounds"]):
         return "synthesize"
-    if not grade.get("next_query") and not state.get("passages"):
-        # Nothing found and no idea what else to try — another identical
-        # round would just burn a model call.
-        return "synthesize"
-    return "plan"
+    return "plan" if _novel_query(grade, state) else "synthesize"
 
 
 def route_after_classify(state: AgentState, ctx: dict) -> str:
@@ -1479,9 +1479,7 @@ class AgenticWorkflow:
                 "retrieval_rounds": final.get("retrieval_rounds", 0),
                 "passages": len(final.get("passages", [])),
                 "citations": len(citations),
-                "insufficient_evidence": not bool(
-                    (final.get("grade") or {}).get("sufficient", True)
-                ),
+                "insufficient_evidence": (final.get("grade") or {}).get("sufficient") is False,
                 # How the question was read. Surfaced so a caller can tell a
                 # summary from a how-to without re-parsing the answer.
                 "intent": final.get("intent", "knowledge"),

@@ -108,6 +108,8 @@ def finish(
     probe: Probe,
     payload: dict[str, Any],
     cost: Any = None,
+    *,
+    retain: bool = True,
 ) -> None:
     """Attach the receipt and keep a fresh answer for reuse."""
 
@@ -119,9 +121,9 @@ def finish(
     # The entities it names, as chips that open their card (`answer_entities`).
     from pheasant.services.answer_entities import named
 
-    payload["entities"] = named(context, payload)
+    payload["entities"] = named(context, payload) if retain else []
     payload["receipt"] = receipt(context.config, payload, cost)
-    if probe.hit is None:
+    if probe.hit is None and retain:
         answer_reuse.keep(context, kb_id, probe, payload)
-    elif probe.why is None:
+    elif probe.hit is not None and probe.why is None:
         payload["reuse"]["reason"] = "same question, same evidence"

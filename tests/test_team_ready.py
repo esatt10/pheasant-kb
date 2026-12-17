@@ -236,16 +236,16 @@ def test_audit_events_list_filter_and_export(context) -> None:
         context.state, "access.granted", "grant", "dana@example.com", actor="ana@example.com"
     )
     audit.record(context.state, "source.registered", "source", "docs", actor="ana@example.com")
-    audit.record(context.state, "harness.run_started", "run", "r1", actor="bo@example.com")
+    audit.record(context.state, "extension.run_started", "run", "r1", actor="bo@example.com")
 
     everything = audit.list_events(context.state)["events"]
     assert [e["action"] for e in everything][:3] == [
-        "harness.run_started",
+        "extension.run_started",
         "source.registered",
         "access.granted",
     ]
     assert len(audit.list_events(context.state, actor="ana@example.com")["events"]) == 2
-    assert len(audit.list_events(context.state, action_prefix="harness.")["events"]) == 1
+    assert len(audit.list_events(context.state, action_prefix="extension.")["events"]) == 1
 
     csv = audit.export_events(context.state, format="csv", entity_type="source")
     assert csv["media_type"].startswith("text/csv")

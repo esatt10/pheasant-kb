@@ -24,6 +24,13 @@ export function AppNav() {
   const { items } = useActivity();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("pheasant.nav.collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const navRef = useRef<HTMLElement>(null);
 
   const { primary, more } = navigation(extensions, can);
@@ -35,6 +42,13 @@ export function AppNav() {
   const watchBadge = watchCount ? { count: watchCount, tone: "accent", noun: "new" } : undefined;
   const moreCurrent = more.some((place) => isCurrent(place, location.pathname));
 
+  useEffect(() => {
+    try {
+      localStorage.setItem("pheasant.nav.collapsed", collapsed ? "1" : "0");
+    } catch {
+      /* preference is optional */
+    }
+  }, [collapsed]);
   useEffect(() => setMoreOpen(false), [location.pathname]);
   useEffect(() => {
     if (!moreOpen) return;
@@ -56,7 +70,20 @@ export function AppNav() {
   }, [moreOpen]);
 
   return (
-    <nav className={`appnav${moreOpen ? " appnav--more-open" : ""}`} aria-label="Main" ref={navRef}>
+    <nav
+      className={`appnav${moreOpen ? " appnav--more-open" : ""}${collapsed ? " appnav--collapsed" : " appnav--expanded"}`}
+      aria-label="Main"
+      ref={navRef}
+    >
+      <button
+        type="button"
+        className="appnav__collapse"
+        aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed((value) => !value)}
+      >
+        <span aria-hidden="true">{collapsed ? "›" : "‹"}</span>
+      </button>
       <ul className="appnav__primary">
         {primary.map((place) => (
           <li key={place.id}>
@@ -117,6 +144,7 @@ function PlaceLink({
       end={place.to === "/"}
       className={`appnav__link${current ? " appnav__link--current" : ""}`}
       aria-current={current ? "page" : undefined}
+      title={place.label}
     >
       <span className="appnav__icon">
         <Icon name={place.icon} />

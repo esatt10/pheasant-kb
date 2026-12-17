@@ -55,6 +55,7 @@ from pheasant.search.vector_store import (
 from pheasant.security import corpus_policy
 from pheasant.sync import (
     archived,
+    commit_mutex,
     enrich_passes,
     follow_up,
     graph_flush,
@@ -91,6 +92,7 @@ from pheasant.sync.fingerprint import (
     SOURCE_SCOPE,
     embedding_change,
     embedding_fingerprint,
+    needs_rebuild,
     source_fingerprint,
 )
 from pheasant.sync.graph_events import notifier_from_config as graph_notifier_from_config
@@ -108,6 +110,7 @@ from pheasant.sync.preparation import (  # noqa: F401 - re-exported for callers 
     _process_safe_text_path,
     _remote_inflight_batches,
 )
+from pheasant.sync.publication_time import _published_timestamp
 from pheasant.sync.queue import queue_from_config
 from pheasant.sync.saturation import CommitAuthorityMeter
 from pheasant.sync.vanished import prune_vanished
@@ -117,20 +120,9 @@ from pheasant.telemetry.usage import METER as usage_meter
 logger = logging.getLogger(__name__)
 
 
-def _published_timestamp(value: object) -> float | None:
-    """A publication record's ISO-8601 instant as a unix timestamp, or None."""
-
-    from datetime import datetime
-
-    try:
-        return datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
 SyncMode = Literal["incremental", "full", "validate_only", "repair"]
 SYNC_MODES = {"incremental", "full", "validate_only", "repair"}
-FULL_RESUME_SCOPE = "source:{name}:full_sync_phase"
+FULL_RESUME_SCOPE = commit_fence.FULL_RESUME_SCOPE
 
 #: ``(phase, current, total, detail)``, optionally followed by a ``meta``
 #: mapping (Phase 35.1) carrying ``source`` plus whatever counters the
@@ -242,7 +234,7 @@ class SyncEngine:
         # In-process serialization across all writers (watcher, scheduler,
         # API startup executor, HTTP /sync). Preparation may run concurrently;
         # only state/graph/vector commits take this mutex.
-        self._sync_mutex = threading.RLock()
+        self._sync_mutex = commit_mutex.CommitMutex()
         SourceRegistry(self.config, self.state).initialize()
         self.manifests = ManifestStore(self.paths.manifests, self.state)
         self.graph_store = GraphStore(
@@ -332,11 +324,7 @@ class SyncEngine:
         self.node_index = NodeIndex(self.state)
 
     def close(self) -> None:
-        """Persist in-flight graph work and close the store.
-
-        Called from the server's shutdown path, so `docker compose stop`
-        keeps whatever the running sync had built instead of discarding it.
-        """
+        """Persist in-flight graph work and drain maintenance before closing the store."""
         try:
             self.checkpoint_graph()
         except Exception as exc:  # pragma: no cover - shutdown must not raise
@@ -344,6 +332,8 @@ class SyncEngine:
         if self.vectors is not None:
             try:
                 self.vectors.flush()
+                if actor := getattr(self.vectors.store, "maintenance", None):
+                    actor.close()
             except Exception as exc:  # pragma: no cover - shutdown must not raise
                 logger.warning("Could not flush vector store on shutdown: %s", exc)
         usage_meter.unbind(self.state)
@@ -1792,24 +1782,26 @@ class SyncEngine:
             graph_changed = bool(indexed or mode == "full")
             manifest["last_indexed_at"] = utc_now()
             manifest["connector"] = {"type": connector.connector_type}
-            early = linking and graph_changed and reconcile.links_later(self)
+            offload = linking and not deferred_dirty and reconcile.independent(self)
+            early = offload or (linking and graph_changed and reconcile.links_later(self))
+            link_cut = max((row["seq"] for row in owed), default=None)
+            links_saved = False
             if early:
                 report("saving", total_items, total_items, "making the change searchable")
-                reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
+                link_cut = reconcile.make_visible(self, source.name, manifest, mode, changed_ids)
+                if offload:
+                    self.reconcile_node_index(source.name)
+                    return pruned_vectors
             if enrich == "deferred":
-                # The whole-graph walk (similarity + cross-source + memory
-                # bridge) never runs on a deferred call, regardless of any
-                # prior dirty state — that is the entire point of deferring.
-                # Only mark dirty when this call actually indexed something;
-                # a no-op memory write (an exact-duplicate `created=False`)
-                # has nothing new for enrichment to pick up.
+                # A deferred call never walks the graph, even with prior debt.
+                # An exact duplicate has nothing new for enrichment to pick up.
                 if indexed:
                     self.state.set_fingerprint(dirty_scope, "1", utc_now())
             elif linking:
                 report("enriching", total_items, total_items, "linking the graph")
-                link_mode = reconcile.link_mode(mode, owed, deferred_dirty)
-                enrich_passes.link(self, source.name, link_mode, changed_ids)
-                if pending_enrich:
+                link_mode, inputs = reconcile.link_inputs(mode, changed_ids, owed, deferred_dirty)
+                links_saved = enrich_passes.link(self, source.name, link_mode, inputs)
+                if pending_enrich and links_saved:
                     self.state.clear_fingerprint(dirty_scope)
 
             report(
@@ -1833,8 +1825,8 @@ class SyncEngine:
                 lance_version=commit_fence.lance_version(self.vectors),
                 visible=not early,
             )
-            if linking:
-                reconcile.linked(self, source.name, owed)
+            if linking and links_saved:
+                reconcile.linked(self, source.name, link_cut)
             self.reconcile_node_index(source.name)
             return pruned_vectors
 
@@ -1870,6 +1862,10 @@ class SyncEngine:
         self, task: Any, *, on_progress: ProgressHook | None = None
     ) -> SyncResult:
         operation = str((getattr(task, "payload", None) or {}).get("operation") or "")
+        if operation == "recover_links":
+            from pheasant.sync.link_recovery import recover
+
+            return recover(self, task)
         if operation in {"project_artifacts", "prune_documents"}:
             from pheasant.sync.mutation_tasks import apply
 
@@ -2073,16 +2069,6 @@ class SyncEngine:
         # this source was last indexed with against what it is configured with
         # now; only a real difference escalates to a full pass.
         fingerprint = source_fingerprint(source, self.config.ingestion.extractor, state=self.state)
-        previous_fingerprint = self.state.get_fingerprint(SOURCE_SCOPE.format(name=source.name))
-        config_changed = previous_fingerprint is not None and previous_fingerprint != fingerprint
-        if config_changed and mode in {"incremental", "repair"} and not _resume_interrupted_full:
-            logger.info(
-                "Source %s config changed since it was indexed (globs/chunking) — "
-                "escalating %s sync to full",
-                source.name,
-                mode,
-            )
-            mode = "full"
         # Test-only hook (Synapse 21.2 crash-safety tests): widens the window
         # between per-artifact writes so a kill -9 can land mid-sync.
         slow_sync_s = float(os.environ.get("PHEASANT_TEST_SLOW_SYNC_MS", "0") or 0) / 1000.0
@@ -2097,6 +2083,9 @@ class SyncEngine:
             self._source_write_lock(source.name) as lease_owner,
             SyncRun(self.state, source.name, owner=lease_owner) as run,
         ):
+            if needs_rebuild(self.state, source.name, fingerprint, mode, _resume_interrupted_full):
+                logger.info("Source %s needs a rebuild, escalating %s to full", source.name, mode)
+                mode = "full"
             remote_state: dict[str, Any] | None = None
             if source.type.value == "repository":
                 # URL quick-add repositories are managed checkouts. Updating
@@ -2436,6 +2425,9 @@ class SyncEngine:
                         chunk_rows,
                         on_progress=embedding_progress,
                     )
+                from pheasant.sync.artifact_projection import publish_item
+
+                publish_item(self, source.name, parsed.relative_path, parsed.sha256, manifest)
                 indexed += 1
                 indexed_bytes += int(parsed.size_bytes or 0)
                 report(
@@ -2531,6 +2523,8 @@ class SyncEngine:
             now = utc_now()
             cursor, high_watermark = connector.checkpoint_from_items(items)
             high_watermark.update({"indexed_artifacts": indexed, "skipped_artifacts": skipped})
+            if getattr(connector, "_delta_active", False):
+                high_watermark["read_failures"] = len(unreadable)
             if remote_state is not None:
                 high_watermark["repository"] = remote_state
             connector.set_checkpoint(cursor, high_watermark, outcome)

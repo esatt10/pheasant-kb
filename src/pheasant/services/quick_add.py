@@ -114,8 +114,12 @@ def add_targets(context: ServiceContext, request: AddTargetRequest) -> dict[str,
             split=request.split,
             name=request.name,
         )
-        for target in targets:
-            target.name = qualify(kb_id, target.name, config.knowledge_base_id)
+        targets = [
+            target.renamed(qualify(kb_id, target.name, config.knowledge_base_id))
+            if qualify(kb_id, target.name, config.knowledge_base_id) != target.name
+            else target
+            for target in targets
+        ]
         if connection:
             for target in targets:
                 target.connector = {**(target.connector or {}), "connection": connection}

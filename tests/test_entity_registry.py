@@ -135,7 +135,31 @@ def test_a_seed_gathers_its_names_and_a_shared_alias_joins_neither() -> None:
     assert by_name.key == by_domain.key == "seed:gtm:1"
     assert by_name.seed_label == "Contoso Ltd"
     assert by_domain.signal == "seed:domain"
-    assert resolve("Northwind", seeds=seeds).key == "name:northwind", "ambiguous alias"
+    assert resolve("Northwind", seeds=seeds) is None
+
+
+def test_ambiguous_seed_retracts_a_prior_link_without_merging_the_claimants(tmp_path):
+    from pheasant.graph.builder import GraphBuilder
+
+    builder = GraphBuilder(PheasantConfig.model_validate(_raw(tmp_path, tmp_path / "ws")))
+    builder.upsert_node("mention", "entity", "Northwind", {"source_id": "notes"})
+    first = {
+        "id": "one",
+        "names": ["Northwind LLC"],
+        "domains": ["shared.example.com"],
+        "emails": ["shared@example.com"],
+    }
+    seeds = Seeds.from_entries([first])
+    assert entity_registry.link_source(builder, "notes", seeds=seeds)["linked"] == 1
+    ambiguous = Seeds.from_entries([first, {**first, "id": "two", "names": ["Northwind Inc"]}])
+    assert resolve("Northwind", seeds=ambiguous) is None
+    assert resolve("shared.example.com", seeds=ambiguous) is None
+    assert resolve("shared@example.com", seeds=ambiguous) is None
+    assert resolve("Northwind", {"company_id": "one"}, ambiguous).key == "company:one"
+    result = entity_registry.link_source(builder, "notes", seeds=ambiguous)
+    assert result["linked"] == 0 and result["moved"] == 1
+    assert _canonical_view(builder.graph) == ([], [])
+    assert builder.graph.has_node("mention")
 
 
 def test_two_keys_never_share_a_node_id() -> None:
@@ -143,6 +167,21 @@ def test_two_keys_never_share_a_node_id() -> None:
     ids = {canonical_id("kb", key) for key in keys}
     assert len(ids) == len(keys)
     assert canonical_id("kb", "name:terraform") == "canonical_entity:kb:name:terraform"
+
+
+def test_public_name_benchmark_counts_collisions_and_abstentions():
+    from scripts.benchmark_entity_names import evaluate
+
+    records = {"a": ["Northwind Inc", "Northwind"], "b": ["Northwind LLC"]}
+    baseline = evaluate(records)
+    assert baseline["correct_merges"] == 1
+    assert baseline["cross_id_merges"] == 2
+    assert baseline["precision"] == pytest.approx(1 / 3)
+    seeds = Seeds.from_entries({"id": key, "names": names[:1]} for key, names in records.items())
+    guarded = evaluate(records, seeds)
+    assert guarded["abstained"] == 3
+    assert guarded["precision"] is None
+    assert guarded["duplicate_reduction"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +339,8 @@ def test_a_card_lists_what_names_the_entity(region: dict[str, Any]) -> None:
 
     assert entity["id"] == canonical_id(kb, "name:kestrelgateway")
     assert entity["label"] == "Kestrel Gateway"
+    assert entity["type"] == "name"
+    assert any(item["label"] == "Orion Ledger" for item in entity["related"])
     assert "KestrelGateway" in entity["aliases"]["items"]
     assert {s["source"] for s in entity["sources"]} == {"notes", "wiki"}
     paths = {(d["source"], d["path"]) for d in card["documents"]["items"]}
@@ -311,6 +352,8 @@ def test_a_card_lists_what_names_the_entity(region: dict[str, Any]) -> None:
     )
     by_mention = tools.get_entity(kb, entity_id=mention, principal="user:alice")
     assert by_mention == card, "a mention id opens its entity's card"
+    with pytest.raises(EntityNotFound):
+        tools.get_entity(kb, entity_id=mention, principal="user:bob")
 
 
 def test_a_mention_not_yet_linked_opens_the_entity_of_its_name(region: dict[str, Any]) -> None:
@@ -330,10 +373,57 @@ def test_a_mention_not_yet_linked_opens_the_entity_of_its_name(region: dict[str,
 def test_a_hidden_spelling_is_not_on_the_card(region: dict[str, Any]) -> None:
     card = region["tools"].get_entity(region["kb"], name="Kestrel Gateway")
 
+    assert all(item["label"] != "Orion Ledger" for item in card["entity"]["related"])
     assert "KestrelGateway" not in card["entity"]["aliases"]["items"]
     assert ("notes", "private.md") not in {
         (d["source"], d["path"]) for d in card["documents"]["items"]
     }
+
+
+def test_member_only_short_kb_card_loses_access_on_revocation(region: dict[str, Any]) -> None:
+    from pheasant.security.identity import Identity, bind_identity, reset_identity
+    from pheasant.services import kb_access, kb_scope, knowledge_bases
+    from pheasant.services.errors import UnknownKnowledgeBase
+
+    tools = region["tools"]
+    ctx = tools.services
+    kb = "short-entity"
+    member = "member@example.org"
+    admin = Identity(principal="admin@example.org", method="entra_token", roles=("Admin",))
+    reader = Identity(principal=member, method="entra_token", roles=("Reader",))
+    token = bind_identity(admin)
+    try:
+        knowledge_bases.create(
+            ctx, knowledge_bases.CreateRequest(name=kb, ttl_days=1, visibility="members")
+        )
+        kb_access.set_access(ctx, kb, kb_access.AccessChange(add_members=[member]))
+        # Put just the wiki evidence into the short KB. The canonical node is regional.
+        with ctx.state.conn:
+            ctx.state.upsert_source(kb + "~wiki", kb, "wiki", "markdown_folder", "", True, {})
+        ctx.state.execute(
+            "UPDATE artifacts SET source_id=? WHERE source_id='wiki'", (kb + "~wiki",)
+        )
+        as_reader = bind_identity(reader)
+        try:
+            card = tools.get_entity(kb, name="Kestrel Gateway")
+            assert card["documents"]["total"] == 1
+            assert card["entity"]["sources"] == [{"source": kb + "~wiki", "documents": 1}]
+            assert "Orion Ledger" not in json.dumps(card)
+        finally:
+            reset_identity(as_reader)
+        kb_access.set_access(ctx, kb, kb_access.AccessChange(remove_members=[member]))
+        as_reader = bind_identity(reader)
+        try:
+            with pytest.raises(UnknownKnowledgeBase):
+                tools.get_entity(kb, entity_id=card["entity"]["id"])
+        finally:
+            reset_identity(as_reader)
+    finally:
+        ctx.state.execute(
+            "UPDATE artifacts SET source_id='wiki' WHERE source_id=?", (kb + "~wiki",)
+        )
+        reset_identity(token)
+        kb_scope.invalidate()
 
 
 def test_an_entity_only_hidden_documents_name_is_404(region: dict[str, Any]) -> None:
@@ -422,6 +512,13 @@ def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
     assert named(region["tools"].services, {**payload, "citations": []}) == []
     other = {**payload, "citations": [{"source_id": "wiki", "relative_path": "logic.md"}]}
     assert [chip["text"] for chip in named(region["tools"].services, other)] == ["Azure Key Vault"]
+
+
+def test_sentence_pronouns_are_not_names() -> None:
+    from pheasant.services.answer_entities import _first_use
+
+    assert _first_use("Nothing changed.", "Nothing") is None
+    assert _first_use("Nothing Technology shipped.", "Nothing Technology") == 0
 
 
 def test_an_answer_carries_the_same_chips_on_both_surfaces(region: dict[str, Any]) -> None:

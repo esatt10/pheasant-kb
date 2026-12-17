@@ -31,12 +31,13 @@ export interface VisibilityAnswer {
   sync?: { state?: string | null; status?: string | null } | null;
 }
 
-export type ReceiptStage = "sending" | "received" | "searchable" | "unconfirmed";
+export type ReceiptStage = "sending" | "received" | "searchable" | "unconfirmed" | "removed" | "failed" | "superseded";
 
 export interface Receipt {
   id: string;
   label: string;
   source: string | null;
+  knowledgeBase?: string;
   token: VisibilityToken | null;
   /** A background upload's job: its result carries the token. */
   jobId?: string | null;
@@ -52,7 +53,7 @@ export interface Receipt {
 /** True only when `answer` proves the write `token` names is searchable. */
 export function passes(answer: VisibilityAnswer | null | undefined, token: VisibilityToken | null): boolean {
   if (!answer || !token || token.seq == null || !token.source_id) return false;
-  if (answer.visible !== true) return false;
+  if (answer.visible !== true || answer.token?.token !== token.token) return false;
   if (!answer.token || answer.token.seq !== token.seq || answer.token.source_id !== token.source_id) return false;
   const mark = answer.watermark;
   if (!mark || typeof mark.seq !== "number" || mark.seq < token.seq) return false;
@@ -61,6 +62,13 @@ export function passes(answer: VisibilityAnswer | null | undefined, token: Visib
 
 /** The receipt after one answer from `GET /visibility/wait`. */
 export function advance(receipt: Receipt, answer: VisibilityAnswer, now: number): Receipt {
+  if (!receipt.token || answer.token?.token !== receipt.token.token) return receipt;
+  if (answer.state === "removed" && answer.vectors?.ready && !answer.visible) {
+    return { ...receipt, stage: "removed", catchingUp: false, detail: null };
+  }
+  if (answer.state === "failed" || answer.state === "superseded") {
+    return { ...receipt, stage: answer.state, catchingUp: false, detail: null };
+  }
   if (receipt.stage === "searchable") {
     // Only the links can still change: they catch up after the write is searchable.
     return { ...receipt, catchingUp: Boolean(answer.links?.catching_up) && receipt.catchingUp };
@@ -114,6 +122,9 @@ export function stageLabel(receipt: Receipt): string {
       return "Received";
     case "searchable":
       return receipt.catchingUp ? "Searchable now · links catching up" : "Searchable now";
+    case "removed": return "Removed";
+    case "failed": return "Index update failed";
+    case "superseded": return "Superseded";
     case "unconfirmed":
       return "Not searchable yet";
   }

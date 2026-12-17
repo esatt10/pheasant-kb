@@ -550,6 +550,7 @@ class LanceDBVectorStore:
             else None
         )
         #: Whether this process has matched the index to the config yet.
+        self.maintenance: Any = None
         self._reconciled = False
         self._db = None
         #: The open table, held between calls (see `_database`), and whether
@@ -909,16 +910,13 @@ class LanceDBVectorStore:
         return int(getattr(stats, "num_unindexed_rows", 0) or 0) if stats else None
 
     def flush(self) -> None:
-        """`upsert`/`delete` write through (`VectorIndexer` groups them first:
-        `vector_group_commit.py`), so nothing is buffered here.
-
-        This is the end-of-sync hook, and the one place compaction and the
-        optional ANN index (`vector_ann.reconcile`, once per process even with
-        no writes, so a config change lands) can run without costing a
-        request or a commit. Maintenance, never correctness -- a failure is
-        logged and the sync carries on.
-        """
-
+        """Writes are durable already. Queue upkeep on a partitioned writer."""
+        if self.maintenance is not None:
+            if self._mutated or not self._reconciled:
+                if self._table() is not None:
+                    self.maintenance.request()
+                    self._mutated, self._reconciled = False, True
+            return
         mutated, self._mutated = self._mutated, False
         if not mutated and self._reconciled:
             return
@@ -1269,21 +1267,20 @@ def vector_store_available(provider: str) -> bool:
 def vector_indexer_from_config(
     config: PheasantConfig, *, background: bool = False, state: StateStore | None = None
 ) -> VectorIndexer | None:
-    """Build the embed-on-sync indexer, or ``None`` when disabled.
-
-    Unrecognized providers (e.g. pre-21.4 example configs with
-    ``provider: local`` / ``engine: chroma``) log a warning and behave as
-    disabled instead of breaking an existing standalone deployment. A
-    missing ``lancedb`` extra, in contrast, raises with an install hint.
-    """
+    """Build the sync indexer, or None for disabled or unrecognized providers."""
 
     settings = config.search.embeddings
     if not settings.enabled:
         return None
     try:
+        store = build_vector_store(config)
+        if state and isinstance(store, LanceDBVectorStore) and config.sync.queue.enabled:
+            from pheasant.search.vector_maintenance import Maintenance
+
+            store.maintenance = Maintenance(state, store)
         return VectorIndexer(
             build_embedder(settings),
-            build_vector_store(config),
+            store,
             max_parallel_embeddings=getattr(config.sync.concurrency, "max_parallel_embeddings", 1),
             background=background,
             donors=chunk_donors(state) if state is not None and settings.reuse_vectors else None,

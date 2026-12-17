@@ -2,8 +2,7 @@
 
 Every document a sync commits leaves one row with its stage timestamps; the
 operation reads them back as p50/p95/p99 per stage, the same over HTTP and
-MCP, and an answer is labelled with when its newest cited document became
-searchable.
+MCP, and an answer is labelled with the latest indexing time of its cited documents.
 """
 
 from __future__ import annotations
@@ -138,6 +137,9 @@ def test_both_surfaces_give_one_answer_and_one_refusal(
     over_mcp = region.get_indexing_timings(kb, 24.0, None, 5)
     for payload in (over_http.json(), over_mcp):
         assert payload["documents"] == 3
+        assert payload["stages"]["visible_ms"]["label"] == "Sync finalization"
+        assert payload["stages"]["total_ms"]["label"] == "Change to sync end"
+        assert "wait_for_visible" in payload["note"]
         assert payload["stages"]["commit_ms"]["count"] == 3
         assert payload["stages"]["queue_ms"]["p50"] is None
         assert [s["source"] for s in payload["sources"]] == ["docs"]

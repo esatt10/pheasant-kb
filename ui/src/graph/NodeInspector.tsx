@@ -7,6 +7,7 @@ import { mathExtension, renderMath } from "../util/math";
 import type { GraphLink, GraphNode } from "../api/types";
 import { colorForNode } from "./graphStyles";
 import { EntityCard, EntityChips } from "./EntityCard";
+import { PilotEntityDetail } from "./PilotEntityDetail";
 
 /** Node types the entity card answers for: a mention, or the canonical entity. */
 const ENTITY_TYPES = new Set(["entity", "canonical_entity"]);
@@ -126,6 +127,8 @@ export function NodeInspector({
           <div className="muted small">{node.type}</div>
         </div>
       </div>
+
+      {ENTITY_TYPES.has(node.type ?? "") && <PilotEntityDetail key={node.id} entityId={node.id} />}
 
       <div className="pane__actions">
         <button className="btn btn--small" onClick={() => onExpand(selectedId)}>

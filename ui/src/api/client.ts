@@ -1,3 +1,4 @@
+import type { VisibilityToken } from "../activity/receipt";
 import { browserTraceparent } from "../telemetry";
 import type {
   EntityCard,
@@ -470,6 +471,9 @@ export function errorDetail(body: unknown, fallback: string): string {
 }
 
 function invalidJsonResponse(requestPath: string, contentType: string | null): string {
+  if (/^\/(?:api\/)?tables\/(ask|query)(?:\?|$)/.test(requestPath)) {
+    return "No calculation was returned. Check the API and isolated table worker, then retry.";
+  }
   const responseType = contentType || "an unrecognized content type";
   return (
     "The API request to " +
@@ -803,6 +807,16 @@ export const api = {
       `/sync/${encodeURIComponent(name)}`,
       { method: "POST", body: JSON.stringify({ mode, wait }) },
     ),
+  previewSyncRun: (source_name: string, mode: "incremental" | "full") =>
+    request<{ knowledge_base: string; source_name: string; source_type: string; mode: string;
+      preview_token: string; steps: string[]; duration: string; calls: string; web: string;
+      writes: string; limitations: string[] }>("/activity/sync-preview", {
+      method: "POST", body: JSON.stringify({ source_name, mode }),
+    }),
+  runPreviewedSync: (source_name: string, mode: "incremental" | "full", preview_token: string) =>
+    request<{ status: string; job_id?: string | null; queued_tasks?: string[] }>("/activity/sync-run", {
+      method: "POST", body: JSON.stringify({ source_name, mode, preview_token }),
+    }),
   /** Stop a source's sync, running or still queued; what it indexed is kept.
    * 409 `SYNC_NOT_RUNNING` when there is nothing to stop. */
   cancelSync: (name: string, reason?: string) =>
@@ -1006,10 +1020,11 @@ export const api = {
       })}`,
     ),
   /** Add files to ask about; the receipt ids go with the next question. */
-  attach: (documents: { relative_path: string; text: string }[]) =>
+  attach: (documents: { relative_path: string; text: string }[], knowledgeBase = getActiveKnowledgeBase()) =>
     request<AttachResult>("/assistant/attachments", {
       method: "POST",
-      body: JSON.stringify({ documents, content_encoding: "base64" }),
+      headers: { "x-pheasant-knowledge-base": knowledgeBase },
+      body: JSON.stringify({ documents, content_encoding: "base64", knowledge_base: knowledgeBase || null }),
     }),
   /** Whether an answer read before indexing stands, once the files are indexed. */
   confirmAttachments: (body: {
@@ -1301,7 +1316,7 @@ export const api = {
     visual?: unknown;
     citations?: unknown[];
   }) =>
-    request<Artifact>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
+    request<Artifact & { visibility?: VisibilityToken }>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
   /** Watch a question, the answer kept under `answer_id`, or an artifact (`services/watches.py`). */
   watch: (body: { question?: string; answer_id?: string; artifact_id?: string; conversation_id?: string | null }) =>
     request<Watch>("/watches", { method: "POST", body: JSON.stringify(body) }),
@@ -1357,7 +1372,7 @@ export const api = {
       { method: "POST" },
     ),
   deleteArtifact: (id: string) =>
-    request<{ deleted: string }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<{ deleted: string; visibility?: VisibilityToken }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /**
    * A rendered, pheasant-styled document of the artifact or one file, as text
    * for a sandboxed `srcdoc` frame: fetched rather than put in an `src`,
@@ -1725,17 +1740,18 @@ export const api = {
   // Uploads — supported files and ZIP archives become a real source.
   // Not `request()`: that sets a JSON content-type, and a multipart body
   // needs the browser to set its own boundary header.
-  uploadDocuments: async (files: File[], sourceName = "uploads"): Promise<UploadResponse> => {
+  uploadDocuments: async (files: File[], sourceName = "uploads", knowledgeBase = getActiveKnowledgeBase()): Promise<UploadResponse> => {
     const form = new FormData();
     for (const file of files) form.append("files", file, uploadPath(file));
     form.append("source_name", sourceName);
+    form.append("knowledge_base", knowledgeBase);
     form.append("sync_now", "true");
     form.append("wait", "false");
     const response = await fetch(`${API_BASE}/sources/upload`, {
       method: "POST",
       // Do not set Content-Type here: FormData needs the browser-generated
       // multipart boundary. The bearer token is still added by this helper.
-      headers: requestHeaders(undefined, false),
+      headers: requestHeaders({ "x-pheasant-knowledge-base": knowledgeBase }, false),
       body: form,
     });
     if (response.status === 401) signalApiAuthRequired();
@@ -1760,16 +1776,18 @@ export const api = {
     files: File[],
     sourceName: string,
     onProgress: (loaded: number, total: number) => void,
+    knowledgeBase = getActiveKnowledgeBase(),
   ): Promise<UploadAccepted> =>
     new Promise((resolve, reject) => {
       const form = new FormData();
       for (const file of files) form.append("files", file, uploadPath(file));
       form.append("source_name", sourceName);
+      form.append("knowledge_base", knowledgeBase);
       form.append("sync_now", "true");
       form.append("background", "true");
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API_BASE}/sources/upload`);
-      requestHeaders(undefined, false).forEach((value, key) => xhr.setRequestHeader(key, value));
+      requestHeaders({ "x-pheasant-knowledge-base": knowledgeBase }, false).forEach((value, key) => xhr.setRequestHeader(key, value));
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress(event.loaded, event.total);
       };
@@ -1789,8 +1807,9 @@ export const api = {
     }),
 
   // A write's second receipt: searchable once its source's watermark passes it.
-  waitVisible: (token: string, timeoutSeconds = 10) =>
-    request<VisibilityAnswer>(`/visibility/wait${qs({ token, timeout_seconds: timeoutSeconds })}`),
+  waitVisible: (token: string, timeoutSeconds = 10, knowledgeBase = getActiveKnowledgeBase()) =>
+    request<VisibilityAnswer>(`/visibility/wait${qs({ token, timeout_seconds: timeoutSeconds })}`,
+      { headers: { "x-pheasant-knowledge-base": knowledgeBase } }),
 
   // Host paths — "can pheasant see this, and if not, exactly how do I fix it".
   hostPath: (path: string) => request<HostPathReport>(`/fs/host-path${qs({ path })}`),
@@ -1798,7 +1817,8 @@ export const api = {
   // Jobs
   jobs: (activeOnly = false) =>
     request<{ jobs: JobRecord[]; active_count: number }>(`/jobs${qs({ active: activeOnly })}`),
-  job: (jobId: string) => request<JobRecord>(`/jobs/${encodeURIComponent(jobId)}`),
+  job: (jobId: string, knowledgeBase = getActiveKnowledgeBase()) =>
+    request<JobRecord>(`/jobs/${encodeURIComponent(jobId)}`, { headers: { "x-pheasant-knowledge-base": knowledgeBase } }),
   clearJob: (jobId: string) =>
     request<{ cleared: number }>(`/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
   clearJobs: () => request<{ cleared: number }>("/jobs", { method: "DELETE" }),

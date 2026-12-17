@@ -13,7 +13,7 @@ here take the *judgements* out of that call:
 * **followup** — a choice among follow-up searches built from the evidence
   itself (the directories and symbols the hits carry, the question's own
   terms). The API writes nothing, so it can only *pick*; "none of these"
-  hands the round to the model planner, as before.
+  ends replanning unless a different retrieval arm remains.
 * **prune** — a relevance predicate per passage, asked in the same request,
   so the answer is written from what bears on the question rather than from
   every hit.
@@ -342,8 +342,8 @@ def _ask_sufficiency(state: dict, ctx: dict, options: dict, acting: bool) -> dic
     if sufficient:
         detail = f"evidence is sufficient (p={probability:.2f})"
     else:
-        detail = f"missing: {miss_kind} (p={probability:.2f})" + (
-            f"; next: “{chosen}”" if chosen else ""
+        detail = f"missing: {miss_kind} (sufficiency p={probability:.2f})" + (
+            f"; next: “{chosen}”" if chosen else "; no new query selected"
         )
     log = [
         {
@@ -432,9 +432,13 @@ def route_after_grade(state: dict, ctx: dict, options: dict) -> str | None:
         return "plan"
     if options.get("staged_retrieval") and not state.get("fallback_done"):
         return "broaden"
-    if not grade.get("next_queries") and not state.get("passages"):
-        return "synthesize"
-    return "plan"
+    from pheasant.assistant.workflows.agentic import _query_key
+
+    searched = {_query_key(q) for q in state.get("searched_queries", [])}
+    novel = any(
+        _query_key(q) and _query_key(q) not in searched for q in grade.get("next_queries") or []
+    )
+    return "plan" if novel else "synthesize"
 
 
 # ---------------------------------------------------------------- synthesis
@@ -528,7 +532,7 @@ def finish_synthesis(
     # precisely, and reads as a judgement on the artifact.
     if (
         state.get("decided")
-        and not grade.get("sufficient")
+        and grade.get("sufficient") is False
         and not artifact
         and "Evidence gap:" not in answer
     ):
@@ -587,7 +591,15 @@ def accept_node(state: dict, ctx: dict) -> dict:
         return update
     decider: Decider | None = ctx.get("decider")
     threshold = decider.accept_threshold if decider is not None else 1.0
-    if settled is not None and settled >= threshold:
+    accepted = (update.get("acceptance") or {}).get("accepted") is True
+    cited = any(c.get("used") and c.get("index") is not None for c in state.get("citations") or [])
+    if (
+        accepted
+        and cited
+        and not state.get("refusal")
+        and settled is not None
+        and settled >= threshold
+    ):
         decisions.record("gap", "withdrawn")
         steps = list(update.get("steps") or [])
         if steps and steps[-1].name == "accept":
@@ -597,7 +609,10 @@ def accept_node(state: dict, ctx: dict) -> dict:
                 f"question (settled p={settled:.2f})",
             )
             update["steps"] = steps
-        return {**update, "pending_gap": ""}
+        # The earlier grade only saw previews. Keep its trace, but pass the final
+        # judgement to the public counts and web fallback policy.
+        grade = {**(state.get("grade") or {}), "sufficient": True, "missing": ""}
+        return {**update, "pending_gap": "", "grade": grade}
     decisions.record("gap", "kept")
     return {**update, "answer": with_gap(str(state.get("answer") or ""), gap), "pending_gap": ""}
 

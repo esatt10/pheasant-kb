@@ -9,7 +9,7 @@ Acceptance:
 2. ``beta`` writes nothing until the evidence is judged sufficient: a thin
    round costs a judgement and a search, never an answer that is thrown away.
 3. A follow-up search is *chosen* from candidates the evidence names, and
-   "none" hands the round to the model planner.
+   "none" stops the search when no new retrieval arm remains.
 4. Passages judged irrelevant are left out of the answer's context, never
    below ``prune_min_keep``.
 5. The first draft is written at ``draft_reasoning_effort``; a rejected draft
@@ -469,20 +469,20 @@ def test_a_thin_round_costs_a_judgement_and_a_chosen_search_not_an_answer(monkey
 def test_exhausted_rounds_write_once_with_an_evidence_gap(monkeypatch) -> None:
     search = _Search({QUESTION: [_hit("overview")]})
     wire = _Wire({"sufficient": 0.05, "miss": "absent", "followup": "none"})
-    planner = {"queries": ["salesforce connector"], "modes": ["hybrid"], "reasoning": "r"}
-    llm = _LLM([planner, "The knowledge base does not describe this [1]."])
+    llm = _LLM(["The knowledge base does not describe this [1]."])
 
     result = _run(search, llm, _decider(gates=("sufficiency", "followup")), monkeypatch, wire)
 
-    assert llm.calls == 2, "the model planner (followup 'none') and one write"
-    assert "plan retrieval" in llm.log[0]["system"]
+    assert llm.calls == 1, "no distinct follow-up, so only write the answer"
+    assert search.calls == [QUESTION]
     assert result.counts["insufficient_evidence"] is True
     assert "Evidence gap:" in result.answer
-    assert result.decisions["calls"][-1]["outcome"] == "insufficient"
+    assert any(call["outcome"] == "insufficient" for call in result.decisions["calls"])
+    assert result.decisions["calls"][-1]["outcome"] == "none"
 
 
 def _thin_then_judged(settled: float) -> tuple[_Wire, _LLM]:
-    """Two thin rounds judged on previews, then an answer the judge reads."""
+    """A thin round judged on previews, then an answer the judge reads."""
 
     wire = _Wire(
         {
@@ -494,8 +494,7 @@ def _thin_then_judged(settled: float) -> tuple[_Wire, _LLM]:
             "settled": settled,
         }
     )
-    planner = {"queries": ["pdfium successor"], "modes": ["hybrid"], "reasoning": "r"}
-    llm = _LLM([planner, "Nothing replaced it: PDFium replaced MuPDF [1]."])
+    llm = _LLM(["The documented change was from MuPDF to PDFium [1]."])
     return wire, llm
 
 
@@ -509,17 +508,34 @@ def test_an_answer_that_settles_the_question_is_not_stamped_with_a_gap(monkeypat
     accept = wire.requests[-1][1]
     assert [q["name"] for q in accept["questions"]] == ["grounded", "responsive", "settled"]
     assert "Evidence gap:" not in accept["input"], "the judge reads the answer, not the gap line"
-    assert result.answer == "Nothing replaced it: PDFium replaced MuPDF [1]."
+    assert result.answer == "The documented change was from MuPDF to PDFium [1]."
     assert any(s.name == "accept" and "evidence gap withdrawn" in s.detail for s in result.steps)
     assert result.decisions["calls"][-1]["settled"] == 0.9
+    assert result.counts["insufficient_evidence"] is False
 
 
 def test_an_answer_that_leaves_the_gap_open_still_says_so(monkeypatch) -> None:
     wire, llm = _thin_then_judged(settled=0.1)
     result = _run(_Search({QUESTION: [_hit("overview")]}), llm, _decider(), monkeypatch, wire)
 
-    assert result.answer.startswith("Nothing replaced it: PDFium replaced MuPDF [1].")
+    assert result.answer.startswith("The documented change was from MuPDF to PDFium [1].")
     assert result.answer.endswith("Evidence gap: " + decision_gates_module().MISS_KINDS["absent"])
+    assert result.counts["insufficient_evidence"] is True
+
+
+def test_grounded_comparison_with_caveat_can_address_core_question(monkeypatch) -> None:
+    wire, _ = _thin_then_judged(settled=0.9)
+    answer = (
+        "Hubble observes mainly visible and ultraviolet light, while Webb observes "
+        "infrared [1]. The source does not specify exact Hubble wavelengths."
+    )
+    result = _run(
+        _Search({QUESTION: [_hit("overview")]}), _LLM([answer]), _decider(), monkeypatch, wire
+    )
+
+    assert result.answer == answer
+    assert result.counts["insufficient_evidence"] is False
+    assert "essential facet" in wire.requests[-1][1]["questions"][-1]["instructions"]
 
 
 def test_a_sufficient_round_asks_no_settled_question(monkeypatch) -> None:

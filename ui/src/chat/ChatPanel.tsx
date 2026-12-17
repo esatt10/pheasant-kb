@@ -1,9 +1,10 @@
+import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, collectAnswer } from "../api/client";
+import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
 import type {
   AnswerDepth,
   AssistantStatus,
@@ -154,25 +155,29 @@ export function ChatPanel({
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
+  useEffect(() => onKnowledgeBaseChanged(() => setAttached([])), []);
   const { transfers } = useBackground();
-  const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.status === "uploading");
+  const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.knowledgeBase === getActiveKnowledgeBase() && t.status === "uploading");
   const note = (text: string) => {
     setUploadNote(text);
     window.setTimeout(() => setUploadNote(null), 8000);
   };
   const uploadFromChat = async (files: File[]) => {
+    const knowledgeBase = getActiveKnowledgeBase();
     setAttaching(true);
     try {
-      const { added, rejected, tooLarge } = await attachFiles(files);
-      setAttached((previous) => [
+      const { added, rejected, tooLarge } = await attachFiles(files, knowledgeBase);
+      if (knowledgeBase === getActiveKnowledgeBase()) setAttached((previous) => [
         ...previous,
         ...added.filter((a) => !previous.some((p) => p.receipt_id === a.receipt_id)),
       ]);
       const parts: string[] = [];
-      if (added.length) parts.push(`${added.length} file${added.length === 1 ? "" : "s"} ready to ask about now.`);
+      if (added.length) parts.push(knowledgeBase === getActiveKnowledgeBase()
+        ? `${added.length} file${added.length === 1 ? "" : "s"} ready to ask about now.`
+        : `${added.length} file${added.length === 1 ? "" : "s"} added to the previous knowledge base.`);
       if (rejected.length) parts.push(`Not added: ${rejected.join("; ")}.`);
       if (tooLarge.length) {
-        const started = startUpload(tooLarge, "uploads");
+        const started = startUpload(tooLarge, "uploads", knowledgeBase);
         parts.push(
           started
             ? `${tooLarge.length} large file${tooLarge.length === 1 ? "" : "s"} added to uploads; searchable once indexed (see the jobs tray).`
@@ -993,6 +998,7 @@ function AnswerTurn({
         ...(drawn?.visual?.status === "ok" ? { visual: drawn.visual, citations: drawn.citations } : {}),
       }),
     onSuccess: (saved) => {
+      if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
       showArtifacts();
@@ -1187,7 +1193,7 @@ function AnswerTurn({
       ) : null}
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {/* One row for everything a reader can do with this answer: Watch, Save
-          as report, Draw a diagram, Not answered. It wraps on a phone. */}
+          as report, Draw a diagram, Report unanswered. It wraps on a phone. */}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
           {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
@@ -1233,9 +1239,9 @@ function AnswerTurn({
               className="btn btn--small btn--ghost"
               onClick={() => notAnswered.mutate()}
               disabled={notAnswered.isPending || notAnswered.isSuccess}
-              title="Tell the knowledge base this did not answer the question, so it shows up in Knowledge gaps"
+              title="Report that this did not answer the question, so it shows up in Knowledge gaps"
             >
-              {notAnswered.isSuccess ? "Marked not answered" : notAnswered.isPending ? "Marking…" : "Not answered"}
+              {notAnswered.isSuccess ? "Reported unanswered" : notAnswered.isPending ? "Reporting…" : "Report unanswered"}
             </button>
           ) : null}
           {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}

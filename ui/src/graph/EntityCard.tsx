@@ -58,6 +58,7 @@ function Body({
   return (
     <>
       <p className="muted small entity-card__meta">
+        {entity.type ? `${entity.type} · ` : ""}
         {entity.mentions} spelling{entity.mentions === 1 ? "" : "s"} across {documents.total} document
         {documents.total === 1 ? "" : "s"}
         {entity.sources.length ? ` in ${entity.sources.map((s) => s.source).join(", ")}` : ""}
@@ -77,6 +78,18 @@ function Body({
           {entity.aliases.total > entity.aliases.items.length ? (
             <span className="muted small">+{entity.aliases.total - entity.aliases.items.length}</span>
           ) : null}
+        </div>
+      ) : null}
+      {entity.related?.length ? (
+        <div className="small">
+          Mentioned together
+          <ul>
+            {entity.related.map((item) => (
+              <li key={item.id}>
+                {item.label} · {item.documents} document{item.documents === 1 ? "" : "s"}
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
       <ul className="entity-card__docs">

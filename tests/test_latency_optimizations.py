@@ -653,3 +653,20 @@ def test_generated_visual_uses_the_long_request_budget() -> None:
     budget = create_request_budget(context, visual_request)
 
     assert budget.deadline - budget.started == pytest.approx(180)
+
+
+def test_partial_combined_answer_requires_valid_citations() -> None:
+    search = _Search({"What does the system do?": [_hit("overview")]})
+    llm = _ScriptedLLM(
+        [
+            {
+                "sufficient": False,
+                "answer": "An unsupported assertion.",
+                "missing": "deployment details",
+                "next_queries": [],
+            }
+        ]
+    )
+    result = _agentic(search, llm)
+    assert result.mode == "extractive"
+    assert result.error

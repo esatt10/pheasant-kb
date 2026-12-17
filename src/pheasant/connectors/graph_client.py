@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 TIMEOUT_SECONDS = 60
@@ -145,12 +145,28 @@ def site_by_path(token: str, hostname: str, server_relative_path: str) -> dict[s
     return request("GET", url, token)
 
 
+def graph_url(url: str) -> str:
+    """Refuse an opaque Graph continuation that could receive a bearer token elsewhere."""
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname != "graph.microsoft.com"
+        or parts.username is not None
+        or parts.password is not None
+        or parts.port not in (None, 443)
+        or not parts.path.startswith("/v1.0/")
+        or parts.fragment
+    ):
+        raise ValueError("invalid Microsoft Graph continuation")
+    return url
+
+
 def paged(token: str, url: str) -> Iterator[dict[str, Any]]:
     """Every element of ``value`` across ``@odata.nextLink`` pages."""
 
     next_url: str | None = url
     while next_url:
-        page = request("GET", next_url, token)
+        page = request("GET", graph_url(next_url), token)
         yield from page.get("value") or []
         next_url = page.get("@odata.nextLink")
 

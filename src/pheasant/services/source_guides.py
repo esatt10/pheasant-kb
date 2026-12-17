@@ -78,8 +78,8 @@ def _generation(context: ServiceContext, source_name: str) -> str:
         (source_name,),
     )
     count, newest = (row[0]["n"], row[0]["newest"]) if row else (0, None)
-    rules = RULES_REVISION  # new furniture rules rebuild every stored guide
-    return hashlib.sha256(f"{count}|{newest or ''}|{rules}".encode()).hexdigest()[:16]
+    digest = hashlib.sha256(f"{count}|{newest or ''}".encode()).hexdigest()[:16]
+    return f"{RULES_REVISION}:{digest}"
 
 
 def _admitted(
@@ -112,7 +112,7 @@ def _heading_of(raw: str) -> str | None:
     heading = raw.strip().strip("#").strip()
     if not 2 < len(heading) <= 80 or heading.lower() in _FURNITURE:
         return None
-    if heading.endswith("?"):
+    if heading.endswith("?") or is_furniture_entity(heading):
         return None
     if not _WORDS.search(heading):
         return None
@@ -276,7 +276,9 @@ def _stored(context: ServiceContext, kb_id: str, source_name: str) -> dict[str, 
         "SELECT generation, guide_json FROM source_guides WHERE kb_id = ? AND source_name = ?",
         (kb_id, source_name),
     )
-    if not rows:
+    # Follow-up questions read the cache directly and must also reject old
+    # rules without counting documents or starting a rebuild on the Ask path.
+    if not rows or not str(rows[0]["generation"]).startswith(f"{RULES_REVISION}:"):
         return None
     try:
         return json.loads(rows[0]["guide_json"])

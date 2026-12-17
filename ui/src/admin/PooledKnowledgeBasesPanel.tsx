@@ -23,6 +23,7 @@ export function PooledKnowledgeBasesPanel() {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<KnowledgeBaseEntry | null>(null);
+  const [schedulingRemoval, setSchedulingRemoval] = useState<KnowledgeBaseEntry | null>(null);
   const { can } = usePermissions();
   const overview = useQuery({
     queryKey: ["knowledge-bases", "overview"],
@@ -92,6 +93,7 @@ export function PooledKnowledgeBasesPanel() {
               kb={kb}
               busy={act.isPending}
               onAct={(action) => act.mutate({ id: kb.id, action })}
+              onRequestRemove={() => setSchedulingRemoval(kb)}
               onRemoveNow={can("security.manage") ? () => setRemoving(kb) : undefined}
             />
           ))}
@@ -107,11 +109,22 @@ export function PooledKnowledgeBasesPanel() {
         />
       ) : null}
       {removing ? (
-        <RemoveNowDialog
+        <RemovalDialog
           kb={removing}
+          immediate
           onClose={() => setRemoving(null)}
           onRemoved={() => {
             setRemoving(null);
+            void refresh();
+          }}
+        />
+      ) : null}
+      {schedulingRemoval ? (
+        <RemovalDialog
+          kb={schedulingRemoval}
+          onClose={() => setSchedulingRemoval(null)}
+          onRemoved={() => {
+            setSchedulingRemoval(null);
             void refresh();
           }}
         />
@@ -125,23 +138,34 @@ export function PooledKnowledgeBasesPanel() {
  * the id typed back (`REMOVAL_CONFIRMATION_REQUIRED` otherwise), so a slip of
  * the mouse cannot do it, and records it in the audit trail.
  */
-function RemoveNowDialog({
+function RemovalDialog({
   kb,
+  immediate = false,
   onClose,
   onRemoved,
 }: {
   kb: KnowledgeBaseEntry;
+  immediate?: boolean;
   onClose: () => void;
   onRemoved: () => void;
 }) {
   const [typed, setTyped] = useState("");
-  const remove = useMutation({ mutationFn: () => knowledgeBases.removeNow(kb.id, typed.trim()), onSuccess: onRemoved });
-  const matches = typed.trim() === kb.id;
+  const [acknowledged, setAcknowledged] = useState(false);
+  const impact = useQuery({ queryKey: ["knowledge-bases", kb.id, "removal-impact"], queryFn: () => knowledgeBases.removalImpact(kb.id), retry: false });
+  const remove = useMutation({
+    mutationFn: async () => immediate
+      ? knowledgeBases.removeNow(kb.id, typed.trim(), acknowledged)
+      : knowledgeBases.remove(kb.id, acknowledged),
+    onSuccess: onRemoved,
+  });
+  const matches = !immediate || typed.trim() === kb.id;
+  const hasDependents = impact.data?.has_dependents === true;
+  const ready = !!impact.data && !impact.isFetching && !impact.isError && (!hasDependents || acknowledged);
   return (
     <div className="modal-scrim" onClick={onClose}>
-      <div className="modal modal--narrow" role="dialog" aria-label={`Remove ${kb.name} now`} onClick={(event) => event.stopPropagation()}>
+      <div className="modal modal--narrow" role="dialog" aria-label={immediate ? `Remove ${kb.name} now` : `Schedule removal of ${kb.name}`} onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
-          <h2>Remove {kb.name} now</h2>
+          <h2>{immediate ? `Remove ${kb.name} now` : `Schedule removal of ${kb.name}`}</h2>
           <button className="btn btn--ghost btn--icon" type="button" onClick={onClose} aria-label="Close">
             ✕
           </button>
@@ -150,24 +174,39 @@ function RemoveNowDialog({
           className="admin-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (matches) remove.mutate();
+            if (matches && ready && !remove.isPending) remove.mutate();
           }}
         >
           <p className="admin-form__wide">
-            This skips the waiting period and cannot be undone. Its {kb.source_count} source
-            {kb.source_count === 1 ? "" : "s"}, {compact(kb.documents)} documents, index, saved artifacts and watched
-            questions go now, for everyone who uses it.
+            {immediate
+              ? <>This skips the waiting period and cannot be undone. Its {kb.source_count} source{kb.source_count === 1 ? "" : "s"}, {compact(kb.documents)} documents and index will be removed now for everyone who uses it.</>
+              : <>Removal is scheduled after the region&apos;s grace period; you can cancel it before then. Its {kb.source_count} source{kb.source_count === 1 ? "" : "s"} and {compact(kb.documents)} documents will be removed.</>}
           </p>
-          <label className="field admin-form__wide">
-            <span>
-              Type <code>{kb.id}</code> to confirm
-            </span>
-            <input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
-          </label>
+          {impact.isLoading ? <p className="muted small admin-form__wide">Checking saved compositions…</p> : null}
+          {impact.isError ? <div className="banner banner--error admin-form__wide">Could not check compositions: {(impact.error as Error).message}</div> : null}
+          {hasDependents ? (
+            <div className="admin-form__wide">
+              <strong>Other knowledge bases depend on this KB.</strong>
+              <ul>
+                {impact.data!.dependents.map((dependent) => <li key={dependent.id}>{dependent.id} (revision {dependent.revision})</li>)}
+                {impact.data!.other_dependents ? <li>One or more private builds you cannot view</li> : null}
+              </ul>
+              <label style={{display:"flex",alignItems:"flex-start",gap:8}}>
+                <input type="checkbox" style={{width:"auto",flex:"none"}} checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+                I understand these knowledge bases may lose access to files and search results.
+              </label>
+            </div>
+          ) : null}
+          {immediate ? (
+            <label className="field admin-form__wide">
+              <span>Type <code>{kb.id}</code> to confirm</span>
+              <input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
+            </label>
+          ) : null}
           {remove.isError ? <div className="banner banner--error admin-form__wide">{(remove.error as Error).message}</div> : null}
           <div className="admin-form__wide">
-            <button className="btn btn--danger" type="submit" disabled={!matches || remove.isPending}>
-              {remove.isPending ? "Removing…" : "Remove now"}
+            <button className="btn btn--danger" type="submit" disabled={!matches || !ready || remove.isPending}>
+              {remove.isPending ? "Removing…" : immediate ? "Remove now" : "Schedule removal"}
             </button>
             <button className="btn" type="button" onClick={onClose}>
               Cancel
@@ -179,12 +218,11 @@ function RemoveNowDialog({
   );
 }
 
-type Action = "archive" | "restore" | "remove" | "cancelRemoval" | "pin" | "unpin";
+type Action = "archive" | "restore" | "cancelRemoval" | "pin" | "unpin";
 
 const ACTIONS: Record<Action, (id: string) => Promise<KnowledgeBaseEntry>> = {
   archive: knowledgeBases.archive,
   restore: knowledgeBases.restore,
-  remove: knowledgeBases.remove,
   cancelRemoval: knowledgeBases.cancelRemoval,
   pin: (id) => knowledgeBases.update(id, { pinned: true }),
   unpin: (id) => knowledgeBases.update(id, { pinned: false }),
@@ -223,11 +261,13 @@ function Row({
   kb,
   busy,
   onAct,
+  onRequestRemove,
   onRemoveNow,
 }: {
   kb: KnowledgeBaseEntry;
   busy: boolean;
   onAct: (action: Action) => void;
+  onRequestRemove: () => void;
   onRemoveNow?: () => void;
 }) {
   const configured = kb.kind === "configured";
@@ -268,6 +308,9 @@ function Row({
                 Open
               </button>
             ) : null}
+            <a className="btn btn--small" href={`/builder?kb=${encodeURIComponent(kb.id)}`}>
+              Open canvas
+            </a>
             {kb.lifecycle === "active" ? (
               <>
                 <button className="btn btn--small" type="button" aria-expanded={team} onClick={() => setTeam(!team)}>
@@ -295,11 +338,7 @@ function Row({
                 className="btn btn--small btn--danger"
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(`Remove ${kb.name}? Its sources and index go after the grace period.`)) {
-                    onAct("remove");
-                  }
-                }}
+                onClick={onRequestRemove}
               >
                 Remove
               </button>

@@ -43,13 +43,7 @@ FIX_LABELS = {
     "upload_as_files": "Upload as files",
 }
 
-#: How soon a change should be searchable, by how a source's changes arrive.
-#: Pushed content (an upload, a submission, a save, a watched folder) is
-#: committed as it lands; a connector reads its service's change feed on the
-#: beat; a repository, a web collection and a GTM catalog run on a schedule.
-#: Each is stated beside what the last day measured (`document_timings`).
-PUSHED = (5, "usually under 5 s")
-CONNECTOR = (60, "about a minute")
+#: Report the update mechanism separately from measured sync time.
 CONNECTOR_TYPES = frozenset({"sharepoint", "gdrive", "google_drive", "onedrive"})
 SCHEDULED_TYPES = frozenset({"repository", "gtm_research", *WEB_TYPES})
 
@@ -89,8 +83,9 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
                 },
                 "freshness": {
                     **_freshness(mark, now),
-                    "target": target_for(source),
+                    "target": target_for(source, context),
                     "measured": measured.get(name),
+                    "detection": detection_for(context, source),
                 },
                 "links": {"catching_up": name in owed},
                 "unreadable": _unreadable(context, source, renderer),
@@ -113,21 +108,89 @@ def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[
     }
 
 
-def target_for(source: dict[str, Any]) -> dict[str, Any]:
-    """How soon a change to ``source`` should be searchable, in words and seconds."""
+def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, Any]:
+    """Describe configured detection and only provider checks actually recorded."""
+    from pheasant.services.sync_pipelines import (
+        WATCHED_TYPES,
+        _schedule,
+        _source_config,
+        _web_schedule,
+    )
+
+    name = str(source["name"])
+    kind = str(source.get("type") or "")
+    config = _source_config(context, name)
+    schedule = _schedule(context, config, kind) if config is not None else None
+    scheduler = context.config.sync.scheduler
+    if not scheduler.enabled or scheduler.interval_seconds <= 0:
+        triggers = []
+        if (
+            kind in WATCHED_TYPES
+            and config is not None
+            and getattr(config.sync, "on_file_change", False)
+        ):
+            triggers.append("file change")
+        if (
+            kind == "repository"
+            and config is not None
+            and getattr(config.sync, "on_git_commit", False)
+        ):
+            triggers.append("git commit")
+        schedule = {
+            "mode": "triggers" if triggers else "disabled",
+            "label": f"{' / '.join(triggers)} · scheduler disabled"
+            if triggers
+            else "Scheduler disabled",
+        }
+    checked = []
+    coverage = None
+    if kind in WEB_TYPES:
+        validators, watermark = _web_schedule(context, name)
+        for entry in validators.values():
+            if entry.get("status") in (200, 304) and isinstance(
+                entry.get("checked_at"), int | float
+            ):
+                checked.append(float(entry["checked_at"]))
+        coverage = {"checked": len(checked), "listed": watermark.get("item_count")}
+    provider_at = datetime.fromtimestamp(max(checked), UTC).isoformat() if checked else None
+    if kind == "sharepoint":
+        _, watermark = _web_schedule(context, name)
+        provider_at = (watermark.get("delta") or {}).get("last_provider_check_at")
+    return {
+        "mode": schedule.get("mode") if schedule else "unknown",
+        "schedule": schedule.get("label") if schedule else "Unknown",
+        "last_provider_check_at": provider_at,
+        "coverage": coverage,
+    }
+
+
+def target_for(source: dict[str, Any], context: ServiceContext | None = None) -> dict[str, Any]:
+    """Describe the update mechanism without promising a latency."""
 
     kind = str(source.get("type") or "")
     if kind in CONNECTOR_TYPES:
-        seconds, label = CONNECTOR
-        return {"kind": "connector", "seconds": seconds, "label": label}
+        label = "Scheduled checks"
+        if context is not None:
+            from pheasant.services.sync_pipelines import _schedule, _source_config
+
+            scheduler = context.config.sync.scheduler
+            config = _source_config(context, source["name"])
+            if not scheduler.enabled or scheduler.interval_seconds <= 0:
+                label = "Scheduled checks disabled"
+            elif config is not None:
+                schedule = _schedule(context, config, kind)
+                label = schedule["label"]
+                if schedule["mode"] == "triggers":
+                    label = f"Scheduled checks: {label.lower()}"
+        return {"kind": "scheduled", "seconds": None, "label": label}
     if kind in SCHEDULED_TYPES:
-        return {"kind": "scheduled", "seconds": None, "label": "on its sync schedule"}
-    seconds, label = PUSHED
-    return {"kind": "pushed", "seconds": seconds, "label": label}
+        return {"kind": "scheduled", "seconds": None, "label": "Scheduled sync"}
+    # Cold starts and publication time vary. The actual sample is separate.
+    return {"kind": "pushed", "seconds": None, "label": "Indexed after submission"}
 
 
 def _measured(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]]:
-    """Change-to-searchable over the last day, per source: p50, p95, documents."""
+    """Time to sync end over the last day, per source: p50, p95, documents."""
 
     from pheasant.persistence import document_timings
 

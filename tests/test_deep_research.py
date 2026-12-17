@@ -141,7 +141,7 @@ def _reply(*, sufficient: bool):
         if "judge whether" in system:
             if sufficient:
                 return '{"sufficient": true}'
-            return '{"sufficient": false, "missing": "limits", "next_query": "pipeline limits"}'
+            return '{"sufficient": false, "missing": "limits", "next_query": "pipeline quotas"}'
         if "plan a long, sectioned answer" in system:
             return (
                 '{"overview": "The pipeline has stages [1].", "sections": ['
@@ -186,6 +186,17 @@ def test_a_long_answer_read_off_the_words_does_not_research():
     assert "research" not in [step.name for step in result.steps]
 
 
+def test_deep_research_does_not_repeat_an_already_planned_query():
+    reply = _reply(sufficient=False)
+
+    def repeated(system, prompt):
+        return reply(system, prompt).replace("pipeline quotas", " PIPELINE   Limits ")
+
+    result = _run("how does the pipeline work?", _Recorder(repeated), depth="long")
+    assert result.counts["retrieval_rounds"] == 1
+    assert any("no new query" in step.detail for step in result.steps if step.name == "grade")
+
+
 def test_research_stops_when_a_follow_up_finds_nothing_new():
     """The fake search returns the same passages for every query, so the
     follow-up adds nothing: research stops there rather than at six rounds."""
@@ -209,7 +220,7 @@ def test_research_stops_at_once_when_the_knowledge_base_has_nothing():
     result = _run("how does the pipeline work?", llm, _Empty(), depth="long")
 
     details = [s.detail for s in result.steps if s.name == "research"]
-    assert any("holds nothing that answers this" in d for d in details)
+    assert any("no matching passages were found in the searched scope" in d for d in details)
     assert result.counts["retrieval_rounds"] == 1
     assert not any("plan a long, sectioned answer" in s for s, _, _ in llm.calls)
 

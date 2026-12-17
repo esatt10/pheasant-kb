@@ -141,7 +141,10 @@ class GraphRowStore:
         removed_nodes = [node for node in node_removals]
         edges = list(edge_upserts)
         removed_edges = list(edge_removals)
-        if not (nodes or removed_nodes or edges or removed_edges):
+        if (
+            not (nodes or removed_nodes or edges or removed_edges)
+            and commit_fence.LINK_INPUT.get() is None
+        ):
             return {"nodes": 0, "edges": 0, "removed_nodes": 0, "removed_edges": 0}
 
         node_rows = [node_row(kb_id, node_id, attrs) for node_id, attrs in nodes]
@@ -154,17 +157,8 @@ class GraphRowStore:
         touched_pairs = {(source, target) for source, target, _seq, _attrs in edges}
         touched_pairs |= set(removed_edges)
 
-        # A knowledge base with no rows has nothing to fold out and nothing to
-        # delete, so the first write of a graph — a fresh region, or the
-        # one-shot import of a graph file — skips both. Not a heuristic: it is
-        # exactly true, and it is what keeps the O(N) case from also paying
-        # O(N) round trips proving there was nothing there. Probed with a
-        # ``LIMIT 1``, never a ``COUNT(*)``: counting the whole table on every
-        # commit is the shape that made the file backend O(total) in the first
-        # place, and it measured 364ms per commit at 100k files before this.
-        fresh = self._is_empty(kb_id)
         edge_out = self._write(
-            kb_id, fresh, node_rows, edge_rows, touched_nodes, touched_pairs, removed_nodes
+            kb_id, node_rows, edge_rows, touched_nodes, touched_pairs, removed_nodes
         )
         return {
             "nodes": len(node_rows),
@@ -176,7 +170,6 @@ class GraphRowStore:
     def _write(
         self,
         kb_id: str,
-        fresh: bool,
         node_rows: list[tuple],
         edge_rows: list[tuple],
         touched_nodes: list[str],
@@ -199,9 +192,18 @@ class GraphRowStore:
         with self.state.conn:
             commit_fence.check(self.state)
             self.state.rows("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (kb_id,))
+            expected = commit_fence.LINK_INPUT.get()
+            if expected is not None:
+                if expected != (kb_id, commit_fence.graph_input_version(self.state, kb_id)):
+                    raise commit_fence.StaleGraphInput("Graph changed during link resolution")
+                if not (node_rows or touched_nodes or touched_pairs or removed_nodes):
+                    return {}
             node_out: dict[Any, str] = {}
             edge_out: dict[Any, str] = {}
-            if not fresh:
+            # Skip deletes on a first import, using LIMIT 1 to keep the probe
+            # bounded. Only check after acquiring the lock. A competing first
+            # writer may have committed the shared root while we waited.
+            if not self._is_empty(kb_id):
                 self._delete_nodes(kb_id, touched_nodes, node_out)
                 self._delete_edges(kb_id, touched_pairs, edge_out)
                 self._delete_edges_touching(kb_id, removed_nodes, edge_out)

@@ -56,11 +56,17 @@ def run(
     cancel_watch: Any = None,
     slots: int = 1,
 ) -> dict:
-    key = str(Path(config_path).resolve())
+    path = str(Path(config_path).resolve())
+    key = path
+    if (task_payload or {}).get("operation") == "recover_links" and os.environ.get(
+        "PHEASANT_INDEPENDENT_LINKS"
+    ) == "1":
+        # A graph walk in this interpreter cannot hold the live writer's mutex.
+        key, slots = path + "\0links", 1
     with _gate:
         session = _sessions.get(key)
         if session is None:
-            session = _sessions[key] = Session(key, slots)
+            session = _sessions[key] = Session(path, slots)
         else:
             session.widen(slots)
     return session.run(

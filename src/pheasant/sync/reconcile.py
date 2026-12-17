@@ -2,8 +2,8 @@
 
 With the work queue on, a source's commit is made visible -- watermark moved,
 token satisfied -- as soon as its own rows, chunks and vectors are in, and the
-enrichment passes (`sync/enrich_passes.py`) run after it, still inside the
-same task and the same writer. What the commit owes them meanwhile is a row of
+enrichment passes (`sync/enrich_passes.py`) run after it, optionally in a
+separate writer process. What the commit owes them meanwhile is a row of
 `persistence/reconcile_outbox.py`, written in the commit's own transaction and
 closed once the passes have saved. Without the queue nothing here runs: a
 standalone region links first and publishes once, exactly as before.
@@ -26,6 +26,20 @@ def links_later(engine: Any) -> bool:
     return bool(engine.config.sync.queue.enabled)
 
 
+def independent(engine: Any) -> bool:
+    """Only offload actual stream deliveries with a partition owner and row graph."""
+    from pheasant.sync.link_recovery import enabled
+
+    mark = commit_fence.MARK.get()
+    return bool(
+        engine._row_working_set
+        and commit_fence.FENCE.get()
+        and mark
+        and mark.stream_seq
+        and enabled(engine.config)
+    )
+
+
 def owed(engine: Any, source_name: str) -> list[dict[str, Any]]:
     if not links_later(engine):
         return []
@@ -42,33 +56,43 @@ def unlinked(engine: Any, kb_id: str, source_name: str) -> bool:
     return entity_registry.owes_whole(engine.state, kb_id, source_name)
 
 
-def link_mode(mode: str, owed_rows: list[dict[str, Any]], deferred: bool = False) -> str:
-    """A pass owed by an earlier commit links the whole source: the changes
-    that commit made are not this pass's to know. So does one a deferred
-    sync left owing (its dirty fingerprint), for the same reason."""
+def link_inputs(
+    mode: str, changed: set[str], owed_rows: list[dict[str, Any]], deferred: bool = False
+) -> tuple[str, set[str]]:
+    """Cover every publication we will acknowledge, including a failed prior pass."""
+    if mode == "full" or deferred:
+        return "full", changed
+    inputs = changed.copy()
+    for row in owed_rows:
+        if row.get("mode") == "full" or not row.get("changed"):
+            return "full", changed
+        inputs.update(row["changed"])
+        if len(inputs) > reconcile_outbox.MAX_CHANGED:
+            return "full", changed
+    return mode, inputs
 
-    if mode == "full" or deferred or any(row.get("changed") is None for row in owed_rows):
-        return "full"
-    return mode
 
-
-def save_source_graph(engine: Any, source_name: str) -> None:
-    engine.flush_node_index(source_name)
+def save_source_graph(engine: Any, source_name: str, *, isolated: bool = False) -> None:
+    if not isolated:
+        engine.flush_node_index(source_name)
     engine.graph_store.save(
         engine.config.knowledge_base_id, engine.graph_builder.graph, source_name
     )
+    if isolated:
+        # Never populate the search cache from a rejected graph delta.
+        engine.flush_node_index(source_name)
     engine._graph_dirty = engine.graph_builder.graph.owes_graph_delta()
     engine._last_checkpoint = time.monotonic()
 
 
 def make_visible(
     engine: Any, source_name: str, manifest: dict[str, Any], mode: str, changed_ids: Any
-) -> None:
+) -> int | None:
     """Commit the source's own rows and move its watermark, owing its links."""
 
     kb = engine.config.knowledge_base_id
     save_source_graph(engine, source_name)
-    commit_fence.finish_source(
+    return commit_fence.finish_source(
         engine.state,
         kb,
         source_name,
@@ -82,18 +106,15 @@ def make_visible(
     )
 
 
-def linked(engine: Any, source_name: str, owed_rows: list[dict[str, Any]]) -> None:
+def linked(engine: Any, source_name: str, upto: int | None) -> None:
     """The passes for ``source_name`` have run and saved: close what was owed.
 
-    Up to this commit's sequence, or everything when it also linked what an
-    earlier commit owed (its rows are stale inputs now: a no-op)."""
+    A whole-source pass still covers only the cut observed before linking."""
 
     if source_name in engine._entities_linked_whole:
         engine._entities_linked_whole.discard(source_name)
         scope = entity_registry.linked_scope(engine.config.knowledge_base_id, source_name)
         engine.state.set_fingerprint(scope, entity_registry.REVISION, utc_now())
-    if not links_later(engine):
+    if upto is None or not links_later(engine):
         return
-    mark = commit_fence.MARK.get()
-    upto = mark.seq if mark is not None and not owed_rows else None
     reconcile_outbox.complete(engine.state, engine.config.knowledge_base_id, source_name, upto)

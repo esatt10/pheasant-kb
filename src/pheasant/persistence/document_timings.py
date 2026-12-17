@@ -2,13 +2,13 @@
 
 One row per document a sync committed: when the change was seen, when its
 task was queued, claimed by the indexer, started in a lane, when the document
-was prepared, committed, and became visible to every search arm. The stage
+was prepared and committed, and when the sync ended. The stage
 durations are stored beside the timestamps, so a percentile is one
 ``percentile_cont`` over a column rather than arithmetic over text.
 
 It answers the question the queue depth cannot: *where* a change spends its
 time between someone saving it and someone finding it -- waiting for a lane,
-preparing, committing, or embedding. Rows are never indexed, cited or
+preparing, committing, or finalizing. Rows are never indexed, cited or
 exported with a source, and are pruned after ``RETENTION_DAYS``.
 
 ``REQUIRED_COLUMNS`` joins `_migrate_postgres`'s map, so an upgraded region
@@ -64,8 +64,8 @@ STAGE_LABELS = {
     "lane_wait_ms": "Claimed, waiting for a lane",
     "prepare_ms": "Reading and preparing",
     "commit_ms": "Committing",
-    "visible_ms": "Embedding until searchable",
-    "total_ms": "Change to searchable",
+    "visible_ms": "Sync finalization",
+    "total_ms": "Change to sync end",
 }
 
 

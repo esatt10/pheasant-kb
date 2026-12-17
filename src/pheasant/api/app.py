@@ -27,6 +27,13 @@ from pheasant.api.connection_routes import register_connection_routes
 from pheasant.api.control_routes import register_control_routes
 from pheasant.api.extension_routes import register_extension_routes
 from pheasant.api.fleet_routes import register_fleet_routes
+from pheasant.api.fluid_ask_routes import register_fluid_ask_routes
+from pheasant.api.fluid_canvas_routes import register_fluid_canvas_routes
+from pheasant.api.fluid_entity_routes import register_fluid_entity_routes
+from pheasant.api.fluid_evidence_history_routes import register_fluid_evidence_history_routes
+from pheasant.api.fluid_evidence_routes import register_fluid_evidence_routes
+from pheasant.api.fluid_routes import register_fluid_routes
+from pheasant.api.fluid_search_routes import register_fluid_search_routes
 from pheasant.api.gap_routes import register_gap_routes
 from pheasant.api.guard_routes import register_guard_routes
 from pheasant.api.ingestion_routes import register_ingestion_routes
@@ -46,6 +53,7 @@ from pheasant.api.source_url_routes import register_source_url_routes
 from pheasant.api.sync_control_routes import register_sync_control_routes
 from pheasant.api.sync_pipeline_routes import register_sync_pipeline_routes
 from pheasant.api.sync_wait_routes import register_sync_wait_routes
+from pheasant.api.table_pilot_routes import register_table_pilot_routes
 from pheasant.api.team_routes import register_team_routes
 from pheasant.api.telemetry_status_routes import register_telemetry_status_routes
 from pheasant.api.watch_routes import register_watch_routes
@@ -2115,6 +2123,16 @@ def create_app(
     register_control_routes(app, services=services)
     register_telemetry_status_routes(app, services=services)
     register_fleet_routes(app, services=services)
+    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
+        register_fluid_search_routes(app, services=services)
+        register_fluid_ask_routes(app, services=services)
+        register_fluid_canvas_routes(app, services=services)
+        register_fluid_entity_routes(app, services=services)
+        register_fluid_evidence_history_routes(app, services=services)
+        register_fluid_evidence_routes(app, services=services)
+        register_fluid_routes(app, services=services)
+    if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
+        register_table_pilot_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
     register_activity_routes(app, services=services, jobs=jobs)
     from pheasant.services import fleet as fleet_service
@@ -2579,6 +2597,12 @@ def create_app(
             "visibility": visibility.started(token, job_id, queued),
         }
 
+    from pheasant.api.run_preview_routes import register_run_preview_routes
+
+    register_run_preview_routes(
+        app, services=services, start=lambda _kb, name, mode: _start_sync_receipt(name, mode)
+    )
+
     def _publish_background_sync(
         names: list[str],
         mode: str,
@@ -2601,6 +2625,7 @@ def create_app(
 
         import hashlib
 
+        from pheasant.registry.kb_names import owner_of
         from pheasant.sync.queue import IndexTask, queue_from_config
         from pheasant.telemetry.interactions import traceparent_header
 
@@ -2619,6 +2644,8 @@ def create_app(
                     # A changed source is a new task, not a duplicate of one in flight.
                     "source_config": SourceRegistry(config, state).config_digest(name),
                     **dict(task_payload or {}),
+                    # Record ownership without changing existing queue partitioning.
+                    "origin_knowledge_base": owner_of(name, config.knowledge_base_id),
                 }
                 digest = hashlib.sha256(
                     (
@@ -2716,6 +2743,7 @@ def create_app(
         app,
         config=config,
         state=state,
+        services=services,
         landing=landing,
         audit=audit,
         index=_index,
@@ -5193,6 +5221,11 @@ def create_app(
 
     # Register static artifact operations above before the artifact-id route.
     register_artifact_routes(app, services=services)
+    if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
+        from pheasant.services import fluid_evidence
+
+        fluid_evidence.purge_expired(services.state)
+        app.state.scheduler_upkeep.append(lambda: fluid_evidence.purge_expired(services.state))
     register_web_research_routes(app, services=services)
     register_setting_scope_routes(app, services=services)
     register_answer_routes(app, services=services)
@@ -5292,6 +5325,8 @@ UI_ROUTES = frozenset(  # every path App.tsx routes; `/admin` shares none with t
         "/config",
         "/admin",
         "/workspace",
+        "/builder",
+        "/boards",
         "/gaps",
     }
 )

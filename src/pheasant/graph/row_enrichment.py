@@ -8,6 +8,7 @@ from pheasant.graph import entity_registry
 from pheasant.graph.enrichment import ARTIFACT_NODE_TYPES
 from pheasant.graph.media_links import MEDIA_NODE_TYPES, resolve_image_edges
 from pheasant.graph.reference_catalog import ReferenceCatalog
+from pheasant.graph.retraction import retract_resolutions
 
 
 def cross_source(builder: Any) -> int:
@@ -20,6 +21,7 @@ def cross_source(builder: Any) -> int:
     if graph.reference_catalog is None:
         graph.reference_catalog = ReferenceCatalog(graph)
         affected = set(graph.reference_catalog.references)
+        affected.update(a for a, _, _ in graph.reference_catalog.resolved)
     else:
         affected = graph.reference_catalog.refresh(graph)
     catalog = graph.reference_catalog
@@ -41,6 +43,8 @@ def cross_source(builder: Any) -> int:
             images,
         )
     dirty = graph.catalog_dirty_nodes | graph.catalog_dirty_origins
+    previous = {key for key in catalog.resolved if key[0] in affected}
+    retract_resolutions(graph, previous, resolved)
     changed = [
         edge
         for edge in resolved

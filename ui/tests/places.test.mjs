@@ -5,22 +5,22 @@ import { load } from "./load.mjs";
 const { navigation, isCurrent, sections, BREAKPOINTS, PRIMARY_LIMIT } = await load("shell/places.ts");
 const everyone = () => true;
 const nobody = () => false;
-const harness = { id: "harness", routes: [{ path: "/harness", label: "Harness" }], nav: { section: "Build", icon: "agent" } };
+const example = { id: "example", routes: [{ path: "/example", label: "Example" }], nav: { section: "Build", icon: "agent" } };
 const gtm = { id: "gtm", routes: [{ path: "/gtm", label: "GTM" }] };
 
-test("the five primary places, in one order, whatever is installed (UI-1)", () => {
+test("the six primary places, in one order, whatever is installed (UI-1)", () => {
   const bare = navigation([], everyone).primary.map((place) => place.label);
-  const loaded = navigation([harness, gtm], everyone).primary.map((place) => place.label);
-  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Artifacts", "Activity"]);
+  const loaded = navigation([example, gtm], everyone).primary.map((place) => place.label);
+  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Knowledge Builder", "Artifacts", "Activity"]);
   assert.deepEqual(loaded, bare);
   assert.equal(bare.length, PRIMARY_LIMIT);
 });
 
 test("extension pages join More under the section they name, or Extensions", () => {
-  const { more } = navigation([harness, gtm], everyone);
+  const { more } = navigation([example, gtm], everyone);
   const byLabel = Object.fromEntries(more.map((place) => [place.label, place]));
-  assert.equal(byLabel.Harness.section, "Build");
-  assert.equal(byLabel.Harness.icon, "agent");
+  assert.equal(byLabel.Example.section, "Build");
+  assert.equal(byLabel.Example.icon, "agent");
   assert.equal(byLabel.GTM.section, "Extensions");
   // Workspace (All knowledge bases, Quality, Admin) closes the list.
   assert.equal(more[more.length - 1].section, "Workspace");
@@ -50,8 +50,19 @@ test("Activity is current on its old address, Ask only on its own", () => {
   assert.ok(isCurrent(quality, "/tuning"));
 });
 
+test("Graph exploration and private boards have separate destinations", () => {
+  const { primary, more } = navigation([], everyone);
+  const graph = primary.find((place) => place.id === "graph");
+  const boards = more.find((place) => place.id === "boards");
+  assert.equal(graph.to, "/graph");
+  assert.equal(boards.to, "/boards");
+  assert.ok(isCurrent(graph, "/graph"));
+  assert.ok(isCurrent(boards, "/boards"));
+  assert.ok(!isCurrent(graph, "/boards"));
+});
+
 test("sections keep their order and group consecutive places", () => {
-  const grouped = sections(navigation([harness, gtm], everyone).more);
+  const grouped = sections(navigation([example, gtm], everyone).more);
   assert.deepEqual(grouped.map((group) => group.section), ["Build", "Extensions", "This knowledge base", "Workspace"]);
 });
 
@@ -64,6 +75,6 @@ test("Watches is in More, under This knowledge base, and found by @watch", () =>
   const watches = more.find((place) => place.id === "watches");
   // A watched question belongs to the knowledge base it was asked in.
   assert.equal(watches.section, "This knowledge base");
-  assert.ok(!primary.some((place) => place.id === "watches"), "the five primary places stay five");
+  assert.ok(!primary.some((place) => place.id === "watches"), "watches stay in More");
   assert.ok(watches.keywords.includes("@watch"));
 });

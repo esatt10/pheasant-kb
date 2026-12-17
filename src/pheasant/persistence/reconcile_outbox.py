@@ -13,10 +13,9 @@ interval, one row per commit, written in the commit's own transaction:
 * **lag** is what the surfaces say: a link listing whose source owes a pass is
   labelled *catching up* rather than presented as complete.
 
-A row left owed by a crash is picked up by the source's next sync, which
-links the whole source rather than only what it changed. ``partition`` is the
-commit's index partition (`sync/partitions.py`): the writer that owns it is
-the one that reconciles it.
+A partition owner can retry an abandoned pass against its exact manifest
+while the lanes are idle. The next sync also includes any outstanding
+document IDs. Older rows without an input digest wait for that sync.
 """
 
 from __future__ import annotations
@@ -42,15 +41,30 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
     changed = payload.get("changed")
     body = {
         "mode": payload.get("mode"),
+        "manifest_sha256": payload.get("manifest_sha256"),
         "changed": sorted(changed)[:MAX_CHANGED]
         if changed and len(changed) <= MAX_CHANGED
         else None,
     }
+    # Scheduled syncs can reuse the last issued write sequence. If the prior
+    # pass is still owed, recover the whole source at the newest manifest.
+    # Decide under the upsert lock so a concurrent acknowledgement cannot
+    # turn an outstanding input into a completed one.
     state.conn.execute(
         "INSERT INTO reconcile_outbox(kb_id,source_id,seq,partition,payload_json,created_at)"
         " VALUES(?,?,?,?,?,?) ON CONFLICT(kb_id,source_id,seq) DO UPDATE SET"
-        " payload_json=excluded.payload_json, done_at=NULL",
-        (kb_id, source_id, seq, int(payload.get("partition") or 0), json.dumps(body), _now()),
+        " payload_json=CASE WHEN reconcile_outbox.done_at IS NULL THEN ?"
+        " ELSE excluded.payload_json END,"
+        " created_at=excluded.created_at, done_at=NULL",
+        (
+            kb_id,
+            source_id,
+            seq,
+            int(payload.get("partition") or 0),
+            json.dumps(body),
+            _now(),
+            json.dumps({**body, "mode": "full", "changed": None}),
+        ),
     )
     return seq
 
@@ -58,12 +72,15 @@ def enqueue(state: Any, kb_id: str, source_id: str, mark: Any, payload: dict[str
 def complete(state: Any, kb_id: str, source_id: str, upto: int | None = None) -> int:
     """Close the source's owed rows (up to ``upto``); returns how many closed."""
 
+    from pheasant.persistence import commit_fence
+
     params: list[Any] = [_now(), kb_id, source_id]
     clause = ""
     if upto is not None:
         clause = " AND seq<=?"
         params.append(int(upto))
     with state.conn:
+        commit_fence.check(state)
         cursor = state.conn.execute(
             "UPDATE reconcile_outbox SET done_at=? WHERE kb_id=? AND source_id=?"
             f" AND done_at IS NULL{clause}",

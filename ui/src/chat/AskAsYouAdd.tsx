@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { api, getActiveKnowledgeBase } from "../api/client";
+import { submitAttachments } from "./attachmentSubmission";
 import type { ChatAnswer, SuggestedQuestion } from "../api/types";
 
 /**
@@ -42,18 +43,12 @@ function toBase64(file: File): Promise<string> {
  */
 export async function attachFiles(
   files: File[],
+  knowledgeBase = getActiveKnowledgeBase(),
 ): Promise<{ added: PendingAttachment[]; rejected: string[]; tooLarge: File[] }> {
   const small = files.filter((file) => file.size <= READ_NOW_MAX_BYTES);
   const tooLarge = files.filter((file) => file.size > READ_NOW_MAX_BYTES);
   if (small.length === 0) return { added: [], rejected: [], tooLarge };
-  const documents = await Promise.all(
-    small.map(async (file) => ({
-      // A dropped folder keeps its path, as the drop zone's uploads do.
-      relative_path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
-      text: await toBase64(file),
-    })),
-  );
-  const result = await api.attach(documents);
+  const result = await submitAttachments(small, knowledgeBase, toBase64, api.attach);
   return {
     added: result.accepted.map((r) => ({ receipt_id: r.receipt_id, relative_path: r.relative_path })),
     rejected: (result.rejected ?? []).map((r) => `${r.relative_path}${r.reason ? `: ${r.reason}` : ""}`),
