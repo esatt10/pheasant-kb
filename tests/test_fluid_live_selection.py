@@ -163,3 +163,38 @@ def test_ordered_nested_rules_follow_future_descendants():
         ]
     )
     assert members() == {"keep", "new-keep"}
+
+
+def test_ui_expression_exact_exclusion_and_taxonomy_reclassification():
+    service = object.__new__(Fluid)
+    service.authorize_kb = lambda actor, kb: True
+    docs = [
+        dict(id="a", source="s", path="a.md", sha256="1"),
+        dict(id="b", source="s", path="b.md", sha256="2"),
+    ]
+    service.documents = lambda actor, kb: docs
+    classifications = {("s", "a.md"): [["Team", "Delivery"]], ("s", "b.md"): [["Team", "Delivery"]]}
+    service.taxonomy = lambda actor, kb, entries: classifications
+    leaf = {"type": "leaf", "kb": "kb"}
+    topic = {"type": "taxonomy", "input": leaf, "path": ["Team"]}
+    exact = {"type": "files", "input": leaf, "files": [{"id": "b", "source": "s", "path": "b.md"}]}
+    expr = {
+        "type": "union",
+        "items": [
+            {"type": "empty"},
+            {
+                "type": "rules",
+                "rules": [
+                    {"include": True, "selector": topic},
+                    {"include": False, "selector": exact},
+                ],
+            },
+        ],
+    }
+
+    def members():
+        return {d["id"] for d in service._resolve("a", {}, {"x": expr}, None)["documents"]["x"]}
+
+    assert members() == {"a"}
+    classifications[("s", "a.md")] = [["Other"]]
+    assert members() == set()
