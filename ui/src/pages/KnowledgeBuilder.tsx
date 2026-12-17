@@ -87,10 +87,11 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [manualPosition,setTargetPosition] = useState<{x:number;y:number}|null>(null);
   const [catalogWidth,setCatalogWidth] = useState(400);
   const [catalogHeight,setCatalogHeight] = useState(440);
+  const [canvasMargin,setCanvasMargin] = useState(640);
   const [targetHeight,setTargetHeight] = useState(400);
   const branchList = useRef<HTMLDivElement>(null);
   const targetPosition = manualPosition ?? {x:Math.max(465,catalogWidth+78),y:12};
-  const geometry = canvasGeometry(positions, targetPosition, {width:catalogWidth,height:catalogHeight,targetHeight});
+  const geometry = canvasGeometry(positions, targetPosition, {width:catalogWidth,height:catalogHeight,targetHeight},canvasMargin);
   const origin = useRef<{x:number;y:number}|null>(null);
   useLayoutEffect(()=>{
     const viewport=catalog.current;
@@ -101,6 +102,20 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     }
     origin.current={x:geometry.originX,y:geometry.originY};
   },[geometry.originX,geometry.originY,view.scale]);
+  useLayoutEffect(()=>{
+    const viewport=catalog.current;
+    if(!viewport)return;
+    const extendAtEdges=()=>{
+      const edge=240;
+      if(viewport.scrollLeft<edge || viewport.scrollTop<edge ||
+        viewport.scrollLeft+viewport.clientWidth>viewport.scrollWidth-edge ||
+        viewport.scrollTop+viewport.clientHeight>viewport.scrollHeight-edge) {
+        setCanvasMargin(current=>current+1200);
+      }
+    };
+    viewport.addEventListener("scroll",extendAtEdges);
+    return ()=>viewport.removeEventListener("scroll",extendAtEdges);
+  },[]);
   useLayoutEffect(()=>{
     const list=branchList.current, target=destination.current;
     if(!list || !target)return;
@@ -359,14 +374,17 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       setClipBounds({x:Math.max(0,clip.left-root.left-18),y:pinned?0:clip.top-root.top,
         width:pinned?root.width:clip.width+18,height:pinned?root.height:clip.height});
       const paths: string[] = [];
-      for (const node of surface.querySelectorAll<HTMLElement>("[data-linked='true']")) {
+      const linkedNodes=Array.from(surface.querySelectorAll<HTMLElement>("[data-linked='true']"));
+      for (const [wireIndex,node] of linkedNodes.entries()) {
         const box = node.getBoundingClientRect();
         const y = box.top + box.height / 2;
         if (y < clip.top || y > clip.bottom || box.right > clip.right + 1) continue;
         if(box.right < clip.left || (!pinned && (end.left>clip.right || end.right<clip.left || end.top>clip.bottom || end.bottom<clip.top))) continue;
         const reversed=end.right<box.left;
         const start={x:(reversed?box.left:box.right)-root.left,y:y-root.top};
-        const finish={x:(reversed?end.right:end.left)-root.left,y:end.top+Math.min(70,end.height/2)-root.top};
+        const laneCount=linkedNodes.length;
+        const laneHeight=Math.max(24,end.height-110);
+        const finish={x:(reversed?end.right:end.left)-root.left,y:end.top+55+laneHeight*(wireIndex+1)/(laneCount+1)-root.top};
         const obstacles=Array.from(surface.querySelectorAll<HTMLElement>(".builder-card"))
           .filter(item=>item!==node)
           .map(item=>{const rect=item.getBoundingClientRect();return DOMRect.fromRect({x:rect.left-root.left,y:rect.top-root.top,width:rect.width,height:rect.height});});
