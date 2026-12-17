@@ -55,6 +55,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [pages, setPages] = useState<Record<string, number>>({});
   const [mode, setMode] = useState<"Folders" | "Taxonomy">("Folders");
   const [filter, setFilter] = useState("");
+  const [resultsOpen, setResultsOpen] = useState(true);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [preview, setPreview] = useState("");
   const [chosen, setChosen] = useState<Map<string, Member>>(new Map());
@@ -96,9 +97,16 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   useLayoutEffect(()=>{
     const viewport=catalog.current;
     const previous=origin.current;
-    if(viewport && previous){
-      viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
-      viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
+    if(viewport){
+      if(previous){
+        viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
+        viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
+      }else{
+        // The DOM plane has a leading margin so negative coordinates can be
+        // reached. Start at its logical origin rather than showing that margin.
+        viewport.scrollLeft=Math.max(0,geometry.originX*view.scale-20);
+        viewport.scrollTop=Math.max(0,geometry.originY*view.scale-20);
+      }
     }
     origin.current={x:geometry.originX,y:geometry.originY};
   },[geometry.originX,geometry.originY,view.scale]);
@@ -116,6 +124,18 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     viewport.addEventListener("scroll",extendAtEdges);
     return ()=>viewport.removeEventListener("scroll",extendAtEdges);
   },[]);
+  useLayoutEffect(()=>{
+    const viewport=catalog.current,target=destination.current;
+    if(!review || !showFiles || pinned || !viewport || !target)return;
+    const frame=requestAnimationFrame(()=>{
+      const box=target.getBoundingClientRect(),viewBox=viewport.getBoundingClientRect(),gutter=20;
+      if(box.left<viewBox.left+gutter)viewport.scrollLeft-=viewBox.left+gutter-box.left;
+      if(box.right>viewBox.right-gutter)viewport.scrollLeft+=box.right-viewBox.right+gutter;
+      if(box.top<viewBox.top+gutter)viewport.scrollTop-=viewBox.top+gutter-box.top;
+      if(box.bottom>viewBox.bottom-gutter)viewport.scrollTop+=box.bottom-viewBox.bottom+gutter;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[review,showFiles,pinned]);
   useLayoutEffect(()=>{
     const list=branchList.current, target=destination.current;
     if(!list || !target)return;
@@ -616,7 +636,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           </div>)}
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
           {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
-          <details open><summary>Knowledge bases ({visible.length})</summary>
+          <details open={resultsOpen} onToggle={e=>setResultsOpen(e.currentTarget.open)}><summary>Knowledge bases ({visible.length})</summary>
           <button className="btn" disabled={!mutable || !visible.length} onClick={()=>void addAllResults()}>Add all results</button>
           {visible.map(kb => {
             const id = "kb:" + kb.id;
