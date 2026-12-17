@@ -128,3 +128,38 @@ def test_remote_taxonomy_paths_and_truncation():
 
     paths = _taxonomy_paths(Graph(), [{"source": "one"}, {"source": "large"}])
     assert paths == {("one", "a.md"): [["Team", "Delivery"]]}
+
+
+def test_ordered_nested_rules_follow_future_descendants():
+    service = object.__new__(Fluid)
+    service.authorize_kb = lambda actor, kb: True
+    docs = [
+        dict(id="keep", source="s", path="docs/team/keep/a.md", sha256="1"),
+        dict(id="omit", source="s", path="docs/team/other/a.md", sha256="2"),
+    ]
+    service.documents = lambda actor, kb: docs
+    leaf = {"type": "leaf", "kb": "kb"}
+
+    def folder(path):
+        return {"type": "folder", "input": leaf, "source": "s", "folder": path}
+
+    rules = {
+        "type": "rules",
+        "rules": [
+            {"include": True, "selector": folder("docs")},
+            {"include": False, "selector": folder("docs/team")},
+            {"include": True, "selector": folder("docs/team/keep")},
+        ],
+    }
+
+    def members():
+        return {d["id"] for d in service._resolve("a", {}, {"x": rules}, None)["documents"]["x"]}
+
+    assert members() == {"keep"}
+    docs.extend(
+        [
+            dict(id="new-keep", source="s", path="docs/team/keep/sub/b.md", sha256="3"),
+            dict(id="new-omit", source="s", path="docs/team/other/b.md", sha256="4"),
+        ]
+    )
+    assert members() == {"keep", "new-keep"}
