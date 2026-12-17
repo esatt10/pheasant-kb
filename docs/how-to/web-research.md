@@ -22,9 +22,9 @@ docker compose -f compose.yaml -f deploy/compose/docker-compose.web-search.yml u
 
 It runs SearXNG's unmodified upstream image on the stack's own network with no
 port published, enables its JSON answers (`deploy/compose/searxng/settings.yml`)
-and points the api at it with `PHEASANT_WEB_SEARCH_URL=http://searxng:8080`.
+and points both the API and the GTM indexer at it with `PHEASANT_WEB_SEARCH_URL=http://searxng:8080`.
 Elsewhere, set `PHEASANT_WEB_SEARCH_URL` (or `assistant.web.search_url`) on the
-api tier to any SearXNG instance you run whose `search.formats` includes
+API and indexer to any SearXNG instance you run whose `search.formats` includes
 `json`. Public instances usually refuse JSON and rate-limit automated
 clients, so run your own.
 
@@ -107,9 +107,14 @@ each records who kept it and from which answer (see
 ## What happens
 
 1. The knowledge base answers first, exactly as it would without web research.
-2. If the mode says so (`always`, or `fallback` when that answer cited
-   nothing), the question's own words are searched. Nothing else from the
-   region is sent.
+2. In `fallback` mode the web supplements answers with no cited evidence,
+   unresolved gaps or a failed final check. Explicit requests for fresh facts
+   can also trigger a search. A file or folder scope still takes precedence
+   over a region default. Use `@noweb` to stay local or `@web` to request
+   supplemental evidence. The provider receives screened search terms by
+   POST. Compound questions can use separate searches for individual parts.
+   Results are interleaved, tracking duplicates are removed and additional
+   publishers are given room alongside the top results.
 3. Up to `max_pages` results are read: public addresses only, every redirect
    checked again, robots.txt honoured, HTML only, within size and time limits.
    A page that cannot be read is skipped and named in the steps.
@@ -124,3 +129,18 @@ leaves the knowledge base's answer as it was, with a step saying why.
 
 Configuration keys are in
 [`assistant.web`](../configuration.md#assistantweb--web-research-when-the-sources-fall-short).
+
+## Research and company discovery
+
+For a multi-step investigation choose agentic web research. The search loop
+can retrieve public evidence for a missing fact before writing the answer.
+Limit it with `options.web_domains`, `options.web_recency` and
+`options.web_effort`. A local SearXNG instance still sends queries to public
+engines. Avoid sensitive terms and use `options.outbound: "off"` to disable
+external retrieval for a question.
+
+GTM uses the same endpoint and the selected knowledge base's research
+settings. Enable discovery on the company target to let the indexer look for
+sources that fill missing fields. Keeping discovery disabled on a target
+continues to restrict research to its configured sources. A search result
+alone does not verify a company or establish a field value.

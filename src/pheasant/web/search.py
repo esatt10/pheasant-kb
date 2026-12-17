@@ -33,7 +33,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pheasant.web import Getter
 
@@ -90,8 +90,11 @@ class SearxngSearch:
     ) -> list[SearchHit]:
         """``time_range`` (one of :data:`TIME_RANGES`) asks for recent results
         only; engines that cannot filter by date ignore it."""
+        query = " ".join(query.split())[:400]
+        if not query or count <= 0:
+            return []
         params = {
-            "q": query[:400],
+            "q": query,
             "format": "json",
             "safesearch": "2",
             "categories": "general",
@@ -119,26 +122,54 @@ def parse_searxng(body: bytes | str, count: int = 20) -> list[SearchHit]:
 
     try:
         text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
-        results = json.loads(text).get("results", [])
+        payload = json.loads(text)
+        results = payload.get("results")
+        if not isinstance(results, list):
+            raise ValueError("missing results list")
     except (ValueError, TypeError, AttributeError, RecursionError) as exc:
         raise SearchUnavailable("web search returned no usable results") from exc
+    if count <= 0:
+        return []
+    if not results and payload.get("unresponsive_engines"):
+        raise SearchUnavailable("web search returned no hits and reported engine failures")
     hits: list[SearchHit] = []
-    seen: set[str] = set()
-    for item in results if isinstance(results, list) else []:
+    deferred: list[SearchHit] = []
+    seen: set[tuple] = set()
+    hosts: dict[str, int] = {}
+    for item in results:
         if not isinstance(item, dict):
             continue
         url = item.get("url")
-        if not isinstance(url, str) or len(url) > 2048 or url in seen:
+        if not isinstance(url, str) or len(url) > 2048:
             continue
-        if urlsplit(url).scheme not in {"http", "https"}:
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname
+            if parts.scheme not in {"http", "https"} or not host or parts.username is not None:
+                continue
+            # Dedupe tracking links without rewriting the actual URL or signed parameters.
+            params = tuple(
+                (key, value)
+                for key, value in parse_qsl(parts.query, keep_blank_values=True)
+                if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid"}
+            )
+            key = (parts.scheme, host, parts.port, parts.path or "/", params)
+        except ValueError:
             continue
-        seen.add(url)
-        hits.append(
-            SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
-        )
+        if key in seen:
+            continue
+        seen.add(key)
+        hit = SearchHit(url=url, title=_text(item.get("title")), snippet=_text(item.get("content")))
+        # Preserve the leading two results from a host, then make room for
+        # independent publishers. Site-specific queries can still fill the list.
+        hosts[host] = hosts.get(host, 0) + 1
+        if hosts[host] > 2:
+            deferred.append(hit)
+        else:
+            hits.append(hit)
         if len(hits) >= count:
             break
-    return hits
+    return (hits + deferred)[:count]
 
 
 def _text(value: Any, limit: int = 400) -> str:
@@ -172,7 +203,7 @@ def search_endpoint(settings: Any) -> str | None:
 
 
 def endpoint_getter(url: str, headers: dict, timeout: float) -> tuple[int, dict, bytes]:
-    """One GET to the configured search endpoint: no redirects, bounded.
+    """POST form data to keep search terms out of access-log URLs. No redirects.
 
     Not ``web_discovery._get``, which refuses private addresses: the endpoint
     is the operator's own service, often on the region's private network. A
@@ -188,7 +219,13 @@ def endpoint_getter(url: str, headers: dict, timeout: float) -> tuple[int, dict,
             return None
 
     opener = urllib.request.build_opener(_NoRedirect)
-    request = urllib.request.Request(url, headers=headers, method="GET")
+    parts = urlsplit(url)
+    request = urllib.request.Request(
+        urlunsplit(parts._replace(query="", fragment="")),
+        data=parts.query.encode("ascii"),
+        headers={**headers, "Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
     try:
         with opener.open(request, timeout=timeout) as response:
             body = response.read(MAX_ANSWER_BYTES + 1)
