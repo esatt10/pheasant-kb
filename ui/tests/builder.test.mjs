@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { catalogTree, selectionExpression, identity } = await load("pages/builderTree.ts");
+const { catalogTree, selectionExpression, identity, reviewDrift } = await load("pages/builderTree.ts");
 const { canvasGeometry, routeCanvasLink } = await load("pages/builderCanvasGeometry.ts");
 const file = { id: "a", source: "guides", path: "handbook/ops/plan.md", taxonomy: [["Team", "Delivery"], ["Team", "Engineering"]] };
 const values = map => Array.from(map.values());
@@ -31,6 +31,16 @@ test("large selections stay exact and grouped by origin", () => {
   const docs = Array.from({length: 1001}, (_, i) => ({ ...file, origin: "region", id: String(i) }));
   const expression = selectionExpression([...docs, { ...file, origin: "second" }]);
   assert.deepEqual(expression.items.map(i => [i.input.kb, i.files.length]), [["region",1000],["region",1],["second",1]]);
+});
+
+test("review detects missing, moved and duplicate files without dropping valid selections", () => {
+  const selected = Array.from({length: 1602}, (_, i) => ({ ...file, origin: "first", id: String(i) }));
+  selected.push(...Array.from({length: 5}, (_, i) => ({ ...file, origin: "second", id: String(i) })));
+  assert.deepEqual(reviewDrift(selected, [...selected].reverse()), {missing: [], changed: false});
+  const current = selected.slice(1).map((entry, i) => i === 0 ? {...entry, path: "moved.md"} : entry);
+  assert.deepEqual(reviewDrift(selected, current).missing, selected.slice(0, 2));
+  assert.equal(reviewDrift(selected, current).changed, true);
+  assert.equal(reviewDrift(selected, [...selected.slice(0, -1), selected[0]]).changed, true);
 });
 
 test("canvas geometry accommodates negative coordinates without moving its origin during ordinary drags", () => {

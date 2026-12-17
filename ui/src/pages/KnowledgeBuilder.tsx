@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 import { addTaxonomy, loadCatalog, previewFile, type CatalogFile } from "../api/builderCatalog";
-import { catalogTree, identity, selectionExpression, type Branch, type Member } from "./builderTree";
+import { catalogTree, identity, reviewDrift, selectionExpression, type Branch, type Member } from "./builderTree";
 import "./knowledgeBuilder.css";
 import { BuilderAsk, exact, recoverGroups, type Group, type Tag } from "./BuilderAsk";
 import { useCanvasRemoval } from "./canvasRemoval";
@@ -325,12 +325,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       const body = { changes: { [id]: {...selectionExpression(files),groups:provenance} }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
       const data = await post<DocumentSet & { plan_id: string; token: string }>("/scope-plans", body);
       const current = data.documents[id];
-      const sameFile = (a: Member, b: Member) => identity(a) === identity(b) && a.source === b.source && a.path === b.path;
-      const currentById = new Map(current.map(f => [identity(f), f]));
-      const missing = files.filter(f => { const found = currentById.get(identity(f)); return !found || !sameFile(f, found); });
-      if (missing.length || current.length !== files.length || currentById.size !== current.length || current.some(f => {
-        const selected = chosen.get(identity(f)); return !selected || !sameFile(f, selected);
-      })) {
+      const {missing, changed} = reviewDrift(files, current);
+      if (changed) {
         setUnavailable(missing);
         throw new Error(missing.length ? `${plural(missing.length)} no longer available at the selected location. Review the list below.` :
           "The available files changed. Refresh the catalog and review the selection again.");

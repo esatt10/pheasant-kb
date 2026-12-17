@@ -12,6 +12,20 @@ export type Branch = {
 export const identity = (doc: Member) => JSON.stringify([doc.origin, doc.id]);
 export const keyFor = (kb: string, path: string[]) => JSON.stringify([kb, ...path]);
 
+/** Compare the exact selections to the authorized preview without broadening them. */
+export function reviewDrift(selected: Member[], current: Member[]) {
+  const byId = new Map(current.map(file => [identity(file), file]));
+  const chosen = new Map(selected.map(file => [identity(file), file]));
+  const same = (a: Member, b: Member) => identity(a) === identity(b) && a.source === b.source && a.path === b.path;
+  const missing = selected.filter(file => {
+    const found = byId.get(identity(file));
+    return !found || !same(file, found);
+  });
+  const changed = missing.length > 0 || current.length !== selected.length || byId.size !== current.length ||
+    current.some(file => { const found = chosen.get(identity(file)); return !found || !same(file, found); });
+  return { missing, changed };
+}
+
 /** Each taxonomy appearance points back to the same whole, authorized document. */
 export function catalogTree(kb: string, docs: CatalogFile[], taxonomy: boolean) {
   const roots = new Map<string, Branch>();
