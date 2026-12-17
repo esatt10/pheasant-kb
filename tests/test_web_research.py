@@ -198,16 +198,28 @@ def test_only_the_pages_the_answer_cited_are_kept(loaded_config, web) -> None:
 
 def test_the_region_default_applies_and_a_keyword_overrides_it(loaded_config, web) -> None:
     client, _tools = _surfaces(loaded_config)
-    assert client.post("/assistant/chat", json={"question": "When?"}).json()["web"]["ran"] is False
+    assert (
+        client.post("/assistant/chat", json={"question": "When does version 4.2 ship?"}).json()[
+            "web"
+        ]["ran"]
+        is False
+    )
     client.put("/research/settings", json={"mode": "always"})
-    region = client.post("/assistant/chat", json={"question": "When?"}).json()["web"]
+    region = client.post(
+        "/assistant/chat", json={"question": "When does version 4.2 ship?"}
+    ).json()["web"]
     assert region["ran"] and region["decided_by"] == "region"
     quiet = client.post(
-        "/assistant/chat", json={"question": "@noweb When?", "web": "always"}
+        "/assistant/chat", json={"question": "@noweb When does version 4.2 ship?", "web": "always"}
     ).json()
     assert quiet["web"]["ran"] is False and quiet["web"]["decided_by"] == "keyword"
-    asked = client.post("/assistant/chat", json={"question": "@web When?"}).json()["web"]
-    assert asked["decided_by"] == "keyword" and web["search"].queries[-1] == "When?"
+    asked = client.post(
+        "/assistant/chat", json={"question": "@web When does version 4.2 ship?"}
+    ).json()["web"]
+    assert (
+        asked["decided_by"] == "keyword"
+        and web["search"].queries[-1] == "When does version 4.2 ship?"
+    )
 
 
 def test_with_no_search_service_the_answer_says_so_and_is_unchanged(
@@ -218,9 +230,11 @@ def test_with_no_search_service_the_answer_says_so_and_is_unchanged(
     monkeypatch.setattr(chat, "answer_question", _thin)
     monkeypatch.delenv("PHEASANT_WEB_SEARCH_URL", raising=False)
     client, _tools = _surfaces(loaded_config)
-    answer = client.post("/assistant/chat", json={"question": "When?", "web": "always"}).json()
+    answer = client.post(
+        "/assistant/chat", json={"question": "When does version 4.2 ship?", "web": "always"}
+    ).json()
     assert answer["web"]["reason"] == web_research.NOT_CONNECTED and answer["web"]["ran"] is False
-    assert answer["answer"] == _thin("When?")["answer"]
+    assert answer["answer"] == _thin("When does version 4.2 ship?")["answer"]
     described = client.get("/research/settings").json()
     assert described["connected"] is False and described["provider"] == "searxng"
     assert described["key"] == "PHEASANT_WEB_SEARCH_URL"
@@ -230,9 +244,9 @@ def test_with_no_search_service_the_answer_says_so_and_is_unchanged(
 def test_keeping_can_be_turned_off(loaded_config, web) -> None:
     client, _tools = _surfaces(loaded_config)
     client.put("/research/settings", json={"keep": False})
-    block = client.post("/assistant/chat", json={"question": "When?", "web": "always"}).json()[
-        "web"
-    ]
+    block = client.post(
+        "/assistant/chat", json={"question": "When does version 4.2 ship?", "web": "always"}
+    ).json()["web"]
     assert block["kept"] == [] and block["keep"] == "keeping pages is off" and web["kept"] == []
 
 
@@ -266,22 +280,25 @@ def test_a_scoped_question_reads_the_web_only_when_it_asks_to(loaded_config, web
     client.put("/research/settings", json={"mode": "always"})
     searches = len(web["search"].queries)
     folder = client.post(
-        "/assistant/chat", json={"question": "When?", "path_prefix": "docs/"}
+        "/assistant/chat", json={"question": "When does version 4.2 ship?", "path_prefix": "docs/"}
     ).json()["web"]
     assert folder["ran"] is False and folder["decided_by"] == "region"
     assert "scoped to docs/" in folder["reason"]
     one_source = client.post(
-        "/assistant/chat", json={"question": "When?", "source_names": ["notes"]}
+        "/assistant/chat",
+        json={"question": "When does version 4.2 ship?", "source_names": ["notes"]},
     ).json()["web"]
     assert one_source["ran"] is False and "scoped to notes" in one_source["reason"]
     assert len(web["search"].queries) == searches, "a scoped question searched the web"
 
     asked = client.post(
-        "/assistant/chat", json={"question": "When?", "path_prefix": "docs/", "web": "always"}
+        "/assistant/chat",
+        json={"question": "When does version 4.2 ship?", "path_prefix": "docs/", "web": "always"},
     ).json()["web"]
     assert asked["ran"] and asked["decided_by"] == "request"
     keyword = client.post(
-        "/assistant/chat", json={"question": "@web When?", "path_prefix": "docs/"}
+        "/assistant/chat",
+        json={"question": "@web When does version 4.2 ship?", "path_prefix": "docs/"},
     ).json()["web"]
     assert keyword["ran"] and keyword["decided_by"] == "keyword"
     assert web_research.scoped(object()) is None
@@ -338,12 +355,50 @@ def test_private_questions_override_every_web_mode(loaded_config, web) -> None:
 
     _, tools = _surfaces(loaded_config)
     for mode, question in [
-        ("always", "When?"),
-        ("fallback", "When?"),
-        ("always", "@web When?"),
-        ("agentic", "When?"),
+        ("always", "When does version 4.2 ship?"),
+        ("fallback", "When does version 4.2 ship?"),
+        ("always", "@web When does version 4.2 ship?"),
+        ("agentic", "When does version 4.2 ship?"),
     ]:
         request = SimpleNamespace(question=question, web=mode, options={"outbound": "off"})
         result = web_research.augment(tools.services, request, {}, loaded_config)
         assert not result["ran"] and "disabled" in result["reason"]
     assert not web["search"].queries
+
+
+def test_search_plan_splits_user_questions_filters_and_deduplicates() -> None:
+    import time
+
+    from pheasant.web.arm import search_plan
+
+    search = FakeSearch()
+    question = "When does version 4.2 ship? What does version 4.2 add?"
+    queries, hits, held = search_plan(
+        search, question, 6, time.monotonic() + 10, ["beta.example.org"]
+    )
+    assert queries == [question, "When does version 4.2 ship?", "What does version 4.2 add?"]
+    assert search.queries == queries
+    assert [hit.url for hit in hits] == ["https://beta.example.org/blog"]
+    assert held == {}
+
+
+def test_search_plan_holds_secrets_and_stops_at_deadline() -> None:
+    import time
+
+    from pheasant.web.arm import search_plan
+
+    search = FakeSearch()
+    queries, _, held = search_plan(
+        search, "rotate AKIAIOSFODNN7EXAMPLE for the billing service", 6, time.monotonic() + 10
+    )
+    assert queries and "AKIAIOSFODNN7EXAMPLE" not in queries[0]
+    assert held.get("secrets")
+    assert search_plan(search, "billing service", 6, time.monotonic() - 1)[0] == []
+
+
+def test_fallback_supplements_cited_evidence_for_explicitly_fresh_facts() -> None:
+    payload = {"citations": [{"used": True}], "route": {"intent": "lookup"}}
+    for question in ("What are the latest prices?", "Who is the current president?"):
+        assert web_research.should_run("fallback", payload, question)[0]
+        assert not web_research.should_run("off", payload, question)[0]
+    assert not web_research.should_run("fallback", payload, "How does current flow?")[0]

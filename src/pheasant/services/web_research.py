@@ -43,6 +43,7 @@ from pheasant.config.assistant_web import MODES, AssistantWebSettings
 from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
+from pheasant.web.arm import asks_for_fresh_facts
 
 logger = logging.getLogger(__name__)
 
@@ -307,7 +308,7 @@ def scoped(request: Any) -> str | None:
     return None
 
 
-def should_run(mode: str, payload: dict[str, Any]) -> tuple[bool, str]:
+def should_run(mode: str, payload: dict[str, Any], question: str = "") -> tuple[bool, str]:
     """Whether web research runs for this answer, and why (or why not)."""
 
     if mode == "off":
@@ -328,6 +329,8 @@ def should_run(mode: str, payload: dict[str, Any]) -> tuple[bool, str]:
     ) in {"insufficient_evidence"}
     if (payload.get("decisions") or {}).get("accepted") is False:
         return True, "the knowledge base answer failed its final evidence or relevance check"
+    if cited and not thin and asks_for_fresh_facts(question or payload.get("question") or ""):
+        return True, "the question asks for up-to-date facts"
     if cited and not thin:
         return False, "the answer cites knowledge base evidence and reports no gaps"
     return (
@@ -356,15 +359,14 @@ def augment(
     searched inside the answer's loop (``services.agentic_web``), so this only
     reports what it did and keeps what the answer cited.
 
-    ``routed``: the answer's model was chosen by routing, which carries its own
-    credential in ``env``. ``provider`` and ``reader`` stand in for the network
-    in tests.
+    ``provider`` and ``reader`` stand in for the network in tests.
     """
 
     if routed:
         credential = None
 
     from pheasant.assistant import keywords as first_words
+    from pheasant.web.arm import search_plan
     from pheasant.web.reader import PageReader, PageRefused
     from pheasant.web.search import provider_for
 
@@ -393,7 +395,7 @@ def augment(
         return block
     if mode == "agentic":
         return agentic_web.finish(context, request, payload, block, outside, settings, _keep)
-    run, why = should_run(mode, payload)
+    run, why = should_run(mode, payload, getattr(request, "question", ""))
     narrowed = scoped(request) if run and decided_by == "region" else None
     if narrowed:
         # A scope is the person saying where the answer comes from. The
@@ -423,12 +425,26 @@ def augment(
         payload.get("question") or request.question or ""
     )
     block["ran"] = True
-    block["queries"] = [question]
     try:
-        hits = provider.search(question, settings.results_per_search)
+        domains = agentic_web.options_of(request).get("web_domains")
+        domains = (
+            [str(d).lower().lstrip(".") for d in domains if d]
+            if isinstance(domains, list)
+            else None
+        )
+        queries, hits, held = search_plan(
+            provider, question, settings.results_per_search, deadline, domains
+        )
     except Exception as exc:  # SearchUnavailable, or a connection the client did not wrap
         block["reason"] = f"web search failed: {exc}"[:300]
         _step(on_step, payload, "web search", f"web search failed ({exc})", started)
+        return block
+    block["queries"] = queries
+    if held:
+        block["held_back"] = held
+    if not queries:
+        block["ran"] = False
+        block["reason"] = "no safe web search query remained"
         return block
     block["considered"] = [hit.as_dict() for hit in hits]
     _step(on_step, payload, "web search", f"{len(hits)} result(s) for the question", started)

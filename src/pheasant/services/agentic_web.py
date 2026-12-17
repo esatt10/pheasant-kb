@@ -105,10 +105,20 @@ def compose(
         recency=recency if recency in RECENCIES else None,
         domains=[str(d) for d in domains] if isinstance(domains, list) else None,
         timeout=float(settings.request_timeout_seconds),
-        total_seconds=float(settings.total_seconds),
+        total_seconds=web_research_seconds(settings),
         results_per_search=int(settings.results_per_search),
+        max_pages=min(
+            int(settings.max_pages),
+            EFFORTS[effort if effort in EFFORTS else settings.effort]["pages"],
+        ),
     )
     return OutsideQuery(live, arm)
+
+
+def web_research_seconds(settings: Any) -> float:
+    from pheasant.services.web_research import _seconds
+
+    return _seconds(settings)
 
 
 def arm_of(query: Any) -> Any:
