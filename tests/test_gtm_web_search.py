@@ -235,6 +235,47 @@ def test_a_failed_search_is_counted_and_retried_once() -> None:
     assert run["web_search"]["failures"] == 2 and "502" in run["web_search"]["last_error"]
 
 
+def test_two_consecutive_provider_failures_open_a_run_circuit_and_keep_partial_results() -> None:
+    class SequenceSearch:
+        name = "searxng"
+
+        def __init__(self):
+            self.calls = 0
+
+        def search(self, query: str, *, since=None, until=None):
+            self.calls += 1
+            if self.calls == 1:
+                return ["https://publisher.example/acme-news"]
+            raise sources.FetchError("upstream CAPTCHA", retryable=True)
+
+    run = workflow.initialize(Request(website=SITE, search=True))
+    kept = sources.Document("https://acme.example/about", "About", "official", "Existing evidence")
+    run["documents"][kept.url] = kept.dump()
+    queries = [
+        {"query": "Acme news", "kind": "external", "attempts": 0},
+        {"query": "Acme careers", "kind": "external", "attempts": 0},
+        {"query": "Acme filings", "kind": "external", "attempts": 0},
+        {"query": "Acme leadership", "kind": "external", "attempts": 0},
+    ]
+    run["queries"] = queries
+    searcher = SequenceSearch()
+
+    workflow._search(run, queries[0], searcher)
+    workflow._search(run, queries[1], searcher)
+    workflow._search(run, queries[1], searcher)
+    workflow._search(run, queries[2], searcher)
+
+    assert searcher.calls == 3
+    assert queries[0]["done"] and queries[1]["done"]
+    assert all(
+        query["done"] and query["outcome"] == "provider circuit open" for query in queries[2:]
+    )
+    assert run["web_search"]["circuit_open"] is True
+    assert run["consecutive_search_failures"] == 2
+    assert kept.url in run["documents"]
+    assert any(task["url"] == "https://publisher.example/acme-news" for task in run["tasks"])
+
+
 def test_deep_research_reaches_only_first_party_results_through_the_region() -> None:
     run = workflow.initialize(Request(website=SITE, depth="deep", search=False))
     run["website"] = SITE
