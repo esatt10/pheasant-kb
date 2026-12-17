@@ -187,12 +187,12 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const built=canvas?.kind==="built";
   const layout:Layout={
     positions,target:manualPosition,pinned,right,mode,expanded:[...open],hidden:[...removal.hiddenIds],
-    name:built?"":name,files:built?[]:files.map(exact),
-    groups:built?[]:groups.map(g=>({...g,members:g.members.map(exact)}))
+    name:built && saved?"":name,files:built && saved?[]:files.map(exact),
+    groups:built && saved?[]:groups.map(g=>({...g,members:g.members.map(exact)}))
   };
   const persistence=useBuilderCanvas(canvas ?? {kind:"catalog",kb:"catalog"},layout,async data=>{
     const expanded=new Set(data?.expanded ?? (canvas?.kind === "kb"?["kb:"+canvas.kb]:[]));
-    if(built){
+    if(built && !(data?.files.length || data?.groups.length || data?.name)){
       const result=await request<DocumentSet>("/scopes/"+encodeURIComponent(canvas!.kb)+"/explain",unbound);
       const docs=result.documents[canvas!.kb];
       setSaved(canvas!.kb);setName(canvas!.kb);setGroups(recoverGroups(docs));

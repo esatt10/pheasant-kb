@@ -92,8 +92,6 @@ def canvas(service, actor, kind, kb, layout=None, expected=None):
         encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         if len(encoded.encode()) > 2_000_000:
             raise ValueError("canvas too large")
-        if kind == "built" and (data["groups"] or data["files"] or data["name"]):
-            raise ValueError("built canvas membership comes from its composition")
         if _authorized(service, actor, data) != json.loads(encoded):
             raise ValueError("canvas files changed; reload before saving")
     with service.state.backend.conn as conn:
