@@ -73,13 +73,15 @@ def _authorized(service, actor, layout):
 
 
 def canvas(service, actor, kind, kb, layout=None, expected=None):
-    if kind not in ("kb", "built") or not isinstance(kb, str) or not kb or len(kb) > 256:
+    if kind not in ("kb", "built", "catalog") or not isinstance(kb, str) or not kb or len(kb) > 256:
         raise ValueError("invalid canvas")
     if kind == "kb":
         if not service.authorize_kb(actor, kb):
             raise ValueError("knowledge base unavailable")
-    else:
+    elif kind == "built":
         service.explain(actor, kb)
+    elif kb != "catalog":
+        raise ValueError("invalid canvas")
     if layout is not None:
         if type(expected) is not int or expected < 0:
             raise ValueError("canvas revision required")

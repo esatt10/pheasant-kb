@@ -3,7 +3,7 @@ import { request } from "../api/client";
 import type { Member } from "./builderTree";
 import type { Group } from "./BuilderAsk";
 
-export type CanvasRef = {kind:"kb"|"built";kb:string};
+export type CanvasRef = {kind:"kb"|"built"|"catalog";kb:string};
 type Point = {x:number;y:number};
 export type Layout = {
   positions: Record<string,Point>; target:Point|null; pinned:boolean;right:boolean;
@@ -54,7 +54,7 @@ export function useBuilderCanvas(ref:CanvasRef|null,layout:Layout,restore:(data:
       if(!active)return;
       rev.current=data.revision;
       await restore(data.layout??null);
-      if(active){setStatus(data.revision?"Saved":"New canvas");setReady(true);}
+      if(active){setStatus(data.revision?"Saved draft restored":"New canvas");setReady(true);}
     }).catch(e=>{if(active)setFailure(e instanceof Error?e.message:"Cannot open canvas.");});
     return ()=>{active=false;};
   },[]);

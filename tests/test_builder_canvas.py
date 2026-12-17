@@ -16,6 +16,11 @@ def test_canvas_owner_access_revisions_and_readable_drafts():
             "files": [dict(origin="first", id="a", source="source", path="a.md")],
         }
         assert canvas(service, "a", "kb", "first", layout, 0) == {"revision": 1}
+        assert canvas(service, "a", "catalog", "catalog", layout, 0) == {"revision": 1}
+        assert canvas(service, "a", "catalog", "catalog")["layout"]["files"] == layout["files"]
+        assert canvas(service, "b", "catalog", "catalog")["layout"] is None
+        with pytest.raises(ValueError, match="invalid canvas"):
+            canvas(service, "a", "catalog", "other")
         assert canvas(service, "b", "kb", "first")["layout"] is None
         assert canvas(service, "a", "kb", "second")["layout"] is None
         assert canvas(service, "a", "kb", "first")["layout"]["positions"] == layout["positions"]
