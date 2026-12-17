@@ -12,6 +12,8 @@ test("folder selectors contain descendants but never a similarly named sibling",
   const handbook = values(root.children)[0];
   assert.equal(handbook.files.size, 2);
   const ops = values(handbook.children).find(n => n.label === "ops");
+  assert.deepEqual(root.selector, {type:"source",kb:"region",source:"guides"});
+  assert.deepEqual(ops.selector, {type:"folder",kb:"region",source:"guides",folder:"handbook/ops"});
   assert.deepEqual(values(ops.files).map(d => d.id), ["a"]);
   assert.equal(values(ops.children)[0].label, "plan.md");
 });
@@ -20,11 +22,24 @@ test("topic memberships resolve to one whole file across headings", () => {
   const team = values(catalogTree("region", [file], true))[0];
   assert.equal(team.children.size, 2);
   assert.equal(team.files.size, 1);
+  assert.deepEqual(values(team.children)[0].selector, {type:"taxonomy",kb:"region",path:["Team","Delivery"]});
   const selected = values(team.files);
   const expression = selectionExpression(selected);
   assert.deepEqual(expression.items[0], { type: "files", input: { type: "leaf", kb: "region" },
     files: [{ id: "a", source: "guides", path: "handbook/ops/plan.md" }] });
   assert.notEqual(identity(selected[0]), identity({ ...selected[0], origin: "another" }));
+});
+
+test("live rules preserve nested remove and reconnect order beside exact files", () => {
+  const rules = [
+    {include:true,selector:{type:"source",kb:"region",source:"guides"}},
+    {include:false,selector:{type:"folder",kb:"region",source:"guides",folder:"handbook"}},
+    {include:true,selector:{type:"folder",kb:"region",source:"guides",folder:"handbook/ops"}},
+  ];
+  const expression = selectionExpression([{...file,origin:"region"}], rules);
+  assert.deepEqual(expression.items[0].rules.map(r=>[r.include,r.selector.type]), [[true,"source"],[false,"folder"],[true,"folder"]]);
+  assert.equal(expression.items[0].rules[1].selector.folder,"handbook");
+  assert.equal(expression.items[1].items[0].files[0].id,"a");
 });
 
 test("large selections stay exact and grouped by origin", () => {

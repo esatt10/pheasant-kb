@@ -1,6 +1,9 @@
 import type { CatalogFile } from "../api/builderCatalog";
 
 export type Member = CatalogFile & { origin: string };
+export type LiveSelector = {type:"kb";kb:string} | {type:"source";kb:string;source:string} |
+  {type:"folder";kb:string;source:string;folder:string} | {type:"taxonomy";kb:string;path:string[]};
+export type SelectionRule = {include:boolean; selector:LiveSelector | {type:"files";files:Member[]}};
 export type Branch = {
   key: string;
   label: string;
@@ -8,6 +11,7 @@ export type Branch = {
   children: Map<string, Branch>;
   files: Map<string, Member>;
   file?: Member;
+  selector?: LiveSelector;
 };
 export const identity = (doc: Member) => JSON.stringify([doc.origin, doc.id]);
 export const keyFor = (kb: string, path: string[]) => JSON.stringify([kb, ...path]);
@@ -46,7 +50,11 @@ export function catalogTree(kb: string, docs: CatalogFile[], taxonomy: boolean) 
         const key = keyFor(kb, trail);
         let node = siblings.get(key);
         if (!node) {
-          node = { key, label, kind: leaf ? "file" : taxonomy ? "topic" : index ? "folder" : "source",
+          const selector:LiveSelector|undefined = leaf ? undefined : taxonomy
+            ? {type:"taxonomy",kb,path:path.slice(0,index+1)}
+            : index ? {type:"folder",kb,source:path[0],folder:path.slice(1,index+1).join("/")}
+              : {type:"source",kb,source:path[0]};
+          node = { key, label, selector, kind: leaf ? "file" : taxonomy ? "topic" : index ? "folder" : "source",
             children: new Map(), files: new Map(), file: leaf ? file : undefined };
           siblings.set(key, node);
         }
@@ -58,7 +66,7 @@ export function catalogTree(kb: string, docs: CatalogFile[], taxonomy: boolean) 
   return roots;
 }
 
-export function selectionExpression(files: Member[]) {
+export function selectionExpression(files: Member[], rules: SelectionRule[] = []): Record<string,unknown> {
   const groups = new Map<string, Pick<Member, "source" | "path" | "id">[]>();
   for (const { origin, id, source, path } of files) {
     if (!groups.has(origin)) groups.set(origin, []);
@@ -72,5 +80,16 @@ export function selectionExpression(files: Member[]) {
       items.push({ type: "files", input: { type: "leaf", kb }, files: group.slice(i, i + 1000) });
     }
   }
-  return { type: "union", items };
+  const exact = items.length ? { type: "union", items } : {type:"empty"};
+  const operations: {include:boolean;selector:Record<string,unknown>}[] = [];
+  for (const {include,selector} of rules) {
+    let item:Record<string,unknown>;
+    if(selector.type === "files") item=selectionExpression(selector.files);
+    else if(selector.type === "kb") item={type:"leaf",kb:selector.kb};
+    else if(selector.type === "taxonomy") item={type:"taxonomy",input:{type:"leaf",kb:selector.kb},path:selector.path};
+    else if(selector.type === "source") item={type:"source",input:{type:"leaf",kb:selector.kb},source:selector.source};
+    else item={type:"folder",input:{type:"leaf",kb:selector.kb},source:selector.source,folder:selector.folder};
+    operations.push({include,selector:item});
+  }
+  return rules.length ? {type:"union",items:[{type:"rules",rules:operations},exact]} : exact;
 }

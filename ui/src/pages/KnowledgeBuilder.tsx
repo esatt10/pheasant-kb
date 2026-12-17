@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 import { addTaxonomy, loadCatalog, previewFile, type CatalogFile } from "../api/builderCatalog";
-import { catalogTree, identity, reviewDrift, selectionExpression, type Branch, type Member } from "./builderTree";
+import { catalogTree, identity, reviewDrift, selectionExpression, type Branch, type Member, type LiveSelector, type SelectionRule } from "./builderTree";
 import "./knowledgeBuilder.css";
 import { BuilderAsk, exact, recoverGroups, type Group, type Tag } from "./BuilderAsk";
 import { useCanvasRemoval } from "./canvasRemoval";
@@ -12,7 +12,7 @@ import { builderBranchPath } from "./builderBranchPath";
 import { useBuilderViewport } from "./builderViewport";
 import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
 
-type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member };
+type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
 type DocumentSet = { documents: Record<string, (Member & { groups?:Tag[] })[]> };
 type Review = { plan_id: string; token: string; body: Record<string, unknown>; files: (Member & { groups?:Tag[] })[] };
@@ -59,6 +59,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [focus, setFocus] = useState<Focus | null>(null);
   const [preview, setPreview] = useState("");
   const [chosen, setChosen] = useState<Map<string, Member>>(new Map());
+  const [rules, setRules] = useState<SelectionRule[]>([]);
   const [name, setName] = useState("");
   const [review, setReview] = useState<Review | null>(null);
   const [unavailable, setUnavailable] = useState<Member[]>([]);
@@ -224,11 +225,12 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const layout:Layout={
     positions,target:manualPosition,pinned,right,mode,expanded:[...open],hidden:[...removal.hiddenIds],
     name:built && saved?"":name,files:built && saved?[]:files.map(exact),
-    groups:built && saved?[]:groups.map(g=>({...g,members:g.members.map(exact)}))
+    groups:built && saved?[]:groups.map(g=>({...g,members:g.members.map(exact)})),
+    rules:built && saved?[]:rules.map(r=>r.selector.type === "files" ? {...r,selector:{type:"files",files:r.selector.files.map(exact)}} : r)
   };
   const persistence=useBuilderCanvas(canvas ?? {kind:"catalog",kb:"catalog"},layout,async data=>{
     const expanded=new Set(data?.expanded ?? (canvas?.kind === "kb"?["kb:"+canvas.kb]:[]));
-    if(built && !(data?.files.length || data?.groups.length || data?.name)){
+    if(built && !(data?.files.length || data?.groups.length || data?.rules?.length || data?.name)){
       const result=await request<DocumentSet>("/scopes/"+encodeURIComponent(canvas!.kb)+"/explain",unbound);
       const docs=result.documents[canvas!.kb];
       setSaved(canvas!.kb);setName(canvas!.kb);setGroups(recoverGroups(docs));
@@ -237,6 +239,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       setName(data?.name??"");setGroups(data?.groups??[]);
       setChosen(new Map((data?.files??[]).map(f=>[identity(f),f])));
     }
+    setRules(data?.rules??[]);
     setPositions(data?.positions??{});setTargetPosition(data?.target??null);
     setPinned(data?.pinned??false);setRight(data?.right??false);setMode(data?.mode??"Folders");
     removal.setHiddenIds(new Set(data?.hidden??[]));
@@ -313,7 +316,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     try {
       const docs = catalogs[kb.id] ?? await loadCatalog(kb.id);
       setCatalogs(prev => ({...prev, [kb.id]: docs}));
-      change(docs.map(doc => ({...doc, origin: kb.id})));
+      change(docs.map(doc => ({...doc, origin: kb.id})),false,{type:"kb",kb:kb.id});
     } catch (e) { setError(message(e)); }
   }
   async function addAllResults() {
@@ -321,12 +324,20 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     try {
       const loaded = await Promise.all(visible.map(async kb => ({kb, docs: catalogs[kb.id] ?? await loadCatalog(kb.id)})));
       setCatalogs(prev => ({...prev, ...Object.fromEntries(loaded.map(({kb, docs})=>[kb.id, docs]))}));
-      change(loaded.flatMap(({kb, docs})=>docs.map(doc=>({...doc, origin:kb.id}))));
+      for(const {kb,docs} of loaded) change(docs.map(doc=>({...doc,origin:kb.id})),false,{type:"kb",kb:kb.id});
     } catch(e) { setError(message(e)); }
   }
-  function change(members: Member[], remove = false) {
+  function change(members: Member[], remove = false, selector?:LiveSelector) {
     if (!mutable) return;
+    const addedRules = selector ? 1 : remove && rules.some(r=>r.include) ? Math.ceil(members.length/1000) : 0;
+    if(rules.length + addedRules > 100){setError("This draft has too many selection changes. Start a new draft to simplify it.");return;}
     setError(""); setUnavailable([]);
+    if(selector) setRules(prev=>[...prev,{include:!remove,selector}]);
+    else if(remove && rules.some(r=>r.include)) {
+      const exclusions:SelectionRule[]=[];
+      for(let i=0;i<members.length;i+=1000) exclusions.push({include:false,selector:{type:"files",files:members.slice(i,i+1000).map(exact)}});
+      setRules(prev=>[...prev,...exclusions]);
+    }
     setChosen(prev => {
       const next = new Map(prev);
       for (const member of members) {
@@ -336,7 +347,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     });
   }
   function reset() {
-    removal.restoreAll();setPositions({});setTargetPosition(null);setGroups([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
+    removal.restoreAll();setPositions({});setTargetPosition(null);setGroups([]);setRules([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
     setError(""); setUnavailable([]); setShowFiles(false); setQuery("");
   }
   async function run(label: string, fn: () => Promise<void>) {
@@ -353,11 +364,11 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       const provenance = groups.map(g=>({...g,members:g.members.filter(f=>{
         const linked=chosen.get(identity(f));return linked?.source===f.source && linked.path===f.path;
       }).map(exact)})).filter(g=>g.members.length);
-      const body = { changes: { [id]: {...selectionExpression(files),groups:provenance} }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
+      const body = { changes: { [id]: {...selectionExpression(files,rules),groups:provenance} }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
       const data = await post<DocumentSet & { plan_id: string; token: string }>("/scope-plans", body);
       const current = data.documents[id];
       const {missing, changed} = reviewDrift(files, current);
-      if (changed) {
+      if (missing.length || new Set(current.map(identity)).size !== current.length || (changed && !rules.some(r=>r.include))) {
         setUnavailable(missing);
         throw new Error(missing.length ? `${plural(missing.length)} no longer available at the selected location. Review the list below.` :
           "The available files changed. Refresh the catalog and review the selection again.");
@@ -374,7 +385,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         { ...review.body, preview_token: review.token });
       setScopes(prev => [...prev.filter(s => s.id !== id), { id, revision: result.revisions[id] }]);
       const next:CanvasRef={kind:"built",kb:id};
-      const initialLayout={...layout,name:"",files:[],groups:[]};
+      const initialLayout={...layout,name:"",files:[],groups:[],rules:[]};
       await persistence.flush();
       try {await canvasRequest(next,initialLayout,0);}
       catch(e) {setError("KB saved. Layout could not be copied. "+message(e));setReview(null);setSaved(id);return;}
@@ -479,7 +490,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           const box = destination.current?.getBoundingClientRect();
           if (drag && box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
             if (focused.current !== drag.node.id) inspect(drag.node);
-            change(drag.node.files);
+            change(drag.node.files,false,drag.node.selector);
           }
           setDrag(null);
         }}
@@ -487,7 +498,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           const rect = e.currentTarget.getBoundingClientRect();
           if (e.detail && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) return;
           if (focused.current !== node.id) inspect(node);
-          change(node.files, all);
+          change(node.files, all,node.selector);
         }}>{all ? "✓" : "+"}</button>}
     </div>;
   }
@@ -497,7 +508,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     return <ul className="builder-branches">
       {nodes.slice(0, page).map(branch => {
         const node: Focus = { id: branch.key, name: branch.kind === "source" && branch.label.startsWith(kb + "~") ? branch.label.slice(kb.length + 1) : branch.label, kind: branch.kind, kb, files: Array.from(branch.files.values()),
-          file: branch.file, description: branch.file?.description ?? (branch.kind === "topic" ?
+          file: branch.file, selector:branch.selector, description: branch.file?.description ?? (branch.kind === "topic" ?
             "This topic links the whole files in its branch, including those under nested headings." : undefined) };
         const expanded = open.has(branch.key);
         return <li key={branch.key} style={nodeStyle(branch.key)}>{card(node, expanded, () => { inspect(node); if (!branch.file) toggle(branch.key); })}
@@ -531,7 +542,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {saved ? <h2>{saved}</h2> : <input aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
             value={name} onChange={e => setName(e.target.value)} />}
           <button className="builder-count" onClick={() => setShowFiles(!showFiles)} aria-expanded={showFiles}>
-            {plural(files.length)} from {origins.size} {origins.size === 1 ? "KB" : "KBs"} {showFiles ? "⌃" : "⌄"}
+            {plural(displayed.length)} from {new Set(displayed.map(f=>f.origin)).size} {new Set(displayed.map(f=>f.origin)).size === 1 ? "KB" : "KBs"} {showFiles ? "⌃" : "⌄"}
           </button>
           {showFiles && <div className="builder-members">{displayed.map(doc => <div key={identity(doc)}>
             <button onClick={() => inspect({id:identity(doc), file:doc, files:[doc], name:doc.path, kind:"file", kb:doc.origin})}>
@@ -544,10 +555,10 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             <button className="btn" disabled={!!busy} onClick={() => { change(unavailable, true); }}>Remove unavailable files</button>
             <p>After removing them, review the selection again before building.</p></div>}
           {access && <p>{access}</p>}
-          {!saved && !review && <><p>Connect whole files with + or drag a connector here. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
+          {!saved && !review && <><p>Connect files with + or drag a connector here. Connected knowledge bases, sources, folders and topics include future matching files; individual files and groups stay fixed. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
             <button className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</button>
             {scopes.some(s => s.id === name.trim()) && <p>This name is already in use.</p>}</>}
-          {review && <><p>Only these files will be linked. New files in selected folders won’t be added automatically.</p>
+          {review && <><p>These are the files available now. {review.files.length > files.length && `${plural(review.files.length-files.length)} added since the draft was selected. `}Connected knowledge bases, sources, folders and topics continue to include new matching files. Individual files and groups stay fixed.</p>
             <div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => setReview(null)}>Back</button>
             <button className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</button></div></>}
           {saved && <><div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => {
@@ -653,7 +664,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             const id = "kb:" + kb.id;
             const loaded = catalogs[kb.id];
             const connected = files.filter(f => f.origin === kb.id);
-            const node: Focus = { id, kb: kb.id, name: kb.name, description: [kb.kind === "configured" ? "Configured knowledge base" : kb.kind === "short" ? "Short-lived knowledge base" : "Long-lived knowledge base", kb.description].filter(Boolean).join(" · "), kind: "kb",
+            const node: Focus = { id, kb: kb.id, name: kb.name, selector:{type:"kb",kb:kb.id}, description: [kb.kind === "configured" ? "Configured knowledge base" : kb.kind === "short" ? "Short-lived knowledge base" : "Long-lived knowledge base", kb.description].filter(Boolean).join(" · "), kind: "kb",
               files: loaded ? loaded.map(doc => ({ ...doc, origin: kb.id })) : connected };
             const expanded = open.has(id);
             const waiting = mode === "Taxonomy" && loaded?.length && !loaded[0].taxonomy;
@@ -672,7 +683,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         {menu && <div className="builder-menu" style={{left:menu.x,top:menu.y}}>
           {menu.node?.kind==="kb" && menu.node.kb!==canvas?.kb && <button onClick={()=>void switchCanvas({kind:"kb",kb:menu.node!.kb})}>Open KB canvas</button>}
           {menu.node && <button onClick={()=>hideNode(menu.node!)} title="Hide this item and keep its draft links">Remove from canvas</button>}
-          {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <button onClick={()=>change(menu.node!.files,true)}>Unlink from draft</button>}
+          {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <button onClick={()=>change(menu.node!.files,true,menu.node!.selector)}>Unlink from draft</button>}
           {menu.node?.files.length ? <button disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</button>:null}
           <button disabled={!mutable} onClick={()=>setAsk(true)}>Add from Ask</button>
           <button disabled={!mutable} onClick={()=>setDrawing(true)}>Draw a group</button>
@@ -710,7 +721,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             {focus.file && groups.filter(g=>g.members.some(f=>identity(f)===identity(focus.file!))).map(g=>
               <small key={g.uid}>{g.name} · {g.kind} · {g.query} · {g.scope}</small>)}
             {focus.file && <p className="builder-path">{focus.file.source} / {focus.file.path}</p>}
-            {mutable && focus.files.length > 0 && <button className="btn" onClick={() => change(focus.files, !!included)}>
+            {mutable && focus.files.length > 0 && <button className="btn" onClick={() => change(focus.files, !!included,focus.selector)}>
               {included ? "Remove " : "Connect "}{plural(focus.files.length)}</button>}
             {focus.file ? <pre aria-label="File preview">{preview}</pre> :
               <p>{plural(focus.files.length)} in this selection. Each file is included once, even when it appears under several topics.</p>}

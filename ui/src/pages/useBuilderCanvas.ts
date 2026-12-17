@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../api/client";
-import type { Member } from "./builderTree";
+import type { Member, SelectionRule } from "./builderTree";
 import type { Group } from "./BuilderAsk";
 
 export type CanvasRef = {kind:"kb"|"built"|"catalog";kb:string};
@@ -8,7 +8,7 @@ type Point = {x:number;y:number};
 export type Layout = {
   positions: Record<string,Point>; target:Point|null; pinned:boolean;right:boolean;
   mode:"Folders"|"Taxonomy"; expanded:string[];hidden:string[];
-  name:string; files:Member[]; groups:Group[];
+  name:string; files:Member[]; groups:Group[]; rules:SelectionRule[];
 };
 export function canvasRequest(ref:CanvasRef,layout?:Layout,expected?:number) {
   const body=JSON.stringify({...ref,layout,expected});

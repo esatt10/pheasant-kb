@@ -36,6 +36,38 @@ class Group(Strict):
     members: list[File] = Field(max_length=1000)
 
 
+class KbSelector(Strict):
+    type: Literal["kb"]
+    kb: Key
+
+
+class SourceSelector(Strict):
+    type: Literal["source"]
+    kb: Key
+    source: Key
+
+
+class FolderSelector(SourceSelector):
+    type: Literal["folder"]
+    folder: Key
+
+
+class TaxonomySelector(Strict):
+    type: Literal["taxonomy"]
+    kb: Key
+    path: list[Key] = Field(min_length=1, max_length=64)
+
+
+class FileSelector(Strict):
+    type: Literal["files"]
+    files: list[File] = Field(min_length=1, max_length=1000)
+
+
+class SelectionRule(Strict):
+    include: bool
+    selector: KbSelector | SourceSelector | FolderSelector | TaxonomySelector | FileSelector
+
+
 class Layout(Strict):
     positions: dict[Key, Point] = Field(default_factory=dict, max_length=5000)
     target: Point | None = None
@@ -47,13 +79,17 @@ class Layout(Strict):
     name: str = Field(default="", max_length=128)
     files: list[File] = Field(default_factory=list, max_length=5000)
     groups: list[Group] = Field(default_factory=list, max_length=100)
+    rules: list[SelectionRule] = Field(default_factory=list, max_length=100)
 
 
 def _authorized(service, actor, layout):
     # A later ACL change can withdraw a draft input without removing the layout.
     members = layout["files"] + [m for g in layout["groups"] for m in g["members"]]
-    origins = {m["origin"] for m in members}
-    if len(origins) > 50 or len(members) > 6000:
+    rule_files = [m for r in layout["rules"] if r["selector"]["type"] == "files" for m in r["selector"]["files"]]
+    origins = {m["origin"] for m in members} | {
+        rule["selector"]["kb"] for rule in layout["rules"] if rule["selector"]["type"] != "files"
+    } | {m["origin"] for m in rule_files}
+    if len(origins) > 50 or len(members) + len(rule_files) > 6000:
         raise ValueError("canvas selection too large")
     allowed = set()
     for origin in origins:
@@ -69,6 +105,14 @@ def _authorized(service, actor, layout):
     for group in layout["groups"]:
         group["members"] = readable(group["members"])
     layout["groups"] = [g for g in layout["groups"] if g["members"]]
+    for rule in layout["rules"]:
+        selector = rule["selector"]
+        if selector["type"] == "files":
+            selector["files"] = readable(selector["files"])
+    layout["rules"] = [r for r in layout["rules"] if (
+        bool(r["selector"]["files"]) if r["selector"]["type"] == "files"
+        else service.authorize_kb(actor, r["selector"]["kb"])
+    )]
     return layout
 
 
@@ -113,5 +157,5 @@ def canvas(service, actor, kind, kb, layout=None, expected=None):
             return {"revision": revision + 1}
     return {
         "revision": revision,
-        "layout": _authorized(service, actor, json.loads(row[1])) if row else None,
+        "layout": _authorized(service, actor, Layout.model_validate_json(row[1]).model_dump()) if row else None,
     }
