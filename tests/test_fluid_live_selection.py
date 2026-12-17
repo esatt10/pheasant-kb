@@ -198,3 +198,33 @@ def test_ui_expression_exact_exclusion_and_taxonomy_reclassification():
     assert members() == {"a"}
     classifications[("s", "a.md")] = [["Other"]]
     assert members() == set()
+
+
+def test_search_resolves_new_live_folder_documents():
+    from pheasant.services.fluid_search import search
+    from tests.conftest import seed_source
+
+    state = StateStore()
+    seed_source(state)
+    docs = []
+    service = Fluid(state, lambda actor, kb: True, lambda actor, kb: docs)
+    leaf = {"type": "leaf", "kb": "demo"}
+    folder = {"type": "folder", "input": leaf, "source": "demo", "folder": "docs"}
+    try:
+        plan = service.plan("alice", {"live": folder}, {"live": 0}, "live")
+        service.apply("alice", plan, service.preview("alice", plan)["token"])
+        for name, path in [("inside", "docs/nested/a.md"), ("outside", "docs-old/a.md")]:
+            state.execute(
+                "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256) "
+                "VALUES(?,?,?,?,?,?)",
+                (name, "demo", "document", path, path, name),
+            )
+            state.execute(
+                "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
+                (name, "demo", name, "quartzsignal"),
+            )
+            docs.append(dict(id=name, source="demo", path=path, sha256=name))
+        result = search(service, "alice", "live", "quartzsignal", record_receipt=False)
+        assert [row["artifact_id"] for row in result["results"]] == ["inside"]
+    finally:
+        state.close()
