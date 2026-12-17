@@ -402,3 +402,40 @@ def test_fallback_supplements_cited_evidence_for_explicitly_fresh_facts() -> Non
         assert web_research.should_run("fallback", payload, question)[0]
         assert not web_research.should_run("off", payload, question)[0]
     assert not web_research.should_run("fallback", payload, "How does current flow?")[0]
+
+
+@pytest.mark.parametrize(
+    ("response", "insufficient"),
+    [
+        ("Ships Tuesday [2].\n[[SUPPORTED]]", False),
+        ("Date unclear [2].\n[[INCOMPLETE]]", True),
+        ("Ships Tuesday [2][99].\n[[SUPPORTED]]", True),
+        ("Ships Tuesday.\n[[SUPPORTED]]", True),
+        ("Date unclear [2].", True),
+    ],
+)
+def test_web_rewrite_reassesses_only_supported_answers(
+    loaded_config, web, monkeypatch, response, insufficient
+):
+    from pheasant.assistant import chat
+
+    def missing(question, **kwargs):
+        return dict(
+            _thin(question),
+            counts={"insufficient_evidence": True},
+            termination_reason="insufficient_evidence",
+            degraded=True,
+        )
+
+    monkeypatch.setattr(chat, "answer_question", missing)
+    monkeypatch.setattr(web["writer"], "complete", lambda *a, **kw: response)
+    client, _ = _surfaces(loaded_config)
+    result = client.post(
+        "/assistant/chat", json={"question": "When does 4.2 ship?", "web": "fallback"}
+    ).json()
+    assert result["counts"]["insufficient_evidence"] is insufficient
+    assert result["termination_reason"] == (
+        "insufficient_evidence" if insufficient else "completed"
+    )
+    assert result["degraded"] is insufficient
+    assert "[[" not in result["answer"]
