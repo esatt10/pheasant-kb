@@ -112,16 +112,6 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     origin.current={x:geometry.originX,y:geometry.originY};
   },[geometry.originX,geometry.originY,view.scale]);
   useLayoutEffect(()=>{
-    const viewport=catalog.current,target=destination.current;
-    if(fittedInitialView.current || initial || !persistence.ready || pinned || !viewport || !target)return;
-    const frame=requestAnimationFrame(()=>{
-      const viewBox=viewport.getBoundingClientRect(),targetBox=target.getBoundingClientRect();
-      if(targetBox.right>viewBox.right-20 || targetBox.bottom>viewBox.bottom-20)view.fit();
-      fittedInitialView.current=true;
-    });
-    return ()=>cancelAnimationFrame(frame);
-  },[initial,persistence.ready,pinned,view.fit,catalogWidth,catalogHeight,targetHeight,catalogs]);
-  useLayoutEffect(()=>{
     const viewport=catalog.current;
     if(!viewport)return;
     const extendAtEdges=()=>{
@@ -257,6 +247,16 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     }));
     setOpen(expanded);
   },false);
+  useLayoutEffect(()=>{
+    const viewport=catalog.current,target=destination.current;
+    if(fittedInitialView.current || initial || !persistence.ready || pinned || !viewport || !target)return;
+    const frame=requestAnimationFrame(()=>{
+      const viewBox=viewport.getBoundingClientRect(),targetBox=target.getBoundingClientRect();
+      if(targetBox.right>viewBox.right-20 || targetBox.bottom>viewBox.bottom-20)view.fit();
+      fittedInitialView.current=true;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[initial,persistence.ready,pinned,view.fit,catalogWidth,catalogHeight,targetHeight,catalogs]);
   async function switchCanvas(next:CanvasRef|null) {
     if(await persistence.flush())navigate(next);
   }
