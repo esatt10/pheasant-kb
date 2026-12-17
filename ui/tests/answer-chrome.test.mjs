@@ -61,6 +61,7 @@ test("partial citations and material gaps stay together on phones", () => {
     }), now);
     assert.deepEqual(chips.slice(0, MOBILE_TRUST_CHIPS).map(c => c.key),
       ["evidence", "gap", "freshness", "disagreements"]);
+    assert.equal(chips.find(c => c.key === "gap").label, "Insufficient evidence");
     assert.equal(chips[4].key, "verified");
     assert.equal(trustChips(answer(flag), now).filter(c => c.key === "gap").length, 1);
   }

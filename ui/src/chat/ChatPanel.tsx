@@ -1193,7 +1193,7 @@ function AnswerTurn({
       ) : null}
       {answer.error ? <p className="error small">{answer.error}</p> : null}
       {/* One row for everything a reader can do with this answer: Watch, Save
-          as report, Draw a diagram, Not answered. It wraps on a phone. */}
+          as report, Draw a diagram, Report unanswered. It wraps on a phone. */}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
           {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
@@ -1239,9 +1239,9 @@ function AnswerTurn({
               className="btn btn--small btn--ghost"
               onClick={() => notAnswered.mutate()}
               disabled={notAnswered.isPending || notAnswered.isSuccess}
-              title="Tell the knowledge base this did not answer the question, so it shows up in Knowledge gaps"
+              title="Report that this did not answer the question, so it shows up in Knowledge gaps"
             >
-              {notAnswered.isSuccess ? "Marked not answered" : notAnswered.isPending ? "Marking…" : "Not answered"}
+              {notAnswered.isSuccess ? "Reported unanswered" : notAnswered.isPending ? "Reporting…" : "Report unanswered"}
             </button>
           ) : null}
           {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}
