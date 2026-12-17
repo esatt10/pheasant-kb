@@ -666,7 +666,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
               for(const file of focus.files) counts.set(file.source,(counts.get(file.source) ?? 0)+1);
               const top = [...counts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([source,count])=>`${source} (${count})`).join(", ");
               const examples = focus.files.slice(0,3).map(f=>f.path).join(", ");
-              setSelectionSummary(`${plural(focus.files.length)} from ${counts.size} sources across ${new Set(focus.files.map(f=>f.origin)).size} knowledge bases; ${focus.files.filter(f=>chosen.has(identity(f))).length} linked. ${top ? `Top sources: ${top}. ` : ""}${examples ? `Example files: ${examples}.` : "Expand this item to load its files."}`);
+              const baseCount = new Set(focus.files.map(f=>f.origin)).size;
+              setSelectionSummary(`${plural(focus.files.length)} from ${counts.size} ${counts.size === 1 ? "source" : "sources"} across ${baseCount} ${baseCount === 1 ? "knowledge base" : "knowledge bases"}; ${focus.files.filter(f=>chosen.has(identity(f))).length} linked. ${top ? `Top sources: ${top}. ` : ""}${examples ? `Example files: ${examples}.` : "Expand this item to load its files."}`);
             }}>Summarize selection</button>{selectionSummary && <p>{selectionSummary}</p>}</div>}
             {focus.file && previewKey && <div className="builder-summary">
               {summary?.text ? <p>{summary.text}</p> : <>
