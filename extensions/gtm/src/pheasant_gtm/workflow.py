@@ -465,6 +465,12 @@ def _search(run: dict, query: dict, searcher: Any) -> None:
     (``web_search.RegionSearch``, or a test's stand-in)."""
     query["attempts"] += 1
     try:
+        prepare_query = getattr(searcher, "prepare_query", None)
+        if prepare_query is not None:
+            query["query"] = prepare_query(query["query"])
+            if query["query"] is None:
+                query["query"] = ""
+                raise FetchError("web search query refused by public egress screening")
         since = until = None
         if query["kind"] == "news":
             until = date.fromisoformat(run["as_of"])
@@ -1865,6 +1871,17 @@ def _deep_research(run: dict, request: Request, fields: list[FieldSpec], search_
                     "kind": "external",
                     "attempts": 0,
                     "first_party": True,
+                }
+            )
+            # Search beyond the company's own domain as well. These results
+            # remain leads: collection and attribution apply the normal source
+            # credibility checks before anything can support a field.
+            run["queries"].append(
+                {
+                    "query": f'"{run["company"]}" ({query})',
+                    "kind": "external",
+                    "attempts": 0,
+                    "supplement_track": label,
                 }
             )
             if label not in attempted:
