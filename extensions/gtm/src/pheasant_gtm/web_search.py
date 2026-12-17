@@ -31,7 +31,6 @@ region's web research governs and counts.)
 
 from __future__ import annotations
 
-import inspect
 import logging
 import time
 from dataclasses import dataclass, field
@@ -74,7 +73,7 @@ class RegionSearch:
     def search(
         self, query: str, *, since: date | None = None, until: date | None = None
     ) -> list[str]:
-        from pheasant.web.search import SearchUnavailable
+        from pheasant.web.search import SearchUnavailable, accepts_time_range
         from pheasant_gtm.guard import suspicious
         from pheasant_gtm.sources import FetchError
 
@@ -89,7 +88,7 @@ class RegionSearch:
             # A provider that does not implement SearXNG's optional date
             # parameter is called once without it. Do not catch TypeError from
             # inside a provider and accidentally repeat its outbound request.
-            if kwargs and not _accepts_time_range(self.provider.search):
+            if kwargs and not accepts_time_range(self.provider.search):
                 kwargs.clear()
             hits = self.provider.search(sent_query, self.results, **kwargs)
         except SearchUnavailable as exc:
@@ -110,9 +109,7 @@ class RegionSearch:
         return decision.query
 
 
-def time_range(
-    since: date | None, until: date | None, *, today: date | None = None
-) -> str | None:
+def time_range(since: date | None, until: date | None, *, today: date | None = None) -> str | None:
     """Recent SearXNG window when it covers the requested interval.
 
     SearXNG windows count back from now. A historical interval ending before
@@ -130,22 +127,6 @@ def time_range(
         if days <= limit:
             return name
     return None
-
-
-def _accepts_time_range(search: Any) -> bool:
-    """Whether the provider declares the optional SearXNG date argument."""
-
-    try:
-        parameters = inspect.signature(search).parameters.values()
-    except (TypeError, ValueError):
-        # Unknown signatures should receive the documented kwargs; a provider
-        # error is surfaced once instead of being mistaken for incompatibility.
-        return True
-    return any(
-        parameter.name == "time_range"
-        or parameter.kind is inspect.Parameter.VAR_KEYWORD
-        for parameter in parameters
-    )
 
 
 def for_knowledge_base(config: Any, state: Any, knowledge_base: str | None) -> Any:

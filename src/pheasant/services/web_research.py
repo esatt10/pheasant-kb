@@ -393,14 +393,12 @@ def augment(
     if agentic_web.private(request):
         block["reason"] = "outbound requests are disabled for this question"
         return block
-    if mode == "agentic":
+    if mode == "agentic" or agentic_web.arm_of(outside) is not None:
         return agentic_web.finish(context, request, payload, block, outside, settings, _keep)
     run, why = should_run(mode, payload, getattr(request, "question", ""))
     narrowed = scoped(request) if run and decided_by == "region" else None
     if narrowed:
-        # A scope is the person saying where the answer comes from. The
-        # region's mode is a default for open questions; only this question's
-        # own word (`web`, `@web`) brings the web into a scoped one.
+        # A KB default does not override a user-selected scope.
         run, why = (
             False,
             (
@@ -426,14 +424,15 @@ def augment(
     )
     block["ran"] = True
     try:
-        domains = agentic_web.options_of(request).get("web_domains")
-        domains = (
-            [str(d).lower().lstrip(".") for d in domains if d]
-            if isinstance(domains, list)
-            else None
-        )
+        options = agentic_web.options_of(request)
         queries, hits, held = search_plan(
-            provider, question, settings.results_per_search, deadline, domains
+            provider,
+            question,
+            settings.results_per_search,
+            deadline,
+            agentic_web.allowed_domains(options),
+            recency=options.get("web_recency"),
+            effort=str(options.get("web_effort") or settings.effort),
         )
     except Exception as exc:  # SearchUnavailable, or a connection the client did not wrap
         block["reason"] = f"web search failed: {exc}"[:300]
@@ -492,7 +491,7 @@ def _seconds(settings: AssistantWebSettings) -> float:
 
     remaining = remaining_seconds()
     total = float(settings.total_seconds)
-    return min(total, max(1.0, remaining - 5.0)) if remaining is not None else total
+    return min(total, max(0.0, remaining - 5.0)) if remaining is not None else total
 
 
 def _rewrite(

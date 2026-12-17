@@ -11,8 +11,8 @@ question again afterwards, and the answer is written once.
 Two halves, both called from the answer operation:
 
 * :func:`attach`, before the answer: whether this answer gets a web arm, and
-  with what limits. Anything other than ``agentic`` returns the live query it
-  was given, so every other answer is byte-identical.
+  with what limits. Explicit web requests for generated artifacts also
+  retrieve evidence here, before the artifact is written.
 * :func:`finish`, after it: the ``web`` block from what the arm did, the
   answer's ``research_plan`` (each step's time, the calls and the budget, what
   was held back and which destinations were cooling off), and keeping the
@@ -42,6 +42,15 @@ def options_of(request: Any) -> dict[str, Any]:
     return options if isinstance(options, dict) else {}
 
 
+def allowed_domains(options: dict) -> list[str] | None:
+    domains = options.get("web_domains")
+    return (
+        [str(d).strip().lower().lstrip(".") for d in domains if d]
+        if isinstance(domains, list)
+        else None
+    )
+
+
 def private(request: Any) -> bool:
     """Whether this question asked that nothing leave the region."""
 
@@ -61,7 +70,18 @@ def attach(context: ServiceContext, request: Any, question: str, live: Any) -> A
     except Exception:  # a malformed switch was refused before the answer started
         return live
     if mode != "agentic":
-        return live
+        if mode != "always" or decided_by == "region":
+            return live
+        # Generated artifacts must see their sources before drafting. A second
+        # generic answer would discard the requested format and review checks.
+        from pheasant.assistant import keywords
+        from pheasant.assistant.chat import classify_intent
+
+        intent = getattr(request, "intent", None) or options_of(request).get("intent")
+        if not intent or intent == "auto":
+            intent = classify_intent(keywords.read(question).text)[0]
+        if intent != "compose":
+            return live
     if decided_by == "region" and web_research.scoped(request):
         return live  # a scoped question gets the web only when it asks
     settings = web_research.current(context)
@@ -90,7 +110,6 @@ def compose(
     options = options_of(request)
     effort = str(options.get("web_effort") or settings.effort or "medium").lower()
     recency = str(options.get("web_recency") or "").lower() or None
-    domains = options.get("web_domains")
     history = [
         str(turn.get("content") or "")
         for turn in getattr(request, "history", None) or []
@@ -103,7 +122,7 @@ def compose(
         history=history,
         effort=effort if effort in EFFORTS else settings.effort,
         recency=recency if recency in RECENCIES else None,
-        domains=[str(d) for d in domains] if isinstance(domains, list) else None,
+        domains=allowed_domains(options),
         timeout=float(settings.request_timeout_seconds),
         total_seconds=web_research_seconds(settings),
         results_per_search=int(settings.results_per_search),

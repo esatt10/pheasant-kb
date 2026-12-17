@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 
 from pheasant import outbound
 from pheasant.security import egress
+from pheasant.web.search import TIME_RANGES, accepts_time_range
 
 #: How much of the web one answer may use, by effort.
 EFFORTS: dict[str, dict[str, int]] = {
@@ -75,7 +76,17 @@ def planned_queries(question: str, limit: int = 3) -> list[str]:
     if not question or limit <= 0:
         return []
     parts = [part.strip() for part in re.split(r"(?<=\?)\s+", question) if part.strip()]
-    queries = [question]
+    # Strip output-format instructions before submitting a research topic.
+    topic = re.sub(
+        r"^(?:please )?(?:write|draft|generate|prepare|create|produce) "
+        r"(?:(?:a|an|the|brief|detailed|research|short|long|technical|comprehensive) )*"
+        r"(?:report|summary|brief|overview|article|guide|knowledge base|comparison) "
+        r"(?:about|on|of|for) ",
+        "",
+        question,
+        flags=re.IGNORECASE,
+    )
+    queries = [topic or question]
     if len(parts) > 1:
         queries.extend(part for part in parts if len(egress.words(part)) >= 3)
     return list(dict.fromkeys(queries))[:limit]
@@ -87,11 +98,14 @@ def search_plan(
     count: int,
     deadline: float,
     domains: list[str] | None = None,
+    *,
+    recency: str | None = None,
+    effort: str = "medium",
 ) -> tuple:
     """Run a small, deduplicated plan under one search-and-read deadline."""
     queries, batches = [], []
     held: dict[str, int] = {}
-    for candidate in planned_queries(question):
+    for candidate in planned_queries(question, EFFORTS.get(effort, EFFORTS["medium"])["searches"]):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
@@ -105,7 +119,10 @@ def search_plan(
         if hasattr(searcher, "_timeout"):
             searcher._timeout = min(float(searcher._timeout), remaining)
         try:
-            found = searcher.search(text, count)
+            kwargs = {}
+            if recency in TIME_RANGES and accepts_time_range(searcher.search):
+                kwargs["time_range"] = recency
+            found = searcher.search(text, count, **kwargs)
         except Exception:
             if not queries:
                 raise
@@ -240,13 +257,10 @@ class WebArm:
             provider = copy.copy(self.provider)
             if hasattr(provider, "_timeout"):
                 provider._timeout = seconds
-            kwargs = {"time_range": self.recency} if self.recency else {}
-            try:
-                return provider.search(text, self.results_per_search, **kwargs)
-            except TypeError:
-                if not kwargs:
-                    raise
-                return provider.search(text, self.results_per_search)
+            kwargs = {}
+            if self.recency in TIME_RANGES and accepts_time_range(provider.search):
+                kwargs["time_range"] = self.recency
+            return provider.search(text, self.results_per_search, **kwargs)
 
         try:
             with outbound.bind(self.budget):

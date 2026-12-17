@@ -27,6 +27,7 @@ is why it may be an address on the region's private network.
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
@@ -260,3 +261,18 @@ def provider_for(settings: Any, *, getter: Getter | None = None) -> SearchProvid
 
     factory = FACTORIES.get(str(getattr(settings, "provider", "") or "searxng"))
     return factory(settings, getter) if factory is not None else None
+
+
+def accepts_time_range(search: Any) -> bool:
+    """Whether the provider declares the optional SearXNG date argument."""
+
+    try:
+        parameters = inspect.signature(search).parameters.values()
+    except (TypeError, ValueError):
+        # Unknown signatures should receive the documented kwargs; a provider
+        # error is surfaced once instead of being mistaken for incompatibility.
+        return True
+    return any(
+        parameter.name == "time_range" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
