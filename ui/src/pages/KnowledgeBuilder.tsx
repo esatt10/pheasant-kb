@@ -15,7 +15,7 @@ import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
 type DocumentSet = { documents: Record<string, (Member & { groups?:Tag[] })[]> };
-type Review = { plan_id: string; token: string; body: Record<string, unknown>; files: (Member & { groups?:Tag[] })[] };
+type Review = { plan_id: string; token: string; body: Record<string, unknown>; files: (Member & { groups?:Tag[] })[]; missing:Member[] };
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
 const plural = (n: number) => n.toLocaleString() + (n === 1 ? " file" : " files");
@@ -59,6 +59,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [focus, setFocus] = useState<Focus | null>(null);
   const [preview, setPreview] = useState("");
   const [chosen, setChosen] = useState<Map<string, Member>>(new Map());
+  const [explicit, setExplicit] = useState<Map<string, Member>>(new Map());
   const [rules, setRules] = useState<SelectionRule[]>([]);
   const [name, setName] = useState("");
   const [review, setReview] = useState<Review | null>(null);
@@ -225,6 +226,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const layout:Layout={
     positions,target:manualPosition,pinned,right,mode,expanded:[...open],hidden:[...removal.hiddenIds],
     name:built && saved?"":name,files:built && saved?[]:files.map(exact),
+    explicit:built && saved?[]:[...explicit.values()].map(exact),
     groups:built && saved?[]:groups.map(g=>({...g,members:g.members.map(exact)})),
     rules:built && saved?[]:rules.map(r=>r.selector.type === "files" ? {...r,selector:{type:"files",files:r.selector.files.map(exact)}} : r)
   };
@@ -235,9 +237,11 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       const docs=result.documents[canvas!.kb];
       setSaved(canvas!.kb);setName(canvas!.kb);setGroups(recoverGroups(docs));
       setChosen(new Map(docs.map(f=>[identity(f),f])));
+      setExplicit(new Map());
     }else{
       setName(data?.name??"");setGroups(data?.groups??[]);
       setChosen(new Map((data?.files??[]).map(f=>[identity(f),f])));
+      setExplicit(new Map((data?.explicit ?? data?.files ?? []).map(f=>[identity(f),f])));
     }
     setRules(data?.rules??[]);
     setPositions(data?.positions??{});setTargetPosition(data?.target??null);
@@ -338,6 +342,14 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       for(let i=0;i<members.length;i+=1000) exclusions.push({include:false,selector:{type:"files",files:members.slice(i,i+1000).map(exact)}});
       setRules(prev=>[...prev,...exclusions]);
     }
+    setExplicit(prev=>{
+      const next=new Map(prev);
+      for(const member of members) {
+        if(remove)next.delete(identity(member));
+        else if(!selector)next.set(identity(member),member);
+      }
+      return next;
+    });
     setChosen(prev => {
       const next = new Map(prev);
       for (const member of members) {
@@ -347,7 +359,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     });
   }
   function reset() {
-    removal.restoreAll();setPositions({});setTargetPosition(null);setGroups([]);setRules([]);setAsk(false);setDrawing(false);setChosen(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
+    removal.restoreAll();setPositions({});setTargetPosition(null);setGroups([]);setRules([]);setAsk(false);setDrawing(false);setChosen(new Map());setExplicit(new Map()); setName(""); setReview(null); setFocus(null); focused.current = ""; previewEpoch.current++; setPreview(""); setSaved(""); setHits(null);
     setError(""); setUnavailable([]); setShowFiles(false); setQuery("");
   }
   async function run(label: string, fn: () => Promise<void>) {
@@ -364,16 +376,20 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       const provenance = groups.map(g=>({...g,members:g.members.filter(f=>{
         const linked=chosen.get(identity(f));return linked?.source===f.source && linked.path===f.path;
       }).map(exact)})).filter(g=>g.members.length);
-      const body = { changes: { [id]: {...selectionExpression(files,rules),groups:provenance} }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
+      const expression = selectionExpression([...explicit.values()],rules);
+      const operations = ((expression.items as {rules?:unknown[]}[] | undefined)?.[0]?.rules ?? []);
+      if(operations.length > 100) throw new Error("This draft has too many selection changes. Start a new draft to simplify it.");
+      const body = { changes: { [id]: {...expression,groups:provenance} }, expected: { [id]: 0 }, idempotency_key: crypto.randomUUID() };
       const data = await post<DocumentSet & { plan_id: string; token: string }>("/scope-plans", body);
       const current = data.documents[id];
       const {missing, changed} = reviewDrift(files, current);
-      if (missing.length || new Set(current.map(identity)).size !== current.length || (changed && !rules.some(r=>r.include))) {
-        setUnavailable(missing);
-        throw new Error(missing.length ? `${plural(missing.length)} no longer available at the selected location. Review the list below.` :
+      const missingExact = reviewDrift([...explicit.values()],current).missing;
+      if (missingExact.length || new Set(current.map(identity)).size !== current.length || (changed && !rules.some(r=>r.include))) {
+        setUnavailable(missingExact);
+        throw new Error(missingExact.length ? `${plural(missingExact.length)} no longer available at the selected location. Review the list below.` :
           "The available files changed. Refresh the catalog and review the selection again.");
       }
-      setAsk(false);setDrawing(false);setReview({ body, token: data.token, plan_id: data.plan_id, files: current });
+      setAsk(false);setDrawing(false);setReview({ body, token: data.token, plan_id: data.plan_id, files: current, missing });
       setShowFiles(true);
     });
   }
@@ -385,7 +401,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         { ...review.body, preview_token: review.token });
       setScopes(prev => [...prev.filter(s => s.id !== id), { id, revision: result.revisions[id] }]);
       const next:CanvasRef={kind:"built",kb:id};
-      const initialLayout={...layout,name:"",files:[],groups:[],rules:[]};
+      const initialLayout={...layout,name:"",files:[],explicit:[],groups:[],rules:[]};
       await persistence.flush();
       try {await canvasRequest(next,initialLayout,0);}
       catch(e) {setError("KB saved. Layout could not be copied. "+message(e));setReview(null);setSaved(id);return;}
@@ -558,12 +574,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {!saved && !review && <><p>Connect files with + or drag a connector here. Connected knowledge bases, sources, folders and topics include future matching files; individual files and groups stay fixed. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
             <button className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</button>
             {scopes.some(s => s.id === name.trim()) && <p>This name is already in use.</p>}</>}
-          {review && <><p>These are the files available now. {review.files.length > files.length && `${plural(review.files.length-files.length)} added since the draft was selected. `}Connected knowledge bases, sources, folders and topics continue to include new matching files. Individual files and groups stay fixed.</p>
+          {review && <><p>These are the files available now. {review.files.filter(f=>!chosen.has(identity(f))).length > 0 && `${plural(review.files.filter(f=>!chosen.has(identity(f))).length)} added since the draft was selected. `}{review.missing.length > 0 && `${plural(review.missing.length)} no longer match the live selection. `}Connected knowledge bases, sources, folders and topics continue to include new matching files. Individual files and groups stay fixed.</p>
             <div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => setReview(null)}>Back</button>
             <button className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</button></div></>}
           {saved && <><div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => {
             const revision=scopes.find(s=>s.id===saved)?.revision;
             setGroups(prev=>[{uid:crypto.randomUUID(),name:saved,kind:"parent",query:"",scope:"Built KB · revision "+revision,members:files},...prev]);
+            setExplicit(new Map(files.map(file=>[identity(file),file])));setRules([]);
             setName(""); setSaved(""); setQuery(""); setHits(null);
           }}>Use as a starting point</button></div>
           <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>

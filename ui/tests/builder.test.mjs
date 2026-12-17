@@ -40,6 +40,8 @@ test("live rules preserve nested remove and reconnect order beside exact files",
   assert.deepEqual(expression.items[0].rules.map(r=>[r.include,r.selector.type]), [[true,"source"],[false,"folder"],[true,"folder"]]);
   assert.equal(expression.items[0].rules[1].selector.folder,"handbook");
   assert.equal(expression.items[1].items[0].files[0].id,"a");
+  const removal = selectionExpression([], [{include:false,selector:{type:"files",files:[{...file,origin:"region"},{...file,origin:"second"}]}}]);
+  assert.deepEqual(removal.items[0].rules.map(r=>[r.include,r.selector.type,r.selector.input.kb]), [[false,"files","region"],[false,"files","second"]]);
 });
 
 test("large selections stay exact and grouped by origin", () => {

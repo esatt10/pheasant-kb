@@ -8,7 +8,7 @@ type Point = {x:number;y:number};
 export type Layout = {
   positions: Record<string,Point>; target:Point|null; pinned:boolean;right:boolean;
   mode:"Folders"|"Taxonomy"; expanded:string[];hidden:string[];
-  name:string; files:Member[]; groups:Group[]; rules:SelectionRule[];
+  name:string; files:Member[]; explicit:Member[]|null; groups:Group[]; rules:SelectionRule[];
 };
 export function canvasRequest(ref:CanvasRef,layout?:Layout,expected?:number) {
   const body=JSON.stringify({...ref,layout,expected});

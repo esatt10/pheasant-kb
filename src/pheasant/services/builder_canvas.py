@@ -78,18 +78,20 @@ class Layout(Strict):
     hidden: list[Key] = Field(default_factory=list, max_length=5000)
     name: str = Field(default="", max_length=128)
     files: list[File] = Field(default_factory=list, max_length=5000)
+    explicit: list[File] | None = Field(default=None, max_length=5000)
     groups: list[Group] = Field(default_factory=list, max_length=100)
     rules: list[SelectionRule] = Field(default_factory=list, max_length=100)
 
 
 def _authorized(service, actor, layout):
     # A later ACL change can withdraw a draft input without removing the layout.
-    members = layout["files"] + [m for g in layout["groups"] for m in g["members"]]
+    members = layout["files"] + (layout["explicit"] or []) + [m for g in layout["groups"] for m in g["members"]]
     rule_files = [m for r in layout["rules"] if r["selector"]["type"] == "files" for m in r["selector"]["files"]]
     origins = {m["origin"] for m in members} | {
         rule["selector"]["kb"] for rule in layout["rules"] if rule["selector"]["type"] != "files"
     } | {m["origin"] for m in rule_files}
-    if len(origins) > 50 or len(members) + len(rule_files) > 6000:
+    unique_members = {(m["origin"], m["id"], m["source"], m["path"]) for m in members + rule_files}
+    if len(origins) > 50 or len(unique_members) > 6000:
         raise ValueError("canvas selection too large")
     allowed = set()
     for origin in origins:
@@ -102,6 +104,8 @@ def _authorized(service, actor, layout):
         return [f for f in files if (f["origin"], f["id"], f["source"], f["path"]) in allowed]
 
     layout["files"] = readable(layout["files"])
+    if layout["explicit"] is not None:
+        layout["explicit"] = readable(layout["explicit"])
     for group in layout["groups"]:
         group["members"] = readable(group["members"])
     layout["groups"] = [g for g in layout["groups"] if g["members"]]

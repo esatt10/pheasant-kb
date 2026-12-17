@@ -84,7 +84,11 @@ export function selectionExpression(files: Member[], rules: SelectionRule[] = []
   const operations: {include:boolean;selector:Record<string,unknown>}[] = [];
   for (const {include,selector} of rules) {
     let item:Record<string,unknown>;
-    if(selector.type === "files") item=selectionExpression(selector.files);
+    if(selector.type === "files") {
+      const grouped = selectionExpression(selector.files) as {items?:Record<string,unknown>[]};
+      for(const selected of grouped.items ?? []) operations.push({include,selector:selected});
+      continue;
+    }
     else if(selector.type === "kb") item={type:"leaf",kb:selector.kb};
     else if(selector.type === "taxonomy") item={type:"taxonomy",input:{type:"leaf",kb:selector.kb},path:selector.path};
     else if(selector.type === "source") item={type:"source",input:{type:"leaf",kb:selector.kb},source:selector.source};
