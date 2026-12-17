@@ -529,7 +529,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             {mutable && <button aria-label={"Remove " + doc.path} onClick={() => change([doc], true)}>×</button>}
           </div>)}</div>}
           {!!unavailable.length && <div role="status"><p>These selections are no longer available at their original locations:</p>
-            <div className="builder-members">{unavailable.map(f => <div key={identity(f)}><strong>{f.path}</strong><small>{f.origin} / {f.source}</small></div>)}</div>
+            <div className="builder-members">{unavailable.map(f => <div key={identity(f)}><div style={{padding:"8px 10px",minWidth:0}}><strong>{f.path}</strong><small>{f.origin} / {f.source}</small></div></div>)}</div>
             <button className="btn" disabled={!!busy} onClick={() => { change(unavailable, true); }}>Remove unavailable files</button>
             <p>After removing them, review the selection again before building.</p></div>}
           {access && <p>{access}</p>}
@@ -636,7 +636,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           </div>)}
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
           {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
-          <details open={resultsOpen} onToggle={e=>setResultsOpen(e.currentTarget.open)}><summary>Knowledge bases ({visible.length})</summary>
+          <details open={resultsOpen}><summary onClick={e=>{e.preventDefault();setResultsOpen(value=>!value);}}>Knowledge bases ({visible.length})</summary>
           <button className="btn" disabled={!mutable || !visible.length} onClick={()=>void addAllResults()}>Add all results</button>
           {visible.map(kb => {
             const id = "kb:" + kb.id;
