@@ -423,7 +423,7 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
                 # Always keep the original question: a planner that drifts
                 # should not be able to lose the user's actual words.
                 queries = _dedupe([searched, *planned])[: planned_queries + 1]
-                notes = (
+                notes = "planned by the model — " + (
                     "original question plus distinct targeted searches"
                     if len(queries) > 1
                     else "original question only"
