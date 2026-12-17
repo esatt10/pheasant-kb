@@ -34,7 +34,7 @@ export function useBuilderCanvas(ref:CanvasRef|null,layout:Layout,restore:(data:
     if(!ref)return true;
     if(writing.current)await writing.current;
     if(failed.current)return false;
-    if(!pending.current)return true;
+    if(!pending.current){setStatus("Saved");return true;}
     const next=pending.current;
     pending.current=null;
     setStatus("Saving…");
