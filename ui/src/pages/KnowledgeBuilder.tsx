@@ -94,6 +94,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const targetPosition = manualPosition ?? {x:Math.max(465,catalogWidth+78),y:12};
   const geometry = canvasGeometry(positions, targetPosition, {width:catalogWidth,height:catalogHeight,targetHeight},canvasMargin);
   const origin = useRef<{x:number;y:number}|null>(null);
+  const fittedInitialView = useRef(false);
   useLayoutEffect(()=>{
     const viewport=catalog.current;
     const previous=origin.current;
@@ -110,6 +111,16 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     }
     origin.current={x:geometry.originX,y:geometry.originY};
   },[geometry.originX,geometry.originY,view.scale]);
+  useLayoutEffect(()=>{
+    const viewport=catalog.current,target=destination.current;
+    if(fittedInitialView.current || initial || !persistence.ready || pinned || !viewport || !target)return;
+    const frame=requestAnimationFrame(()=>{
+      const viewBox=viewport.getBoundingClientRect(),targetBox=target.getBoundingClientRect();
+      if(targetBox.right>viewBox.right-20 || targetBox.bottom>viewBox.bottom-20)view.fit();
+      fittedInitialView.current=true;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[initial,persistence.ready,pinned,view.fit,catalogWidth,catalogHeight,targetHeight,catalogs]);
   useLayoutEffect(()=>{
     const viewport=catalog.current;
     if(!viewport)return;
