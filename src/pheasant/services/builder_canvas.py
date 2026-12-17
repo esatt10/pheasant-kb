@@ -85,11 +85,26 @@ class Layout(Strict):
 
 def _authorized(service, actor, layout):
     # A later ACL change can withdraw a draft input without removing the layout.
-    members = layout["files"] + (layout["explicit"] or []) + [m for g in layout["groups"] for m in g["members"]]
-    rule_files = [m for r in layout["rules"] if r["selector"]["type"] == "files" for m in r["selector"]["files"]]
-    origins = {m["origin"] for m in members} | {
-        rule["selector"]["kb"] for rule in layout["rules"] if rule["selector"]["type"] != "files"
-    } | {m["origin"] for m in rule_files}
+    members = (
+        layout["files"]
+        + (layout["explicit"] or [])
+        + [m for g in layout["groups"] for m in g["members"]]
+    )
+    rule_files = [
+        m
+        for r in layout["rules"]
+        if r["selector"]["type"] == "files"
+        for m in r["selector"]["files"]
+    ]
+    origins = (
+        {m["origin"] for m in members}
+        | {
+            rule["selector"]["kb"]
+            for rule in layout["rules"]
+            if rule["selector"]["type"] != "files"
+        }
+        | {m["origin"] for m in rule_files}
+    )
     unique_members = {(m["origin"], m["id"], m["source"], m["path"]) for m in members + rule_files}
     if len(origins) > 50 or len(unique_members) > 6000:
         raise ValueError("canvas selection too large")
@@ -113,10 +128,15 @@ def _authorized(service, actor, layout):
         selector = rule["selector"]
         if selector["type"] == "files":
             selector["files"] = readable(selector["files"])
-    layout["rules"] = [r for r in layout["rules"] if (
-        bool(r["selector"]["files"]) if r["selector"]["type"] == "files"
-        else service.authorize_kb(actor, r["selector"]["kb"])
-    )]
+    layout["rules"] = [
+        r
+        for r in layout["rules"]
+        if (
+            bool(r["selector"]["files"])
+            if r["selector"]["type"] == "files"
+            else service.authorize_kb(actor, r["selector"]["kb"])
+        )
+    ]
     return layout
 
 
@@ -161,5 +181,7 @@ def canvas(service, actor, kind, kb, layout=None, expected=None):
             return {"revision": revision + 1}
     return {
         "revision": revision,
-        "layout": _authorized(service, actor, Layout.model_validate_json(row[1]).model_dump()) if row else None,
+        "layout": _authorized(service, actor, Layout.model_validate_json(row[1]).model_dump())
+        if row
+        else None,
     }
