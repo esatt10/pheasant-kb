@@ -418,7 +418,7 @@ def augment(
         )
         return block
     started = time.monotonic()
-    deadline = started + _seconds(settings)
+    deadline = started + agentic_web.web_research_seconds(settings)
     question = first_words.read(request.question or "").text.strip() or str(
         payload.get("question") or request.question or ""
     )
@@ -432,7 +432,7 @@ def augment(
             deadline,
             agentic_web.allowed_domains(options),
             recency=options.get("web_recency"),
-            effort=str(options.get("web_effort") or settings.effort),
+            effort=str(options.get("web_effort") or settings.effort).lower(),
         )
     except Exception as exc:  # SearchUnavailable, or a connection the client did not wrap
         block["reason"] = f"web search failed: {exc}"[:300]
@@ -450,8 +450,9 @@ def augment(
     reader = reader or PageReader.from_settings(settings)
     pages: list[Any] = []
     read_started = time.monotonic()
+    limit = agentic_web.page_limit(settings, options)
     for hit in hits:
-        if len(pages) >= settings.max_pages or time.monotonic() >= deadline:
+        if len(pages) >= limit or time.monotonic() >= deadline:
             break
         try:
             page = reader.read(hit.url)
@@ -484,14 +485,6 @@ def augment(
         return block
     _keep(context, request, payload, settings, block)
     return block
-
-
-def _seconds(settings: AssistantWebSettings) -> float:
-    from pheasant.request_budget import remaining_seconds
-
-    remaining = remaining_seconds()
-    total = float(settings.total_seconds)
-    return min(total, max(0.0, remaining - 5.0)) if remaining is not None else total
 
 
 def _rewrite(

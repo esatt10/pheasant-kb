@@ -126,18 +126,25 @@ def compose(
         timeout=float(settings.request_timeout_seconds),
         total_seconds=web_research_seconds(settings),
         results_per_search=int(settings.results_per_search),
-        max_pages=min(
-            int(settings.max_pages),
-            EFFORTS[effort if effort in EFFORTS else settings.effort]["pages"],
-        ),
+        max_pages=page_limit(settings, options),
     )
     return OutsideQuery(live, arm)
 
 
-def web_research_seconds(settings: Any) -> float:
-    from pheasant.services.web_research import _seconds
+def page_limit(settings: Any, options: dict) -> int:
+    from pheasant.web.arm import EFFORTS
 
-    return _seconds(settings)
+    effort = str(options.get("web_effort") or settings.effort).lower()
+    limits = EFFORTS.get(effort, EFFORTS[settings.effort])
+    return min(int(settings.max_pages), limits["pages"])
+
+
+def web_research_seconds(settings: Any) -> float:
+    from pheasant.request_budget import remaining_seconds
+
+    remaining = remaining_seconds()
+    total = float(settings.total_seconds)
+    return min(total, max(0.0, remaining - 5.0)) if remaining is not None else total
 
 
 def arm_of(query: Any) -> Any:

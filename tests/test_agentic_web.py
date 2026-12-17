@@ -452,3 +452,11 @@ def test_research_queries_use_the_topic_and_obey_effort_and_recency():
         effort="low",
     )
     assert sent == [("How do cells work? What is their cost?", "month")]
+
+
+def test_effort_cannot_expand_the_configured_page_budget():
+    settings = SimpleNamespace(effort="medium", max_pages=4)
+    assert agentic_web.page_limit(settings, {"web_effort": "low"}) == 2
+    assert agentic_web.page_limit(settings, {"web_effort": "high"}) == 4
+    settings.max_pages = 1
+    assert agentic_web.page_limit(settings, {}) == 1
