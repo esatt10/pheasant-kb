@@ -96,6 +96,7 @@ class Fluid:
             bounds = {tuple(v) for v in bounds}
         origins, sources, revisions = set(), set(), {}
         taxonomy_cache = {}
+        leaves = {}
 
         def visit(expr, depth, stack):
             if depth > MAX_DEPTH or not isinstance(expr, dict):
@@ -116,6 +117,8 @@ class Fluid:
                 origins.add(kb)
                 if len(origins) > MAX_ORIGINS:
                     raise ValueError("too many origins")
+                if kb in leaves:
+                    return leaves[kb]
                 result = {}
                 for doc in self.documents(actor, kb):
                     if not all(
@@ -135,6 +138,7 @@ class Fluid:
                             "path": doc["path"],
                             "sha256": doc.get("sha256"),
                         }
+                leaves[kb] = result
                 return result
             if kind == "ref":
                 ref = expr.get("id")
@@ -215,15 +219,22 @@ class Fluid:
                 return result
             if kind == "rules":
                 rules = expr.get("rules")
-                if (set(expr) != {"type", "rules"} or not isinstance(rules, list)
-                        or not 1 <= len(rules) <= 100):
+                if (
+                    set(expr) != {"type", "rules"}
+                    or not isinstance(rules, list)
+                    or not 1 <= len(rules) <= 100
+                ):
                     raise ValueError("invalid selection rules")
                 result = {}
                 for rule in rules:
-                    if (not isinstance(rule, dict) or set(rule) != {"include", "selector"}
-                            or type(rule["include"]) is not bool
-                            or not isinstance(rule["selector"], dict)
-                            or rule["selector"].get("type") not in {"leaf", "files", "source", "folder", "taxonomy"}):
+                    if (
+                        not isinstance(rule, dict)
+                        or set(rule) != {"include", "selector"}
+                        or type(rule["include"]) is not bool
+                        or not isinstance(rule["selector"], dict)
+                        or rule["selector"].get("type")
+                        not in {"leaf", "files", "source", "folder", "taxonomy"}
+                    ):
                         raise ValueError("invalid selection rule")
                     selected = visit(rule["selector"], depth + 1, stack)
                     if rule["include"]:
@@ -246,8 +257,12 @@ class Fluid:
                 fields = {"type", "input", "path" if kind == "taxonomy" else "source"}
                 if kind == "folder":
                     fields.add("folder")
-                if (set(expr) != fields or not isinstance(child, dict)
-                        or set(child) != {"type", "kb"} or child.get("type") != "leaf"):
+                if (
+                    set(expr) != fields
+                    or not isinstance(child, dict)
+                    or set(child) != {"type", "kb"}
+                    or child.get("type") != "leaf"
+                ):
                     raise ValueError("invalid live selection")
                 if kind != "taxonomy":
                     source = expr.get("source")
@@ -256,24 +271,35 @@ class Fluid:
                     folder = _path(expr.get("folder")) if kind == "folder" else None
                 else:
                     path = expr.get("path")
-                    if (not isinstance(path, list) or not 1 <= len(path) <= 64
-                            or any(not isinstance(p, str) or not p or len(p) > 2048 for p in path)):
+                    if (
+                        not isinstance(path, list)
+                        or not 1 <= len(path) <= 64
+                        or any(not isinstance(p, str) or not p or len(p) > 2048 for p in path)
+                    ):
                         raise ValueError("invalid taxonomy selection")
                 docs = visit(child, depth + 1, stack)
                 if kind == "taxonomy":
                     kb = child["kb"]
                     if kb not in taxonomy_cache:
                         callback = getattr(self, "taxonomy", None)
-                        taxonomy_cache[kb] = callback(actor, kb, list(docs.values())) if callback else {}
+                        taxonomy_cache[kb] = (
+                            callback(actor, kb, list(docs.values())) if callback else {}
+                        )
                     paths = taxonomy_cache[kb]
+
                     def matches(doc):
                         choices = paths.get((doc["source"], doc["path"]))
                         if not choices:
                             choices = [[doc["source"], *doc["path"].split("/")[:-1]]]
-                        return any(p[:len(path)] == path for p in choices)
+                        return any(p[: len(path)] == path for p in choices)
+
                     return {key: doc for key, doc in docs.items() if matches(doc)}
-                return {key: doc for key, doc in docs.items() if doc["source"] == source and
-                        (folder is None or doc["path"].startswith(folder + "/"))}
+                return {
+                    key: doc
+                    for key, doc in docs.items()
+                    if doc["source"] == source
+                    and (folder is None or doc["path"].startswith(folder + "/"))
+                }
             if kind == "files":
                 # Evaluate the leaf afresh so access revocation and document moves
                 # cannot turn a saved selection into an authorization grant.
@@ -585,6 +611,7 @@ def _taxonomy_paths(graph, docs):
             outline = remote(source=source, max_nodes=20000)
             if outline.get("truncated"):
                 continue  # The catalog falls back to physical folders for this source.
+
             def walk(nodes, parents):
                 for node in nodes:
                     path = [*parents, node["title"]]
@@ -592,6 +619,7 @@ def _taxonomy_paths(graph, docs):
                         yield from walk(node["children"], path)
                     else:
                         yield path
+
             for document in outline.get("documents", []):
                 paths = list(walk(document.get("tree", []), []))
                 if paths:
@@ -600,7 +628,11 @@ def _taxonomy_paths(graph, docs):
         grouped = {}
         with graph.reading():
             filtered = getattr(graph, "filtered_nodes", None)
-            nodes = filtered(node_type="heading", source_id=source, limit=20001) if callable(filtered) else graph.iter_nodes()
+            nodes = (
+                filtered(node_type="heading", source_id=source, limit=20001)
+                if callable(filtered)
+                else graph.iter_nodes()
+            )
             count = 0
             for _, data in nodes:
                 if data.get("type") != "heading" or data.get("source_id") != source:
@@ -722,7 +754,12 @@ def _bind_context(context, workspace, *, shared):
         except Exception:  # policy or authorization uncertainty is never permission
             return False
 
-    instance = Fluid(context.state, authorize, documents, retain,
-                     lambda request_actor, kb, docs: _taxonomy_paths(context.graph, docs))
+    instance = Fluid(
+        context.state,
+        authorize,
+        documents,
+        retain,
+        lambda request_actor, kb, docs: _taxonomy_paths(context.graph, docs),
+    )
     instance.context = context
     return instance, actor

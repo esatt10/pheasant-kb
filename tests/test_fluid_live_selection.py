@@ -12,28 +12,44 @@ def test_live_selectors_follow_changes_and_preserve_authorization():
         dict(id="c", source="repo", path="docs-old/c.md", sha256="3"),
     ]
     allowed = {"kb"}
-    topics = {("repo", "docs/a.md"): [["Team", "Delivery"]],
-              ("repo", "docs/private/b.md"): [["Team", "Private"]]}
-    fluid = Fluid(state, lambda a, k: k in allowed, lambda a, k: docs,
-                  taxonomy=lambda a, k, ds: topics)
+    topics = {
+        ("repo", "docs/a.md"): [["Team", "Delivery"]],
+        ("repo", "docs/private/b.md"): [["Team", "Private"]],
+    }
+    fluid = Fluid(
+        state, lambda a, k: k in allowed, lambda a, k: docs, taxonomy=lambda a, k, ds: topics
+    )
     leaf = {"type": "leaf", "kb": "kb"}
     folder = {"type": "folder", "input": leaf, "source": "repo", "folder": "docs"}
     excluded = {"type": "folder", "input": leaf, "source": "repo", "folder": "docs/private"}
     selected = {"type": "difference", "input": folder, "exclude": excluded}
     topic = {"type": "taxonomy", "input": leaf, "path": ["Team", "Delivery"]}
     try:
-        plan = fluid.plan("alice", {"folder": selected, "topic": topic}, {"folder": 0, "topic": 0}, "create")
+        plan = fluid.plan(
+            "alice", {"folder": selected, "topic": topic}, {"folder": 0, "topic": 0}, "create"
+        )
         preview = fluid.preview("alice", plan)
         assert [d["id"] for d in preview["documents"]["folder"]] == ["a"]
         assert [d["id"] for d in preview["documents"]["topic"]] == ["a"]
         fluid.apply("alice", plan, preview["token"])
-        docs.extend([dict(id="d", source="repo", path="docs/nested/d.md", sha256="4"),
-                     dict(id="e", source="repo", path="docs/private/e.md", sha256="5"),
-                     dict(id="f", source="other", path="other/f.md", sha256="6")])
+        docs.extend(
+            [
+                dict(id="d", source="repo", path="docs/nested/d.md", sha256="4"),
+                dict(id="e", source="repo", path="docs/private/e.md", sha256="5"),
+                dict(id="f", source="other", path="other/f.md", sha256="6"),
+            ]
+        )
         topics[("repo", "docs/nested/d.md")] = [["Team", "Delivery", "New"]]
         topics[("other", "other/f.md")] = [["Team", "Delivery"]]
-        assert {d["id"] for d in fluid.explain("alice", "folder")["documents"]["folder"]} == {"a", "d"}
-        assert {d["id"] for d in fluid.explain("alice", "topic")["documents"]["topic"]} == {"a", "d", "f"}
+        assert {d["id"] for d in fluid.explain("alice", "folder")["documents"]["folder"]} == {
+            "a",
+            "d",
+        }
+        assert {d["id"] for d in fluid.explain("alice", "topic")["documents"]["topic"]} == {
+            "a",
+            "d",
+            "f",
+        }
         change = fluid.plan("alice", {"new": folder}, {"new": 0}, "stale")
         token = fluid.preview("alice", change)["token"]
         docs.append(dict(id="g", source="repo", path="docs/g.md", sha256="7"))
@@ -49,29 +65,48 @@ def test_live_selectors_follow_changes_and_preserve_authorization():
 def test_source_exact_fallback_and_validation():
     service = object.__new__(Fluid)
     service.authorize_kb = lambda actor, kb: True
-    service.documents = lambda actor, kb: [dict(id="a", source="s", path="dir/a.md", sha256="x"),
-                                            dict(id="b", source="s", path="dir/b.md", sha256="y")]
+    docs = [
+        dict(id="a", source="s", path="dir/a.md", sha256="x"),
+        dict(id="b", source="s", path="dir/b.md", sha256="y"),
+    ]
+    reads = []
+    service.documents = lambda actor, kb: reads.append(kb) or docs
     leaf = {"type": "leaf", "kb": "kb"}
     source = {"type": "source", "input": leaf, "source": "s"}
     taxonomy = {"type": "taxonomy", "input": leaf, "path": ["s", "dir"]}
     exact = {"type": "files", "input": leaf, "files": [dict(id="a", source="s", path="dir/a.md")]}
     result = service._resolve("a", {}, {"source": source, "topic": taxonomy, "exact": exact}, None)
     assert [len(result["documents"][k]) for k in ("source", "topic", "exact")] == [2, 2, 1]
+    assert reads == ["kb"]
     folder = {"type": "folder", "input": leaf, "source": "s", "folder": "dir"}
-    ordered = {"type": "rules", "rules": [
-        {"include": True, "selector": source},
-        {"include": False, "selector": folder},
-        {"include": True, "selector": exact},
-    ]}
-    assert [d["id"] for d in service._resolve("a", {}, {"x": ordered}, None)["documents"]["x"]] == ["a"]
+    ordered = {
+        "type": "rules",
+        "rules": [
+            {"include": True, "selector": source},
+            {"include": False, "selector": folder},
+            {"include": True, "selector": exact},
+        ],
+    }
+    assert [d["id"] for d in service._resolve("a", {}, {"x": ordered}, None)["documents"]["x"]] == [
+        "a"
+    ]
     with pytest.raises(ValueError, match="invalid selection rule"):
-        service._resolve("a", {}, {"x": {"type": "rules", "rules": [{"include": 1, "selector": leaf}]}}, None)
+        service._resolve(
+            "a", {}, {"x": {"type": "rules", "rules": [{"include": 1, "selector": leaf}]}}, None
+        )
     with pytest.raises(ValueError, match="invalid taxonomy"):
         service._resolve("a", {}, {"x": {**taxonomy, "path": []}}, None)
     with pytest.raises(ValueError):
-        service._resolve("a", {}, {"x": {"type": "folder", "input": leaf, "source": "s", "folder": "../x"}}, None)
+        service._resolve(
+            "a", {}, {"x": {"type": "folder", "input": leaf, "source": "s", "folder": "../x"}}, None
+        )
     with pytest.raises(ValueError, match="invalid difference"):
-        service._resolve("a", {}, {"x": {"type": "difference", "input": leaf, "exclude": leaf, "other": True}}, None)
+        service._resolve(
+            "a",
+            {},
+            {"x": {"type": "difference", "input": leaf, "exclude": leaf, "other": True}},
+            None,
+        )
 
 
 def test_remote_taxonomy_paths_and_truncation():
@@ -79,7 +114,17 @@ def test_remote_taxonomy_paths_and_truncation():
         def remote_taxonomy(self, source, max_nodes):
             if source == "large":
                 return {"truncated": True, "documents": []}
-            return {"truncated": False, "documents": [{"relative_path": "a.md", "tree": [
-                {"title": "Team", "children": [{"title": "Delivery", "children": []}]}]}]}
+            return {
+                "truncated": False,
+                "documents": [
+                    {
+                        "relative_path": "a.md",
+                        "tree": [
+                            {"title": "Team", "children": [{"title": "Delivery", "children": []}]}
+                        ],
+                    }
+                ],
+            }
+
     paths = _taxonomy_paths(Graph(), [{"source": "one"}, {"source": "large"}])
     assert paths == {("one", "a.md"): [["Team", "Delivery"]]}
