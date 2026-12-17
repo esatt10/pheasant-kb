@@ -22,7 +22,13 @@ def test_live_selectors_follow_changes_and_preserve_authorization():
     leaf = {"type": "leaf", "kb": "kb"}
     folder = {"type": "folder", "input": leaf, "source": "repo", "folder": "docs"}
     excluded = {"type": "folder", "input": leaf, "source": "repo", "folder": "docs/private"}
-    selected = {"type": "difference", "input": folder, "exclude": excluded}
+    selected = {
+        "type": "rules",
+        "rules": [
+            {"include": True, "selector": folder},
+            {"include": False, "selector": excluded},
+        ],
+    }
     topic = {"type": "taxonomy", "input": leaf, "path": ["Team", "Delivery"]}
     try:
         plan = fluid.plan(
@@ -99,13 +105,6 @@ def test_source_exact_fallback_and_validation():
     with pytest.raises(ValueError):
         service._resolve(
             "a", {}, {"x": {"type": "folder", "input": leaf, "source": "s", "folder": "../x"}}, None
-        )
-    with pytest.raises(ValueError, match="invalid difference"):
-        service._resolve(
-            "a",
-            {},
-            {"x": {"type": "difference", "input": leaf, "exclude": leaf, "other": True}},
-            None,
         )
 
 

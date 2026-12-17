@@ -246,12 +246,6 @@ class Fluid:
                         for key in selected:
                             result.pop(key, None)
                 return result
-            if kind == "difference":
-                if set(expr) != {"type", "input", "exclude"}:
-                    raise ValueError("invalid difference")
-                included = visit(expr["input"], depth + 1, stack)
-                excluded = visit(expr["exclude"], depth + 1, stack)
-                return {key: doc for key, doc in included.items() if key not in excluded}
             if kind in {"source", "folder", "taxonomy"}:
                 child = expr.get("input")
                 fields = {"type", "input", "path" if kind == "taxonomy" else "source"}
