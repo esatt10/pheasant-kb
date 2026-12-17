@@ -532,7 +532,7 @@ def finish_synthesis(
     # precisely, and reads as a judgement on the artifact.
     if (
         state.get("decided")
-        and not grade.get("sufficient")
+        and grade.get("sufficient") is False
         and not artifact
         and "Evidence gap:" not in answer
     ):
@@ -592,7 +592,14 @@ def accept_node(state: dict, ctx: dict) -> dict:
     decider: Decider | None = ctx.get("decider")
     threshold = decider.accept_threshold if decider is not None else 1.0
     accepted = (update.get("acceptance") or {}).get("accepted") is True
-    if accepted and settled is not None and settled >= threshold:
+    cited = any(c.get("used") and c.get("index") is not None for c in state.get("citations") or [])
+    if (
+        accepted
+        and cited
+        and not state.get("refusal")
+        and settled is not None
+        and settled >= threshold
+    ):
         decisions.record("gap", "withdrawn")
         steps = list(update.get("steps") or [])
         if steps and steps[-1].name == "accept":

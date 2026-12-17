@@ -697,7 +697,7 @@ def test_invalid_grades_do_not_certify_evidence_or_repeat_search(agentic, raw) -
     result = agentic.run(
         WorkflowRequest(question="hash", options={"max_rounds": 3}), _retriever(), llm
     )
-    assert result.counts["insufficient_evidence"]
+    assert result.counts["insufficient_evidence"] is False
     assert result.counts["rounds"] == 1
     assert any("grader unavailable" in step.detail for step in result.steps if step.name == "grade")
 

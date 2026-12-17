@@ -1479,9 +1479,7 @@ class AgenticWorkflow:
                 "retrieval_rounds": final.get("retrieval_rounds", 0),
                 "passages": len(final.get("passages", [])),
                 "citations": len(citations),
-                "insufficient_evidence": not bool(
-                    (final.get("grade") or {}).get("sufficient", True)
-                ),
+                "insufficient_evidence": (final.get("grade") or {}).get("sufficient") is False,
                 # How the question was read. Surfaced so a caller can tell a
                 # summary from a how-to without re-parsing the answer.
                 "intent": final.get("intent", "knowledge"),

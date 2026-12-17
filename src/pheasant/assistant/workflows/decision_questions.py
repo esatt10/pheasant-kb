@@ -87,10 +87,11 @@ RESPONSIVE = (
 #: what the previews did not, most often by correcting the question's premise.
 #: The gap line is added only when this says the answer leaves part unsettled.
 SETTLED = (
-    "Does the ANSWER settle the QUESTION from the passages: answering every part of it, or "
-    "showing from the passages that the question rests on a mistaken premise and saying what "
-    "is true instead? Say no if part of what was asked is left unanswered for lack of "
-    "evidence."
+    "Does the ANSWER address the core of the QUESTION from the passages? Say yes if it "
+    "covers the requested main comparison or explanation, or corrects a mistaken premise "
+    "using the passages, even if it clearly caveats unavailable optional precision. Say no "
+    "if a requested essential facet is missing, if it only describes what is unknown, "
+    "or if it refuses to answer."
 )
 
 _STOPWORDS = frozenset(

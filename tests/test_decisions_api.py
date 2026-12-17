@@ -523,6 +523,21 @@ def test_an_answer_that_leaves_the_gap_open_still_says_so(monkeypatch) -> None:
     assert result.counts["insufficient_evidence"] is True
 
 
+def test_grounded_comparison_with_caveat_can_address_core_question(monkeypatch) -> None:
+    wire, _ = _thin_then_judged(settled=0.9)
+    answer = (
+        "Hubble observes mainly visible and ultraviolet light, while Webb observes "
+        "infrared [1]. The source does not specify exact Hubble wavelengths."
+    )
+    result = _run(
+        _Search({QUESTION: [_hit("overview")]}), _LLM([answer]), _decider(), monkeypatch, wire
+    )
+
+    assert result.answer == answer
+    assert result.counts["insufficient_evidence"] is False
+    assert "essential facet" in wire.requests[-1][1]["questions"][-1]["instructions"]
+
+
 def test_a_sufficient_round_asks_no_settled_question(monkeypatch) -> None:
     wire = _Wire({"sufficient": 0.97, "grounded": 0.95, "responsive": 0.96})
     search = _Search({QUESTION: [_hit("config")]})
