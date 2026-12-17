@@ -96,11 +96,11 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     const viewport=catalog.current;
     const previous=origin.current;
     if(viewport && previous){
-      viewport.scrollLeft+=(geometry.originX-previous.x)*view.zoom;
-      viewport.scrollTop+=(geometry.originY-previous.y)*view.zoom;
+      viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
+      viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
     }
     origin.current={x:geometry.originX,y:geometry.originY};
-  },[geometry.originX,geometry.originY,view.zoom]);
+  },[geometry.originX,geometry.originY,view.scale]);
   useLayoutEffect(()=>{
     const list=branchList.current, target=destination.current;
     if(!list || !target)return;

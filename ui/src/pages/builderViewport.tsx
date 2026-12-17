@@ -39,6 +39,8 @@ export interface BuilderViewport {
   worldStyle: CSSProperties;
   fit: () => void;
   reset: () => void;
+  /** Current zoom scale. */
+  scale: number;
   /** Add a relative zoom delta: 0.1 zooms in 10%, -0.1 zooms out 10%. */
   zoom: (delta: number) => void;
 }
@@ -305,6 +307,7 @@ export function useBuilderViewport(): BuilderViewport {
     worldStyle: { zoom: scale, transformOrigin: "top left" },
     fit,
     reset,
+    scale,
     zoom,
   };
 }

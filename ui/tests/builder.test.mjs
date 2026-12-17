@@ -3,6 +3,7 @@ import test from "node:test";
 import { load } from "./load.mjs";
 
 const { catalogTree, selectionExpression, identity } = await load("pages/builderTree.ts");
+const { canvasGeometry, routeCanvasLink } = await load("pages/builderCanvasGeometry.ts");
 const file = { id: "a", source: "guides", path: "handbook/ops/plan.md", taxonomy: [["Team", "Delivery"], ["Team", "Engineering"]] };
 const values = map => Array.from(map.values());
 
@@ -30,4 +31,23 @@ test("large selections stay exact and grouped by origin", () => {
   const docs = Array.from({length: 1001}, (_, i) => ({ ...file, origin: "region", id: String(i) }));
   const expression = selectionExpression([...docs, { ...file, origin: "second" }]);
   assert.deepEqual(expression.items.map(i => [i.input.kb, i.files.length]), [["region",1000],["region",1],["second",1]]);
+});
+
+test("canvas geometry accommodates negative coordinates without moving its origin during ordinary drags", () => {
+  const baseline = canvasGeometry({}, {x: 500, y: 20}, {width: 400, height: 500});
+  const moved = canvasGeometry({node: {x: -250, y: -180}}, {x: 500, y: 20}, {width: 400, height: 500});
+  assert.equal(moved.originX, baseline.originX);
+  assert.equal(moved.originY, baseline.originY);
+  assert.ok(moved.width >= baseline.width);
+  assert.ok(moved.height >= baseline.height);
+  const far = canvasGeometry({node: {x: -5000, y: 20}}, {x: 500, y: 20}, {width: 400, height: 500});
+  assert.ok(far.originX > moved.originX);
+});
+
+test("canvas links route around intervening cards", () => {
+  const path = routeCanvasLink({x: 20, y: 50}, {x: 300, y: 50}, [
+    {left: 125, right: 200, top: 20, bottom: 80},
+  ]);
+  assert.match(path, /V\d+ H/);
+  assert.notEqual(path, "M20,50 H38 V50 H282 V50 H300");
 });
