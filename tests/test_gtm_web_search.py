@@ -139,9 +139,10 @@ def test_a_window_maps_to_the_narrowest_time_range() -> None:
     assert web_search.time_range(today - timedelta(days=31), today, today=today) == "month"
     assert web_search.time_range(today - timedelta(days=366), today, today=today) == "year"
     assert web_search.time_range(date(2020, 1, 1), today, today=today) is None
-    assert web_search.time_range(
-        today - timedelta(days=1), today - timedelta(days=1), today=today
-    ) is None
+    assert (
+        web_search.time_range(today - timedelta(days=1), today - timedelta(days=1), today=today)
+        is None
+    )
 
 
 def test_searxng_sends_the_time_range_only_when_it_is_one_it_knows() -> None:
