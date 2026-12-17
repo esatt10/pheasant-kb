@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../api/client";
-import type { Member } from "./builderTree";
+import type { Member, SelectionRule } from "./builderTree";
 import type { Group } from "./BuilderAsk";
 
-export type CanvasRef = {kind:"kb"|"built";kb:string};
+export type CanvasRef = {kind:"kb"|"built"|"catalog";kb:string};
 type Point = {x:number;y:number};
 export type Layout = {
   positions: Record<string,Point>; target:Point|null; pinned:boolean;right:boolean;
   mode:"Folders"|"Taxonomy"; expanded:string[];hidden:string[];
-  name:string; files:Member[]; groups:Group[];
+  name:string; files:Member[]; explicit:Member[]|null; groups:Group[]; rules:SelectionRule[];
 };
 export function canvasRequest(ref:CanvasRef,layout?:Layout,expected?:number) {
   const body=JSON.stringify({...ref,layout,expected});
@@ -34,7 +34,7 @@ export function useBuilderCanvas(ref:CanvasRef|null,layout:Layout,restore:(data:
     if(!ref)return true;
     if(writing.current)await writing.current;
     if(failed.current)return false;
-    if(!pending.current)return true;
+    if(!pending.current){setStatus("Saved");return true;}
     const next=pending.current;
     pending.current=null;
     setStatus("Saving…");
@@ -54,7 +54,7 @@ export function useBuilderCanvas(ref:CanvasRef|null,layout:Layout,restore:(data:
       if(!active)return;
       rev.current=data.revision;
       await restore(data.layout??null);
-      if(active){setStatus(data.revision?"Saved":"New canvas");setReady(true);}
+      if(active){setStatus(data.revision?"Saved draft restored":"New canvas");setReady(true);}
     }).catch(e=>{if(active)setFailure(e instanceof Error?e.message:"Cannot open canvas.");});
     return ()=>{active=false;};
   },[]);
