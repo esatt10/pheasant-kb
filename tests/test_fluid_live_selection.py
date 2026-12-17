@@ -129,6 +129,44 @@ def test_remote_taxonomy_paths_and_truncation():
     assert paths == {("one", "a.md"): [["Team", "Delivery"]]}
 
 
+def test_resident_taxonomy_nests_headings_in_document_order():
+    from contextlib import nullcontext
+
+    class Graph:
+        def reading(self):
+            return nullcontext()
+
+        def filtered_nodes(self, **kwargs):
+            return [
+                (
+                    "child",
+                    {
+                        "type": "heading",
+                        "source_id": "one",
+                        "relative_path": "a.md",
+                        "title": "Delivery",
+                        "level": 2,
+                        "start_line": 3,
+                    },
+                ),
+                (
+                    "root",
+                    {
+                        "type": "heading",
+                        "source_id": "one",
+                        "relative_path": "a.md",
+                        "title": "Team",
+                        "level": 1,
+                        "start_line": 1,
+                    },
+                ),
+            ]
+
+    assert _taxonomy_paths(Graph(), [{"source": "one"}]) == {
+        ("one", "a.md"): [["Team"], ["Team", "Delivery"]]
+    }
+
+
 def test_ordered_nested_rules_follow_future_descendants():
     service = object.__new__(Fluid)
     service.authorize_kb = lambda actor, kb: True
