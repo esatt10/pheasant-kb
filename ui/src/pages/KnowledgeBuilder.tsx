@@ -646,9 +646,10 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
               files: loaded ? loaded.map(doc => ({ ...doc, origin: kb.id })) : connected };
             const expanded = open.has(id);
             const waiting = mode === "Taxonomy" && loaded?.length && !loaded[0].taxonomy;
-            return <div className="builder-root" key={kb.id} style={nodeStyle(id)} draggable={mutable}
-              onDragStart={e=>{e.dataTransfer.setData("text/pheasant-kb",kb.id);e.dataTransfer.effectAllowed="copy";}}>
+            return <div className="builder-root" key={kb.id} style={nodeStyle(id)}>
               {card(node, expanded, () => void expandBase(kb, node), catalogs[kb.id]?.length ?? kb.documents)}
+              <button className="btn" disabled={!mutable} draggable={mutable} aria-label={"Drag " + kb.name + " to draft"} title="Drag this knowledge base to the draft"
+                onClick={()=>void addBase(kb)} onDragStart={e=>{e.dataTransfer.setData("text/pheasant-kb",kb.id);e.dataTransfer.effectAllowed="copy";}}>⠿ Drag to draft</button>
               <button className="btn" disabled={!mutable} onClick={()=>void addBase(kb)}>Add all files</button>
               {expanded && (waiting ? <p role="status">Loading topics…</p> : trees.get(kb.id)?.size ? children(kb.id, trees.get(kb.id)!, id) : <p>No accessible files.</p>)}
             </div>;
