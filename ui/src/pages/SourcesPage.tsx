@@ -8,7 +8,7 @@ import { trackWrite } from "../state/receipts";
 import { SourceSyncProgress, formatDuration } from "../components/SyncProgress";
 import { OverflowMenu, type OverflowItem } from "../components/OverflowMenu";
 import { useActivity, useSourceSyncReceipt } from "../activity/ActivityProvider";
-import { caption, type ActivityItem } from "../activity/model";
+import { caption, stateLabel, type ActivityItem } from "../activity/model";
 import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
 import { TaxonomyOutline } from "../sources/TaxonomyOutline";
@@ -349,7 +349,24 @@ export function SourcesPage() {
         </table>
       </div>
 
-      </section><aside className="sources-page__activity" aria-labelledby="sources-activity-heading"><h2 id="sources-activity-heading">Activity</h2><div className="sources-page__activity-card"><h3>Recent activity</h3><p className="muted small">Updates from your knowledge base</p>{activity.length ? <ul>{activity.slice(0, 4).map((item) => <li key={item.id}><strong>{item.label}</strong><p className="muted small">{caption(item)}</p></li>)}</ul> : <p className="muted small">No recent activity.</p>}<Link to="/activity">View all activity →</Link></div></aside></div>
+      </section>
+      <aside className="sources-page__activity" aria-labelledby="sources-activity-heading">
+        <h2 id="sources-activity-heading">Recent activity</h2>
+        <div className="sources-page__activity-card">
+          {activity.length ? (
+            <ul>
+              {activity.slice(0, 4).map((item) => (
+                <li key={item.id}>
+                  <strong>{item.label}</strong>
+                  <p className="muted small">{[stateLabel(item), caption(item)].filter(Boolean).join(" · ")}</p>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="muted small">No recent activity.</p>}
+          <Link to="/activity">View all activity →</Link>
+        </div>
+      </aside>
+      </div>
 
       <ConnectionsPanel />
 

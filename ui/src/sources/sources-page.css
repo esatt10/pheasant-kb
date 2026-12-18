@@ -9,6 +9,15 @@
 .quick-add-inline { padding: 20px; margin: 20px 0 26px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .quick-add-inline__header h2 { margin: 0 0 12px; }
 .quick-add-inline .form-grid { gap: 12px; }
+.quick-add-inline .upload-fallback summary { min-height: 44px; line-height: 44px; }
+.quick-add-inline .modal__footer .btn { min-height: 44px; }
+@media (min-width: 900px) {
+  .quick-add-inline__content { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+  .quick-add-inline__header { grid-column: 1 / -1; }
+  .quick-add-inline__content > .modal__footer { margin-top: 12px; align-self: start; padding: 0; border: none; }
+  .quick-add-inline .form-grid { grid-template-columns: auto 1fr; column-gap: 24px; }
+  .quick-add-inline .form-grid > :not(details), .quick-add-inline .form-grid > details[open] { grid-column: 1 / -1; min-width: 0; }
+}
 .quick-add-inline .modal__footer { margin-top: 12px; justify-content: flex-start; }
 .quick-add-options summary { cursor: pointer; color: var(--accent-text); font-weight: 600; }
 .quick-add-options input[type="checkbox"] { min-width: 24px; min-height: 24px; }

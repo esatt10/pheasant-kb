@@ -94,7 +94,10 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
               spellCheck={false}
               placeholder="/workspace/notes  ·  https://github.com/owner/repo  ·  gdrive:"
               value={target}
-              onChange={(event) => setTarget(event.target.value)}
+              onChange={(event) => {
+                setTarget(event.target.value);
+                if (!event.target.value.trim()) setConnection(null);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && target.trim() && !add.isPending) add.mutate();
               }}
@@ -109,12 +112,12 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
             </label>
           )}
 
-          <SourceSignIn
+          {(!inline || target.trim()) && <SourceSignIn
             target={target}
             value={connection}
             onChange={setConnection}
             onTarget={setTarget}
-          />
+          />}
 
           <details className="quick-add-options">
             <summary>More options and examples</summary>
@@ -144,11 +147,8 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
           <p className="muted small" style={{ margin: 0 }}>
             pheasant detects what it is — repository, Obsidian vault, notes folder,
             document folder, web collection, SharePoint or OneDrive link, or connector —
-            then indexes it. A second link into the same SharePoint site joins it. The
-            equivalent command is <code>pheasant up {target.trim() || "<target>"}</code>.
-            Registration is immediate; indexing continues in the background and its
-            progress shows up on the Sources page (and the "Syncing…" indicator at the
-            top of every page until it finishes).
+            then indexes it. A second link into the same SharePoint site joins it.
+            Follow indexing progress in Activity.
           </p>
 
           </details>
@@ -180,7 +180,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
           ) : null}
 
           <details className="upload-fallback">
-            <summary>…or upload files, a folder, or an archive instead</summary>
+            <summary>Upload files, a folder or an archive</summary>
             <p className="muted small" style={{ margin: "8px 0" }}>
               No path, no mount. Files, folders and archives (ZIP, .tar, .tar.gz,
               .tgz, .tar.bz2, .tar.xz) become a normal source; supported files
@@ -194,10 +194,9 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
             />
           </details>
 
-          <div className="banner banner--warn" style={{ marginBottom: 0 }}>
-            Search and chat may respond more slowly while a new source is syncing,
-            especially for a large one — that settles once it finishes.
-          </div>
+          {target.trim() && <p className="muted small" style={{ margin: 0 }}>
+            Search and chat may slow down while a large source indexes.
+          </p>}
 
           {add.isError ? (
             <div className="banner banner--error" role="alert" style={{ marginBottom: 0 }}>
