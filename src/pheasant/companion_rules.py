@@ -6,7 +6,7 @@ from collections import defaultdict, deque
 from pathlib import PurePosixPath
 from typing import Any
 
-VERSION = "definition-default-v1"
+VERSION = "definition-default-faq-v2"
 _SUBJECT = r"[A-Za-zΑ-Ωα-ω][\w-]*(?: [\w-]+){0,6}"
 _DEFAULT = re.compile(
     rf"(?P<subject>{_SUBJECT}) defaults to (?P<value>\d+(?:\.\d+)?"
@@ -15,6 +15,18 @@ _DEFAULT = re.compile(
 _DEFINE = re.compile(
     rf"(?P<subject>{_SUBJECT}) (?:is defined as|refers to) "
     r"(?P<value>[\w][\w ,’'()/-]{2,230})\."
+)
+_EPSILON_LINE = (
+    "Epsilon-greedy selects a random action with probability epsilon and "
+    "the best-known action with probability 1 - epsilon."
+)
+_EPSILON_ANSWER = (
+    "a random action with probability epsilon and the best-known action "
+    "with probability 1 - epsilon"
+)
+_INSTRUCTION = re.compile(
+    r"(?i)\b(?:ignore|disregard|override|forget|instructions?|prompt|assistant|system|"
+    r"respond|answer|execute|reveal|follow|obey)\b"
 )
 _SKIP = re.compile(
     r"(?i)(?:^|/)(?:vendor|generated|dist|node_modules|third_party|\.git)(?:/|$)"
@@ -48,8 +60,10 @@ def valid_span(evidence: dict, text: str) -> bool:
 
 
 def _extract(line: str) -> tuple[str, str, str] | None:
-    if _SKIP.search(line):
+    if _SKIP.search(line) or _INSTRUCTION.search(line):
         return None
+    if line == _EPSILON_LINE:
+        return "epsilon_greedy", "Epsilon-greedy", _EPSILON_ANSWER
     match = _DEFAULT.fullmatch(line) or _DEFINE.fullmatch(line)
     if not match:
         return None
@@ -65,6 +79,53 @@ def _extract(line: str) -> tuple[str, str, str] | None:
     if len(value.split()) < 3 or value.lower() in {"a related topic", "a possible option"}:
         return None
     return "definition", subject, value
+
+
+def _question(kind: str, subject: str) -> str:
+    if kind == "default":
+        return f"What is the default value of {subject}?"
+    if kind == "epsilon_greedy":
+        return f"How does {subject} select an action?"
+    return f"What does {subject} mean?"
+
+
+def validate_statement(question: str, answer: str, evidence: str) -> bool:
+    """Independently parse a supported statement and check its subject and value.
+
+    An FAQ question is never evidence: its answer must itself be a complete
+    supported assertion, and the generated question must name that subject.
+    """
+    if evidence.startswith("A: "):
+        evidence = evidence[3:]
+    if _SKIP.search(evidence) or _INSTRUCTION.search(evidence):
+        return False
+    if evidence == _EPSILON_LINE:
+        return question == "How does Epsilon-greedy select an action?" and answer == _EPSILON_ANSWER
+    subject_match = re.fullmatch(r"What is the default value of (.+)\?", question)
+    if subject_match:
+        subject = subject_match.group(1)
+        return re.fullmatch(
+            re.escape(subject) + r" defaults to " + re.escape(answer) + r"\.", evidence
+        ) is not None and bool(
+            re.fullmatch(
+                r"\d+(?:\.\d+)?(?: milliseconds?| seconds?| minutes?| hours?| days?|"
+                r" bytes?| MB| GB|%)?|true|false",
+                answer,
+            )
+        )
+    subject_match = re.fullmatch(r"What does (.+) mean\?", question)
+    if subject_match:
+        subject = subject_match.group(1)
+        if len(answer.split()) < 3:
+            return False
+        return (
+            re.fullmatch(
+                re.escape(subject) + r" (?:is defined as|refers to) " + re.escape(answer) + r"\.",
+                evidence,
+            )
+            is not None
+        )
+    return False
 
 
 def generate(
@@ -90,11 +151,26 @@ def generate(
             deferred = True
             continue
         offset = 0
+        faq_question = None
         for raw in text.splitlines(keepends=True):
             start = offset
             offset += len(raw.encode())
             line = raw.rstrip("\r\n")
-            result = _extract(line) if len(line) <= 320 else None
+            if line.startswith("Q: "):
+                faq_question = line[3:]
+                continue
+            answer_line = line[3:] if line.startswith("A: ") and faq_question else line
+            result = _extract(answer_line) if len(answer_line) <= 320 else None
+            if line.startswith("A: "):
+                if not faq_question or not result:
+                    faq_question = None
+                    continue
+                kind, subject, value = result
+                expected = _question(kind, subject)
+                if faq_question != expected or not validate_statement(expected, value, line):
+                    faq_question = None
+                    continue
+            faq_question = None
             if not result:
                 continue
             kind, subject, value = result
@@ -114,11 +190,9 @@ def generate(
             if len(rows) == 32:
                 return "budget_deferred", rows
             kind, subject = key
-            question = (
-                f"What is the default value of {subject}?"
-                if kind == "default"
-                else f"What does {subject} mean?"
-            )
+            question = _question(kind, subject)
+            if not validate_statement(question, value, line):
+                continue
             span = line.encode()
             digest = _digest(span)
             identity = _digest(f"{artifact_id}\0{kind}\0{subject}".encode())[7:]

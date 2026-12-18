@@ -1,10 +1,67 @@
 """Opt-in composition search for MCP workspace and pinned endpoints."""
 
 from pheasant.mcp_server import kb_endpoints
-from pheasant.services import builder_concepts, fluid, fluid_search, kb_scope
+from pheasant.services import builder_concepts, builder_questions, fluid, fluid_search, kb_scope
 
 
 def register_fluid_search_tools(mcp, tools, anticipated):
+    def question_call(operation, **kwargs):
+        endpoint = kb_endpoints.current()
+        if endpoint is None or endpoint.kind != "workspace":
+            raise ValueError("builder questions require the workspace MCP endpoint")
+        with kb_scope.searching_across(endpoint.knowledge_bases):
+            service, actor = fluid.builder_context(tools.services)
+            return operation(service, actor, origins=set(endpoint.knowledge_bases), **kwargs)
+
+    @mcp.tool()
+    @anticipated
+    def list_question_companions(
+        composition_id: str | None = None,
+        expression: dict | None = None,
+        limit: int = 25,
+        cursor: str | None = None,
+    ):
+        """List authorized companions in a saved or draft Builder selection."""
+        return question_call(
+            builder_questions.list_question_companions,
+            composition_id=composition_id,
+            expression=expression,
+            limit=limit,
+            cursor=cursor,
+        )
+
+    @mcp.tool()
+    @anticipated
+    def get_question_companion(
+        artifact_id: str, composition_id: str | None = None, expression: dict | None = None
+    ):
+        """Get one authorized companion in a Builder selection."""
+        return question_call(
+            builder_questions.get_question_companion,
+            artifact_id=artifact_id,
+            composition_id=composition_id,
+            expression=expression,
+        )
+
+    @mcp.tool()
+    @anticipated
+    def list_builder_questions(
+        composition_id: str | None = None,
+        expression: dict | None = None,
+        limit: int = 25,
+        cursor: str | None = None,
+        query: str | None = None,
+    ):
+        """List questions backed by currently authorized Builder documents."""
+        return question_call(
+            builder_questions.list_builder_questions,
+            composition_id=composition_id,
+            expression=expression,
+            limit=limit,
+            cursor=cursor,
+            query=query,
+        )
+
     @mcp.tool()
     @anticipated
     def search_builder_concepts(

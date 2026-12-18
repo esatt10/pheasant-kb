@@ -21,6 +21,9 @@ from pheasant.persistence.lexical_index import (
     validate_lexical_index,
 )
 from pheasant.persistence.live_schema import REQUIRED_COLUMNS as LIVE_REQUIRED_COLUMNS
+from pheasant.persistence.question_companions import (
+    REQUIRED_COLUMNS as QUESTION_COMPANIONS_REQUIRED_COLUMNS,
+)
 from pheasant.persistence.schema import schema_for
 from pheasant.persistence.secrets import resolve_dsn
 from pheasant.persistence.team_schema import REQUIRED_COLUMNS as TEAM_REQUIRED_COLUMNS
@@ -52,7 +55,7 @@ def _basename(path: str | None) -> str:
 # members use the marker to avoid replaying the complete schema at startup.
 # 3: idx_sync_events_source. 4: idx_artifacts_source.
 # 6: durable jobs and immutable artifact publications/source adoption.
-SCHEMA_VERSION = "7"
+SCHEMA_VERSION = "8"
 
 
 class StateStore:
@@ -309,6 +312,7 @@ class StateStore:
                 "chunks": "page_end",
                 # The knowledge gaps queue's tables (persistence/gap_store.py).
                 **GAP_REQUIRED_COLUMNS,
+                **QUESTION_COMPANIONS_REQUIRED_COLUMNS,
                 **LIVE_REQUIRED_COLUMNS,
                 **TIMING_REQUIRED_COLUMNS,
                 **commit_fence.REQUIRED_COLUMNS,

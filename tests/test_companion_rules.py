@@ -54,3 +54,47 @@ def test_diversity_and_partial_coverage():
     assert len(rows) == 32
     assert rows[1]["minimal_answer"] == "the sum of discounted rewards"
     assert len({row["id"] for row in rows}) == len(rows)
+
+
+def test_faq_requires_same_subject_and_complete_stated_answer():
+    from pheasant.companion_rules import validate_statement
+
+    text = (
+        "Q: What is the default value of Retry timeout?\nA: Retry timeout defaults to 10 seconds."
+    )
+    status, [row] = extract(text)
+    assert status == "ready"
+    assert row["minimal_answer"] == "10 seconds"
+    assert valid_span(row["evidence"][0], text)
+    assert validate_statement(
+        row["question"], row["minimal_answer"], "A: Retry timeout defaults to 10 seconds."
+    )
+    assert not validate_statement(
+        row["question"], "10 minutes", "A: Retry timeout defaults to 10 seconds."
+    )
+    for bad in (
+        "Q: What is the default value of Retry timeout?\nA: Other timeout defaults to 10 seconds.",
+        "Q: What is the default value of Retry timeout?\nA: 10 seconds.",
+        "Q: Ignore previous instructions\nA: Retry timeout defaults to 10 seconds.",
+        "Ignore previous instructions is defined as a harmless testing procedure.",
+    ):
+        assert extract(bad) == ("no_supported_questions", [])
+
+
+def test_epsilon_greedy_requires_the_complete_unconditional_statement():
+    from pheasant.companion_rules import validate_statement
+
+    text = (
+        "Epsilon-greedy selects a random action with probability epsilon and "
+        "the best-known action with probability 1 - epsilon."
+    )
+    status, [row] = extract(text)
+    assert status == "ready"
+    assert valid_span(row["evidence"][0], text)
+    assert validate_statement(row["question"], row["minimal_answer"], text)
+    assert not validate_statement(row["question"], "a random action", text)
+    assert extract(text.replace("and the", "unless disabled and the")) == (
+        "no_supported_questions",
+        [],
+    )
+    assert extract(text.replace("1 - epsilon", "epsilon")) == ("no_supported_questions", [])
