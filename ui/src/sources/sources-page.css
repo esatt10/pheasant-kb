@@ -11,6 +11,12 @@
 .quick-add-inline .form-grid { gap: 12px; }
 .quick-add-inline .modal__footer { margin-top: 12px; justify-content: flex-start; }
 .quick-add-options summary { cursor: pointer; color: var(--accent-text); font-weight: 600; }
+.quick-add-options input[type="checkbox"] { min-width: 24px; min-height: 24px; }
+.quick-add-options summary, .quick-add-options .checkbox, .sources-page__activity-card a, .source-receipt a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .quick-add-options[open] > *:not(summary) { margin-top: 12px; }
 .sources-page__layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 22px; align-items: start; }
 .sources-page__section-heading h2, .sources-page__activity > h2 { margin: 0 0 14px; font-size: 16px; }
