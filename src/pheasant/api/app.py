@@ -2595,9 +2595,10 @@ def create_app(
         token = visibility.issue(state, name)
         receipts: dict[str, str] = {}
         job_id, queued = _start_background_sync(name, mode, receipts=receipts)
+        request_id = job_id or receipts.get(name)
         return {
             **_sync_started(job_id, queued),
-            "request_id": job_id or receipts.get(name),
+            **({"request_id": request_id} if request_id else {}),
             "visibility": visibility.started(token, job_id, queued),
         }
 
@@ -2720,12 +2721,13 @@ def create_app(
             token = visibility.issue(state, source_id)
             receipts: dict[str, str] = {}
             job_id, queued = _start_background_sync(source_id, mode, receipts=receipts)
+            request_id = job_id or receipts.get(source_id)
             token = visibility.started(token, job_id, queued)
             return {
                 "status": _background_status(job_id, queued),
                 "job_id": job_id,
                 "queued_tasks": queued,
-                "request_id": job_id or receipts.get(source_id),
+                **({"request_id": request_id} if request_id else {}),
                 "source_id": source_id,
                 "visibility": token,
             }
