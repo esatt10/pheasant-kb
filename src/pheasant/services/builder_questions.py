@@ -12,7 +12,7 @@ from pheasant.persistence import fluid as fluid_storage
 from pheasant.persistence import question_companions as storage
 
 
-def _scope(fluid, actor, composition_id, expression, origins):
+def _scope(fluid, actor, composition_id, expression, origins, target=None):
     if bool(composition_id) == (expression is not None):
         raise ValueError("provide exactly one of composition_id or expression")
     if composition_id:
@@ -26,11 +26,15 @@ def _scope(fluid, actor, composition_id, expression, origins):
         docs = resolved["documents"]["draft"]
     if origins is not None:
         docs = [doc for doc in docs if doc["origin"] in origins]
+    if target is not None:
+        _, selected = _scope(fluid, actor, None, target, origins)
+        members = {(d["origin"], d["id"]) for d in selected}
+        docs = [doc for doc in docs if (doc["origin"], doc["id"]) in members]
     return resolved, docs
 
 
-def _snapshot(fluid, actor, composition_id, expression, origins):
-    scope, docs = _scope(fluid, actor, composition_id, expression, origins)
+def _snapshot(fluid, actor, composition_id, expression, origins, target=None):
+    scope, docs = _scope(fluid, actor, composition_id, expression, origins, target)
     companions = storage.list_current(fluid.state, [d["id"] for d in docs])
     ids = list({d["id"] for d in docs})
     artifact_rows = []
@@ -51,13 +55,14 @@ def _snapshot(fluid, actor, composition_id, expression, origins):
         }
     )
     chunks = {}
-    if chunk_ids:
-        placeholders = ",".join("?" for _ in chunk_ids)
+    for start in range(0, len(chunk_ids), 2048):
+        batch = chunk_ids[start : start + 2048]
+        placeholders = ",".join("?" for _ in batch)
         rows = fluid.state.rows(
             f"SELECT id,artifact_id,source_id,text FROM chunks WHERE id IN ({placeholders})",
-            tuple(chunk_ids),
+            tuple(batch),
         )
-        chunks = {r["id"]: r for r in rows}
+        chunks.update((r["id"], r) for r in rows)
     items = []
     for doc in docs:
         companion = companions.get(doc["id"])
@@ -105,11 +110,12 @@ def _snapshot(fluid, actor, composition_id, expression, origins):
                 "artifact_id": doc["id"],
                 "source": valid_paths[0]["source"],
                 "path": valid_paths[0]["path"],
+                "source_digest": valid_paths[0]["sha256"],
             }
         )
     # Re-resolve after reading so authorization or revision changes cannot be
     # turned into a durable grant by a companion row.
-    scope_after, docs_after = _scope(fluid, actor, composition_id, expression, origins)
+    scope_after, docs_after = _scope(fluid, actor, composition_id, expression, origins, target)
     if scope != scope_after or docs != docs_after:
         raise ValueError("scope changed during question read; refresh")
     if companions != storage.list_current(fluid.state, [d["id"] for d in docs]):
@@ -119,6 +125,7 @@ def _snapshot(fluid, actor, composition_id, expression, origins):
         "documents": docs,
         "composition_id": composition_id,
         "expression": expression,
+        "target": target,
         "origins": sorted(origins) if origins is not None else None,
     }
 
@@ -131,6 +138,8 @@ def _page(items, limit, cursor, key, binding=None):
     ).hexdigest()
     offset = 0
     if cursor:
+        if len(cursor) > 1024:
+            raise ValueError("invalid cursor; refresh")
         try:
             data = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
             if data["fingerprint"] != fingerprint or data["key"] != key:
@@ -175,18 +184,32 @@ def list_builder_questions(
     cursor=None,
     origins=None,
     query=None,
+    target=None,
 ):
-    companions, binding = _snapshot(fluid, actor, composition_id, expression, origins)
+    if query is not None and (not isinstance(query, str) or len(query) > 512):
+        raise ValueError("question filter must be at most 512 characters")
+    needle = (query or "").strip().casefold()
+    companions, binding = _snapshot(fluid, actor, composition_id, expression, origins, target)
     questions = []
     for companion in companions:
-        identity = {k: companion[k] for k in ("origin", "artifact_id", "source", "path")}
-        questions.extend(
-            {**question, **identity}
-            for question in companion["questions"]
-            if not query or query.casefold() in question["question"].casefold()
-        )
-    questions.sort(key=lambda q: (q["origin"], q["artifact_id"], q["id"]))
-    binding["query"] = query
+        identity = {
+            k: companion[k]
+            for k in ("origin", "artifact_id", "source", "path", "revision", "source_digest")
+        }
+        # The extractor already interleaves sections. Interleave documents too,
+        # so the first file cannot consume the entire first page.
+        rank = 0
+        for question in companion["questions"]:
+            if needle and not any(
+                needle in question[key].casefold() for key in ("question", "minimal_answer")
+            ):
+                continue
+            row = {**question, **identity, "row_kind": "direct_answer"}
+            questions.append((rank, row))
+            rank += 1
+    questions.sort(key=lambda pair: (pair[0], pair[1]["origin"], pair[1]["artifact_id"]))
+    questions = [row for _, row in questions]
+    binding["query"] = needle
     result = _page(questions, limit, cursor, "questions", binding)
     counts = {}
     for companion in companions:

@@ -37,6 +37,7 @@ class QuestionScope(BaseModel):
     limit: int = 25
     cursor: str | None = None
     query: str | None = None
+    target: dict[str, Any] | None = None
 
 
 class CompanionGet(QuestionScope):
@@ -59,6 +60,7 @@ def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
                 kwargs.update(limit=request.limit, cursor=request.cursor)
                 if operation is builder_questions.list_builder_questions:
                     kwargs["query"] = request.query
+                    kwargs["target"] = request.target
             return operation(service, actor, **kwargs)
         except ValueError as exc:
             raise HTTPException(

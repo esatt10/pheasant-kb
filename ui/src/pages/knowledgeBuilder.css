@@ -131,3 +131,25 @@
 .builder-card .builder-node:active { cursor:grabbing; }
 .builder-target.floating { box-shadow:0 8px 24px #30251914; }
 .builder-target-controls .btn { font-size:12px; padding:6px 10px; }
+.builder-questions { display:flex; flex-direction:column; gap:10px; min-height:0; }
+.builder-questions header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px; padding:4px 0 8px; background:var(--bg-raised); }
+.builder-questions header h2 { margin-right:auto; }
+.builder-question-filter { position:sticky; top:42px; z-index:2; display:grid; gap:5px; padding:6px 0; background:var(--bg-raised); font-size:12px; }
+.builder-question-list { overflow:auto; min-height:0; }
+.builder-question-list article { display:grid; gap:7px; padding:12px 0; border-top:1px solid var(--border); }
+.builder-question-list small { color:var(--muted); overflow-wrap:anywhere; }
+.builder-question-chip { text-align:left; border:1px solid var(--border); border-radius:9px; padding:9px 11px; background:var(--bg); }
+.builder-question-chip:hover,.builder-question-chip:focus-visible { border-color:var(--accent); background:var(--accent-soft); outline:2px solid var(--accent); outline-offset:1px; }
+.builder-question-open { position:sticky; top:0; z-index:2; }
+.builder-starters { position:absolute; top:100%; left:0; width:min(270px,75vw); display:grid; text-align:left; background:var(--bg-raised); color:var(--text); border:1px solid var(--border); border-radius:8px; pointer-events:none; }
+.builder-starters span { padding:9px; white-space:normal; overflow-wrap:anywhere; }
+.builder-question-list { overscroll-behavior:contain; touch-action:pan-y; }
+.builder-question-scopes,.builder-question-status { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.builder-question-pages { display:flex; justify-content:space-between; gap:8px; }
+.builder-question-scopes [aria-pressed=true] { background:var(--accent-soft); color:var(--accent-text); border-color:var(--accent); }
+.builder-question-status span,.builder-scope-chip { border-radius:999px; background:var(--bg-sunken); padding:4px 9px; color:var(--text-soft); font-size:12px; }
+.builder-scope-chip { flex-basis:100%; }
+@container page (max-width:740px) {
+  .builder-questions { height:100%; max-height:100%; }
+  .builder-questions header { padding-top:8px; }
+}

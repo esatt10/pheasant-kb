@@ -51,6 +51,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
         limit: int = 25,
         cursor: str | None = None,
         query: str | None = None,
+        target: dict | None = None,
     ):
         """List questions backed by currently authorized Builder documents."""
         return question_call(
@@ -60,6 +61,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             limit=limit,
             cursor=cursor,
             query=query,
+            target=target,
         )
 
     @mcp.tool()

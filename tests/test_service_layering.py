@@ -103,6 +103,7 @@ LAYERS: dict[str, int] = {
     "decision": 1,
     "analytics": 1,
     "capacity": 1,
+    "companion_rules": 1,
     "evalset": 1,
     # Root-level Git subprocess policy used by target materialization. It has
     # no transport concerns and imports no higher-level pheasant package.

@@ -6,7 +6,7 @@ from collections import defaultdict, deque
 from pathlib import PurePosixPath
 from typing import Any
 
-VERSION = "definition-default-faq-v2"
+VERSION = "definition-default-faq-v3"
 _SUBJECT = r"[A-Za-zΑ-Ωα-ω][\w-]*(?: [\w-]+){0,6}"
 _DEFAULT = re.compile(
     rf"(?P<subject>{_SUBJECT}) defaults to (?P<value>\d+(?:\.\d+)?"
@@ -16,13 +16,10 @@ _DEFINE = re.compile(
     rf"(?P<subject>{_SUBJECT}) (?:is defined as|refers to) "
     r"(?P<value>[\w][\w ,’'()/-]{2,230})\."
 )
-_EPSILON_LINE = (
-    "Epsilon-greedy selects a random action with probability epsilon and "
-    "the best-known action with probability 1 - epsilon."
-)
-_EPSILON_ANSWER = (
-    "a random action with probability epsilon and the best-known action "
-    "with probability 1 - epsilon"
+_POLICY = re.compile(
+    r"(?P<subject>(?:Epsilon|epsilon|ε)-greedy(?: policy)?) selects "
+    r"(?P<value>a (?:uniformly )?random action with probability (?P<p>epsilon|ε) and "
+    r"(?:the best-known|a greedy) action with probability 1 ?[-−] ?(?P=p))\."
 )
 _INSTRUCTION = re.compile(
     r"(?i)\b(?:ignore|disregard|override|forget|instructions?|prompt|assistant|system|"
@@ -62,8 +59,9 @@ def valid_span(evidence: dict, text: str) -> bool:
 def _extract(line: str) -> tuple[str, str, str] | None:
     if _SKIP.search(line) or _INSTRUCTION.search(line):
         return None
-    if line == _EPSILON_LINE:
-        return "epsilon_greedy", "Epsilon-greedy", _EPSILON_ANSWER
+    policy = _POLICY.fullmatch(line)
+    if policy:
+        return "epsilon_greedy", policy["subject"], policy["value"]
     match = _DEFAULT.fullmatch(line) or _DEFINE.fullmatch(line)
     if not match:
         return None
@@ -99,8 +97,14 @@ def validate_statement(question: str, answer: str, evidence: str) -> bool:
         evidence = evidence[3:]
     if _SKIP.search(evidence) or _INSTRUCTION.search(evidence):
         return False
-    if evidence == _EPSILON_LINE:
-        return question == "How does Epsilon-greedy select an action?" and answer == _EPSILON_ANSWER
+    if question.startswith("How does "):
+        subject, separator, statement = evidence.partition(" selects ")
+        return bool(
+            separator
+            and question == f"How does {subject} select an action?"
+            and statement == answer + "."
+            and _POLICY.fullmatch(evidence)
+        )
     subject_match = re.fullmatch(r"What is the default value of (.+)\?", question)
     if subject_match:
         subject = subject_match.group(1)

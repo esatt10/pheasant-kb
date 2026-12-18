@@ -11,6 +11,7 @@ import { useCanvasRemoval } from "./canvasRemoval";
 import { builderBranchPath } from "./builderBranchPath";
 import { useBuilderViewport } from "./builderViewport";
 import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
+import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
@@ -159,6 +160,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   },[pinned,locked,positions,open,right,mode,catalogs]);
   const targetDrag = useRef<{pointer:number;x:number;y:number;left:number;top:number} | null>(null);
   const [ask,setAsk] = useState(false);
+  const [askInitialScope,setAskInitialScope] = useState<"all"|"focus"|"draft">("all");
   const [groups,setGroups] = useState<Group[]>([]);
   const [menu,setMenu] = useState<{x:number;y:number;node?:Focus}|null>(null);
   function openMenu(node:Focus|undefined,x:number,y:number) {
@@ -176,9 +178,10 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [previewKey,setPreviewKey] = useState("");
   const [summaries,setSummaries] = useState<Record<string,{text?:string;error?:string}>>({});
   const [selectionSummary,setSelectionSummary] = useState("");
+  const [questionsOpen,setQuestionsOpen] = useState(false);
   useEffect(()=>{
     function dismiss(){setMenu(null);}
-    function escape(e:KeyboardEvent){if(e.key==="Escape"){dismiss();setDrawing(false);setRect(null);setAsk(false);}}
+    function escape(e:KeyboardEvent){if(e.key==="Escape"){dismiss();setDrawing(false);setRect(null);setAsk(false);setQuestionsOpen(false);}}
     window.addEventListener("click",dismiss);window.addEventListener("keydown",escape);
     return ()=>{window.removeEventListener("click",dismiss);window.removeEventListener("keydown",escape);};
   },[]);
@@ -209,6 +212,14 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const previewEpoch = useRef(0);
   const focused = useRef("");
   const files = useMemo(() => Array.from(chosen.values()), [chosen]);
+  const questionTarget = focus?.selector
+    ? selectionExpression([], [{include:true,selector:focus.selector}])
+    : focus?.files.length ? selectionExpression(focus.files) : undefined;
+  const nodeQuestions = questionTarget ? {expression:questionTarget} : null;
+  const draftQuestions = saved
+    ? {composition_id:saved,target:questionTarget}
+    : {expression:selectionExpression([...explicit.values()],rules),target:questionTarget};
+  const inDraft = focus?.files.some(file=>chosen.has(identity(file)));
   const trees = useMemo(() => new Map(Object.entries(catalogs).map(([kb, docs]) =>
     [kb, catalogTree(kb, docs, mode === "Taxonomy")])), [catalogs, mode]);
   const fetchingTopics = useRef(new Set<string>());
@@ -626,7 +637,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         </div>
         <p className="builder-workspace-hint">Ask finds files by concept and lets you add the results as a group. Your draft is saved automatically for this workspace.</p>
         <div className="builder-tools canvas-tools">
-          <button aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>setAsk(!ask)}>Ask</button>
+          <button aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Ask</button>
           <button aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</button>
           <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
           <button onClick={()=>setOpen(new Set())}>Collapse all</button>
@@ -634,7 +645,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           <button onClick={()=>{setPositions({});setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange canvas</button>
           {view.toolbar}
         </div>
-        {ask && <BuilderAsk bases={bases} focus={focus} files={files} close={()=>setAsk(false)}
+        {ask && <BuilderAsk key={query+askInitialScope} bases={bases} focus={focus} files={files} initialQuestion={query} initialScope={askInitialScope} close={()=>setAsk(false)}
           create={addGroup} inspect={f=>inspect(fileFocus(f))}/>}
         <div className={"builder-tree"+(drawing?" drawing":"")} ref={catalog} {...view.viewportProps}
           aria-label="Catalog canvas. Drag the background to pan. Right click to add a group."
@@ -644,6 +655,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             const node=el?nodes.current.get(el):undefined;
             openMenu(node,e.clientX,e.clientY);
           }}
+          onKeyDown={e=>{if(e.key!=="F10"||!e.shiftKey)return;const el=(e.target as Element).closest(".builder-card");const node=el?nodes.current.get(el):undefined;if(!node)return;e.preventDefault();const box=el!.getBoundingClientRect();openMenu(node,box.left,box.bottom);}}
           onPointerDownCapture={e=>{
             if(!drawing || e.button!==0 || (e.target as Element).closest(".builder-target"))return;
             e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);
@@ -702,9 +714,10 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {menu.node && <button onClick={()=>hideNode(menu.node!)} title="Hide this item and keep its draft links">Remove from canvas</button>}
           {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <button onClick={()=>change(menu.node!.files,true,menu.node!.selector)}>Unlink from draft</button>}
           {menu.node?.files.length ? <button disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</button>:null}
-          <button disabled={!mutable} onClick={()=>setAsk(true)}>Add from Ask</button>
+          <button disabled={!mutable} onClick={()=>{setAskInitialScope("all");setAsk(true);}}>Add from Ask</button>
           <button disabled={!mutable} onClick={()=>setDrawing(true)}>Draw a group</button>
           {!!files.length && <button disabled={!mutable} onClick={()=>collect(files,"manual","Linked files")}>Group linked files</button>}
+          {!!menu.node?.files.length && <button onClick={()=>{setQuestionsOpen(true);setMenu(null);}}>What can this answer?</button>}
           <button onClick={()=>setOpen(new Set())}>Collapse all</button>
           <button onClick={view.fit}>Fit to frame</button>
         </div>}
@@ -712,6 +725,18 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       <div className="builder-dock">
         {pinned && target}
         <aside className="builder-inspector" aria-label="Selection details">
+          {questionsOpen ? <BuilderQuestions key={focus?.id}
+            scope={inDraft ? draftQuestions : nodeQuestions ?? draftQuestions}
+            selectionScope={nodeQuestions} draftScope={draftQuestions}
+            onAsk={question=>{
+              inspect(fileFocus({origin:question.origin,id:question.artifact_id,source:question.source,path:question.path}));
+              setQuery(question.question);setAskInitialScope("focus");setAsk(true);setQuestionsOpen(false);
+            }}
+            onOpenFile={question=>{
+              inspect(fileFocus({origin:question.origin,id:question.artifact_id,source:question.source,path:question.path}));
+              setQuestionsOpen(false);
+            }} close={()=>setQuestionsOpen(false)} /> : <>
+          {focus && nodeQuestions && <QuestionChip scope={inDraft ? draftQuestions : nodeQuestions} open={()=>setQuestionsOpen(true)} />}
           {hits && <div><button className="btn" onClick={() => setHits(null)}>Close results</button>
             <h2>{hits.length} results</h2>{hits.map((hit,i) => <article key={i}><strong>{hit.path}</strong><p>{hit.snippet || hit.text}</p></article>)}</div>}
           {!hits && (focus ? <>
@@ -744,6 +769,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
               <p>{plural(focus.files.length)} in this selection. Each file is included once, even when it appears under several topics.</p>}
           </> : <><small>Inspector</small><h2>Explore the catalog</h2>
             <p>Open a KB, then expand a source, folder or topic. Select a file to read it before connecting it.</p></>)}
+          </>}
         </aside>
       </div>
     </div>

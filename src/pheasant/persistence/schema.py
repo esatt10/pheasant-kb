@@ -6,8 +6,7 @@
 ``chunks_fts`` as a real table whose generated ``search_vector`` carries the
 four column weights (title A, path B, heading_path C, text D) — the ordering
 of the 8/3/2/1 weights the 2026-08-03 retrieval overhaul measured. The
-ranked query is pg_textsearch's BM25 (``search/pg_textsearch.py``); the
-``tsvector`` is its fallback.
+ranked query uses pg_textsearch BM25 with a ``tsvector`` fallback.
 """
 
 from __future__ import annotations
