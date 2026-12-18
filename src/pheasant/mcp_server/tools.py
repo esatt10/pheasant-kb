@@ -365,6 +365,7 @@ class PheasantTools(
             self.jobs.finish(job.id, "succeeded", result=result)
             return {
                 **(self.jobs.get(job.id) or job.as_dict()),
+                "request_id": result.get("request_id"),
                 "visibility": result.get("visibility"),
             }
         # Numbered before the pass starts, so the pass covers it.
@@ -411,7 +412,7 @@ class PheasantTools(
             name=f"pheasant-mcp-sync-{source_name}",
             daemon=True,
         ).start()
-        return {**job.as_dict(), "visibility": token}
+        return {**job.as_dict(), "request_id": job.id, "visibility": token}
 
     def get_job(self, job_id: str) -> dict:
         """Return current progress and the terminal result for one tool job."""

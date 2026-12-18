@@ -31,8 +31,9 @@ const EXAMPLES = [
  * progress shows up on the Sources page/rail (`SourceRecord.syncing`),
  * which now polls while anything is syncing.
  */
-export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => void; onAdded: () => void; inline?: boolean }) {
   const [target, setTarget] = useState("");
+  const [name, setName] = useState("");
   const [split, setSplit] = useState(false);
   // The connected account a private repository or Drive is read with.
   const [connection, setConnection] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
     mutationFn: () =>
       api.quickAdd({
         target: target.trim(),
+        name: split ? undefined : name.trim() || undefined,
         split,
         sync_now: true,
         wait: false,
@@ -50,6 +52,10 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
       for (const token of data.visibility ?? []) {
         if (token?.source_id) trackWrite({ label: `Add ${token.source_id}`, source: token.source_id, token });
       }
+      setTarget("");
+      setName("");
+      setSplit(false);
+      setConnection(null);
       onAdded();
     },
   });
@@ -67,15 +73,16 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
     staleTime: 30_000,
   });
   const remedy = hostPath.data?.status === "not_mounted" ? hostPath.data.remedy : null;
+  const preview = inferTarget(target);
 
   return (
-    <div className="modal-scrim" onClick={onClose}>
-      <div className="modal" onClick={(event) => event.stopPropagation()}>
-        <header className="modal__header">
+    <div className={inline ? "quick-add-inline" : "modal-scrim"} onClick={inline ? undefined : onClose}>
+      <div className={inline ? "quick-add-inline__content" : "modal"} onClick={(event) => event.stopPropagation()}>
+        <header className={inline ? "quick-add-inline__header" : "modal__header"}>
           <h2>Add a source</h2>
-          <button className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
+          {!inline && <button className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </button>}
         </header>
 
         <div className="form-grid">
@@ -83,17 +90,37 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
             <span>Paste a path, URL, glob or connector</span>
             <input
               className="text-input"
-              autoFocus
+              autoFocus={!inline}
               spellCheck={false}
               placeholder="/workspace/notes  ·  https://github.com/owner/repo  ·  gdrive:"
               value={target}
-              onChange={(event) => setTarget(event.target.value)}
+              onChange={(event) => {
+                setTarget(event.target.value);
+                if (!event.target.value.trim()) setConnection(null);
+              }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && target.trim()) add.mutate();
+                if (event.key === "Enter" && target.trim() && !add.isPending) add.mutate();
               }}
             />
           </label>
 
+          {preview && !split && (
+            <label className="field">
+              <span>Source name <span className="muted small">· optional · likely {preview.type}</span></span>
+              <input className="text-input" placeholder={preview.name} value={name}
+                onChange={(event) => setName(event.target.value)} />
+            </label>
+          )}
+
+          {(!inline || target.trim()) && <SourceSignIn
+            target={target}
+            value={connection}
+            onChange={setConnection}
+            onTarget={setTarget}
+          />}
+
+          <details className="quick-add-options">
+            <summary>More options and examples</summary>
           <div className="sources-strip">
             {EXAMPLES.map((example) => (
               <button
@@ -108,13 +135,6 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
             ))}
           </div>
 
-          <SourceSignIn
-            target={target}
-            value={connection}
-            onChange={setConnection}
-            onTarget={setTarget}
-          />
-
           <label className="checkbox">
             <input
               type="checkbox"
@@ -127,12 +147,11 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
           <p className="muted small" style={{ margin: 0 }}>
             pheasant detects what it is — repository, Obsidian vault, notes folder,
             document folder, web collection, SharePoint or OneDrive link, or connector —
-            then indexes it. A second link into the same SharePoint site joins it. The
-            equivalent command is <code>pheasant up {target.trim() || "<target>"}</code>.
-            Registration is immediate; indexing continues in the background and its
-            progress shows up on the Sources page (and the "Syncing…" indicator at the
-            top of every page until it finishes).
+            then indexes it. A second link into the same SharePoint site joins it.
+            Follow indexing progress in Activity.
           </p>
+
+          </details>
 
           {remedy ? (
             <div className="banner banner--warn" style={{ marginBottom: 0 }}>
@@ -161,7 +180,7 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
           ) : null}
 
           <details className="upload-fallback">
-            <summary>…or upload files, a folder, or an archive instead</summary>
+            <summary>Upload files, a folder or an archive</summary>
             <p className="muted small" style={{ margin: "8px 0" }}>
               No path, no mount. Files, folders and archives (ZIP, .tar, .tar.gz,
               .tgz, .tar.bz2, .tar.xz) become a normal source; supported files
@@ -175,24 +194,24 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
             />
           </details>
 
-          <div className="banner banner--warn" style={{ marginBottom: 0 }}>
-            Search and chat may respond more slowly while a new source is syncing,
-            especially for a large one — that settles once it finishes.
-          </div>
+          {target.trim() && <p className="muted small" style={{ margin: 0 }}>
+            Search and chat may slow down while a large source indexes.
+          </p>}
 
           {add.isError ? (
-            <div className="banner banner--error" style={{ marginBottom: 0 }}>
+            <div className="banner banner--error" role="alert" style={{ marginBottom: 0 }}>
               {(add.error as Error).message}
             </div>
           ) : null}
         </div>
 
         <div className="modal__footer">
-          <button className="btn" onClick={onClose}>
+          {!inline && <button className="btn" onClick={onClose}>
             Cancel
-          </button>
+          </button>}
           <button
             className="btn btn--primary"
+            data-permission="sources.manage"
             onClick={() => add.mutate()}
             disabled={!target.trim() || add.isPending}
           >
@@ -202,4 +221,13 @@ export function QuickAdd({ onClose, onAdded }: { onClose: () => void; onAdded: (
       </div>
     </div>
   );
+}
+
+/** A hint only; the server owns source detection and naming. */
+function inferTarget(value: string): { type: string; name: string } | null {
+  const target = value.trim();
+  if (!target) return null;
+  const type = /^(https?:\/\/|git@)/i.test(target) ? (/github\.com|gitlab\.com|\.git(?:$|[?#])/i.test(target) ? "git repository" : "web source") : /^[a-z][a-z0-9+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target) ? "connector" : "path";
+  const name = target.replace(/[?#].*$/, "").replace(/[\\/]+$/, "").split(/[\\/:]/).pop()?.replace(/\.git$/, "") || target;
+  return { type, name };
 }

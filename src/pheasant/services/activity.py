@@ -85,6 +85,7 @@ def list_activity(
     *,
     limit: int = 50,
     active_only: bool = False,
+    request_id: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Every action as one item, active first (newest first), then finished ones."""
@@ -96,12 +97,97 @@ def list_activity(
     if bounded < 1:
         raise InvalidRequest(f"limit must be at least 1; got {bounded}")
     bounded = min(bounded, MAX_LIMIT)
+    # The retained ledger covers receipts outside the recent snapshot.
     queue = index_queue_service.queue_status(
-        context, knowledge_base, limit=bounded, now=now or datetime.now(UTC)
+        context,
+        knowledge_base,
+        limit=bounded,
+        now=now or datetime.now(UTC),
     )
     records = jobs.list(limit=bounded)
+    # The queue row disappears after ack, while its sync_requests row is kept
+    # for a week. Reattach that id to completed indexer jobs so the receipt is
+    # stable at every point in the lifecycle.
+    scope_id = context.knowledge_base(knowledge_base)
+    from pheasant.registry.kb_names import owner_of
+
+    def owns(source: object) -> bool:
+        return bool(source) and owner_of(str(source), context.config.knowledge_base_id) == scope_id
+
+    # The job registry is shared by a region, but a sync belongs to exactly
+    # one KB. Keep its source targets inside the requested KB before joining
+    # them to the queue or ledger.
+    records = [
+        record
+        for record in records
+        if record.get("kind") != "sync"
+        or (record.get("targets") and all(owns(name) for name in record["targets"]))
+    ]
+    queue = {**queue, "tasks": [task for task in queue["tasks"] if owns(task.get("source"))]}
+    record_ids = [str(record.get("id")) for record in records if record.get("kind") == "sync"]
+    if record_ids:
+        task_marks = ",".join("?" for _ in record_ids)
+        ledger = context.state.rows(
+            "SELECT DISTINCT ON (task_id) id, task_id, source_id FROM sync_requests "
+            f"WHERE task_id IN ({task_marks}) "
+            "ORDER BY task_id, requested_at DESC",
+            tuple(record_ids),
+        )
+        request_by_task: dict[str, str] = {}
+        for row in ledger:
+            if owns(row["source_id"]):
+                request_by_task.setdefault(str(row["task_id"]), str(row["id"]))
+        for record in records:
+            if record.get("kind") == "sync" and str(record.get("id")) in request_by_task:
+                record["request_id"] = request_by_task[str(record["id"])]
     contributed, unavailable = _extension_items(context, knowledge_base, bounded)
     items = ordered([*compose(records, queue), *contributed])
+    if request_id:
+        items = [item for item in items if item.get("request_id") == request_id]
+        if not items:
+            # The activity feed is bounded and finished job rows can be
+            # evicted. A ledger receipt remains directly resolvable for its
+            # retention period, but only inside the KB that owns its source.
+            rows = context.state.rows(
+                "SELECT id, task_id, source_id, mode, state, requested_at, claimed_by, "
+                "finished_at, outcome FROM sync_requests WHERE id=?",
+                (request_id,),
+            )
+            if rows and owns(rows[0]["source_id"]):
+                row = rows[0]
+                status = str(row["state"] or "")
+                queue_state = {
+                    "queued": "awaiting_claim",
+                    "claimed": "claimed",
+                    "dead": "dead",
+                    "cancelled": "dead",
+                }.get(status, "awaiting_claim")
+                item = _from_task(
+                    {
+                        "task_id": str(row["task_id"]),
+                        "request_id": str(row["id"]),
+                        "source": str(row["source_id"]),
+                        "mode": str(row["mode"]),
+                        "claimed_by": row["claimed_by"],
+                        "state": queue_state,
+                        "enqueued_at": row["requested_at"],
+                    },
+                    origin_from=None,
+                )
+                item["started_at"] = row["requested_at"]
+                item["finished_at"] = row["finished_at"]
+                if status not in {"queued", "claimed"}:
+                    item["state"] = "done"
+                    item["active"] = False
+                    # Ledger outcomes can be free text (including a folded
+                    # request). Acknowledgement alone cannot prove success.
+                    item["outcome"] = {
+                        "cancelled": "cancelled",
+                        "dead": "dead",
+                        "expired": "failed",
+                    }.get(status)
+                    item["progress"]["detail"] = row["outcome"] or "Final result unavailable"
+                items = [item]
     if active_only:
         items = [item for item in items if item["active"]]
     items = items[:bounded]
@@ -292,7 +378,11 @@ def _from_job(
         "finished_at": job.get("finished_at"),
         "job_id": str(job.get("id")),
         "task_id": (task or {}).get("task_id"),
-        "request_id": (task or {}).get("request_id"),
+        # Local synchronous work has no queue ledger row; its persistent job
+        # id is the receipt. Queued work keeps the ledger id across claim.
+        "request_id": (task or {}).get("request_id")
+        or job.get("request_id")
+        or (str(job.get("id")) if job.get("kind") == "sync" else None),
         "extension": None,
         "link": None,
     }

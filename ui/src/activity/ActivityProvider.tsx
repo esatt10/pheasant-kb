@@ -8,9 +8,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { api, apiBase, onApiAuthChanged, request, requestHeaders } from "../api/client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, apiBase, getActiveKnowledgeBase, onApiAuthChanged, request, requestHeaders } from "../api/client";
 import { takeExport } from "../state/background";
+import { trackWrite } from "../state/receipts";
+import type { VisibilityToken } from "../api/types";
 import {
   exportsReady,
   parseEvents,
@@ -51,6 +53,9 @@ interface ActivityContextValue {
   noteRequested: (source: string | null, label: string) => void;
   /** Ask again now (after a write this tab made). */
   refresh: () => void;
+  startSync: (source: string) => Promise<void>;
+  syncReceipts: SyncReceipt[];
+  forgetSyncReceipt: (source: string) => void;
 }
 
 const ActivityContext = createContext<ActivityContextValue>({
@@ -59,7 +64,34 @@ const ActivityContext = createContext<ActivityContextValue>({
   connection: "connecting",
   noteRequested: () => undefined,
   refresh: () => undefined,
+  startSync: async () => undefined,
+  syncReceipts: [],
+  forgetSyncReceipt: () => undefined,
 });
+
+export interface SyncReceipt {
+  knowledgeBase: string;
+  source: string;
+  requestId: string | null;
+  at: number;
+  error?: string;
+}
+const SYNC_RECEIPTS_KEY = "pheasant.sync-receipts.v1";
+function readSyncReceipts(): SyncReceipt[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(SYNC_RECEIPTS_KEY) ?? "[]");
+    if (!Array.isArray(stored)) return [];
+    return stored.filter((row): row is SyncReceipt =>
+      !!row && typeof row.source === "string" && typeof row.knowledgeBase === "string" &&
+      typeof row.at === "number" && (row.requestId === null || typeof row.requestId === "string") &&
+      (row.error === undefined || typeof row.error === "string"),
+    ).slice(0, 100).map((row) => row.requestId || row.error ? row : {
+      ...row, error: "This tab closed before confirmation. Check Activity before retrying.",
+    });
+  } catch {
+    return [];
+  }
+}
 
 export const STREAM_LIMIT = 100;
 const FIRST_EVENT_MS = 8000;
@@ -73,6 +105,8 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const [listing, setListing] = useState<ActivityListing | null>(null);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [syncReceipts, setSyncReceipts] = useState<SyncReceipt[]>(readSyncReceipts);
+  const starts = useRef(new Set<string>());
   const [now, setNow] = useState(() => Date.now());
   const [generation, setGeneration] = useState(0);
   const last = useRef<ActivityListing | null>(null);
@@ -255,9 +289,54 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     }).catch(() => undefined);
   }, [accept]);
 
+  const startSync = useCallback(async (source: string) => {
+    const knowledgeBase = getActiveKnowledgeBase();
+    const key = `${knowledgeBase}\0${source}`;
+    if (starts.current.has(key)) return;
+    const existing = syncReceipts.find((receipt) => receipt.knowledgeBase === knowledgeBase && receipt.source === source);
+    starts.current.add(key);
+    if (existing) {
+      let item = existing.requestId && last.current?.items.find((entry) => entry.request_id === existing.requestId);
+      if (!item && existing.requestId) {
+        try {
+          const exact = await request<ActivityListing>(`/activity?request_id=${encodeURIComponent(existing.requestId)}`);
+          item = exact.items.find((entry) => entry.request_id === existing.requestId);
+        } catch { /* No confirmation means no new request. */ }
+      }
+      if (!item || item.active) { starts.current.delete(key); return; }
+    }
+    const at = Date.now();
+    const save = (receipt: SyncReceipt) => setSyncReceipts((current) => {
+      const next = [receipt, ...current.filter((entry) => entry.knowledgeBase !== knowledgeBase || entry.source !== source)].slice(0, 100);
+      try { localStorage.setItem(SYNC_RECEIPTS_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      return next;
+    });
+    save({ knowledgeBase, source, requestId: null, at });
+    try {
+      const result = await api.syncSource(source, "incremental", false);
+      const token = (result as { visibility?: VisibilityToken | null }).visibility;
+      if (token?.token && getActiveKnowledgeBase() === knowledgeBase) {
+        trackWrite({ label: `Sync ${source}`, source, token });
+      }
+      const requestId = "request_id" in result && typeof result.request_id === "string" ? result.request_id : null;
+      save({ knowledgeBase, source, requestId, at, ...(requestId ? {} : { error: "The server did not return a receipt. Check Activity before starting another sync." }) });
+      refresh();
+    } catch (error) {
+      save({ knowledgeBase, source, requestId: null, at, error: `Could not confirm the request: ${(error as Error).message}. Check Activity before starting another sync.` });
+    } finally { starts.current.delete(key); }
+  }, [refresh, syncReceipts]);
+
+  const forgetSyncReceipt = useCallback((source: string) => {
+    const knowledgeBase = getActiveKnowledgeBase();
+    setSyncReceipts((current) => {
+      const next = current.filter((entry) => entry.knowledgeBase !== knowledgeBase || entry.source !== source);
+      try { localStorage.setItem(SYNC_RECEIPTS_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      return next;
+    });
+  }, []);
   const value = useMemo(
-    () => ({ listing, items: merged.items, connection, noteRequested, refresh }),
-    [listing, merged.items, connection, noteRequested, refresh],
+    () => ({ listing, items: merged.items, connection, noteRequested, refresh, startSync, syncReceipts, forgetSyncReceipt }),
+    [listing, merged.items, connection, noteRequested, refresh, startSync, syncReceipts, forgetSyncReceipt],
   );
   return <ActivityContext.Provider value={value}>{children}</ActivityContext.Provider>;
 }
@@ -270,4 +349,21 @@ export function useActivity(): ActivityContextValue {
 export function useSourceActivity(source: string): ActivityItem | undefined {
   const { items } = useActivity();
   return items.find((item) => item.active && item.source === source);
+}
+
+/** Latest sync started in this browser for this source and knowledge base. */
+export function useSourceSyncReceipt(source: string) {
+  const { syncReceipts, items } = useActivity();
+  const receipt = syncReceipts.find((entry) => entry.knowledgeBase === getActiveKnowledgeBase() && entry.source === source);
+  const exact = useQuery({
+    queryKey: ["activity-receipt", receipt?.knowledgeBase, receipt?.requestId],
+    queryFn: () => request<ActivityListing>(`/activity?request_id=${encodeURIComponent(receipt!.requestId!)}`),
+    enabled: !!receipt?.requestId && !items.some((entry) => entry.request_id === receipt.requestId),
+  });
+  if (!receipt) return undefined;
+  const item = receipt.requestId ? items.find((entry) => entry.request_id === receipt.requestId) ?? exact.data?.items.find((entry) => entry.request_id === receipt.requestId) : undefined;
+  const params = new URLSearchParams({ request: receipt.requestId ?? "", kb: receipt.knowledgeBase });
+  const error = receipt.error ?? (receipt.requestId && !item && (exact.isError || exact.isSuccess)
+    ? "Status unconfirmed. Check Activity before retrying." : undefined);
+  return { item, href: `/activity?${params}`, pending: !item || item.active, error, receipt };
 }

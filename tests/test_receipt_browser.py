@@ -111,6 +111,47 @@ def region(tmp_path, monkeypatch) -> Iterator[dict[str, Any]]:
         stop(server, thread)
 
 
+def test_sync_link_survives_resize_reload_and_back(browser: Any, region: dict) -> None:
+    """A missing claim must not let another press enqueue the same work."""
+    context = browser.new_context()
+    page = context.new_page()
+    starts = []
+
+    def enqueue(route: Any) -> None:
+        starts.append(route.request.url)
+        route.fulfill(json={"status": "queued", "source_id": "notes", "request_id": "req-42"})
+
+    try:
+        page.route("**/sync/notes", enqueue)
+        page.goto(f"{region['url']}/sources")
+        sync = page.get_by_role("button", name="Sync", exact=True).first
+        sync.wait_for(timeout=15_000)
+        for width in (320, 390, 599, 600, 1239, 1240):
+            page.set_viewport_size({"width": width, "height": 850})
+            assert page.locator(".appnav__primary a .appnav__label").evaluate_all(
+                "labels => labels.map(label => label.textContent.trim())"
+            ) == ["Ask", "Sources", "Graph", "Knowledge Builder", "Artifacts", "Activity"]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_role("searchbox", name="Filter sources by name").fill("notes")
+        sync.click()
+        link = page.get_by_role("link", name="View sync activity").first
+        link.wait_for()
+        page.reload()
+        link.wait_for()
+        page.set_viewport_size({"width": 390, "height": 850})
+        assert page.locator("button[data-sync-origin='notes']").first.is_disabled()
+        link.click()
+        page.wait_for_url("**/activity?request=req-42&kb=*")
+        page.locator('[aria-label="Selected sync"]').wait_for()
+        page.go_back()
+        link.wait_for()
+        assert page.get_by_role("searchbox", name="Filter sources by name").input_value() == "notes"
+        page.wait_for_function("document.activeElement?.dataset.syncOrigin === 'notes'")
+        assert len(starts) == 1
+    finally:
+        context.close()
+
+
 def test_searchable_now_never_shows_before_the_watermark(browser: Any, region: dict) -> None:
     from pheasant.persistence import commit_fence
 

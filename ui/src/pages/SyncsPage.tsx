@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { CancelSyncButton } from "../components/CancelSyncButton";
-import { useActivity } from "../activity/ActivityProvider";
+import { useActivity, useSourceSyncReceipt } from "../activity/ActivityProvider";
+import { Link } from "react-router-dom";
 import type {
   LedgerDocument,
   PipelineDetail,
@@ -206,17 +207,10 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
-/** How long "Run now" waits for an indexer to claim the sync before it can be pressed again. */
-const CLAIM_WAIT_MS = 120_000;
-
 function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: () => void }) {
   const queryClient = useQueryClient();
-  const { noteRequested } = useActivity();
-  // When "Run now" was answered. On a fleet the answer is `queued`: nothing
-  // runs until an indexer claims the task, and for that interval the button
-  // looked untouched -- so it was pressed again (two syncs, 3 s apart, found
-  // on the Azure fleet). It stays "Queued…" until the run shows, or a while.
-  const [requestedAt, setRequestedAt] = useState<number | null>(null);
+  const { startSync, forgetSyncReceipt } = useActivity();
+  const receipt = useSourceSyncReceipt(name);
   // When Cancel was answered. The button stays until a poll made *after* that
   // shows nothing left to stop: a cancel can land before this page has seen
   // the run start, and dropping the button on the strength of that older
@@ -226,22 +220,12 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
     queryKey: ["pipeline", name],
     queryFn: () => api.pipeline(name),
     refetchInterval: (query) =>
-      query.state.data?.running || requestedAt !== null || cancelAskedAt !== null ? 3000 : 20000,
+      query.state.data?.running || receipt?.pending || cancelAskedAt !== null ? 3000 : 20000,
   });
   useEffect(() => {
     if (cancelAskedAt === null || detail.dataUpdatedAt <= cancelAskedAt) return;
     if (!detail.data?.running && !detail.data?.queued.length) setCancelAskedAt(null);
   }, [cancelAskedAt, detail.dataUpdatedAt, detail.data]);
-  const started = !!detail.data?.running;
-  useEffect(() => {
-    if (requestedAt === null) return;
-    if (started) {
-      setRequestedAt(null);
-      return;
-    }
-    const timer = window.setTimeout(() => setRequestedAt(null), CLAIM_WAIT_MS - (Date.now() - requestedAt));
-    return () => window.clearTimeout(timer);
-  }, [requestedAt, started]);
   const refresh = (data?: PipelineDetail) => {
     if (data) queryClient.setQueryData(["pipeline", name], data);
     queryClient.invalidateQueries({ queryKey: ["pipelines"] });
@@ -251,11 +235,8 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
     onSuccess: refresh,
   });
   const run = useMutation({
-    mutationFn: () => api.syncSource(name, "incremental", false),
+    mutationFn: () => startSync(name),
     onSuccess: () => {
-      setRequestedAt(Date.now());
-      // Activity shows it at once as requested, and its progress once an indexer has it.
-      noteRequested(name, `Sync ${name}`);
       refresh();
     },
   });
@@ -293,12 +274,12 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
                 type="button"
                 className="btn btn--small btn--primary"
                 onClick={() => run.mutate()}
-                disabled={!!d.running || run.isPending || requestedAt !== null}
-                title={requestedAt !== null && !d.running ? "Waiting for an indexer to start it; progress shows in the jobs tray" : undefined}
+                data-sync-origin={name}
+                disabled={!!d.running || run.isPending || !!receipt?.pending || d.queued.length > 0}
               >
-                {d.running ? "Running…" : run.isPending ? "Starting…" : requestedAt !== null ? "Queued…" : "Run now"}
+                {d.running ? "Running…" : run.isPending ? "Starting…" : receipt?.pending || d.queued.length ? "Queued…" : "Run now"}
               </button>
-              {d.running || d.queued.length > 0 || requestedAt !== null || cancelAskedAt !== null ? (
+              {d.running || d.queued.length > 0 || cancelAskedAt !== null ? (
                 // Keyed by the pipeline alone. It unmounts once nothing is left
                 // to cancel, which is what resets it for the next run; a key
                 // that followed the run remounted it when a queued sync
@@ -308,7 +289,6 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
                   key={d.name}
                   source={d.name}
                   onCancelled={() => {
-                    setRequestedAt(null);
                     setCancelAskedAt(Date.now());
                   }}
                 />
@@ -332,6 +312,7 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
             Open documents
           </button>
         </div>
+        {receipt ? <p className="small" role="status">{receipt.error ?? (receipt.item ? `Latest sync: ${receipt.item.state}` : "Waiting for this sync to appear in Activity.")} {receipt.receipt.requestId ? <Link to={receipt.href} data-sync-origin={name}>View sync in Activity</Link> : null} {receipt.error ? <button type="button" className="link-button" onClick={() => { if (window.confirm("Have you checked Activity? Forgetting this unconfirmed request may allow a duplicate sync.")) forgetSyncReceipt(name); }}>Forget unconfirmed request</button> : null}</p> : null}
         {error ? <p className="error small">{error.message}</p> : null}
       </div>
 

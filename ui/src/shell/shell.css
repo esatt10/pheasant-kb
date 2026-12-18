@@ -241,8 +241,8 @@
   align-self: flex-end;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   margin: calc(6px * var(--sp)) calc(8px * var(--sp)) 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -251,6 +251,13 @@
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .appnav .appnav__primary .appnav__link, .appnav .appnav__more .appnav__link, .sources-page .actions-cell .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 .appnav__collapse:hover,
@@ -308,6 +315,10 @@
   position: relative;
   display: grid;
   place-items: center;
+}
+
+.appnav__short-name {
+  display: none;
 }
 
 .appnav__label {
@@ -498,6 +509,24 @@
 
 /* Compact: a bottom bar, the thumb's side of a phone. */
 @media (max-width: 599px) {
+  .appnav .appnav__link:has(.appnav__short-name) .appnav__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .appnav__short-name {
+    display: inline;
+  }
+
+  .appnav__primary .appnav__link {
+    font-size: clamp(10px, 2.8vw, 12px);
+    padding-inline: 0;
+    letter-spacing: -0.02em;
+  }
+
   .app.shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;

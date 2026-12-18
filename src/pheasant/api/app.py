@@ -2526,7 +2526,9 @@ def create_app(
             return "syncing"
         return "queued" if queued else "already_syncing"
 
-    def _start_background_sync(source_name: str | None, mode: str) -> tuple[str | None, list[str]]:
+    def _start_background_sync(
+        source_name: str | None, mode: str, *, receipts: dict[str, str] | None = None
+    ) -> tuple[str | None, list[str]]:
         """Start a background sync. Returns ``(job_id, queued_task_ids)``.
 
         ``job_id`` is None when one is already running over the same source,
@@ -2550,7 +2552,7 @@ def create_app(
         """
         names = [source_name] if source_name else [s.name for s in engine.enabled_sources()]
         if not role_policy.indexes_locally:
-            return None, _publish_background_sync(names, mode)
+            return None, _publish_background_sync(names, mode, receipts=receipts)
         with app.state.sync_lock:
             to_start = [name for name in names if jobs.active_for(name) is None]
             if not to_start:
@@ -2591,9 +2593,12 @@ def create_app(
         """
 
         token = visibility.issue(state, name)
-        job_id, queued = _start_background_sync(name, mode)
+        receipts: dict[str, str] = {}
+        job_id, queued = _start_background_sync(name, mode, receipts=receipts)
+        request_id = job_id or receipts.get(name)
         return {
             **_sync_started(job_id, queued),
+            **({"request_id": request_id} if request_id else {}),
             "visibility": visibility.started(token, job_id, queued),
         }
 
@@ -2608,6 +2613,7 @@ def create_app(
         mode: str,
         *,
         task_payload: dict[str, Any] | None = None,
+        receipts: dict[str, str] | None = None,
     ) -> list[str]:
         """Hand the work to an indexer instead of running it here.
 
@@ -2674,6 +2680,8 @@ def create_app(
                 # remains "running" forever with no message behind it.
                 queue.publish(task)
                 published.append(task.id)
+                if receipts is not None and task.payload.get("request_id"):
+                    receipts[name] = str(task.payload["request_id"])
         finally:
             queue.close()
         return published
@@ -2711,12 +2719,15 @@ def create_app(
             if not known:
                 raise HTTPException(status_code=404, detail=f"Unknown source: {source_id}")
             token = visibility.issue(state, source_id)
-            job_id, queued = _start_background_sync(source_id, mode)
+            receipts: dict[str, str] = {}
+            job_id, queued = _start_background_sync(source_id, mode, receipts=receipts)
+            request_id = job_id or receipts.get(source_id)
             token = visibility.started(token, job_id, queued)
             return {
                 "status": _background_status(job_id, queued),
                 "job_id": job_id,
                 "queued_tasks": queued,
+                **({"request_id": request_id} if request_id else {}),
                 "source_id": source_id,
                 "visibility": token,
             }

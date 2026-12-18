@@ -224,6 +224,7 @@ export interface SearchResponse {
 
 export interface SyncResult {
   source_id: string;
+  request_id?: string;
   indexed_artifacts: number;
   skipped_artifacts: number;
   graph_nodes: number;

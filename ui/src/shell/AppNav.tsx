@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { useSyncReturn } from "./useSyncReturn";
 import { useActivity } from "../activity/ActivityProvider";
 import { api } from "../api/client";
 import { badge } from "../activity/model";
@@ -23,6 +24,7 @@ export function AppNav() {
   const { can } = usePermissions();
   const { items } = useActivity();
   const location = useLocation();
+  useSyncReturn();
   const [moreOpen, setMoreOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -49,7 +51,7 @@ export function AppNav() {
       /* preference is optional */
     }
   }, [collapsed]);
-  useEffect(() => setMoreOpen(false), [location.pathname]);
+  useEffect(() => setMoreOpen(false), [location.key]);
   useEffect(() => {
     if (!moreOpen) return;
     const onPointer = (event: PointerEvent) => {
@@ -139,9 +141,8 @@ function PlaceLink({
   badge?: { count: number; tone: string; noun?: string };
 }) {
   return (
-    <NavLink
+    <Link
       to={place.to}
-      end={place.to === "/"}
       className={`appnav__link${current ? " appnav__link--current" : ""}`}
       aria-current={current ? "page" : undefined}
       title={place.label}
@@ -155,7 +156,8 @@ function PlaceLink({
         ) : null}
       </span>
       <span className="appnav__label">{place.label}</span>
+      {place.id === "builder" && <span className="appnav__short-name" aria-hidden="true">Build</span>}
       {count && count.count ? <span className="visually-hidden">, {count.count} {count.noun ?? "running"}</span> : null}
-    </NavLink>
+    </Link>
   );
 }
