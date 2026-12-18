@@ -509,7 +509,7 @@
 
 /* Compact: a bottom bar, the thumb's side of a phone. */
 @media (max-width: 599px) {
-  .appnav__full-name {
+  .appnav .appnav__link:has(.appnav__short-name) .appnav__label {
     position: absolute;
     width: 1px;
     height: 1px;

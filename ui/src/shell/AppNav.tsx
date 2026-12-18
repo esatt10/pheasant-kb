@@ -155,14 +155,8 @@ function PlaceLink({
           </span>
         ) : null}
       </span>
-      <span className="appnav__label">
-        {place.id === "builder" ? (
-          <>
-            <span className="appnav__full-name">{place.label}</span>
-            <span className="appnav__short-name" aria-hidden="true">Build</span>
-          </>
-        ) : place.label}
-      </span>
+      <span className="appnav__label">{place.label}</span>
+      {place.id === "builder" && <span className="appnav__short-name" aria-hidden="true">Build</span>}
       {count && count.count ? <span className="visually-hidden">, {count.count} {count.noun ?? "running"}</span> : null}
     </Link>
   );
