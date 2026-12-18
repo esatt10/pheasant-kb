@@ -86,7 +86,10 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
         const maxHeight = openBelow ? below : above;
         popup.style.maxHeight = `${maxHeight}px`;
         popup.style.left = `${Math.min(Math.max(anchor.right - width, left), right - width)}px`;
-        popup.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - Math.min(height, maxHeight)}px`;
+        // Measure after clamping. Wrapped actions and fractional line heights
+        // can make the rendered menu shorter than its integer scrollHeight.
+        const renderedHeight = popup.getBoundingClientRect().height;
+        popup.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - renderedHeight}px`;
       }
       frame = window.requestAnimationFrame(follow);
     };

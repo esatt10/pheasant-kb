@@ -803,7 +803,7 @@ export const api = {
   /** `wait: false` (the UI's default for interactive use) returns as soon as the
    * sync is handed to a background thread; poll `sources()` for `syncing`/`sync_error`. */
   syncSource: (name: string, mode = "incremental", wait = false) =>
-    request<SyncResult | { status: string; source_id: string }>(
+    request<SyncResult | { status: string; source_id: string; request_id?: string }>(
       `/sync/${encodeURIComponent(name)}`,
       { method: "POST", body: JSON.stringify({ mode, wait }) },
     ),

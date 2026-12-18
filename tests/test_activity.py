@@ -117,6 +117,15 @@ def test_a_job_before_its_first_progress_is_claimed_then_running_then_done() -> 
     assert set(activity.STATES) >= {item["state"] for item in [*states, done]}
 
 
+def test_job_activity_keeps_ledger_receipt_after_the_queue_row_is_gone() -> None:
+    [item] = activity.compose(
+        [_job("task-id", active=False, request_id="ledger-receipt")], _queue()
+    )
+
+    assert item["id"] == "task-id"
+    assert item["request_id"] == "ledger-receipt"
+
+
 def test_a_finished_export_carries_its_files_and_a_multi_source_job_its_rows() -> None:
     export = _job(
         "x1",
@@ -306,6 +315,22 @@ def test_both_surfaces_list_the_same_activity(queued: PheasantTools, tmp_path: P
     stable_http, stable_mcp = _stable(over_http.json()), _stable(over_mcp)
     assert stable_http["items"] == stable_mcp["items"]
     assert stable_http["queue"] == stable_mcp["queue"]
+
+
+def test_request_id_is_an_exact_activity_lookup_on_http_and_mcp(
+    queued: PheasantTools, tmp_path: Path
+) -> None:
+    client = TestClient(create_app(queued.config, config_path=str(tmp_path / "pheasant.yaml")))
+    kb = queued.config.knowledge_base_id
+    listing = queued.list_activity(kb)
+    receipt = listing["items"][0]["request_id"]
+
+    over_http = client.get("/activity", params={"knowledge_base": kb, "request_id": receipt})
+    over_mcp = queued.list_activity(kb, request_id=receipt)
+
+    assert over_http.status_code == 200, over_http.text
+    assert [item["request_id"] for item in over_http.json()["items"]] == [receipt]
+    assert [item["request_id"] for item in over_mcp["items"]] == [receipt]
 
 
 def test_both_surfaces_refuse_alike(queued: PheasantTools, tmp_path: Path) -> None:

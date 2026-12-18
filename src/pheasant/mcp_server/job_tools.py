@@ -51,12 +51,21 @@ class JobTools:
         return job_wait.wait_for_job(self.jobs, job_id, timeout_seconds)
 
     def list_activity(
-        self, knowledge_base: str, limit: int = 50, active_only: bool = False
+        self,
+        knowledge_base: str,
+        limit: int = 50,
+        active_only: bool = False,
+        request_id: str | None = None,
     ) -> dict:
         from pheasant.services import activity
 
         return activity.list_activity(
-            self.services, self.jobs, knowledge_base, limit=limit, active_only=active_only
+            self.services,
+            self.jobs,
+            knowledge_base,
+            limit=limit,
+            active_only=active_only,
+            request_id=request_id,
         )
 
 
@@ -112,7 +121,12 @@ def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
     @mcp.tool()
     @anticipated
-    def list_activity(knowledge_base: str, limit: int = 50, active_only: bool = False) -> dict:
+    def list_activity(
+        knowledge_base: str,
+        limit: int = 50,
+        active_only: bool = False,
+        request_id: str | None = None,
+    ) -> dict:
         """Every action in the region as one item, from requested to done: the
         same list the UI's Activity view shows (GET /activity).
 
@@ -127,4 +141,4 @@ def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         cannot list. Cancel with cancel_sync.
         """
 
-        return tools.list_activity(knowledge_base, limit, active_only)
+        return tools.list_activity(knowledge_base, limit, active_only, request_id)

@@ -41,12 +41,15 @@ MAX_STREAM_SECONDS = 300.0
 def register_activity_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
     @app.get("/activity")
     def list_activity(
-        knowledge_base: str | None = None, limit: int = 50, active: bool = False
+        knowledge_base: str | None = None,
+        limit: int = 50,
+        active: bool = False,
+        request_id: str | None = None,
     ) -> dict:
         """Every action as one item: requested, waiting, claimed, running, stalled, done."""
 
         return activity_service.list_activity(
-            services, jobs, knowledge_base, limit=limit, active_only=active
+            services, jobs, knowledge_base, limit=limit, active_only=active, request_id=request_id
         )
 
     @app.delete("/activity/extensions")

@@ -1,12 +1,13 @@
+import "../sources/sources-page.css";
 import { Fragment, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { SourceRecord, VisibilityToken } from "../api/types";
 import { trackWrite } from "../state/receipts";
 import { SourceSyncProgress, formatDuration } from "../components/SyncProgress";
 import { OverflowMenu, type OverflowItem } from "../components/OverflowMenu";
-import { useActivity } from "../activity/ActivityProvider";
+import { useActivity, useSourceSyncReceipt } from "../activity/ActivityProvider";
 import { caption, type ActivityItem } from "../activity/model";
 import { AddSourceWizard } from "../sources/AddSourceWizard";
 import { useUiExtensions, type SourceUi } from "../extensions";
@@ -56,7 +57,6 @@ export function SourcesPage() {
     refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : false),
   });
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
-  const [quickAdd, setQuickAdd] = useState(false);
   const [showWizard, setShowWizard] = useState(false);
   const [editingSource, setEditingSource] = useState<SourceRecord | null>(null);
   const [extensionEditor, setExtensionEditor] = useState<{ Editor: SourceUi["Editor"]; source?: SourceRecord } | null>(null);
@@ -73,7 +73,7 @@ export function SourcesPage() {
   // What each source is waiting for, from the one activity stream: a press
   // shows here at once as "requested", then "waiting for an indexer", then
   // its progress, wherever the sync was started.
-  const { items: activity, noteRequested } = useActivity();
+  const { items: activity, noteRequested, startSync } = useActivity();
   const pendingBySource = new Map<string, ActivityItem>();
   for (const item of activity) {
     if (item.active && item.source && item.state !== "running" && item.state !== "stalled" && !pendingBySource.has(item.source)) {
@@ -81,6 +81,11 @@ export function SourcesPage() {
     }
   }
   const [notice, setNotice] = useState<SyncNotice | null>(null);
+  const [params, setParams] = useSearchParams();
+  const filter = params.get("filter") ?? "";
+  const visibleSources = sources.data?.filter((source) =>
+    source.name.toLowerCase().includes(filter.trim().toLowerCase()),
+  );
 
   // `wait: false` answers one of three words, and only `syncing` means this
   // process started work. The other two used to be dropped, so a sync that
@@ -151,9 +156,9 @@ export function SourcesPage() {
   });
 
   return (
-    <div className="page page--wide">
-      <div className="page__header">
-        <h1>Sources</h1>
+    <div className="page page--wide sources-page">
+      <div className="page__header sources-page__header">
+        <div><p className="sources-page__eyebrow">Knowledge base</p><h1>Sources</h1><p className="muted">Bring your knowledge together and keep it up to date.</p></div>
         <div className="button-row">
           <button data-permission="sources.manage" className="btn" onClick={() => setShowWizard(true)}>
             Advanced…
@@ -163,11 +168,11 @@ export function SourcesPage() {
               {addLabel}
             </button>
           ))}
-          <button data-permission="sources.manage" className="btn btn--primary" onClick={() => setQuickAdd(true)}>
-            + Add source
-          </button>
+
         </div>
       </div>
+
+      <div data-permission="sources.manage"><QuickAdd inline onClose={() => {}} onAdded={invalidate} /></div>
 
       {sources.isLoading && (
         <p className="muted">
@@ -191,6 +196,17 @@ export function SourcesPage() {
         <div className="banner banner--error">{(sources.error as Error).message}</div>
       )}
 
+      <div className="sources-page__layout"><section aria-labelledby="your-sources-heading">
+      <div className="sources-page__section-heading">
+        <h2 id="your-sources-heading">Your sources <span className="muted">{visibleSources?.length ?? ""}</span></h2>
+        <input type="search" className="text-input" aria-label="Filter sources by name"
+          placeholder="Filter by name" value={filter} onChange={(event) => {
+            const next = new URLSearchParams(params);
+            if (event.target.value) next.set("filter", event.target.value);
+            else next.delete("filter");
+            setParams(next, { replace: true });
+          }} />
+      </div>
       {/* Below 860px the rows become cards (`data-table--cards`): a phone
           cannot reach an actions column 1,000px to the right. */}
       <div className="table-scroll table-scroll--cards">
@@ -205,7 +221,7 @@ export function SourcesPage() {
           </tr>
         </thead>
         <tbody>
-          {sources.data?.map((source: SourceRecord) => {
+          {visibleSources?.map((source: SourceRecord) => {
             const extension = sourceExtensions.find((entry) => entry.type === source.type);
             const appearance = extension?.appearance(source);
             const detection = monitor.data?.sources.find((row) => row.source === source.name)?.freshness.detection;
@@ -269,15 +285,7 @@ export function SourcesPage() {
                 ) : null}
               </td>
               <td className="actions-cell">
-                <button
-                  data-permission="sources.manage"
-                  type="button"
-                  className="btn btn--small btn--primary"
-                  disabled={Boolean(source.syncing) || pendingBySource.has(source.name)}
-                  onClick={() => sync.mutate({ name: source.name, mode: "incremental" })}
-                >
-                  {source.syncing ? "Syncing…" : pendingBySource.has(source.name) ? "Queued" : "Sync"}
-                </button>
+                <SourceSyncButton source={source.name} syncing={Boolean(source.syncing)} queued={pendingBySource.has(source.name)} onSync={() => void startSync(source.name)} />
                 <OverflowMenu
                   label={`More for ${source.name}`}
                   items={sourceActions({
@@ -330,10 +338,10 @@ export function SourcesPage() {
             </Fragment>
             );
           })}
-          {sources.data?.length === 0 ? (
+          {visibleSources?.length === 0 ? (
             <tr>
               <td colSpan={5} className="muted small" style={{ textAlign: "center" }}>
-                No sources yet.
+                {filter ? "No sources match this filter." : "No sources yet."}
               </td>
             </tr>
           ) : null}
@@ -341,12 +349,7 @@ export function SourcesPage() {
         </table>
       </div>
 
-      <p className="muted small" style={{ marginTop: 14 }}>
-        <strong>+ Add source</strong> takes a path, URL or glob and infers the rest.{" "}
-        <strong>Advanced…</strong> exposes every field the YAML schema has — include and
-        exclude globs, chunking, branch policy, sync triggers, and connector settings for
-        Google Drive or any installed plugin.
-      </p>
+      </section><aside className="sources-page__activity" aria-labelledby="sources-activity-heading"><h2 id="sources-activity-heading">Activity</h2><div className="sources-page__activity-card"><h3>Recent activity</h3><p className="muted small">Updates from your knowledge base</p>{activity.length ? <ul>{activity.slice(0, 4).map((item) => <li key={item.id}><strong>{item.label}</strong><p className="muted small">{caption(item)}</p></li>)}</ul> : <p className="muted small">No recent activity.</p>}<Link to="/activity">View all activity →</Link></div></aside></div>
 
       <ConnectionsPanel />
 
@@ -354,15 +357,6 @@ export function SourcesPage() {
 
       <LiveSourcesPanel />
 
-      {quickAdd ? (
-        <QuickAdd
-          onClose={() => setQuickAdd(false)}
-          onAdded={() => {
-            setQuickAdd(false);
-            invalidate();
-          }}
-        />
-      ) : null}
       {showWizard && <AddSourceWizard onClose={() => setShowWizard(false)} />}
       {editingSource && (
         <AddSourceWizard source={editingSource} onClose={() => setEditingSource(null)} />
@@ -387,6 +381,18 @@ export function SourcesPage() {
       )}
     </div>
   );
+}
+
+function SourceSyncButton({ source, syncing, queued, onSync }: { source: string; syncing: boolean; queued: boolean; onSync: () => void }) {
+  const receipt = useSourceSyncReceipt(source);
+  const { forgetSyncReceipt } = useActivity();
+  const pending = syncing || queued || Boolean(receipt?.pending);
+  return <>
+    <button data-permission="sources.manage" data-sync-origin={source} type="button" className="btn btn--small btn--primary" disabled={pending} onClick={onSync}>
+      {syncing ? "Syncing…" : receipt?.error ? "Unconfirmed" : pending ? "Queued" : "Sync"}
+    </button>
+    {receipt && <span className="source-receipt">{receipt.error ? <span className="error" role="alert">{receipt.error} </span> : null}{receipt.receipt.requestId ? <Link data-sync-origin={source} to={receipt.href}>View sync activity</Link> : null}{!receipt.pending || receipt.error ? <button type="button" className="btn btn--small btn--ghost" onClick={() => forgetSyncReceipt(source)} aria-label={`Dismiss sync receipt for ${source}`}>Dismiss</button> : null}</span>}
+  </>;
 }
 
 function repositoryFreshnessTitle(source: SourceRecord): string {

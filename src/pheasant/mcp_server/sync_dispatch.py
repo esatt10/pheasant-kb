@@ -50,4 +50,9 @@ def publish(
         queue.publish(task)
     finally:
         queue.close()
-    return {"source_id": source_name, "status": "queued", "task_id": task.id}
+    return {
+        "source_id": source_name,
+        "status": "queued",
+        "task_id": task.id,
+        "request_id": task.payload.get("request_id"),
+    }

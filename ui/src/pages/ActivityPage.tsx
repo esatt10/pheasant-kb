@@ -1,12 +1,12 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useMutation } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api, getActiveKnowledgeBase, request } from "../api/client";
 import { useActivity } from "../activity/ActivityProvider";
 import { IndexingTimings } from "../activity/IndexingTimings";
 import { IngestMonitor } from "../activity/IngestMonitor";
 import { SyncPreview } from "../activity/SyncPreview";
-import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem } from "../activity/model";
+import { caption, ORIGIN_LABEL, stateLabel, type ActivityItem, type ActivityListing } from "../activity/model";
 import { CancelSyncButton } from "../components/CancelSyncButton";
 import { ProgressBar, formatBytes } from "../components/SyncProgress";
 import { useUiExtensions } from "../extensions";
@@ -36,6 +36,15 @@ export function ActivityPage() {
   const view =
     requested === "history" || requested === "timings" || requested === "ingest" ? requested : "now";
   const { items, listing, connection, refresh } = useActivity();
+  const receiptId = params.get("request");
+  const receiptKb = params.get("kb");
+  const validReceipt = !!receiptId && receiptKb === getActiveKnowledgeBase();
+  const exact = useQuery({
+    queryKey: ["activity-receipt", receiptKb, receiptId],
+    queryFn: () => request<ActivityListing>(`/activity?request_id=${encodeURIComponent(receiptId!)}`),
+    enabled: validReceipt && !items.some((item) => item.request_id === receiptId),
+  });
+  const selected = validReceipt ? items.find((item) => item.request_id === receiptId) ?? exact.data?.items.find((item) => item.request_id === receiptId) : undefined;
   const { transfers } = useBackground();
   const { can } = usePermissions();
   const [filter, setFilter] = useState<Filter>("all");
@@ -115,6 +124,10 @@ export function ActivityPage() {
         <IngestMonitor />
       ) : (
         <>
+          {receiptId ? <section className="activity__group" aria-label="Selected sync" role="status">
+            <h2 className="activity__group-title">Selected sync</h2>
+            {!validReceipt ? <p>This sync belongs to a different knowledge base. Switch to it to view the receipt.</p> : selected ? <ul className="activity__list"><ActivityRow item={selected} /></ul> : exact.isLoading ? <p>Looking up this sync…</p> : <p>Could not find this sync. Its last status is unconfirmed; refresh or check Activity before starting another.</p>}
+          </section> : null}
           {can("sources.manage") ? <SyncPreview onStarted={refresh} /> : null}
           <div className="activity__tools">
             <div className="chip-row" role="group" aria-label="Show">
