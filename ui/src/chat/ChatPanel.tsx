@@ -4,7 +4,9 @@ import { sourceLabel } from "../util/sourceLabel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, collectAnswer, getActiveKnowledgeBase, onKnowledgeBaseChanged } from "../api/client";
+import { knowledgeBases } from "../api/knowledgeBases";
 import type {
   AnswerDepth,
   AssistantStatus,
@@ -155,6 +157,14 @@ export function ChatPanel({
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
+  const [unionKbs, setUnionKbs] = useState<string[]>([]);
+  const [unionOpen, setUnionOpen] = useState(false);
+  const kbList = useQuery({
+    queryKey: ["knowledge-bases"],
+    queryFn: knowledgeBases.list,
+    staleTime: 30_000,
+    retry: false,
+  });
   useEffect(() => onKnowledgeBaseChanged(() => setAttached([])), []);
   const { transfers } = useBackground();
   const uploading = attaching || transfers.some((t) => t.source === "uploads" && t.knowledgeBase === getActiveKnowledgeBase() && t.status === "uploading");
@@ -345,7 +355,10 @@ export function ChatPanel({
           attachments: attachments?.length ? attachments : null,
           // A folder or file scope names its own source.
           source_name: scopedSources ? null : (pathScope?.source ?? sourceFilter),
-          source_names: scopedSources,
+          // Several sources at once (the rail's "+ scope").
+          source_names: unionKbs.length ? null : scopedSources,
+          knowledge_bases: unionKbs.length ? [...unionKbs] : null,
+          composition_v1: unionKbs.length > 0 ? true : undefined,
           path_prefix: pathScope?.path ?? null,
           exclude_documents: omitted.length ? omitted : null,
           // What `@current` and `@dir` mean: whatever the taxonomy view shows.
@@ -627,6 +640,98 @@ export function ChatPanel({
           ) : dictation.notice ? (
             <span className="composer__note composer__mic-note" role="status">
               {dictation.notice}
+            </span>
+          ) : null}
+          {unionKbs.length ? (
+            <span
+              className="pill pill--accent scope-pill"
+              title={`Answered across union: ${unionKbs.join(", ")}`}
+            >
+              <span className="scope-pill__label">union: {unionKbs.join(" + ")}</span>
+              <button
+                type="button"
+                className="scope-pill__clear"
+                onClick={() => setUnionKbs([])}
+                aria-label="Clear KB union"
+                title="Return to active knowledge base"
+              >
+                ✕
+              </button>
+            </span>
+          ) : null}
+          {kbList.data && kbList.data.knowledge_bases.filter((k) => k.lifecycle !== "purged").length > 1 ? (
+            <span style={{ position: "relative", display: "inline-flex", gap: 4, alignItems: "center" }}>
+              <button
+                type="button"
+                className="pill"
+                aria-expanded={unionOpen}
+                onClick={() => setUnionOpen((open) => !open)}
+              >
+                Union KBs…
+              </button>
+              {unionKbs.length ? (
+                <Link className="pill" to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>
+                  Save union in Builder
+                </Link>
+              ) : null}
+              <Link
+                className="pill"
+                to={`/graph?mode=canvas&union=${encodeURIComponent(
+                  (unionKbs.length ? unionKbs : [getActiveKnowledgeBase() || kbList.data.configured]).join(","),
+                )}&q=${encodeURIComponent(draft.trim())}&from=ask`}
+              >
+                Open in Graph
+              </Link>
+              {unionOpen ? (
+                <div
+                  role="dialog"
+                  aria-label="Select knowledge bases to union"
+                  style={{
+                    position: "absolute",
+                    bottom: "100%",
+                    left: 0,
+                    marginBottom: 6,
+                    padding: 8,
+                    minWidth: 220,
+                    background: "var(--surface, #fff)",
+                    border: "1px solid var(--border, #ccc)",
+                    borderRadius: 8,
+                    boxShadow: "0 4px 16px rgba(0,0,0,0.12)",
+                    zIndex: 30,
+                  }}
+                >
+                  {kbList.data.knowledge_bases
+                    .filter((k) => k.lifecycle !== "purged")
+                    .map((kb) => {
+                      const checked = unionKbs.includes(kb.id);
+                      return (
+                        <label
+                          key={kb.id}
+                          className="small"
+                          style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", cursor: "pointer" }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setUnionKbs((prev) =>
+                                checked ? prev.filter((id) => id !== kb.id) : [...prev, kb.id],
+                              )
+                            }
+                          />
+                          <span>
+                            {kb.kind === "composed" || kb.composition_mode === "reference"
+                              ? "◇ "
+                              : kb.kind === "task"
+                                ? "⏱ "
+                                : ""}
+                            {kb.name}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              ) : null}
             </span>
           ) : null}
           {pathScope ? (

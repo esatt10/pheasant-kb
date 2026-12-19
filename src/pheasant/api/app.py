@@ -4116,7 +4116,9 @@ def create_app(
         )
 
     def _graph_scope() -> graph_views.GraphScope:
-        return graph_views.scope_for(state, config.knowledge_base_id, kb_scope.requested())
+        return graph_views.scope_for(
+            state, config.knowledge_base_id, kb_scope.requested(), context=services
+        )
 
     @app.get("/graph/diagnostics")
     def graph_diagnostics(top: int = 20) -> dict:

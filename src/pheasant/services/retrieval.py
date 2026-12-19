@@ -234,6 +234,8 @@ class SearchRequest:
     expand: Any = None
     #: Several knowledge bases in one retrieval, ``["*"]`` all (`services.workspace_search`).
     knowledge_bases: list[str] | None = None
+    #: Negotiated client capability enabling composed and task knowledge bases.
+    composition_v1: bool = False
 
     @property
     def filtering(self) -> bool:
@@ -286,8 +288,10 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     retrieval latency.
     """
 
-    from pheasant.services import models
+    from pheasant.services import fluid_cut, models
 
+    if fluid_cut.involves_virtual(context, request.knowledge_base, request.knowledge_bases):
+        return fluid_cut.search(context, request)
     if workspace_search.wanted(request) is not None:
         return workspace_search.run(context, request)
     kb_id = context.knowledge_base(request.knowledge_base)
@@ -588,6 +592,12 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     """
 
     queries = _batch_queries(request.queries, request.criteria.max_results)
+    from pheasant.services import fluid_cut
+
+    if fluid_cut.involves_virtual(
+        context, request.criteria.knowledge_base, request.criteria.knowledge_bases
+    ):
+        return fluid_cut.search_batch(context, request, queries)
     if workspace_search.wanted(request.criteria) is not None:
         return workspace_search.run_batch(context, request, queries)
     kb_id = context.knowledge_base(request.criteria.knowledge_base)

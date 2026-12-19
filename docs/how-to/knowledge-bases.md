@@ -243,3 +243,23 @@ not kept.
   JetStream counts a delivery held back as an attempt.
 - Usage is counted per region, and the spend limit is the region's.
 - Two knowledge bases that add the same repository each index it.
+
+## Composed and task knowledge bases
+
+When `PHEASANT_FLUID_PILOT=1` is enabled, saved compositions from Knowledge
+Builder and leased task workspaces (`task--<id>`) can be listed and read like
+ordinary knowledge bases by negotiating `composition_v1`:
+
+- Send `X-Pheasant-Capabilities: composition_v1` (or `?composition_v1=true`).
+  Clients that do not negotiate it see only native knowledge bases and receive
+  `422 COMPOSITION_UNSUPPORTED` if they name a composed or task ID directly.
+- Composed and task knowledge bases are read-only (`422 READ_ONLY_COMPOSITION`
+  on writes, `PATCH`, `DELETE`, or `save: true`). They hold no sources, cursors,
+  or writers of their own — each read resolves to the caller's current
+  authorized document cut.
+- In the web UI, the switcher and Workspace page mark composed KBs with `◇` and
+  leased tasks with `⏱` plus expiry. Main Ask offers **Union KBs…**, shows an
+  explicit union scope pill, and links directly to **Save union in Builder** or
+  **Open in Graph** (`/graph?mode=canvas&union=...&q=...&from=ask`).
+- The Graph page includes an **Explore | Canvas** switch synced to
+  `?mode=canvas` and a **← Back to Ask** return button when opened from Ask.

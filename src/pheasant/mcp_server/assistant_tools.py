@@ -100,6 +100,8 @@ class AssistantTools(ComposeTools, ResearchTools):
         live: str | None = None,
         web: str | bool | None = None,
         reuse: str | None = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -113,7 +115,8 @@ class AssistantTools(ComposeTools, ResearchTools):
         With no model configured the answer is extractive (the retrieved
         passages, attributed), so this is always safe to call.
         """
-        self._require_knowledge_base(knowledge_base)
+        if not knowledge_bases and not composition_v1:
+            self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
         # Transport adapter. The operation is `services.assistant.answer`.
@@ -154,6 +157,8 @@ class AssistantTools(ComposeTools, ResearchTools):
                 live=live,
                 web=web,
                 reuse=reuse,
+                knowledge_bases=knowledge_bases,
+                composition_v1=composition_v1,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -315,6 +320,8 @@ def register_assistant_tools(
         live: str | None = None,
         web: str | bool | None = None,
         reuse: str | None = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -435,6 +442,8 @@ def register_assistant_tools(
             live=live,
             web=web,
             reuse=reuse,
+            knowledge_bases=knowledge_bases,
+            composition_v1=composition_v1,
         )
 
     @mcp.tool(meta=app_meta())

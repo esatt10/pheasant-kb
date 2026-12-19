@@ -940,6 +940,8 @@ export interface ChatAnswer {
   withheld?: number;
   /** A watched answer to this question that someone vouched for. */
   verification?: Verification & { artifact_id?: string };
+  /** Composed or multi-KB union scope resolved for this answer. */
+  workspace_scope?: { knowledge_bases: string[]; native?: string[]; compositions?: unknown[] };
   /** The files asked about, and whether this answer read them. */
   attachments?: AttachmentState[];
   /** `pending` while an attachment read before indexing is not yet indexed. */

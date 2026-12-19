@@ -52,15 +52,30 @@ class GraphScope:
     include: frozenset[str] | None = None
     exclude: frozenset[str] = frozenset()
     knowledge_base: str | None = None
+    artifact_ids: frozenset[str] | None = None
+    revision: int | None = None
 
     @property
     def whole(self) -> bool:
-        return self.include is None and not self.exclude
+        return self.include is None and not self.exclude and self.artifact_ids is None
 
     def admits(self, source_id: Any) -> bool:
         if self.include is not None:
             return source_id is not None and str(source_id) in self.include
         return source_id is None or str(source_id) not in self.exclude
+
+    def admits_node(self, node: dict[str, Any] | None) -> bool:
+        if not node or not self.admits(node.get("source_id")):
+            return False
+        if self.artifact_ids is None:
+            return True
+        if not self.artifact_ids:
+            return False
+        key = str(node.get("artifact_id") or node.get("id") or node.get("node_id") or "")
+        return bool(key) and key in self.artifact_ids
+
+    def admits_edge(self, edge: dict[str, Any] | None) -> bool:
+        return bool(edge) and self.admits(edge.get("source_id"))
 
     def wire(self) -> dict[str, Any]:
         """The scope as graph-service parameters; empty for the whole graph."""
@@ -85,12 +100,29 @@ class GraphScope:
             "knowledge_base": self.knowledge_base,
             "sources": sorted(self.include) if self.include is not None else None,
             "excluded_sources": len(self.exclude),
+            **(
+                {"artifacts": len(self.artifact_ids), "revision": self.revision}
+                if self.artifact_ids is not None
+                else {}
+            ),
         }
 
 
-def scope_for(state: Any, configured: str, kb_id: str | None) -> GraphScope:
+def scope_for(state: Any, configured: str, kb_id: str | None, *, context: Any = None) -> GraphScope:
     """The scope of ``kb_id`` (the configured knowledge base when ``None``)."""
 
+    if context is not None:
+        from pheasant.services import fluid_cut
+
+        if fluid_cut.involves_virtual(context, kb_id, None):
+            cut = fluid_cut.cut_for(context, kb_id)
+            if cut is not None:
+                return GraphScope(
+                    include=cut.allowed_sources,
+                    artifact_ids=cut.allowed_artifacts,
+                    revision=cut.revision,
+                    knowledge_base=cut.kb_id,
+                )
     kb = kb_id or configured
     if kb != configured:
         return GraphScope(
@@ -128,13 +160,26 @@ def diagnostics(
     if callable(remote):
         # The graph service keys its own cache by its own generation.
         return dict(remote(top=top, **scope.wire()))
-    key = (id(graph), getattr(graph, "kb_id", None), generation, scope.include, scope.exclude, top)
+    key = (
+        id(graph),
+        getattr(graph, "kb_id", None),
+        generation,
+        scope.include,
+        scope.exclude,
+        scope.artifact_ids,
+        scope.revision,
+        top,
+    )
     if generation is not None:
         with _cache_lock:
             if key in _cache:
                 _cache.move_to_end(key)
                 return dict(_cache[key])
-    if getattr(graph, "is_stored_graph", False):
+    if scope.artifact_ids is not None and not scope.artifact_ids:
+        result = _shape({}, 0, 0, {}, 0, [], [])
+    elif scope.artifact_ids is not None:
+        result = _from_resident(graph, scope, top)
+    elif getattr(graph, "is_stored_graph", False):
         result = _from_rows(graph.rows, graph.kb_id, scope, top)
     else:
         result = _from_resident(graph, scope, top)
@@ -260,7 +305,7 @@ def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
         total_links = 0
         for (source_id, target_id), edge_map in graph.iter_edges():
             for data in edge_map.values():
-                if not scope.whole and not scope.admits(data.get("source_id")):
+                if not scope.whole and not scope.admits_edge(data):
                     continue
                 total_links += 1
                 degree[source_id] = degree.get(source_id, 0) + 1
@@ -280,7 +325,7 @@ def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
         orphan_count = 0
         for node_id, data in graph.iter_nodes():
             if not scope.whole:
-                if not scope.admits(data.get("source_id")):
+                if not scope.admits_node({"id": node_id, **data}):
                     continue
                 total_nodes += 1
                 if data.get("type") is not None:
@@ -294,7 +339,7 @@ def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
         hubs = []
         for node_id, count in ranked:
             data = nodes.get(node_id) or {}
-            if not scope.whole and not scope.admits(data.get("source_id")):
+            if not scope.whole and not scope.admits_node({"id": node_id, **data}):
                 continue
             hubs.append(
                 {
@@ -317,14 +362,12 @@ def scope_node_link(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any
 
     if scope.whole:
         return payload
-    nodes = [n for n in payload.get("nodes") or [] if scope.admits(n.get("source_id"))]
+    nodes = [n for n in payload.get("nodes") or [] if scope.admits_node(n)]
     kept = {n.get("id") for n in nodes}
     links = [
         link
         for link in payload.get("links") or []
-        if link.get("source") in kept
-        and link.get("target") in kept
-        and scope.admits(link.get("source_id"))
+        if link.get("source") in kept and link.get("target") in kept and scope.admits_edge(link)
     ]
     matched = payload.get("matched_nodes", len(nodes))
     answer = dict(payload, nodes=nodes, links=links)
@@ -339,16 +382,14 @@ def scope_slice(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
 
     if scope.whole:
         return payload
-    nodes = [n for n in payload.get("nodes") or [] if scope.admits(n.get("source_id"))]
+    nodes = [n for n in payload.get("nodes") or [] if scope.admits_node(n)]
     kept = {n.get("id") for n in nodes}
     if payload.get("node_id") not in kept:
         return dict(payload, nodes=[], links=[], depths={}, truncated=False)
     links = [
         link
         for link in payload.get("links") or []
-        if link.get("source") in kept
-        and link.get("target") in kept
-        and scope.admits(link.get("source_id"))
+        if link.get("source") in kept and link.get("target") in kept and scope.admits_edge(link)
     ]
     depths = {k: v for k, v in (payload.get("depths") or {}).items() if k in kept}
     return dict(payload, nodes=nodes, links=links, depths=depths)
@@ -361,15 +402,13 @@ def scope_neighbors(
 
     if scope.whole:
         return payload
-    if start is None or not scope.admits(start.get("source_id")):
+    if start is None or not scope.admits_node(start):
         return dict(payload, neighbors=[])
     reached = {payload.get("node_id")}
     kept = []
     for item in payload.get("neighbors") or []:
         path = item.get("path") or []
-        if all(step in reached for step in path[:-1]) and scope.admits(
-            (item.get("node") or {}).get("source_id")
-        ):
+        if all(step in reached for step in path[:-1]) and scope.admits_node(item.get("node")):
             reached.add(item.get("node_id"))
             kept.append(item)
     return dict(payload, neighbors=kept)
@@ -378,8 +417,6 @@ def scope_neighbors(
 def scope_path(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
     """A path through a node the scope does not admit is not one it can show."""
 
-    if scope.whole or all(
-        scope.admits(step.get("source_id")) for step in payload.get("path") or []
-    ):
+    if scope.whole or all(scope.admits_node(step) for step in payload.get("path") or []):
         return payload
     return dict(payload, found=False, hops=None, path=[])

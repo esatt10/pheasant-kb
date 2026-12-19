@@ -113,12 +113,15 @@ def create_mcp_server(
 
     @mcp.tool()
     @anticipated
-    def list_knowledge_bases(overview: bool = False, access: bool = False) -> dict:
+    def list_knowledge_bases(
+        overview: bool = False, access: bool = False, composition_v1: bool = False
+    ) -> dict:
         """This region's knowledge bases: size, freshness, kind, expiry.
 
-        ``overview`` (Admin): totals, activity; ``access``: who can open each."""
+        ``overview`` (Admin): totals, activity; ``access``: who can open each;
+        ``composition_v1``: include saved compositions and active task KBs."""
 
-        return tools.list_knowledge_bases(overview, access)
+        return tools.list_knowledge_bases(overview, access, composition_v1)
 
     @mcp.tool()
     @anticipated
@@ -325,6 +328,8 @@ def create_mcp_server(
         artifacts: str | bool | None = None,
         live: str | None = None,
         web: str | bool | None = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
         """Search indexed context and return compact results with provenance.
 
@@ -393,6 +398,8 @@ def create_mcp_server(
             artifacts=artifacts,
             live=live,
             web=web,
+            knowledge_bases=knowledge_bases,
+            composition_v1=composition_v1,
         )
 
     @mcp.tool()
@@ -420,6 +427,8 @@ def create_mcp_server(
         source_names: list[str] | None = None,
         artifacts: str | bool | None = None,
         live: str | None = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
         """Search for many queries in one call and return one merged context.
 
@@ -463,6 +472,8 @@ def create_mcp_server(
             source_names=source_names,
             artifacts=artifacts,
             live=live,
+            knowledge_bases=knowledge_bases,
+            composition_v1=composition_v1,
         )
 
     @mcp.tool()

@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { GraphHub, GraphNode } from "../api/types";
 import { GraphCanvas } from "../graph/LazyGraphCanvas";
 import { GraphLegend } from "../graph/GraphLegend";
 import { HorizonControls } from "../graph/HorizonControls";
 import { NodeInspector } from "../graph/NodeInspector";
+import { PrivateCanvas } from "../graph/PrivateCanvas";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
@@ -34,6 +35,20 @@ import { DEFAULT_DEPTH, useSession } from "../state/session";
 export function GraphPage() {
   const { state, dispatch } = useSession();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const graphMode: "explore" | "canvas" = searchParams.get("mode") === "canvas" ? "canvas" : "explore";
+  const fromAsk = searchParams.get("from") === "ask";
+  const initialUnion = useMemo(
+    () => (searchParams.get("union") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    [searchParams],
+  );
+  const initialQuestion = searchParams.get("q") ?? "";
+  const setGraphMode = (next: "explore" | "canvas") => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "canvas") params.set("mode", "canvas");
+    else params.delete("mode");
+    setSearchParams(params, { replace: true });
+  };
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
   // The side panel folds to a spine so the canvas can take the whole width;
   // remembered for the tab, like the Notebook's panes.
@@ -76,7 +91,7 @@ export function GraphPage() {
     hiddenTypes: state.hiddenTypes,
     sourceFilter: state.sourceFilter,
     selectedId: state.selectedId,
-    enabled: overview.isSuccess,
+    enabled: overview.isSuccess && graphMode === "explore",
   });
 
   const nodeById = useMemo(
@@ -93,10 +108,66 @@ export function GraphPage() {
 
   const centerLabel = centerId ? (nodeById.get(centerId)?.label ?? centerId) : null;
 
+  if (graphMode === "canvas") {
+    return (
+      <div
+        className="graph-page--canvas-mode"
+        style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
+      >
+        <div
+          className="graph-mode-bar"
+          role="toolbar"
+          aria-label="Graph mode"
+          style={{
+            display: "flex",
+            gap: 8,
+            padding: "8px 12px",
+            borderBottom: "1px solid var(--border)",
+            alignItems: "center",
+          }}
+        >
+          {fromAsk ? (
+            <button type="button" className="btn btn--small btn--ghost" onClick={() => navigate("/")}>
+              ← Back to Ask
+            </button>
+          ) : null}
+          <div role="tablist" aria-label="View mode" style={{ display: "inline-flex", gap: 4 }}>
+            <button type="button" role="tab" aria-selected={false} className="btn btn--small btn--ghost" onClick={() => setGraphMode("explore")}>
+              Explore
+            </button>
+            <button type="button" role="tab" aria-selected={true} className="btn btn--small btn--primary" onClick={() => setGraphMode("canvas")}>
+              Canvas
+            </button>
+          </div>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          <PrivateCanvas
+            onExplore={() => setGraphMode("explore")}
+            initialUnion={initialUnion}
+            initialQuestion={initialQuestion}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`graph-page${sideCollapsed ? " graph-page--side-collapsed" : ""}`}>
       <section className="graph-page__canvas">
-        <div className="graph-overlay">
+        <div className="graph-overlay" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          {fromAsk ? (
+            <button type="button" className="btn btn--small btn--ghost" onClick={() => navigate("/")}>
+              ← Back to Ask
+            </button>
+          ) : null}
+          <div role="tablist" aria-label="View mode" style={{ display: "inline-flex", gap: 4 }}>
+            <button type="button" role="tab" aria-selected={true} className="btn btn--small btn--primary" onClick={() => setGraphMode("explore")}>
+              Explore
+            </button>
+            <button type="button" role="tab" aria-selected={false} className="btn btn--small btn--ghost" onClick={() => setGraphMode("canvas")}>
+              Canvas
+            </button>
+          </div>
           <HorizonControls
             mode={mode}
             depth={state.depth}

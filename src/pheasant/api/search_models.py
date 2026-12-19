@@ -93,6 +93,8 @@ class SearchCriteria(BaseModel):
     # can see (`services.workspace_search`). HTTP only: an MCP client reaches
     # it through /mcp/workspace, whose search tools search across.
     knowledge_bases: list[str] | None = None
+    # Negotiated capability enabling composed and task knowledge bases.
+    composition_v1: bool = False
 
     def service_request(self, query: str) -> retrieval_service.SearchRequest:
         return retrieval_service.SearchRequest(
@@ -122,6 +124,7 @@ class SearchCriteria(BaseModel):
             trace_id=self.trace_id,
             expand=self.expand,
             knowledge_bases=self.knowledge_bases,
+            composition_v1=self.composition_v1,
         )
 
 

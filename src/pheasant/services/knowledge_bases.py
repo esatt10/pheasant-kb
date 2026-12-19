@@ -400,7 +400,9 @@ def _shape(row: dict[str, Any], counts: dict[str, Any], configured: bool) -> dic
     return entry
 
 
-def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[dict[str, Any]]:
+def list_all(
+    context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
+) -> list[dict[str, Any]]:
     """Every knowledge base the caller may see: the configured one first."""
 
     from pheasant.services import kb_scope
@@ -437,7 +439,20 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
                 True,
             )
         )
-    listed.sort(key=lambda entry: (entry["kind"] != "configured", entry["name"].lower()))
+    if composition_v1:
+        from pheasant.services import fluid_cut
+
+        for entry in listed:
+            entry.setdefault("composition_mode", "owned")
+            entry.setdefault("lifetime_mode", "managed")
+        listed.extend(fluid_cut.list_virtual(context))
+    listed.sort(
+        key=lambda entry: (
+            entry["kind"] != "configured",
+            entry["kind"] in {"composed", "task"},
+            entry["name"].lower(),
+        )
+    )
     return listed
 
 

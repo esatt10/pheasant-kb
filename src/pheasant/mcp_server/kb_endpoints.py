@@ -72,7 +72,8 @@ def current() -> Endpoint | None:
 def serving_workspace(selection: tuple[str, ...] = ()) -> Iterator[None]:
     token = _WORKSPACE.set(Endpoint(WORKSPACE, selection))
     try:
-        yield
+        with kb_scope.bind_endpoint_bounds(WORKSPACE, selection):
+            yield
     finally:
         _WORKSPACE.reset(token)
 
@@ -89,7 +90,9 @@ def pinned(knowledge_bases: tuple[str, ...] | None) -> Iterator[None]:
     if knowledge_bases is None:
         yield
     elif len(knowledge_bases) == 1:
-        with kb_scope.bound(knowledge_bases[0]):
+        with kb_scope.bound(knowledge_bases[0]), kb_scope.bind_endpoint_bounds(
+            "kb", knowledge_bases
+        ):
             yield
     else:
         with serving_workspace(knowledge_bases):
@@ -146,6 +149,14 @@ def arguments_for(
 
     named = _normal(arguments.get("knowledge_base"), config)
     served = list(endpoint.knowledge_bases)
+    many = arguments.get("knowledge_bases")
+    if isinstance(many, list) and many:
+        if endpoint.kind == "kb" and endpoint.single:
+            for item in many:
+                norm = _normal(item, config)
+                if norm and norm != endpoint.single:
+                    raise KnowledgeBaseNotServedHere(norm, [endpoint.single])
+        return {**arguments, "knowledge_base": named or ""}
     if not named:
         if endpoint.single is None and tool in SEARCHES_ACROSS:
             # The tool's signature requires one; empty resolves to none named.

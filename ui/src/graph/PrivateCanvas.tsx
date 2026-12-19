@@ -24,7 +24,15 @@ const idPath = (value: string) => encodeURIComponent(value);
 const title = (card: Card) => card.composition_id || card.knowledge_base || card.evidence?.path || card.id;
 
 /** A private board only stores annotations. It never changes a knowledge base. */
-export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
+export function PrivateCanvas({
+  onExplore,
+  initialUnion,
+  initialQuestion,
+}: {
+  onExplore: () => void;
+  initialUnion?: string[];
+  initialQuestion?: string;
+}) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [board, setBoard] = useState<Board | null>(null);
   const [boardName, setBoardName] = useState("");
@@ -44,10 +52,13 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
   const viewport = useRef<HTMLDivElement>(null);
   const panStart = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [task, setTask] = useState<Task | null>(null);
-  const [taskInputs, setTaskInputs] = useState<{ bases: string[]; compositions: string[] }>({ bases: [], compositions: [] });
+  const [taskInputs, setTaskInputs] = useState<{ bases: string[]; compositions: string[] }>({
+    bases: initialUnion ?? [],
+    compositions: [],
+  });
   const [clock, setClock] = useState(() => Date.now());
   const clockAnchor = useRef<{ server: number; client: number } | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuestion ?? "");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [promotionName, setPromotionName] = useState("");
@@ -76,7 +87,17 @@ export function PrivateCanvas({ onExplore }: { onExplore: () => void }) {
   const refreshBoards = async () => setBoards((await get<{ boards: Board[] }>("/pilot/boards")).boards);
   const refreshChoices = async () => {
     const [list, available] = await Promise.all([knowledgeBases.list(), get<{ scopes: Scope[] }>("/scopes")]);
-    setBases(list.knowledge_bases.filter((b) => b.kind === "configured" || b.lifecycle === "active").map((b) => ({ id: b.id, name: b.name })));
+    setBases(
+      list.knowledge_bases
+        .filter(
+          (b) =>
+            (b.kind === "configured" || b.lifecycle === "active") &&
+            b.composition_mode !== "reference" &&
+            b.kind !== "composed" &&
+            b.kind !== "task",
+        )
+        .map((b) => ({ id: b.id, name: b.name })),
+    );
     setScopes(available.scopes);
   };
   useEffect(() => {
