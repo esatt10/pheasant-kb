@@ -46,7 +46,11 @@ span before it returns questions. A changed selection invalidates a page cursor.
 that node with the current composition. Live folder and taxonomy rules follow
 membership changes. Exact selection follows the current revision of each
 selected file. The inspector shows the evidence excerpt and can open the
-current file. **Ask this** opens an editable Builder query scoped to the file.
+current file. **Ask this** runs an inline scoped answer over that exact file
+using `POST /compositions/ask` (which accepts either a saved `composition_id`
+or a draft `expression`, plus an optional `target` intersection, matching MCP
+`ask_composition` and `search_composition`). Unsaved draft asks do not persist
+durable evidence receipts; saved compositions attach a receipt link.
 
 The first pass considers at most 256 chunks and 32 rows per document.
 `budget_deferred` can include partial results. **Request more** asks the worker

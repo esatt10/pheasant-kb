@@ -503,6 +503,12 @@ The equivalent HTTP POST routes are `/builder/question-companions`,
 use the same arguments as the MCP methods. An expired or changed page cursor
 receives HTTP 409 and must be refreshed from the first page.
 
+`search_composition` and `ask_composition` (and HTTP `/compositions/search` and
+`/compositions/ask`) accept either a saved `composition_id` or a draft
+`expression`, plus an optional `target` intersection expression. `ask_composition`
+returns verified `companion_matches` alongside extractive `citations`. Unsaved
+draft asks return `run_id: null` and persist no durable receipt.
+
 For an existing selected document, POST `/builder/question-companions/inspect`
 with `question_id` and the same scope to reauthorize its current evidence.
 `GET /k/{kb}/documents/{artifact_id}/question-companions` returns the current

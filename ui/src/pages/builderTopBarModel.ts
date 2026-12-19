@@ -29,3 +29,37 @@ export function groupSources(files:Member[]) {
     return first?[{origin:key.split("\0")[0],source:first.source,count:members.length,files:members}]:[];
   });
 }
+
+export type TopBarAskScope = {
+  composition_id?: string;
+  expression?: Record<string, unknown>;
+  target?: Record<string, unknown>;
+};
+
+/** Build a scoped /compositions/ask body; refuse blank queries or empty drafts. */
+export function compositionAskPayload(
+  question: string,
+  scope: TopBarAskScope,
+  fileCount: number,
+  limit = 4,
+) {
+  const trimmed = question.trim();
+  if (!trimmed) return null;
+  if (scope.composition_id) {
+    return {
+      composition_v1: true as const,
+      composition_id: scope.composition_id,
+      ...(scope.target ? { target: scope.target } : {}),
+      question: trimmed,
+      limit,
+    };
+  }
+  if (!scope.expression || fileCount < 1) return null;
+  return {
+    composition_v1: true as const,
+    expression: scope.expression,
+    ...(scope.target ? { target: scope.target } : {}),
+    question: trimmed,
+    limit,
+  };
+}

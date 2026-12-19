@@ -10,7 +10,9 @@ from pheasant.services import builder_concepts, builder_questions, fluid, fluid_
 
 class CompositionSearch(BaseModel):
     composition_v1: Literal[True]
-    composition_id: str
+    composition_id: str | None = None
+    expression: dict[str, Any] | None = None
+    target: dict[str, Any] | None = None
     query: str
     limit: int = 10
     idempotency_key: str | None = None
@@ -233,6 +235,8 @@ def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
                 request.query,
                 request.limit,
                 origins={bound} if bound else None,
+                expression=request.expression,
+                target=request.target,
                 idempotency_key=request.idempotency_key,
             )
         except ValueError as exc:

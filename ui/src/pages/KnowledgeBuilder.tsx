@@ -14,7 +14,7 @@ import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
 import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
 import { BuilderCompanionHistory } from "./BuilderCompanionHistory";
 import { usePermissions } from "../state/permissions";
-import { BuilderTopBar } from "./BuilderTopBar";
+import { BuilderTopBar, type ExternalAskRequest } from "./BuilderTopBar";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
@@ -61,6 +61,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [pages, setPages] = useState<Record<string, number>>({});
   const [mode, setMode] = useState<"Folders" | "Taxonomy">("Folders");
   const [filter, setFilter] = useState("");
+  const [barQuery, setBarQuery] = useState("");
   const [resultsOpen, setResultsOpen] = useState(true);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [preview, setPreview] = useState("");
@@ -170,6 +171,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const targetDrag = useRef<{pointer:number;x:number;y:number;left:number;top:number} | null>(null);
   const [ask,setAsk] = useState(false);
   const [askInitialScope,setAskInitialScope] = useState<"all"|"focus"|"draft">("all");
+  const askNonce = useRef(0);
+  const [askRequest,setAskRequest] = useState<ExternalAskRequest | null>(null);
+  function triggerInlineAsk(request: Omit<ExternalAskRequest, "nonce">) {
+    askNonce.current += 1;
+    setAsk(false);
+    setAskRequest({ ...request, nonce: askNonce.current });
+  }
   const [groups,setGroups] = useState<Group[]>([]);
   const [menu,setMenu] = useState<{x:number;y:number;node?:Focus}|null>(null);
   const menuReturnFocus=useRef<HTMLElement|null>(null);
@@ -626,8 +634,17 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             setName(""); setSaved(""); setQuery(""); setHits(null);
           }}>Use as a starting point</button></div>
           <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>
-            <input aria-label="Search this KB" value={query} placeholder="Search this KB" onChange={e => setQuery(e.target.value)} />
-            <button className="builder-primary" disabled={!query.trim() || !!busy}>Search</button>
+            <input aria-label="Search this KB" value={query} placeholder="Search or ask this KB" onChange={e => setQuery(e.target.value)} />
+            <div className="builder-actions">
+              <button type="submit" className="builder-primary" disabled={!query.trim() || !!busy}>Search</button>
+              <button type="button" className="btn" disabled={!query.trim() || !!busy} onClick={() => triggerInlineAsk({
+                question: query.trim(),
+                scope: "draft",
+                explicitScope: { composition_id: saved },
+                label: saved,
+                fileCount: files.length || 1,
+              })}>Ask</button>
+            </div>
           </form></>}
           {saved && can("security.manage") && <details className="builder-question-export">
             <summary>Export question package</summary>
@@ -672,22 +689,23 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           <BuilderTopBar
             draft={{scope:topBarDraftScope,files,label:saved||name||"Current draft"}}
             selection={topBarSelection}
-            query={filter}
-            onQueryChange={setFilter}
+            query={barQuery}
+            onQueryChange={setBarQuery}
             mutable={mutable}
             onInspect={hit=>inspect(fileFocus(hit))}
             onConnect={matched=>change(matched)}
-            onAsk={(question,scope)=>{
+            askRequest={askRequest}
+            onGroupByConcept={(question,scope)=>{
               setQuery(question);
               setAskInitialScope(scope==="selection"?"focus":"draft");
               setAsk(true);
             }}
           />
         </div>
-        <p className="builder-workspace-hint">Ask finds files by concept and lets you add the results as a group. Your draft is saved automatically for this workspace.</p>
+        <p className="builder-workspace-hint">Use Find or Ask above to search and answer within your scope. Group by concept adds matching files as a group.</p>
         <div className="builder-tools canvas-tools">
           <div role="group" aria-label="Catalog view">{(["Folders","Taxonomy"] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
-          <button aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Ask</button>
+          <button aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Group by concept</button>
           <button aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</button>
           <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
           <button onClick={()=>setOpen(new Set())}>Collapse all</button>
@@ -779,8 +797,16 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             scope={nodeQuestions ?? draftQuestions}
             selectionScope={nodeQuestions} draftScope={draftQuestions}
             onAsk={question=>{
-              inspect(fileFocus({origin:question.origin,id:question.artifact_id,source:question.source,path:question.path}));
-              setQuery(question.question);setAskInitialScope("focus");setAsk(true);setQuestionsOpen(false);
+              const targetFile = {origin:question.origin,id:question.artifact_id,source:question.source,path:question.path};
+              inspect(fileFocus(targetFile));
+              triggerInlineAsk({
+                question: question.question,
+                scope: "selection",
+                explicitScope: { expression: selectionExpression([targetFile]) },
+                label: question.path,
+                fileCount: 1,
+              });
+              setQuestionsOpen(false);
             }}
             onOpenFile={question=>{
               inspect(fileFocus({origin:question.origin,id:question.artifact_id,source:question.source,path:question.path}));

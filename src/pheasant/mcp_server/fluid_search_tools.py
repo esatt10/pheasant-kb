@@ -124,12 +124,14 @@ def register_fluid_search_tools(mcp, tools, anticipated):
     @anticipated
     def search_composition(
         composition_v1: bool,
-        composition_id: str,
-        query: str,
+        composition_id: str | None = None,
+        query: str = "",
         limit: int = 10,
         idempotency_key: str | None = None,
+        expression: dict | None = None,
+        target: dict | None = None,
     ):
-        """Search an authorized composition using indexed lexical retrieval."""
+        """Search an authorized composition or draft expression using indexed retrieval."""
         if composition_v1 is not True:
             raise ValueError("composition_v1 must be true")
         endpoint = kb_endpoints.current()
@@ -145,5 +147,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
                 query,
                 limit,
                 origins=origins,
+                expression=expression,
+                target=target,
                 idempotency_key=idempotency_key,
             )

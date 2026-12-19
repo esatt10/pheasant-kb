@@ -144,3 +144,115 @@ def test_http_ask_uses_only_currently_authorized_indexed_passages(loaded_config,
         revoked = client.post("/compositions/ask", json=request)
         assert revoked.status_code == 200
         assert revoked.json()["citations"] == []
+
+
+def test_http_ask_and_search_support_draft_expressions_and_companion_matches(
+    loaded_config, monkeypatch
+):
+    from pheasant.api.fluid_search_routes import register_fluid_search_routes
+    from pheasant.persistence import question_companions
+
+    monkeypatch.delenv("PHEASANT_FLUID_HISTORY_SOURCES", raising=False)
+    loaded_config.security.content_guard.enabled = True
+    loaded_config.security.acl_enforced = True
+    host = create_app(config=loaded_config)
+    context = ServiceContext(config=host.state.config, state=host.state.state, searcher=None)
+    state = context.state
+    kb = loaded_config.knowledge_base_id
+    seed_source(state, "demo", kb)
+    for name, text, acl in (
+        (
+            "allowed",
+            "Queue timeout defaults to 10 minutes.",
+            '{"allow":["user:alice@example.com"],"public":false}',
+        ),
+        (
+            "hidden",
+            "Queue timeout defaults to 99 minutes.",
+            '{"allow":["user:bob@example.com"],"public":false}',
+        ),
+    ):
+        state.execute(
+            "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256,acl) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (name, "demo", "document", f"{name}.md", f"{name}.md", f"sha-{name}", acl),
+        )
+        state.execute(
+            "INSERT INTO chunks(id,artifact_id,source_id,chunk_index,text,text_hash) "
+            "VALUES(?,?,?,?,?,?)",
+            (f"c-{name}", name, "demo", 0, text, f"th-{name}"),
+        )
+        state.execute(
+            "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
+            (f"c-{name}", "demo", name, text),
+        )
+    question_companions.reconcile(state)
+
+    identity = Identity(principal="alice@example.com", method="entra_token", roles=("Reader",))
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def bind(request: Request, call_next):
+        token = bind_identity(identity)
+        try:
+            return await call_next(request)
+        finally:
+            reset_identity(token)
+
+    register_fluid_routes(app, services=context)
+    register_fluid_search_routes(app, services=context)
+    register_fluid_ask_routes(app, services=context)
+    kb_scope.invalidate()
+    expr = {"type": "union", "items": [{"type": "leaf", "kb": kb}]}
+    with TestClient(app) as client:
+        bad = client.post(
+            "/compositions/ask",
+            json={"composition_v1": True, "question": "timeout"},
+        )
+        assert bad.status_code == 400
+        both = client.post(
+            "/compositions/ask",
+            json={
+                "composition_v1": True,
+                "composition_id": "saved",
+                "expression": expr,
+                "question": "timeout",
+            },
+        )
+        assert both.status_code == 400
+        found = client.post(
+            "/compositions/search",
+            json={"composition_v1": True, "expression": expr, "query": "timeout"},
+        )
+        assert found.status_code == 200, found.text
+        assert found.json()["composition_id"] is None
+        assert [row["artifact_id"] for row in found.json()["results"]] == ["allowed"]
+        asked = client.post(
+            "/compositions/ask",
+            json={
+                "composition_v1": True,
+                "expression": expr,
+                "question": "What is the default value of Queue timeout?",
+            },
+        )
+        assert asked.status_code == 200, asked.text
+        payload = asked.json()
+        assert payload["run_id"] is None
+        assert payload["composition_id"] is None
+        assert len(payload["companion_matches"]) == 1
+        assert payload["companion_matches"][0]["artifact_id"] == "allowed"
+        assert payload["companion_matches"][0]["minimal_answer"] == "10 minutes"
+        assert "10 minutes" in payload["answer"]
+        assert "99 minutes" not in payload["answer"]
+        narrowed = client.post(
+            "/compositions/ask",
+            json={
+                "composition_v1": True,
+                "expression": expr,
+                "target": {"type": "empty"},
+                "question": "timeout",
+            },
+        )
+        assert narrowed.status_code == 200
+        assert narrowed.json()["citations"] == []
+        assert narrowed.json()["companion_matches"] == []
