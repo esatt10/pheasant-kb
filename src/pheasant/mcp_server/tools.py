@@ -207,20 +207,11 @@ class PheasantTools(
     def list_knowledge_bases(
         self, overview: bool = False, access: bool = False, composition_v1: bool = False
     ) -> dict:
-        from pheasant.services import kb_access, knowledge_bases
+        from pheasant.services import knowledge_bases
 
-        result = (
-            knowledge_bases.overview(self.services)
-            if overview
-            else {
-                "knowledge_bases": knowledge_bases.list_all(
-                    self.services, composition_v1=composition_v1
-                )
-            }
+        return knowledge_bases.list_for_mcp(
+            self.services, overview_mode=overview, access=access, composition_v1=composition_v1
         )
-        if access:
-            result["access"] = kb_access.access_map(self.services)
-        return result
 
     def register_source(
         self,

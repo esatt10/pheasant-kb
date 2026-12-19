@@ -400,6 +400,25 @@ def _shape(row: dict[str, Any], counts: dict[str, Any], configured: bool) -> dic
     return entry
 
 
+def list_for_mcp(
+    context: ServiceContext,
+    *,
+    overview_mode: bool = False,
+    access: bool = False,
+    composition_v1: bool = False,
+) -> dict[str, Any]:
+    from pheasant.services import kb_access
+
+    result = (
+        overview(context)
+        if overview_mode
+        else {"knowledge_bases": list_all(context, composition_v1=composition_v1)}
+    )
+    if access:
+        result["access"] = kb_access.access_map(context)
+    return result
+
+
 def list_all(
     context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
 ) -> list[dict[str, Any]]:

@@ -90,8 +90,9 @@ def pinned(knowledge_bases: tuple[str, ...] | None) -> Iterator[None]:
     if knowledge_bases is None:
         yield
     elif len(knowledge_bases) == 1:
-        with kb_scope.bound(knowledge_bases[0]), kb_scope.bind_endpoint_bounds(
-            "kb", knowledge_bases
+        with (
+            kb_scope.bound(knowledge_bases[0]),
+            kb_scope.bind_endpoint_bounds("kb", knowledge_bases),
         ):
             yield
     else:

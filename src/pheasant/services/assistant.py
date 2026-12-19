@@ -282,22 +282,11 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import answer_extras, artifacts, chat_commands, fluid_cut, kb_scope
+    from pheasant.services import answer_extras, artifacts, chat_commands, fluid_cut
 
-    union = None
-    if request.knowledge_bases or fluid_cut.involves_virtual(context, request.knowledge_base, None):
-        union = fluid_cut.union_for(
-            context, request.knowledge_base, request.knowledge_bases, request.composition_v1
-        )
-        kb_id = context.config.knowledge_base_id
-        source_name, source_names, exclude_sources = None, None, None
-    else:
-        # Only the sources this knowledge base owns, its own saved work among them.
-        kb_id, named = context.knowledge_base(request.knowledge_base), request.source_names
-        named = artifacts.scope_in(context, kb_id, request.artifacts, request.source_name, named)
-        source_name, source_names, exclude_sources = kb_scope.scope(
-            context.state, kb_id, context.config.knowledge_base_id, *named
-        )
+    union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
+        context, request
+    )
     from pheasant.services import models
     from pheasant.telemetry import usage as metering
 
