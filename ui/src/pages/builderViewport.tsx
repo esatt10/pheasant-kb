@@ -7,6 +7,7 @@ import type {
   ReactNode,
   RefObject,
 } from "react";
+import { canvasFitAvailableSize, mobileDockMaxHeight } from "./builderCanvasGeometry";
 import "./builderViewport.css";
 
 const MIN_ZOOM = 0.25;
@@ -138,9 +139,19 @@ export function useBuilderViewport(): BuilderViewport {
     const originY = (top - bounds.top) / previous;
     const width = Math.max(1, (right - left) / previous);
     const height = Math.max(1, (bottom - top) / previous);
-    const availableWidth = Math.max(1, viewport.clientWidth - FIT_GUTTER);
-    const availableHeight = Math.max(1, viewport.clientHeight - FIT_GUTTER);
-    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(availableWidth / width, availableHeight / height)));
+    const viewportRect = viewport.getBoundingClientRect();
+    const dock = viewport.closest(".builder-surface")?.querySelector<HTMLElement>(".builder-dock");
+    const available = canvasFitAvailableSize({
+      left: viewportRect.left,
+      top: viewportRect.top,
+      right: viewportRect.right,
+      bottom: viewportRect.bottom,
+      width: viewport.clientWidth,
+      height: viewport.clientHeight,
+    }, dock?.getBoundingClientRect());
+    const fitWidth = available.width;
+    const fitHeight = available.height;
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(fitWidth / width, fitHeight / height)));
     scaleRef.current = next;
     setScale(next);
     requestAnimationFrame(() => {
@@ -271,6 +282,43 @@ export function useBuilderViewport(): BuilderViewport {
       observer.disconnect();
     };
   }, [notifyLinks]);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const surface = viewport?.closest<HTMLElement>(".builder-surface");
+    const dock = surface?.querySelector<HTMLElement>(".builder-dock");
+    if (!viewport || !surface || !dock || typeof ResizeObserver === "undefined") return;
+
+    let frame = 0;
+    const updateDockLimit = () => {
+      const viewportBounds = viewport.getBoundingClientRect();
+      const dockBounds = dock.getBoundingClientRect();
+      if (viewportBounds.width <= 0 || dockBounds.width < viewportBounds.width * 0.8) {
+        dock.style.removeProperty("--builder-mobile-dock-max-height");
+        return;
+      }
+      const surfaceBounds = surface.getBoundingClientRect();
+      const bottomInset = Math.max(0, surfaceBounds.bottom - dockBounds.bottom);
+      const maxHeight = mobileDockMaxHeight(surfaceBounds.bottom, viewportBounds.top, bottomInset);
+      dock.style.setProperty("--builder-mobile-dock-max-height", `${maxHeight}px`);
+    };
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateDockLimit);
+    };
+    const observer = new ResizeObserver(scheduleUpdate);
+    observer.observe(surface);
+    observer.observe(viewport);
+    for (const item of surface.querySelectorAll<HTMLElement>(".builder-tools, .builder-workspace-hint, .builder-ask, .builder-topbar")) {
+      observer.observe(item);
+    }
+    updateDockLimit();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      dock.style.removeProperty("--builder-mobile-dock-max-height");
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(notifyLinks);

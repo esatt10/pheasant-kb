@@ -14,6 +14,7 @@ import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
 import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
 import { BuilderCompanionHistory } from "./BuilderCompanionHistory";
 import { usePermissions } from "../state/permissions";
+import { BuilderTopBar } from "./BuilderTopBar";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
@@ -231,6 +232,10 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const draftQuestions = saved
     ? {composition_id:saved,target:questionTarget}
     : {expression:selectionExpression([...explicit.values()],rules),target:questionTarget};
+  const topBarDraftScope = saved ? {composition_id:saved} : {expression:selectionExpression(files)};
+  const topBarSelection = focus && nodeQuestions
+    ? {label:focus.name,files:focus.files,scope:{expression:selectionExpression(focus.files)}}
+    : null;
   const inDraft = focus?.files.some(file=>chosen.has(identity(file)));
   const trees = useMemo(() => new Map(Object.entries(catalogs).map(([kb, docs]) =>
     [kb, catalogTree(kb, docs, mode === "Taxonomy")])), [catalogs, mode]);
@@ -664,11 +669,24 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       </svg>
       <section className="builder-browser" aria-label="Knowledge catalog">
         <div className="builder-tools">
-          <input type="search" placeholder="Find a knowledge base" aria-label="Find a knowledge base" value={filter} onChange={e => setFilter(e.target.value)} />
-          <div>{(["Folders","Taxonomy"] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
+          <BuilderTopBar
+            draft={{scope:topBarDraftScope,files,label:saved||name||"Current draft"}}
+            selection={topBarSelection}
+            query={filter}
+            onQueryChange={setFilter}
+            mutable={mutable}
+            onInspect={hit=>inspect(fileFocus(hit))}
+            onConnect={matched=>change(matched)}
+            onAsk={(question,scope)=>{
+              setQuery(question);
+              setAskInitialScope(scope==="selection"?"focus":"draft");
+              setAsk(true);
+            }}
+          />
         </div>
         <p className="builder-workspace-hint">Ask finds files by concept and lets you add the results as a group. Your draft is saved automatically for this workspace.</p>
         <div className="builder-tools canvas-tools">
+          <div role="group" aria-label="Catalog view">{(["Folders","Taxonomy"] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
           <button aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Ask</button>
           <button aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</button>
           <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
