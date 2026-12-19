@@ -10,6 +10,7 @@ from pheasant.persistence.question_companions import (
     request_job,
     reserve_budget,
     reserve_budgets,
+    revision,
 )
 from pheasant.persistence.state_store import StateStore
 
@@ -39,6 +40,26 @@ def test_companions_reconcile_and_rechunk(fresh_database):
         state.execute(
             "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
             ("c", "s", "a", "Timeout defaults to 5 seconds."),
+        )
+        # A pilot database can hold current-looking rows without a lineage.
+        from pheasant.companion_rules import VERSION
+
+        digest = state.rows("SELECT md5(?) AS value", ("c:h1:",))[0]["value"]
+        state.execute(
+            """INSERT INTO question_companions
+               (artifact_id, content_hash, path, chunk_digest, policy_version, revision,
+                status, questions_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                "a",
+                "hash",
+                "doc.md",
+                digest,
+                VERSION,
+                revision("hash", "doc.md", digest),
+                "ready",
+                "[]",
+                "now",
+            ),
         )
         assert list_current(state, ["a"])["a"]["status"] == "pending"
         assert reconcile(state) == 1
@@ -146,7 +167,11 @@ def test_request_more_resumes_past_first_chunk_window(fresh_database):
         with state.conn:
             for index in range(257):
                 chunk_id = f"c{index:03d}"
-                text = "Timeout defaults to 5 seconds." if index == 256 else "No facts here."
+                text = (
+                    "Timeout defaults to 5 seconds.\nOther timeout defaults to 7 seconds."
+                    if index == 256
+                    else "No facts here."
+                )
                 state.conn.execute(
                     "INSERT INTO chunks(id,artifact_id,source_id,chunk_index,text,text_hash) "
                     "VALUES(?,?,?,?,?,?)",
@@ -164,6 +189,31 @@ def test_request_more_resumes_past_first_chunk_window(fresh_database):
             assert get_job(state, job["id"], "alice")["status"] == "succeeded"
         current = list_current(state, ["a"])["a"]
         assert current["questions"][0]["minimal_answer"] == "5 seconds"
+        from pheasant.persistence import builder_question_listing
+
+        docs = [{"id": "a", "origin": "kb", "source": "s", "path": "doc.md", "sha256": "hash"}]
+        all_first = builder_question_listing.page(state, docs, "", 1, 0)
+        all_second = builder_question_listing.page(state, docs, "", 1, 1)
+        assert all_first["total"] == all_second["total"] == 2
+        assert all_first["rows"][0]["question"]["id"] != all_second["rows"][0]["question"]["id"]
+        assert (
+            builder_question_listing.page(state, docs, "", 1, 0, fingerprint_only=True)[
+                "fingerprint"
+            ]
+            == all_first["fingerprint"]
+        )
+        projection = builder_question_listing.page(state, docs, "5 seconds", 1, 0)
+        assert projection["total"] == 1
+        assert projection["rows"][0]["question"]["minimal_answer"] == "5 seconds"
+        state.execute(
+            "UPDATE chunks SET text=? WHERE id=?",
+            ("Timeout defaults to 9 seconds.\nOther timeout defaults to 8 seconds.", "c256"),
+        )
+        assert builder_question_listing.page(state, docs, "", 1, 0)["total"] == 0
+        state.execute(
+            "UPDATE chunks SET text=? WHERE id=?",
+            ("Timeout defaults to 5 seconds.\nOther timeout defaults to 7 seconds.", "c256"),
+        )
         prior = list_history(state, "a")
         cancelled = request_job(state, ["a"], "retry", "alice", "cancel-during-model")
 

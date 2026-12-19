@@ -265,6 +265,121 @@ def cancel_job(fluid, actor, job_id, composition_id=None, expression=None, origi
     return {"id": job_id, "status": "canceled"}
 
 
+def _indexed_questions(
+    fluid, actor, composition_id, expression, limit, cursor, origins, query, target
+):
+    from pheasant.persistence import builder_question_listing
+
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    needle = (query or "").strip().casefold()
+    scope, docs = _scope(fluid, actor, composition_id, expression, origins, target)
+    offset, expected = 0, None
+    if cursor:
+        try:
+            if len(cursor) > 1024:
+                raise ValueError("invalid cursor")
+            saved = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+            if saved["key"] != "questions" or type(saved["offset"]) is not int:
+                raise ValueError("invalid cursor")
+            offset, expected = saved["offset"], saved["fingerprint"]
+            if offset < 0:
+                raise ValueError("invalid cursor")
+        except (KeyError, TypeError, UnicodeError, binascii.Error, ValueError) as exc:
+            raise ValueError("stale or invalid cursor; refresh") from exc
+    projection = builder_question_listing.page(fluid.state, docs, needle, limit, offset)
+    binding = [
+        scope,
+        docs,
+        composition_id,
+        expression,
+        sorted(origins) if origins else None,
+        target,
+        needle,
+        projection["fingerprint"],
+        projection["result_fingerprint"],
+        projection["total"],
+        projection["statuses"],
+        projection["topics"],
+    ]
+    fingerprint = hashlib.sha256(
+        json.dumps(binding, sort_keys=True, default=str).encode()
+    ).hexdigest()
+    if expected is not None and expected != fingerprint:
+        raise ValueError("stale cursor; refresh")
+    if offset > projection["total"]:
+        raise ValueError("invalid cursor")
+    selected = projection["rows"]
+    ids = list({item["id"] for item in selected})
+    companions = storage.list_current(fluid.state, ids)
+    chunk_ids = list(
+        {e["chunk_id"] for item in selected for e in item["question"].get("evidence", [])}
+    )
+    chunks = {}
+    if chunk_ids:
+        marks = ",".join("?" for _ in chunk_ids)
+        chunks = {
+            r["id"]: r
+            for r in fluid.state.rows(
+                f"SELECT id,artifact_id,source_id,text FROM chunks WHERE id IN ({marks})",
+                tuple(chunk_ids),
+            )
+        }
+    output = []
+    for item in selected:
+        companion = companions.get(item["id"], {})
+        question = item["question"]
+        if companion.get("revision") != item["revision"] or question not in companion.get(
+            "questions", []
+        ):
+            raise ValueError("companions changed during question read; refresh")
+        evidence = []
+        for span in question.get("evidence", []):
+            chunk = chunks.get(span["chunk_id"])
+            if (
+                not chunk
+                or chunk["artifact_id"] != item["id"]
+                or chunk["source_id"] != item["source"]
+                or not valid_span(span, chunk["text"])
+            ):
+                raise ValueError("companions changed during question read; refresh")
+            loc = span["locator"]
+            excerpt = chunk["text"].encode()[loc["start"] : loc["end"]].decode()
+            evidence.append({**span, "excerpt": excerpt})
+        output.append(
+            {
+                **question,
+                "evidence": evidence,
+                "origin": item["origin"],
+                "artifact_id": item["id"],
+                "source": item["source"],
+                "path": item["path"],
+                "revision": item["revision"],
+                "source_digest": item["sha256"],
+                "row_kind": "direct_answer",
+            }
+        )
+    scope_after, docs_after = _scope(fluid, actor, composition_id, expression, origins, target)
+    if scope_after != scope or docs_after != docs:
+        raise ValueError("scope changed during question read; refresh")
+    after = builder_question_listing.page(fluid.state, docs, needle, 1, 0, fingerprint_only=True)
+    if after["fingerprint"] != projection["fingerprint"]:
+        raise ValueError("companions changed during question read; refresh")
+    end = offset + len(output)
+    next_cursor = None
+    if end < projection["total"]:
+        next_cursor = base64.urlsafe_b64encode(
+            json.dumps({"fingerprint": fingerprint, "key": "questions", "offset": end}).encode()
+        ).decode()
+    return {
+        "questions": output,
+        "total": projection["total"],
+        "next_cursor": next_cursor,
+        "status_counts": projection["statuses"],
+        "topic_groups": projection["topics"],
+    }
+
+
 def list_builder_questions(
     fluid,
     actor,
@@ -278,6 +393,14 @@ def list_builder_questions(
 ):
     if query is not None and (not isinstance(query, str) or len(query) > 512):
         raise ValueError("question filter must be at most 512 characters")
+    from pheasant.persistence.backends import PostgresBackend
+
+    if isinstance(getattr(fluid.state, "backend", None), PostgresBackend) and (
+        not query or query.isascii()
+    ):
+        return _indexed_questions(
+            fluid, actor, composition_id, expression, limit, cursor, origins, query, target
+        )
     needle = (query or "").strip().casefold()
     companions, binding = _snapshot(fluid, actor, composition_id, expression, origins, target)
     questions = []
