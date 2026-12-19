@@ -64,9 +64,15 @@ class PromotionApply(TaskGeneration):
     preview_token: str
 
 
+class ProposalCreate(BaseModel):
+    proposer: str = "agent"
+    summary: str
+    actions: list[dict[str, Any]]
+
+
 def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
     def make(cls):
-        service, actor = fluid.from_context(services)
+        service, actor = fluid.builder_context(services)
         return cls(service, actor)
 
     def call(fn):
@@ -77,7 +83,12 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
 
     @app.get("/pilot/boards")
     def boards():
-        return call(lambda: make(Canvas).list_boards())
+        return call(
+            lambda: {
+                **make(Canvas).list_boards(),
+                "shared": fluid.shared_builder_identity(),
+            }
+        )
 
     @app.post("/pilot/boards")
     def create_board(body: BoardCreate):
@@ -94,6 +105,24 @@ def register_fluid_canvas_routes(app: FastAPI, *, services: Any) -> None:
                 board_id, body.expected_revision, body.operation_id, body.action
             )
         )
+
+    @app.get("/pilot/boards/{board_id}/proposals")
+    def proposals(board_id: str):
+        return call(lambda: make(Canvas).list_proposals(board_id))
+
+    @app.post("/pilot/boards/{board_id}/proposals")
+    def create_proposal(board_id: str, body: ProposalCreate):
+        return call(
+            lambda: make(Canvas).propose(board_id, body.proposer, body.summary, body.actions)
+        )
+
+    @app.post("/pilot/boards/{board_id}/proposals/{proposal_id}/accept")
+    def accept_proposal(board_id: str, proposal_id: str):
+        return call(lambda: make(Canvas).resolve_proposal(board_id, proposal_id, True))
+
+    @app.post("/pilot/boards/{board_id}/proposals/{proposal_id}/dismiss")
+    def dismiss_proposal(board_id: str, proposal_id: str):
+        return call(lambda: make(Canvas).resolve_proposal(board_id, proposal_id, False))
 
     @app.post("/pilot/tasks")
     def create_task(body: TaskCreate):
