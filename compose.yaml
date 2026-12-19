@@ -207,6 +207,7 @@ services:
       # The Builder workspace serves Question Companions. Retrieval and live
       # result labels are independent, explicit per-KB opt-ins.
       PHEASANT_FLUID_PILOT: ${PHEASANT_FLUID_PILOT:-1}
+      PHEASANT_TABLES_PILOT: ${PHEASANT_TABLES_PILOT:-1}
       PHEASANT_QUESTION_SEARCH_KBS: ${PHEASANT_QUESTION_SEARCH_KBS:-}
       PHEASANT_LIVE_QUESTION_KBS: ${PHEASANT_LIVE_QUESTION_KBS:-}
       PHEASANT_QUESTION_FANOUT: ${PHEASANT_QUESTION_FANOUT:-8}

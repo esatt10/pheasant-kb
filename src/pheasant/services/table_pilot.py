@@ -20,17 +20,27 @@ from pheasant.security import content_guard as guard
 from pheasant.security.authorization import effective_identity, permissions
 from pheasant.services import content_guard, inventory, kb_scope, source_browser
 
-MAX_BYTES = 1_000_000
-MAX_ROWS = 1000
-MAX_COLUMNS = 32
+MAX_BYTES = 5_000_000
+MAX_ROWS = 10_000
+MAX_COLUMNS = 64
 SOCKET = "/run/pheasant-tables/query.sock"
 
 
 def _actor() -> str:
-    identity = effective_identity()
-    if identity is None or not identity.is_person or "knowledge.use" not in permissions(identity):
+    from pheasant.security.identity import API_TOKEN, SHARED_TOKEN_PRINCIPAL, current_identity
+
+    identity = effective_identity() or current_identity()
+    if identity is None:
         raise ValueError("verified person required")
-    return hashlib.sha256(json.dumps([identity.tenant_id, identity.principal]).encode()).hexdigest()
+    if identity.is_person and "knowledge.use" in permissions(identity):
+        return hashlib.sha256(
+            json.dumps([identity.tenant_id, identity.principal]).encode()
+        ).hexdigest()
+    if identity.method == API_TOKEN and identity.principal == SHARED_TOKEN_PRINCIPAL:
+        return hashlib.sha256(
+            json.dumps([identity.tenant_id, {"credential": "shared-token"}]).encode()
+        ).hexdigest()
+    raise ValueError("verified person required")
 
 
 def list_tables(context: Any, knowledge_base: str | None = None) -> dict:
@@ -88,15 +98,10 @@ def _projection(
         raise ValueError("table needs named columns within the column limit")
     if len({name.casefold() for name in header}) != len(header):
         raise ValueError("table column names are ambiguous")
-    types = []
-    for index in range(len(header)):
-        values = [entry["cells"][index] for entry in rows if entry["cells"][index] != ""]
-        types.append(
-            "decimal"
-            if values
-            and all(re.fullmatch(r"-?(?:0|[1-9]\d{0,19})(?:\.\d{1,9})?", v) for v in values)
-            else "text"
-        )
+    from pheasant.services import table_answers
+
+    schema = table_answers.infer_schema(header, rows)
+    sheets = table_answers.list_xlsx_sheets(raw) if suffix == ".xlsx" else []
     return {
         "kb": kb,
         "source": source,
@@ -104,8 +109,10 @@ def _projection(
         "id": str(row["id"]),
         "sha256": str(row["sha256"]),
         "sheet": sheet,
+        "sheets": sheets,
         "columns": header,
-        "types": types,
+        "types": schema["types"],
+        "nullable": schema["nullable"],
         "rows": rows,
     }
 
@@ -343,9 +350,53 @@ def query(
     question: str | None = None,
     sheet: str | None = None,
 ) -> dict:
+    from pheasant.services import table_answers
+
     owner = _actor()
     kb = context.knowledge_base(knowledge_base)
     table = _projection(context, kb, source, path, sheet)
+    executed_sql = (
+        table_answers.validate_readonly_sql(sql)
+        if sql
+        else table_answers.nl_to_sql(table["columns"], question or "")
+    )
+    use_extended = bool(executed_sql)
+    if use_extended and executed_sql:
+        result = table_answers.evaluate_in_memory(
+            table["columns"], table["types"], table["rows"], executed_sql
+        )
+        if _actor() != owner or _projection(context, kb, source, path, sheet) != table:
+            raise ValueError("table or permission changed during calculation")
+        receipt_payload = {
+            "kb": kb,
+            "source": source,
+            "path": path,
+            "id": table["id"],
+            "sha256": table["sha256"],
+            "sheet": table["sheet"],
+            "sheets": table.get("sheets", []),
+            "columns": table["columns"],
+            "types": table["types"],
+            "sql": result["sql"],
+            "engine": result["engine"],
+            "result_columns": result["result_columns"],
+            "result_rows": result["result_rows"],
+            "operation": {"op": "sql", "sql": result["sql"]},
+            "rows": result["rows"],
+            "value": result["value"],
+        }
+        lineage = _lineage(receipt_payload, table)
+        with context.state.conn:
+            context.state.conn.execute(
+                "CREATE TABLE IF NOT EXISTS table_pilot_receipts(id TEXT PRIMARY KEY,"
+                "owner TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL)"
+            )
+            receipt_id = uuid.uuid4().hex
+            context.state.conn.execute(
+                "INSERT INTO table_pilot_receipts VALUES(?,?,?,?)",
+                (receipt_id, owner, json.dumps(receipt_payload), datetime.now(UTC).isoformat()),
+            )
+        return {**receipt_payload, "receipt_id": receipt_id, "lineage": lineage}
     operation = parse_query(table["columns"], sql=sql, question=question)
     result = _worker({"width": len(table["columns"]), "rows": table["rows"], **operation})
     if _actor() != owner or _projection(context, kb, source, path, sheet) != table:

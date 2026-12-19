@@ -244,7 +244,8 @@ class Canvas:
                 (board["revision"], _json(board), self.actor, board_id),
             )
             conn.execute(
-                "INSERT INTO fluid_board_revisions(owner,board_id,revision,snapshot) VALUES(?,?,?,?)",
+                "INSERT INTO fluid_board_revisions(owner,board_id,revision,snapshot) "
+                "VALUES(?,?,?,?)",
                 (self.actor, board_id, board["revision"], _json(board)),
             )
             conn.execute(
