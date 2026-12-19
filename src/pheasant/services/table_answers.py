@@ -137,7 +137,10 @@ def nl_to_sql(columns: list[str], question: str) -> str | None:
         where_sql = " WHERE " + " AND ".join(preds)
 
     if group_col:
-        return f'SELECT "{group_col}", {agg} AS value FROM data{where_sql} GROUP BY "{group_col}" ORDER BY "{group_col}" LIMIT 200'
+        return (
+            f'SELECT "{group_col}", {agg} AS value FROM data{where_sql} '
+            f'GROUP BY "{group_col}" ORDER BY "{group_col}" LIMIT 200'
+        )
     return f"SELECT {agg} AS value FROM data{where_sql}"
 
 
