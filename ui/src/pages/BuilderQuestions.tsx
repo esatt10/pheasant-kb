@@ -53,10 +53,11 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
   const [verified, setVerified] = useState<Record<string, Question>>({});
   const [evidenceError, setEvidenceError] = useState("");
   const evidenceEpoch = useRef(0);
+  const evidenceController = useRef<AbortController|null>(null);
   const [scopeChoice, setScopeChoice] = useState<"selection"|"draft">(() => selectionScope && JSON.stringify(scope) === JSON.stringify(selectionScope) ? "selection" : "draft");
   const activeScope = scopeChoice === "selection" && selectionScope ? selectionScope : draftScope;
   const key = JSON.stringify(activeScope);
-  useEffect(() => { evidenceEpoch.current++; setRows([]); setCursor(null); setPreviousCursors([]); setNext(null); setError(""); setExpanded(null); setStatusCounts({}); setTopicGroups([]); setVerified({}); setEvidenceError(""); }, [key, filter]);
+  useEffect(() => { evidenceEpoch.current++; evidenceController.current?.abort(); setRows([]); setCursor(null); setPreviousCursors([]); setNext(null); setError(""); setExpanded(null); setStatusCounts({}); setTopicGroups([]); setVerified({}); setEvidenceError(""); }, [key, filter]);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -71,13 +72,15 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
   }, [key, filter, cursor]);
   const shown = filterBuilderQuestions(rows, filter);
   async function expand(q: Question) {
-    if(expanded===q.id){evidenceEpoch.current++;setExpanded(null);return;}
+    if(expanded===q.id){evidenceEpoch.current++;evidenceController.current?.abort();setExpanded(null);return;}
     const epoch=++evidenceEpoch.current;
+    evidenceController.current?.abort();
+    const controller=new AbortController();evidenceController.current=controller;
     setExpanded(q.id);setEvidenceError("");setVerified(old=>{const next={...old};delete next[q.id];return next;});
     try {
-      const fresh=await request<Question>("/builder/question-companions/inspect",{method:"POST",headers:{"content-type":"application/json","x-pheasant-knowledge-base":""},body:JSON.stringify({question_id:q.id,...activeScope})});
+      const fresh=await request<Question>("/builder/question-companions/inspect",{method:"POST",signal:controller.signal,headers:{"content-type":"application/json","x-pheasant-knowledge-base":""},body:JSON.stringify({question_id:q.id,...activeScope})});
       if(epoch===evidenceEpoch.current)setVerified(old=>({...old,[q.id]:fresh}));
-    } catch(e) { if(epoch===evidenceEpoch.current){setVerified(old=>{const next={...old};delete next[q.id];return next;});setEvidenceError(e instanceof Error?e.message:"Evidence is no longer authorized.");} }
+    } catch(e) { if(epoch===evidenceEpoch.current&&!controller.signal.aborted){setVerified(old=>{const next={...old};delete next[q.id];return next;});setEvidenceError(e instanceof Error?e.message:"Evidence is no longer authorized.");} }
   }
   return <section className="builder-questions" aria-label="Questions this selection can answer">
     <header><h2>What can this answer?</h2><button className="btn" onClick={close}>Back</button></header>
@@ -85,7 +88,7 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
       <button className="btn" aria-pressed={scopeChoice==="selection"} disabled={!selectionScope} onClick={()=>{setScopeChoice("selection");setCursor(null);setPreviousCursors([]);}}>This node</button>
       <button className="btn" aria-pressed={scopeChoice==="draft"} onClick={()=>{setScopeChoice("draft");setCursor(null);setPreviousCursors([]);}}>In this draft</button>
     </div>
-    <label className="builder-question-filter">Filter questions<input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a question" /></label>
+    <label className="builder-question-filter">Filter questions<input autoFocus value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a question" /></label>
     {error && <p role="alert">{error}</p>}{busy && !rows.length && <p role="status">Loading questions…</p>}
     {evidenceError && <p role="alert">{evidenceError}</p>}
     {Object.keys(statusCounts).length > 0 && <div className="builder-question-status" aria-label="Question status counts">{Object.entries(statusCounts).map(([status,count])=><span key={status}>{status}: {count}</span>)}</div>}
@@ -98,7 +101,7 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
       <button className="builder-question-chip" title={q.question} onClick={() => onAsk(q)}>{q.question}</button>
       {q.minimal_answer && <p>{q.minimal_answer}</p>}
       <small>{q.origin} · {q.source} / {q.path}{q.section ? ` · ${q.section}` : ""}{q.revision != null ? ` · revision ${q.revision}` : ""}</small>
-      {!!q.evidence?.length && <><button className="btn" aria-expanded={expanded === q.id} onClick={() => void expand(q)}>Evidence ({q.evidence.length})</button>{expanded === q.id && (!verified[q.id] ? <p role="status">Rechecking evidence access…</p> : <><small>Authorized revision {verified[q.id]!.revision ?? "current"}{verified[q.id]!.source_digest ? ` · ${verified[q.id]!.source_digest.slice(0,12)}` : ""}</small><ul>{verified[q.id]!.evidence?.map((e,i)=><li key={e.chunk_id || i}>{e.excerpt && <blockquote>{e.excerpt}</blockquote>}<small>{e.locator?.kind === "text_span" ? `Text · bytes ${e.locator.start}–${e.locator.end}` : e.chunk_id || "Source passage"}{e.span_digest ? ` · ${e.span_digest.slice(0,12)}` : ""}</small><button className="btn" onClick={()=>onOpenFile(verified[q.id]!)}>Open evidence file</button></li>)}</ul></>)}</>}
+      {!!q.evidence?.length && <><button className="btn" aria-expanded={expanded === q.id} onClick={() => void expand(q)}>Evidence ({q.evidence.length})</button>{expanded === q.id && (!verified[q.id] ? <p role="status">Rechecking evidence access…</p> : <><small>Authorized revision {verified[q.id]!.revision ?? "current"}{verified[q.id]!.source_digest?.slice(0,12) ? " · "+verified[q.id]!.source_digest?.slice(0,12) : ""}</small><ul>{verified[q.id]!.evidence?.map((e,i)=><li key={e.chunk_id || i}>{e.excerpt && <blockquote>{e.excerpt}</blockquote>}<small>{e.locator?.kind === "text_span" ? `Text · bytes ${e.locator.start}–${e.locator.end}` : e.chunk_id || "Source passage"}{e.span_digest ? ` · ${e.span_digest.slice(0,12)}` : ""}</small><button className="btn" onClick={()=>onOpenFile(verified[q.id]!)}>Open evidence file</button></li>)}</ul></>)}</>}
       <button className="btn" onClick={() => onAsk(q)}>Ask this</button>
     </article>)}</div>
     <div className="builder-question-pages">

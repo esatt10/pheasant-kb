@@ -525,9 +525,40 @@ must explicitly allow each `{ "kb": "...", "source": "..." }` pair in
 `allow`, name an OpenAI-wire `provider` (`openai` or `azure`) and `api_key_env`,
 and provide `max_input_tokens`, `max_output_tokens`, `max_cost_per_job` (USD),
 `daily_input_tokens`, `daily_output_tokens`, `daily_cost_micros`,
-`input_rate_micros_per_million`, and `output_rate_micros_per_million`. Optional
-`base_url` and `timeout_seconds` configure the provider. Rates must be
+`input_rate_micros_per_million`, `output_rate_micros_per_million`,
+`validator_model`, and `validator_approved: true`. Optional `timeout_seconds`
+sets the whole enrichment deadline. Azure also requires `base_url` on an
+approved Azure OpenAI or Foundry host; OpenAI uses its fixed endpoint. Rates must be
 conservative upper bounds. The worker reserves quota before a call, with no
 refund on failure. Model calls use gpt-6-luna at low effort and receive only
 selected committed chunks; a separate call validates each literal UTF-8 span,
 answer and intent. Only operator-approved KB/source pairs may leave the region.
+
+For example, an operator can supply a file like this, substituting their own
+approved source, validator deployment, limits and conservative provider rates:
+
+```json
+{
+  "allow": [{"kb": "engineering", "source": "handbook"}],
+  "provider": "openai",
+  "api_key_env": "OPENAI_API_KEY",
+  "validator_model": "gpt-6-luna",
+  "validator_approved": true,
+  "max_input_tokens": 16000,
+  "max_output_tokens": 512,
+  "max_cost_per_job": 0.10,
+  "daily_input_tokens": 500000,
+  "daily_output_tokens": 50000,
+  "daily_cost_micros": 1000000,
+  "input_rate_micros_per_million": 1000000,
+  "output_rate_micros_per_million": 10000000,
+  "timeout_seconds": 30
+}
+```
+
+The token rates and daily spending cap are in microdollars (one millionth of
+a US dollar); they are examples, not current provider prices. For each batch,
+the worker reserves the worst-case input, output and spending limits together
+before sending text. A missing policy, missing approval, unsupported path,
+sensitive-content detection, exhausted budget or provider failure prevents
+publication of model candidates.

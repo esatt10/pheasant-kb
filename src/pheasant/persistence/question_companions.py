@@ -10,94 +10,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from pheasant.persistence.question_companion_budget import reserve_budget as reserve_budget
+from pheasant.persistence.question_companion_budget import reserve_budgets as reserve_budgets
+from pheasant.persistence.question_companion_schema import REQUIRED_COLUMNS as REQUIRED_COLUMNS
+from pheasant.persistence.question_companion_schema import SCHEMA as SCHEMA
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS question_companion_budgets (
-  scope TEXT PRIMARY KEY,
-  used INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS question_companion_budget_reservations (
-  request_id TEXT PRIMARY KEY,
-  scope TEXT NOT NULL,
-  units INTEGER NOT NULL,
-  created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS question_companion_progress (
-  artifact_id TEXT PRIMARY KEY,
-  revision TEXT NOT NULL,
-  chunk_offset INTEGER NOT NULL,
-  max_questions INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS question_companion_cursor (
-  id TEXT PRIMARY KEY,
-  position TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS question_companion_lineages (
-  artifact_id TEXT PRIMARY KEY,
-  lineage_id TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS question_companion_history (
-  event_id TEXT PRIMARY KEY,
-  artifact_id TEXT NOT NULL,
-  lineage_id TEXT NOT NULL,
-  question_id TEXT NOT NULL,
-  event_type TEXT NOT NULL,
-  source_revision TEXT NOT NULL,
-  answer_revision TEXT NOT NULL,
-  evidence_revision TEXT NOT NULL,
-  label_revision TEXT NOT NULL,
-  policy_version TEXT NOT NULL,
-  observed_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_question_companion_history_artifact
-  ON question_companion_history(artifact_id, observed_at, event_id);
-CREATE TABLE IF NOT EXISTS question_companion_jobs (
-  id TEXT PRIMARY KEY,
-  actor TEXT NOT NULL,
-  action TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL,
-  targets_json TEXT NOT NULL,
-  status TEXT NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE(actor, idempotency_key)
-);
-CREATE TABLE IF NOT EXISTS question_routes (
-  artifact_id TEXT NOT NULL,
-  revision TEXT NOT NULL,
-  question_id TEXT NOT NULL,
-  chunk_id TEXT NOT NULL,
-  question TEXT NOT NULL,
-  search_vector tsvector GENERATED ALWAYS AS (to_tsvector('simple', question)) STORED,
-  PRIMARY KEY (artifact_id, question_id, chunk_id)
-);
-CREATE INDEX IF NOT EXISTS idx_question_routes_search ON question_routes USING GIN(search_vector);
-CREATE TABLE IF NOT EXISTS question_companions (
-  artifact_id TEXT PRIMARY KEY,
-  content_hash TEXT NOT NULL,
-  path TEXT NOT NULL,
-  chunk_digest TEXT NOT NULL,
-  policy_version TEXT NOT NULL,
-  revision TEXT NOT NULL,
-  status TEXT NOT NULL,
-  questions_json TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-"""
-REQUIRED_COLUMNS = {
-    "question_companions": "policy_version",
-    "question_companion_budgets": "used",
-    "question_companion_budget_reservations": "units",
-    "question_companion_progress": "chunk_offset",
-    "question_companion_cursor": "position",
-    "question_companion_lineages": "lineage_id",
-    "question_companion_history": "event_type",
-    "question_companion_jobs": "targets_json",
-    "question_routes": "search_vector",
-}
+logger = logging.getLogger(__name__)
 
 
 def revision(content_hash: str, path: str, chunk_digest: str) -> str:
@@ -121,8 +39,9 @@ def list_current(state: Any, artifact_ids: list[str]) -> dict[str, dict[str, Any
                            COALESCE(c.heading_path, ''), '|' ORDER BY c.chunk_index, c.id)), '')
                       FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
                      WHERE c.artifact_id=a.id) AS chunk_digest,
-                   q.revision, q.status, q.questions_json
+                   q.revision, q.status, q.questions_json, l.lineage_id
               FROM artifacts a LEFT JOIN question_companions q ON q.artifact_id=a.id
+              LEFT JOIN question_companion_lineages l ON l.artifact_id=a.id
              WHERE a.id IN ({placeholders})""",
         tuple(artifact_ids),
     )
@@ -132,7 +51,7 @@ def list_current(state: Any, artifact_ids: list[str]) -> dict[str, dict[str, Any
         current_revision = revision(
             row["sha256"] or "", row["path"] or "", row["chunk_digest"] or ""
         )
-        if row["revision"] != current_revision:
+        if row["revision"] != current_revision or row["lineage_id"] is None:
             result[row["id"]] = {"status": "pending", "revision": current_revision, "questions": []}
         else:
             result[row["id"]] = {
@@ -143,7 +62,16 @@ def list_current(state: Any, artifact_ids: list[str]) -> dict[str, dict[str, Any
     return result
 
 
-def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = None) -> int:
+def reconcile(
+    state: Any,
+    limit: int = 20,
+    *,
+    artifact_ids: list[str] | None = None,
+    more: bool = False,
+    enrich: Any = None,
+    expected_revision: str | None = None,
+    claim: tuple[str, int] | None = None,
+) -> int:
     """Reconcile a bounded batch from committed, searchable chunk rows.
 
     The conditional upsert prevents a slow worker from overwriting a newer
@@ -157,7 +85,9 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
     backlog = state.rows(
         """SELECT a.id FROM artifacts a
            LEFT JOIN question_companions q ON q.artifact_id=a.id
-           WHERE (q.artifact_id IS NULL OR q.content_hash <> COALESCE(a.sha256, '')
+           LEFT JOIN question_companion_lineages l ON l.artifact_id=a.id
+           WHERE (q.artifact_id IS NULL OR l.artifact_id IS NULL
+                  OR q.content_hash <> COALESCE(a.sha256, '')
                   OR q.path <> COALESCE(a.relative_path, a.path, '')
                   OR q.policy_version <> ?)
            ORDER BY a.id LIMIT ?""",
@@ -200,8 +130,10 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
                     JOIN chunks_fts f ON f.chunk_id=c.id WHERE c.artifact_id=a.id) d
              ON TRUE
            LEFT JOIN question_companions q ON q.artifact_id=a.id
+           LEFT JOIN question_companion_lineages l ON l.artifact_id=a.id
            WHERE a.id IN ({marks})
-             AND (q.artifact_id IS NULL OR q.content_hash <> COALESCE(a.sha256, '')
+             AND (q.artifact_id IS NULL OR l.artifact_id IS NULL
+                  OR q.content_hash <> COALESCE(a.sha256, '')
                   OR q.path <> COALESCE(a.relative_path, a.path, '')
                   OR q.chunk_digest <> d.chunk_digest OR q.policy_version <> ? OR ?=1)
            ORDER BY a.id""",
@@ -212,6 +144,18 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
         artifact_id, content_hash, path = item["id"], item["sha256"] or "", item["path"] or ""
         chunk_digest = item["chunk_digest"]
         rev = revision(content_hash, path, chunk_digest)
+        if expected_revision is not None and rev != expected_revision:
+            continue
+        if claim is not None:
+            job_rows = state.rows(
+                "SELECT status, attempts FROM question_companion_jobs WHERE id=?", (claim[0],)
+            )
+            if (
+                not job_rows
+                or job_rows[0]["status"] != "running"
+                or job_rows[0]["attempts"] != claim[1]
+            ):
+                continue
         progress_rows = (
             state.rows(
                 "SELECT revision, chunk_offset, max_questions FROM question_companion_progress "
@@ -226,23 +170,51 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
         max_questions = (
             progress.get("max_questions", 128) if progress.get("revision") == rev else 128
         )
-        chunks = [
-            dict(row)
-            for row in state.rows(
-                """SELECT c.id AS chunk_id, c.text, c.heading_path AS section,
-                       c.start_line, c.end_line
-                 FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
-                WHERE c.artifact_id=? ORDER BY c.chunk_index, c.id LIMIT 257 OFFSET ?""",
-                (artifact_id, offset),
-            )
-        ]
-        lineage_rows = state.execute_returning(
-            """INSERT INTO question_companion_lineages (artifact_id, lineage_id, created_at)
-               VALUES (?, ?, ?) ON CONFLICT (artifact_id) DO UPDATE
-               SET artifact_id=excluded.artifact_id RETURNING lineage_id""",
-            (artifact_id, uuid.uuid4().hex, datetime.now(UTC).isoformat()),
-        )
-        lineage_id = lineage_rows[0]["lineage_id"]
+        # Allocate the incarnation while holding the same row lock as removal.
+        with state.conn:
+            locked = state.conn.execute(
+                "SELECT id FROM artifacts WHERE id=? FOR UPDATE", (artifact_id,)
+            ).fetchall()
+            if not locked:
+                continue
+            snapshot = state.conn.execute(
+                """SELECT a.sha256, COALESCE(a.relative_path, a.path) AS path,
+                          a.source_id, s.knowledge_base_id,
+                          (SELECT COALESCE(md5(string_agg(c.id || ':' || c.text_hash || ':' ||
+                            COALESCE(c.heading_path, ''), '|' ORDER BY c.chunk_index, c.id)), '')
+                             FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
+                            WHERE c.artifact_id=a.id) AS chunk_digest
+                     FROM artifacts a JOIN sources s ON s.id=a.source_id WHERE a.id=?""",
+                (artifact_id,),
+            ).fetchall()
+            if not snapshot:
+                continue
+            snap = snapshot[0]
+            if (
+                (snap["sha256"] or "") != content_hash
+                or (snap["path"] or "") != path
+                or snap["chunk_digest"] != chunk_digest
+                or snap["source_id"] != item["source_id"]
+                or snap["knowledge_base_id"] != item["knowledge_base_id"]
+            ):
+                continue
+            chunks = [
+                dict(row)
+                for row in state.conn.execute(
+                    """SELECT c.id AS chunk_id, left(c.text, 65537) AS text, c.heading_path AS section,
+                          c.start_line, c.end_line
+                     FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
+                    WHERE c.artifact_id=? ORDER BY c.chunk_index, c.id LIMIT 257 OFFSET ?""",
+                    (artifact_id, offset),
+                ).fetchall()
+            ]
+            lineage_rows = state.conn.execute(
+                """INSERT INTO question_companion_lineages (artifact_id, lineage_id, created_at)
+                   VALUES (?, ?, ?) ON CONFLICT (artifact_id) DO UPDATE
+                   SET artifact_id=excluded.artifact_id RETURNING lineage_id""",
+                (artifact_id, uuid.uuid4().hex, datetime.now(UTC).isoformat()),
+            ).fetchall()
+            lineage_id = lineage_rows[0]["lineage_id"]
         try:
             status, questions = generate(
                 lineage_id,
@@ -255,8 +227,20 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
         except Exception:  # noqa: BLE001 - one malformed document must not stop the pass
             logger.exception("Question companion generation failed for %s", artifact_id)
             status, questions = "failed", []
+        page_count = len(questions)
         if enrich is not None and len(chunks) >= 8:
             try:
+                if claim is not None:
+                    active = state.rows(
+                        "SELECT status, attempts FROM question_companion_jobs WHERE id=?",
+                        (claim[0],),
+                    )
+                    if (
+                        not active
+                        or active[0]["status"] != "running"
+                        or active[0]["attempts"] != claim[1]
+                    ):
+                        continue
                 extra = enrich(
                     state,
                     item["knowledge_base_id"],
@@ -280,20 +264,79 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
         with state.conn:
             # The indexer locks this row before replacing the chunks, so the
             # revision check and all derived writes share its commit boundary.
-            state.conn.execute("SELECT id FROM artifacts WHERE id=? FOR UPDATE", (artifact_id,))
+            locked = state.conn.execute(
+                "SELECT id FROM artifacts WHERE id=? FOR UPDATE", (artifact_id,)
+            ).fetchall()
+            if not locked:
+                continue
+            current = state.conn.execute(
+                """SELECT COALESCE(a.sha256, '') AS sha256,
+                          COALESCE(a.relative_path, a.path, '') AS path,
+                          (SELECT COALESCE(md5(string_agg(c.id || ':' || c.text_hash || ':' ||
+                            COALESCE(c.heading_path, ''), '|' ORDER BY c.chunk_index, c.id)), '')
+                             FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
+                            WHERE c.artifact_id=a.id) AS chunk_digest,
+                          l.lineage_id, a.source_id, s.knowledge_base_id FROM artifacts a
+                     JOIN sources s ON s.id=a.source_id
+                     LEFT JOIN question_companion_lineages l ON l.artifact_id=a.id
+                    WHERE a.id=?""",
+                (artifact_id,),
+            ).fetchall()
+            if (
+                not current
+                or current[0]["sha256"] != content_hash
+                or current[0]["path"] != path
+                or (
+                    current[0]["chunk_digest"] != chunk_digest
+                    or current[0]["lineage_id"] != lineage_id
+                )
+            ):
+                continue
+            if claim is not None:
+                active = state.conn.execute(
+                    "SELECT status, attempts FROM question_companion_jobs WHERE id=? FOR UPDATE",
+                    (claim[0],),
+                ).fetchall()
+                if (
+                    not active
+                    or active[0]["status"] != "running"
+                    or active[0]["attempts"] != claim[1]
+                ):
+                    continue
             previous_rows = state.conn.execute(
-                "SELECT questions_json FROM question_companions WHERE artifact_id=?",
+                "SELECT revision, status, questions_json FROM question_companions "
+                "WHERE artifact_id=?",
                 (artifact_id,),
             ).fetchall()
             previous = json.loads(previous_rows[0]["questions_json"]) if previous_rows else []
-            if more and previous:
-                merged = {question["id"]: question for question in previous}
+            if more and previous and previous_rows[0]["revision"] == rev:
+                conflict_rows = state.conn.execute(
+                    "SELECT question_id FROM question_companion_conflicts "
+                    "WHERE artifact_id=? AND revision=?",
+                    (artifact_id, rev),
+                ).fetchall()
+                conflicts = {row["question_id"] for row in conflict_rows}
+                merged = {
+                    question["id"]: question
+                    for question in previous
+                    if question["id"] not in conflicts
+                }
                 for question in questions:
-                    prior = merged.get(question["id"])
+                    question_id = question["id"]
+                    if question_id in conflicts:
+                        continue
+                    prior = merged.get(question_id)
                     if prior and prior.get("answer_revision") != question.get("answer_revision"):
-                        merged.pop(question["id"], None)
+                        merged.pop(question_id, None)
+                        conflicts.add(question_id)
+                        state.conn.execute(
+                            """INSERT INTO question_companion_conflicts
+                               (artifact_id, revision, question_id) VALUES (?, ?, ?)
+                               ON CONFLICT DO NOTHING""",
+                            (artifact_id, rev, question_id),
+                        )
                     else:
-                        merged[question["id"]] = question
+                        merged[question_id] = question
                 questions = list(merged.values())
                 if questions and status == "no_supported_questions":
                     status = "ready"
@@ -303,6 +346,8 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
                   questions_json, updated_at)
                SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM artifacts
                 WHERE id=? AND COALESCE(sha256, '')=? AND COALESCE(relative_path, path, '')=?
+                  AND EXISTS (SELECT 1 FROM question_companion_lineages l
+                              WHERE l.artifact_id=artifacts.id AND l.lineage_id=?)
                   AND ? = (SELECT COALESCE(md5(string_agg(c.id || ':' || c.text_hash || ':' ||
                            COALESCE(c.heading_path, ''), '|' ORDER BY c.chunk_index, c.id)), '')
                            FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
@@ -328,11 +373,20 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
                     artifact_id,
                     content_hash,
                     path,
+                    lineage_id,
                     chunk_digest,
                 ),
             ).fetchall()
-            if rows and more:
-                if status == "budget_deferred" and len(questions) >= max_questions:
+            unchanged = bool(previous_rows) and (
+                previous_rows[0]["revision"] == rev
+                and previous_rows[0]["status"] == status
+                and previous == questions
+            )
+            if more and (rows or unchanged):
+                if any(len(chunk["text"]) > 65536 for chunk in chunks[:256]):
+                    # Do not advance past a unit the bounded generator skipped.
+                    next_offset, next_cap = offset, max_questions
+                elif status == "budget_deferred" and page_count >= max_questions:
                     next_offset, next_cap = offset, min(4096, max_questions * 2)
                 else:
                     next_offset, next_cap = offset + 256, 128
@@ -343,7 +397,12 @@ def reconcile(state: Any, limit: int = 20, *, artifact_ids: list[str] | None = N
                        chunk_offset=excluded.chunk_offset, max_questions=excluded.max_questions""",
                     (artifact_id, rev, next_offset, next_cap),
                 )
-            if rows:
+            changed = not previous_rows or (
+                previous_rows[0]["revision"] != rev
+                or previous_rows[0]["status"] != status
+                or previous != questions
+            )
+            if rows and changed:
                 state.conn.execute(
                     "DELETE FROM question_routes WHERE artifact_id=?", (artifact_id,)
                 )
@@ -422,6 +481,7 @@ def _prune_orphans(state: Any, limit: int) -> None:
                 "question_routes",
                 "question_companions",
                 "question_companion_progress",
+                "question_companion_conflicts",
                 "question_companion_lineages",
             ):
                 state.conn.execute(
@@ -451,7 +511,13 @@ def request_job(
     state: Any, artifact_ids: list[str], action: str, actor: str, idempotency_key: str
 ) -> dict[str, Any]:
     """Enqueue an authorized selection with immutable revisions; callers authorize first."""
-    if action not in {"retry", "request_more"} or not actor or not idempotency_key:
+    if (
+        action not in {"retry", "request_more"}
+        or not actor
+        or not idempotency_key
+        or not artifact_ids
+        or len(artifact_ids) > 100
+    ):
         raise ValueError("Invalid job request")
     current = list_current(state, artifact_ids)
     if len(current) != len(set(artifact_ids)):
@@ -523,13 +589,21 @@ def process_job(state: Any, *, enrich: Any = None) -> bool:
                     artifact_ids=[target["artifact_id"]],
                     more=job["action"] == "request_more",
                     enrich=enrich,
+                    expected_revision=target["revision"],
+                    claim=(job["id"], job["attempts"]),
                 )
             after = list_current(state, [target["artifact_id"] for target in targets])
-            status = (
-                "failed"
-                if any(value["status"] == "failed" for value in after.values())
-                else "succeeded"
-            )
+            if any(
+                after.get(target["artifact_id"], {}).get("revision") != target["revision"]
+                for target in targets
+            ):
+                status = "stale"
+            else:
+                status = (
+                    "failed"
+                    if any(value["status"] == "failed" for value in after.values())
+                    else "succeeded"
+                )
         except Exception:  # noqa: BLE001 - retain retryable work
             logger.exception("Question companion job failed")
             status = "queued" if job["attempts"] < 3 else "failed"
@@ -552,44 +626,6 @@ def purge_history(state: Any, before: str, limit: int = 1000) -> int:
     return len(rows)
 
 
-def reserve_budget(state: Any, scope: str, request_id: str, limit: int, units: int) -> bool:
-    """Atomically reserve operator-defined units once across all workers.
-
-    Reservations are deliberately not refunded after a crash: whether an
-    external provider was called cannot be established reliably afterward.
-    Scope must include the operator's budget window.
-    """
-    if not scope or not request_id or units <= 0 or limit < 0:
-        raise ValueError("Invalid budget reservation")
-    with state.conn:
-        state.conn.execute(
-            """INSERT INTO question_companion_budgets(scope, used) VALUES (?, 0)
-               ON CONFLICT (scope) DO NOTHING""",
-            (scope,),
-        )
-        balance = state.conn.execute(
-            "SELECT used FROM question_companion_budgets WHERE scope=? FOR UPDATE",
-            (scope,),
-        ).fetchall()[0]["used"]
-        existing = state.conn.execute(
-            "SELECT scope, units FROM question_companion_budget_reservations WHERE request_id=?",
-            (request_id,),
-        ).fetchall()
-        if existing:
-            return existing[0]["scope"] == scope and existing[0]["units"] == units
-        if balance + units > limit:
-            return False
-        state.conn.execute(
-            """INSERT INTO question_companion_budget_reservations
-               (request_id, scope, units, created_at) VALUES (?, ?, ?, ?)""",
-            (request_id, scope, units, datetime.now(UTC).isoformat()),
-        )
-        state.conn.execute(
-            "UPDATE question_companion_budgets SET used=used+? WHERE scope=?", (units, scope)
-        )
-        return True
-
-
 def retract_in_transaction(state: Any, artifact_ids: list[str]) -> None:
     """Forget current payload and lineage inside a confirmed removal transaction."""
     if not artifact_ids:
@@ -602,6 +638,7 @@ def retract_in_transaction(state: Any, artifact_ids: list[str]) -> None:
         "question_routes",
         "question_companions",
         "question_companion_progress",
+        "question_companion_conflicts",
         "question_companion_lineages",
     ):
         state.conn.execute(f"DELETE FROM {table} WHERE artifact_id IN ({marks})", params)
@@ -634,6 +671,7 @@ def retract_source_in_transaction(state: Any, source_id: str) -> None:
         "question_routes",
         "question_companions",
         "question_companion_progress",
+        "question_companion_conflicts",
         "question_companion_lineages",
     ):
         state.conn.execute(

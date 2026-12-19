@@ -1,4 +1,4 @@
-"""Independent bounded reconciliation of searchable document companions."""
+"""Background service coordinating enrichment with committed document storage."""
 
 from __future__ import annotations
 

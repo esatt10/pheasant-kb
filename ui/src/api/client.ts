@@ -586,6 +586,26 @@ async function saveDownload(path: string, fallback: string): Promise<string> {
   return name;
 }
 
+/** Deliberately export a reviewed Builder composition as one question package. */
+export async function downloadQuestionExport(compositionId:string,purpose:"okf"|"training"|"evaluation"):Promise<string> {
+  const response=await fetch(`${API_BASE}/builder/question-exports`,{
+    method:"POST",
+    headers:requestHeaders({"x-pheasant-knowledge-base":""}),
+    body:JSON.stringify({composition_id:compositionId,purpose}),
+  });
+  if(response.status===401)signalApiAuthRequired();
+  if(!response.ok){
+    const detail=await response.json().then(body=>body?.detail).catch(()=>null);
+    throw new ApiError(detail?String(detail):`${response.status} ${response.statusText}`,response.status);
+  }
+  const disposition=response.headers.get("content-disposition")??"";
+  const name=/filename="?([^";]+)"?/.exec(disposition)?.[1]??`qa-${purpose}.zip`;
+  const url=URL.createObjectURL(await response.blob());
+  const link=document.createElement("a");link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10_000);
+  return name;
+}
+
 /** Where each uploaded file sits within the folder it came from. */
 const UPLOAD_PATHS = new WeakMap<File, string>();
 

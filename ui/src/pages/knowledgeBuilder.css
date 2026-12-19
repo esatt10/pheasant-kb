@@ -154,6 +154,7 @@
 .builder-companion-history { border-top:1px solid var(--border); padding-top:8px; }
 .builder-companion-history article { display:grid; gap:4px; }
 .builder-package-matches article { display:grid; gap:7px; padding:10px 0; border-top:1px solid var(--border); }
+.builder-question-export { border-top:1px solid var(--border); padding-top:8px; }
 @container page (max-width:740px) {
   .builder-inspector { max-height:min(48dvh,420px); overflow:auto; overscroll-behavior:contain; box-shadow:0 -8px 24px #30251918; border-radius:14px 14px 0 0; }
   .builder-questions { max-height:100%; }

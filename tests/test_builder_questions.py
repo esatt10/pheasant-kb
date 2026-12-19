@@ -220,6 +220,11 @@ def test_enrichment_is_opt_in_and_independently_validated():
     result = enrich(policy=policy, **args)
     assert result["status"] == "ready"
     assert result["questions"][0]["evidence"][0]["chunk_id"] == "0"
+    row = result["questions"][0]
+    assert row["id"].startswith("q_") and row["schema"] == "pheasant.question-companion.v1"
+    assert row["answer_revision"].startswith("sha256:")
+    assert row["evidence_revision"].startswith("sha256:")
+    assert row["validation"]["decision"] == "supported"
     assert seen == ["generate", "validate"]
     args["validate"] = lambda *args: json.dumps(
         {"supported": True, "answer": "10 seconds", "intent": intent}
@@ -242,6 +247,8 @@ def test_configured_enrichment_respects_allowlist_and_budget(tmp_path, monkeypat
         "allow": [{"kb": "kb", "source": "s"}],
         "provider": "openai",
         "api_key_env": "TEST_COMPANION_KEY",
+        "validator_model": "validator-model",
+        "validator_approved": True,
         "max_input_tokens": 10000,
         "max_output_tokens": 500,
         "max_cost_per_job": 2,
@@ -257,16 +264,151 @@ def test_configured_enrichment_respects_allowlist_and_budget(tmp_path, monkeypat
     monkeypatch.setenv("TEST_COMPANION_KEY", "test")
     reservations = []
     monkeypatch.setattr(
-        question_companions, "reserve_budget", lambda *args: reservations.append(args) or True
+        question_companions, "reserve_budgets", lambda *args: reservations.append(args) or True
     )
     monkeypatch.setattr(providers, "complete", lambda *args, **kwargs: '{"questions": []}')
     units = [{"chunk_id": str(i), "text": "Some committed text."} for i in range(8)]
     assert (
-        configured_enrich(None, "kb", "other", units, "lineage", "rev")["status"] == "not_approved"
+        configured_enrich(None, "kb", "other", units, "lineage", "rev", path="doc.md")["status"]
+        == "not_approved"
     )
     assert not reservations
+    config["validator_approved"] = False
+    path.write_text(json.dumps(config), encoding="utf-8")
     assert (
-        configured_enrich(None, "kb", "s", units, "lineage", "rev")["status"]
+        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="doc.md")["status"]
+        == "not_approved"
+    )
+    assert not reservations
+    config["validator_approved"] = True
+    config["base_url"] = "https://untrusted.example/v1"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert (
+        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="doc.md")["status"]
+        == "not_approved"
+    )
+    assert not reservations
+    del config["base_url"]
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert (
+        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="doc.md")["status"]
         == "no_supported_questions"
     )
-    assert len(reservations) == 3
+    assert len(reservations) == 1
+    assert len(reservations[0][2]) == 3
+    reservations.clear()
+    assert (
+        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="secret.env")["status"]
+        == "not_approved"
+    )
+    assert not reservations
+
+
+def test_question_packages_use_live_saved_scope_and_pg_routes(monkeypatch):
+    import time
+
+    from pheasant.persistence import question_companions
+    from pheasant.persistence.state_store import StateStore
+    from pheasant.services import companion_packages, fluid
+    from tests.conftest import seed_source
+
+    state = StateStore()
+    seed_source(state)
+    docs = []
+    authorized = {"demo"}
+    service = fluid.Fluid(state, lambda actor, kb: kb in authorized, lambda actor, kb: docs)
+    try:
+        for name in ("one", "two", "hidden"):
+            path = name + ".md"
+            text = "Queue timeout defaults to 10 minutes."
+            state.execute(
+                "INSERT INTO artifacts(id,source_id,type,path,relative_path,sha256) "
+                "VALUES(?,?,?,?,?,?)",
+                (name, "demo", "document", path, path, name),
+            )
+            state.execute(
+                "INSERT INTO chunks(id,artifact_id,source_id,chunk_index,text,text_hash) "
+                "VALUES(?,?,?,?,?,?)",
+                (name, name, "demo", 0, text, name),
+            )
+            state.execute(
+                "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
+                (name, "demo", name, text),
+            )
+            docs.append({"id": name, "source": "demo", "path": path, "sha256": name})
+        question_companions.reconcile(state)
+        leaf = {"type": "leaf", "kb": "demo"}
+        expr = {
+            "type": "rules",
+            "rules": [
+                {"include": True, "selector": leaf},
+                {
+                    "include": False,
+                    "selector": {
+                        "type": "files",
+                        "input": leaf,
+                        "files": [{"id": "hidden", "source": "demo", "path": "hidden.md"}],
+                    },
+                },
+            ],
+        }
+        plan = service.plan("alice", {"saved": expr}, {"saved": 0}, "test-plan")
+        service.apply("alice", plan, service.preview("alice", plan)["token"])
+        query = "What is the default value of Queue timeout?"
+        rows = companion_packages._routes(
+            service, "alice", "saved", query, {"demo"}, 8, time.monotonic() + 30
+        )
+        assert {row["artifact_id"] for row in rows} == {"one", "two"}
+        assert all(row["text"] == "Queue timeout defaults to 10 minutes." for row in rows)
+        page = companion_packages._routes(
+            service, "alice", "saved", query, {"demo"}, 1, time.monotonic() + 30
+        )
+        assert len(page) == 1 and page[0]["artifact_id"] in {"one", "two"}
+        assert (
+            companion_packages._routes(
+                service, "alice", "saved", query, {"other"}, 8, time.monotonic() + 30
+            )
+            == []
+        )
+        explain = service.explain
+        calls = 0
+
+        def revoke_during_read(actor, composition_id):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                docs[:] = [doc for doc in docs if doc["id"] != "one"]
+            return explain(actor, composition_id)
+
+        monkeypatch.setattr(service, "explain", revoke_during_read)
+        assert (
+            companion_packages._routes(
+                service, "alice", "saved", query, {"demo"}, 8, time.monotonic() + 30
+            )
+            == []
+        )
+        monkeypatch.setattr(service, "explain", explain)
+        docs.append({"id": "one", "source": "demo", "path": "one.md", "sha256": "one"})
+        monkeypatch.setattr(
+            companion_packages.fluid_search,
+            "search",
+            lambda *args, **kwargs: {"results": [], "coverage": {}},
+        )
+        monkeypatch.setenv("PHEASANT_QUESTION_SEARCH_KBS", "demo")
+        monkeypatch.setenv("PHEASANT_QUESTION_TIMEOUT_MS", "1000")
+        result = companion_packages.search(service, "alice", "saved", query, 10, origins={"demo"})
+        assert {item["artifact_id"] for item in result["also_found_via_questions"]} == {
+            "one",
+            "two",
+        }
+        disabled = companion_packages.search(
+            service, "alice", "saved", query, 10, origins={"other"}
+        )
+        assert disabled["also_found_via_questions"] == []
+        docs[:] = [doc for doc in docs if doc["id"] != "one"]
+        after = companion_packages._routes(
+            service, "alice", "saved", query, {"demo"}, 8, time.monotonic() + 30
+        )
+        assert {row["artifact_id"] for row in after} == {"two"}
+    finally:
+        state.close()

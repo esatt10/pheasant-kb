@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { canvasRequest, useBuilderCanvas, type CanvasRef, type Layout } from "./useBuilderCanvas";
 import { Link, useSearchParams } from "react-router-dom";
-import { onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
+import { downloadQuestionExport, onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 import { addTaxonomy, loadCatalog, previewFile, type CatalogFile } from "../api/builderCatalog";
 import { catalogTree, identity, reviewDrift, selectionExpression, type Branch, type Member, type LiveSelector, type SelectionRule } from "./builderTree";
@@ -13,6 +13,7 @@ import { useBuilderViewport } from "./builderViewport";
 import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
 import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
 import { BuilderCompanionHistory } from "./BuilderCompanionHistory";
+import { usePermissions } from "../state/permissions";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
@@ -50,6 +51,7 @@ export function KnowledgeBuilder() {
 }
 
 function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:CanvasRef|null)=>void}) {
+  const {can}=usePermissions();
   const [bases, setBases] = useState<KnowledgeBaseEntry[]>([]);
   const [scopes, setScopes] = useState<Scope[]>([]);
   const [catalogs, setCatalogs] = useState<Record<string, CatalogFile[]>>({});
@@ -72,6 +74,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [hits, setHits] = useState<{path?: string; origin?: string; snippet?: string; text?: string}[] | null>(null);
   const [packageHits,setPackageHits] = useState<PackageQuestionHit[]>([]);
   const [questionPackageHits,setQuestionPackageHits] = useState<PackageQuestionHit[]>([]);
+  const [exportBusy,setExportBusy]=useState("");
+  const [exportError,setExportError]=useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [shared,setShared] = useState(false);
@@ -172,6 +176,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     if(returnFocus)menuReturnFocus.current=returnFocus;
     if(node)inspect(node);
     setMenu({x:Math.max(4,Math.min(x,window.innerWidth-242)),y:Math.max(4,Math.min(y,window.innerHeight-335)),node});
+    requestAnimationFrame(()=>document.querySelector<HTMLElement>(".builder-menu button")?.focus());
   }
   const removal = useCanvasRemoval<Focus>(openMenu);
   function hideNode(node:Focus) {
@@ -437,6 +442,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       setQuestionPackageHits(result.also_found_via_questions ?? []);
     });
   }
+  async function exportQuestions(purpose:"okf"|"training"|"evaluation") {
+    if(!saved || !can("security.manage") || exportBusy)return;
+    setExportBusy(purpose);setExportError("");
+    try{await downloadQuestionExport(saved,purpose);}
+    catch(e){setExportError(message(e));}
+    finally{setExportBusy("");}
+  }
   // Draw from the deepest visible selected branches to the draft. Collapsing
   // a branch rolls its connections up without changing file membership.
   useLayoutEffect(() => {
@@ -612,6 +624,12 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             <input aria-label="Search this KB" value={query} placeholder="Search this KB" onChange={e => setQuery(e.target.value)} />
             <button className="builder-primary" disabled={!query.trim() || !!busy}>Search</button>
           </form></>}
+          {saved && can("security.manage") && <details className="builder-question-export">
+            <summary>Export question package</summary>
+            <p>Choose a purpose to create and download an authorized package.</p>
+            <div className="builder-actions">{(["okf","training","evaluation"] as const).map(purpose=><button key={purpose} className="btn" disabled={!!exportBusy} onClick={()=>void exportQuestions(purpose)}>{exportBusy===purpose ? "Preparing…" : "Download "+purpose}</button>)}</div>
+            {exportError && <p role="alert">{exportError}</p>}
+          </details>}
           {busy && <p role="status">{busy}</p>}
         </div>;
   return <div className="knowledge-builder">
@@ -740,7 +758,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         {pinned && target}
         <aside className="builder-inspector" aria-label="Selection details">
           {questionsOpen ? <BuilderQuestions key={focus?.id}
-            scope={inDraft ? draftQuestions : nodeQuestions ?? draftQuestions}
+            scope={nodeQuestions ?? draftQuestions}
             selectionScope={nodeQuestions} draftScope={draftQuestions}
             onAsk={question=>{
               inspect(fileFocus({origin:question.origin,id:question.artifact_id,source:question.source,path:question.path}));

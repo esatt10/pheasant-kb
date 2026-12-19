@@ -160,6 +160,26 @@ def test_export_revalidates_rights_evidence_and_split_grants():
     with pytest.raises(ValueError):
         bundle([doc], config, "training")
     config["grants"].pop()
+    from pheasant.services.companion_exports import digest, encoded
+
+    grant["purpose"] = "evaluation"
+    grant["adjudicated_evidence"] = [question["evidence_revision"]]
+    with pytest.raises(ValueError):
+        bundle([doc], config, "evaluation")
+    grant["adjudicated_pairs"] = [
+        {
+            **{
+                k: question[k]
+                for k in ("id", "label_revision", "answer_revision", "evidence_revision")
+            },
+            "pair_digest": digest(encoded([question["question"], question["minimal_answer"]])),
+        }
+    ]
+    assert bundle([doc], config, "evaluation")
+    question["label_revision"] += 1
+    with pytest.raises(ValueError):
+        bundle([doc], config, "evaluation")
+    grant["purpose"] = "training"
     question["question"] = "Can I contact someone@example.org?"
     with pytest.raises(ValueError):
         bundle([doc], config, "training")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,9 +58,11 @@ def enrich(
         return {"status": "not_approved", "questions": []}
     if (
         not 8 <= len(units) <= 24
-        or policy.max_input_tokens <= 0
-        or policy.max_output_tokens <= 0
-        or policy.max_cost <= 0
+        or not 1 <= policy.max_input_tokens <= 128000
+        or not 1 <= policy.max_output_tokens <= 4096
+        or not math.isfinite(policy.max_cost)
+        or not 0 < policy.max_cost <= 100
+        or not math.isfinite(policy.timeout_seconds)
         or not 0 < policy.timeout_seconds <= 120
     ):
         return {"status": "invalid_budget_or_units", "questions": []}
@@ -103,6 +106,7 @@ def enrich(
         if not isinstance(candidates, list) or len(candidates) > 3:
             raise ValueError("invalid candidate count")
         accepted = []
+        seen_ids = set()
         for row in candidates:
             if not isinstance(row, dict) or set(row) != {
                 "question",
@@ -176,6 +180,9 @@ def enrich(
             identity = hashlib.sha256(
                 json.dumps([lineage_id, normalized], sort_keys=True).encode()
             ).hexdigest()
+            if identity in seen_ids:
+                continue
+            seen_ids.add(identity)
             span_digest = "sha256:" + hashlib.sha256(quote.encode()).hexdigest()
             answer_revision = "sha256:" + hashlib.sha256(answer.encode()).hexdigest()
             evidence_revision = (
@@ -191,6 +198,8 @@ def enrich(
                     "question": question,
                     "minimal_answer": answer,
                     "section": "",
+                    "kind": "model",
+                    "language": "en",
                     "intent": normalized,
                     "label_revision": 1,
                     "answer_revision": answer_revision,
@@ -227,7 +236,6 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
     The worker supplies the authoritative KB/source, current revision, and the
     committed chunks. No request-supplied model or provider choice is used.
     """
-    import math
     import os
     import uuid
     from datetime import UTC, datetime
@@ -236,7 +244,7 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
 
     from pheasant.assistant import providers
     from pheasant.companion_rules import _SKIP
-    from pheasant.persistence.question_companions import reserve_budget
+    from pheasant.persistence.question_companions import reserve_budgets
     from pheasant.security.content_guard import Policy as GuardPolicy
     from pheasant.security.content_guard import Scanner
 
@@ -246,6 +254,10 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
     try:
         config = json.loads(Path(policy_path).read_text(encoding="utf-8"))
         scanner = Scanner(GuardPolicy(), salt="question-enrichment")
+        if not isinstance(units, list) or any(
+            not isinstance(unit, dict) or not isinstance(unit.get("text"), str) for unit in units
+        ):
+            return {"status": "invalid_units", "questions": []}
         if any(any(scanner._matches(unit.get("text", ""))) for unit in units):
             return {"status": "sensitive", "questions": []}
         allowed = frozenset((str(v["kb"]), str(v["source"])) for v in config["allow"])
@@ -257,11 +269,23 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
         if config["provider"] == "azure":
             parsed = urlparse(base or "")
             host = parsed.hostname or ""
-            if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.port
-                    or not host.endswith((".openai.azure.com", ".services.ai.azure.com"))):
+            if (
+                parsed.scheme != "https"
+                or parsed.username
+                or parsed.password
+                or parsed.port
+                or not host.endswith((".openai.azure.com", ".services.ai.azure.com"))
+            ):
                 return {"status": "not_approved", "questions": []}
         key = os.environ.get(config["api_key_env"], "")
-        if not key:
+        validator_model = config.get("validator_model")
+        if (
+            not key
+            or config.get("validator_approved") is not True
+            or not isinstance(validator_model, str)
+            or not validator_model.strip()
+            or len(validator_model) > 128
+        ):
             return {"status": "not_approved", "questions": []}
         policy = Policy(
             allowed,
@@ -290,13 +314,17 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
             if cost > max_cost * 1_000_000:
                 return False
             prefix = json.dumps([window, budget_kb, budget_source], separators=(",", ":"))
-            return all(
-                reserve_budget(state, prefix + suffix, request + suffix, cap, amount)
-                for suffix, cap, amount in (
-                    (":in", in_cap, input_tokens),
-                    (":out", out_cap, output_tokens),
-                    (":cost", cost_cap, max(1, cost)),
-                )
+            return reserve_budgets(
+                state,
+                request,
+                [
+                    (prefix + suffix, cap, amount)
+                    for suffix, cap, amount in (
+                        (":in", in_cap, input_tokens),
+                        (":out", out_cap, output_tokens),
+                        (":cost", cost_cap, max(1, cost)),
+                    )
+                ],
             )
 
         def provider_call(system, prompt, max_output_tokens, timeout, model):
@@ -317,8 +345,7 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
             return provider_call(system, prompt, max_output_tokens, timeout, "gpt-6-luna")
 
         def validate(system, prompt, max_output_tokens, timeout):
-            return provider_call(system, prompt, max_output_tokens, timeout,
-                                 config.get("validator_model", "gpt-6-luna"))
+            return provider_call(system, prompt, max_output_tokens, timeout, validator_model)
 
         return enrich(
             kb=kb,

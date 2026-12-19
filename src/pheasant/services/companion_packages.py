@@ -147,16 +147,24 @@ def _routes(fluid, actor, composition_id, query, allowed, budget, deadline):
     hits = fluid.state.rows(
         """WITH permitted AS (
           SELECT * FROM unnest(?::text[],?::text[],?::text[],?::text[]) AS m(id,src,path,digest)
-        ), terms AS (SELECT to_tsquery('simple',?) AS q)
-        SELECT DISTINCT ON (c.id) c.id AS chunk_id,c.text,a.id AS artifact_id,
-               a.relative_path AS path,a.source_id,a.sha256,r.question_id,r.revision
+        ), terms AS (SELECT to_tsquery('simple',?) AS q), nominated AS (
+        SELECT DISTINCT ON (r.chunk_id) r.chunk_id,a.id AS artifact_id,
+               a.relative_path AS path,a.source_id,a.sha256,r.question_id,r.revision,
+               ts_rank_cd(r.search_vector,terms.q) AS match_score
           FROM permitted m JOIN artifacts a ON (a.id,a.source_id,a.relative_path,a.sha256)
            = (m.id,m.src,m.path,m.digest)
           JOIN question_routes r ON r.artifact_id=a.id
-          JOIN chunks c ON c.id=r.chunk_id AND c.artifact_id=a.id AND c.source_id=a.source_id
-          JOIN chunks_fts f ON f.chunk_id=c.id AND f.artifact_id=a.id
+          JOIN question_companions qc ON qc.artifact_id=r.artifact_id
+            AND qc.content_hash=a.sha256 AND qc.revision=r.revision
           CROSS JOIN terms WHERE r.search_vector @@ terms.q
-         ORDER BY c.id,r.question_id LIMIT ?""",
+         ORDER BY r.chunk_id,match_score DESC,r.question_id
+        ), bounded AS (
+          SELECT * FROM nominated ORDER BY match_score DESC,chunk_id LIMIT ?
+        )
+        SELECT b.*,c.text FROM bounded b
+          JOIN chunks c ON c.id=b.chunk_id AND c.artifact_id=b.artifact_id
+            AND c.source_id=b.source_id
+          JOIN chunks_fts f ON f.chunk_id=c.id AND f.artifact_id=b.artifact_id""",
         (*([key[i] for key in keys] for i in range(4)), " | ".join(tokens), budget),
     )
     if not hits or time.monotonic() >= deadline:

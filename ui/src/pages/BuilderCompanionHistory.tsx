@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "../api/client";
 
 type History = { revision:number; history:{lineage_id:string;question_id?:string;event_type:string;source_revision?:number;answer_revision?:number;evidence_revision?:number;label_revision?:number;policy_version?:string;observed_at:string}[] };
@@ -10,34 +10,41 @@ export function BuilderCompanionHistory({artifactId,origin,scope}:{artifactId:st
   const [job,setJob]=useState<Job|null>(null);
   const [jobs,setJobs]=useState<Job[]>([]);
   const [error,setError]=useState("");
+  const scopeKey=JSON.stringify(scope);
+  const scopeCurrent=useRef(scopeKey);
+  scopeCurrent.current=scopeKey;
   const headers={"x-pheasant-knowledge-base":origin};
+  useEffect(()=>{setHistory(null);setJob(null);setJobs([]);setError("");},[artifactId,origin,scopeKey]);
   useEffect(()=>{
     const controller=new AbortController();
     setHistory(null);
     request<History>(`/documents/${encodeURIComponent(artifactId)}/question-companions/history`,{headers,signal:controller.signal})
-      .then(setHistory).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"History is unavailable.");});
+      .then(value=>{if(!controller.signal.aborted)setHistory(value);}).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"History is unavailable.");});
     return ()=>controller.abort();
-  },[artifactId,origin,historyRefresh]);
+  },[artifactId,origin,historyRefresh,scopeKey]);
   useEffect(()=>{
     if(!job || !["queued","pending","running","accepted"].includes(job.status.toLowerCase()))return;
     const controller=new AbortController();
     const timer=window.setTimeout(()=>request<Job>(`/question-companion-jobs/${encodeURIComponent(job.id)}`,{headers,signal:controller.signal})
-      .then(next=>{setJob(next);if(["succeeded","failed","stale","unsupported"].includes(next.status))setHistoryRefresh(value=>value+1);})
+      .then(next=>{if(controller.signal.aborted)return;setJob(next);if(["succeeded","failed","stale","unsupported","canceled"].includes(next.status)){setHistoryRefresh(value=>value+1);void refreshJobs();}})
       .catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Job status is unavailable.");}),1200);
     return ()=>{controller.abort();window.clearTimeout(timer);};
-  },[job,origin,artifactId]);
+  },[job,origin,artifactId,scopeKey]);
   async function start(action:"retry"|"request_more") {
+    const requestScope=scopeKey;
     setError("");
-    try { setJob(await request<Job>("/question-companion-jobs",{method:"POST",headers:{...headers,"content-type":"application/json"},body:JSON.stringify({artifact_ids:[artifactId],action,idempotency_key:crypto.randomUUID(),...scope})})); }
-    catch(e){setError(e instanceof Error?e.message:"Could not start companion job.");}
+    try { const result=await request<Job>("/question-companion-jobs",{method:"POST",headers:{...headers,"content-type":"application/json"},body:JSON.stringify({artifact_ids:[artifactId],action,idempotency_key:crypto.randomUUID(),...scope})});if(scopeCurrent.current===requestScope){setJob(result);void refreshJobs();} }
+    catch(e){if(scopeCurrent.current===requestScope)setError(e instanceof Error?e.message:"Could not start companion job.");}
   }
   async function refreshJobs() {
-    try { const result=await request<{jobs:Job[]}>("/question-companion-jobs",{headers});setJobs(result.jobs||[]); }
-    catch(e){setError(e instanceof Error?e.message:"Jobs are unavailable.");}
+    const requestScope=scopeKey;
+    try { const result=await request<{jobs:Job[]}>("/question-companion-jobs",{headers});if(scopeCurrent.current===requestScope)setJobs(result.jobs||[]); }
+    catch(e){if(scopeCurrent.current===requestScope)setError(e instanceof Error?e.message:"Jobs are unavailable.");}
   }
   async function cancel(id:string) {
-    try { const result=await request<Job>("/question-companion-jobs/"+encodeURIComponent(id)+"/cancel",{method:"POST",headers});setJobs(old=>old.map(item=>item.id===id?result:item));if(job?.id===id)setJob(result); }
-    catch(e){setError(e instanceof Error?e.message:"Could not cancel this job.");}
+    const requestScope=scopeKey;
+    try { const result=await request<Job>("/question-companion-jobs/"+encodeURIComponent(id)+"/cancel",{method:"POST",headers});if(scopeCurrent.current===requestScope){setJobs(old=>old.map(item=>item.id===id?result:item));if(job?.id===id)setJob(result);} }
+    catch(e){if(scopeCurrent.current===requestScope)setError(e instanceof Error?e.message:"Could not cancel this job.");}
   }
   return <details className="builder-companion-history"><summary>Question history and jobs</summary>
     <div className="builder-actions"><button className="btn" onClick={()=>void start("retry")}>Retry questions</button><button className="btn" onClick={()=>void start("request_more")}>Request more</button><button className="btn" onClick={()=>void refreshJobs()}>Refresh jobs</button></div>

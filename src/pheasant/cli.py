@@ -256,7 +256,7 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
         log_drainer.start()
     if refresher is not None:
         refresher.start()
-    from pheasant.sync.companion_service import CompanionService
+    from pheasant.services.companion_worker import CompanionService
 
     companions = CompanionService(app_obj.state.engine.state) if policy.runs_scheduler else None
     if companions is not None:

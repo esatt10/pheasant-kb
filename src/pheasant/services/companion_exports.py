@@ -86,10 +86,16 @@ def records(doc, grant, purpose, scanner):
         e = q["evidence"][0]
         if digest(e["excerpt"].encode()) != e["span_digest"].removeprefix("sha256:"):
             continue
-        if purpose == "evaluation" and q["evidence_revision"] not in grant.get(
-            "adjudicated_evidence", []
-        ):
-            continue
+        if purpose == "evaluation":
+            # Rewording, a revised answer or a new binding requires a fresh judgment.
+            judgment = {
+                key: q[key]
+                for key in ("id", "label_revision", "answer_revision", "evidence_revision")
+            }
+            judgment["pair_digest"] = digest(encoded([q["question"], q["minimal_answer"]]))
+            approvals = grant.get("adjudicated_pairs")
+            if not isinstance(approvals, list) or judgment not in approvals:
+                continue
         row = {
             k: q[k]
             for k in (
