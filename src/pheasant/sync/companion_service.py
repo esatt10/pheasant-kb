@@ -6,7 +6,7 @@ import logging
 import threading
 from typing import Any
 
-from pheasant.persistence.question_companions import reconcile
+from pheasant.persistence.question_companions import process_job, reconcile
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,11 @@ class CompanionService:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                count = reconcile(self.state)
+                from pheasant.services.companion_enrichment import configured_enrich
+
+                job = process_job(self.state, enrich=configured_enrich)
+                count = reconcile(self.state, enrich=configured_enrich)
+                count += int(job)
             except Exception:  # noqa: BLE001 - retry after transient database failure
                 logger.warning("Question companion reconciliation failed", exc_info=True)
                 count = 0

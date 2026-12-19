@@ -1,12 +1,13 @@
 """Conservative English extraction from complete, independently citable lines."""
 
+import ast
 import hashlib
 import re
 from collections import defaultdict, deque
 from pathlib import PurePosixPath
 from typing import Any
 
-VERSION = "definition-default-faq-v3"
+VERSION = "definition-default-faq-python-v4"
 _SUBJECT = r"[A-Za-zΑ-Ωα-ω][\w-]*(?: [\w-]+){0,6}"
 _DEFAULT = re.compile(
     rf"(?P<subject>{_SUBJECT}) defaults to (?P<value>\d+(?:\.\d+)?"
@@ -132,11 +133,129 @@ def validate_statement(question: str, answer: str, evidence: str) -> bool:
     return False
 
 
+def _python_signatures(
+    lineage: str, revision: str, path: str, chunks: list[dict], max_questions: int
+):
+    """Use parsed declarations only. Never evaluate annotations, defaults or bodies."""
+    seen = set()
+    rows = []
+    deferred = len(chunks) > 256
+    for chunk in chunks[:256]:
+        text = chunk["text"]
+        if len(text) > 65536:
+            deferred = True
+            continue
+        if _SKIP.search(text) or re.search(
+            r"(?i)auto[- ]?generated|do not edit|BEGIN [A-Z ]+ KEY|(?i:bearer)\s+\S+", text
+        ):
+            return "unsupported", []
+        first = chunk.get("start_line")
+        if not isinstance(first, int) or first < 1:
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+        lines = text.splitlines(keepends=True)
+        starts = [0]
+        for line in lines:
+            starts.append(starts[-1] + len(line.encode()))
+        for node in tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            # Exclude string literals and complex defaults from public display.
+            end_line = node.body[0].lineno - 1
+            if end_line < node.lineno or end_line - node.lineno > 8:
+                continue
+            signature = "".join(lines[node.lineno - 1 : end_line]).rstrip()
+            if (
+                not signature.endswith(":")
+                or len(signature) > 320
+                or any(ch in signature for ch in ("'", '"', "#"))
+                or _INSTRUCTION.search(signature)
+            ):
+                continue
+            try:
+                checked = ast.parse(signature + "\n    pass").body[0]
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            if not isinstance(checked, type(node)) or ast.dump(checked.args) != ast.dump(node.args):
+                continue
+            symbol = node.name
+            line_number = first + node.lineno - 1
+            if (symbol, line_number) in seen:
+                continue
+            seen.add((symbol, line_number))
+            if len(rows) >= max_questions:
+                deferred = True
+                continue
+            raw = signature.encode()
+            offset = starts[node.lineno - 1]
+            digest = _digest(raw)
+            intent = _digest(f"{lineage}\0python.signature\0{symbol}".encode())[7:]
+            pointer = (
+                f"{revision}\0{chunk['chunk_id']}\0{offset}\0{line_number}\0{digest}\0{VERSION}"
+            )
+            rows.append(
+                {
+                    "schema": "pheasant.question-companion.v1",
+                    "id": "q_" + intent,
+                    "label_revision": 1,
+                    "answer_revision": _digest(ast.unparse(checked).split(":\n", 1)[0].encode()),
+                    "evidence_revision": _digest(pointer.encode()),
+                    "section": symbol,
+                    "question": f"What is the Python signature of {symbol}?",
+                    "minimal_answer": signature,
+                    "kind": "signature",
+                    "language": "en",
+                    "fidelity": "machine_checked",
+                    "generation": {"method": "python_ast", "version": VERSION},
+                    "validation": {
+                        "method": "signature_reparse",
+                        "version": VERSION,
+                        "decision": "supported",
+                    },
+                    "evidence": [
+                        {
+                            "chunk_id": chunk["chunk_id"],
+                            "span_digest": digest,
+                            "locator": {
+                                "kind": "text_span",
+                                "unit": "utf8_byte",
+                                "start": offset,
+                                "end": offset + len(raw),
+                                "symbol": symbol,
+                                "start_line": line_number,
+                                "end_line": first + end_line - 1,
+                                "path": path,
+                            },
+                        }
+                    ],
+                }
+            )
+    # Multiple declarations cannot safely share an unqualified signature intent.
+    names = [row["id"] for row in rows]
+    rows = [row for row in rows if names.count(row["id"]) == 1]
+    if deferred:
+        return "budget_deferred", rows
+    return ("ready" if rows else "no_supported_questions"), rows
+
+
 def generate(
-    artifact_id: str, revision: str, path: str, chunks: list[dict]
+    artifact_id: str,
+    revision: str,
+    path: str,
+    chunks: list[dict],
+    *,
+    chunk_offset: int = 0,
+    max_questions: int = 32,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Round-robin sections. Conflicting values abstain instead of choosing one."""
+    if chunk_offset < 0 or not 1 <= max_questions <= 4096:
+        raise ValueError("invalid generation window")
     path = path.replace("\\", "/")
+    if path.endswith(".py") and not _SKIP.search(path) and any(c.get("start_line") for c in chunks):
+        return _python_signatures(artifact_id, revision, path, chunks, max_questions)
     if _SKIP.search(path) or (
         not path.startswith(("http://", "https://"))
         and PurePosixPath(path).suffix.lower()
@@ -191,7 +310,7 @@ def generate(
                 del groups[section]
             if len(values[key]) != 1:
                 continue
-            if len(rows) == 32:
+            if len(rows) == max_questions:
                 return "budget_deferred", rows
             kind, subject = key
             question = _question(kind, subject)

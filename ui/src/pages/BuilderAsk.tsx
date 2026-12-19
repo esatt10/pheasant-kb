@@ -16,10 +16,10 @@ export function recoverGroups(files:(Member & {groups?:Tag[]})[]) {
 type Hit = Member & {snippet?:string};
 type Props = {
   bases:{id:string;name:string}[]; focus:{name:string;files:Member[]}|null; files:Member[];
-  close:()=>void; create:(group:Group)=>void; inspect:(file:Member)=>void; initialQuestion?:string; initialScope?:"all"|"focus"|"draft";
+  close:()=>void; create:(group:Group)=>void; inspect:(file:Member)=>void; initialQuestion?:string; initialScope?:"all"|"focus"|"draft"|"bases";
 };
 export function BuilderAsk({bases,focus,files,close,create,inspect,initialQuestion="",initialScope="all"}:Props) {
-  const [scope,setScope] = useState<string>(initialScope);
+  const [scope,setScope] = useState<"all"|"focus"|"draft"|"bases">(initialScope);
   const [selected,setSelected] = useState<string[]>([]);
   const [query,setQuery] = useState(initialQuestion);
   const [depth,setDepth] = useState<"shallow"|"deep">("shallow");
@@ -51,7 +51,7 @@ export function BuilderAsk({bases,focus,files,close,create,inspect,initialQuesti
       <select aria-label="Search depth" value={depth} onChange={e=>setDepth(e.target.value==="deep"?"deep":"shallow")}>
         <option value="shallow">Shallow · metadata</option><option value="deep">Deep · indexed text</option>
       </select>
-      <select aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value)}>
+      <select aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value as "all"|"bases"|"focus"|"draft")}>
         <option value="all">All accessible KBs</option><option value="bases">Choose KBs</option>
         <option value="focus" disabled={!focus?.files.length}>Selection · {focus?.name || "none"}</option>
         <option value="draft" disabled={!files.length}>Linked files ({files.length})</option>

@@ -12,10 +12,12 @@ import { builderBranchPath } from "./builderBranchPath";
 import { useBuilderViewport } from "./builderViewport";
 import { canvasGeometry, routeCanvasLink } from "./builderCanvasGeometry";
 import { BuilderQuestions, QuestionChip } from "./BuilderQuestions";
+import { BuilderCompanionHistory } from "./BuilderCompanionHistory";
 
 type Focus = { id: string; name: string; description?: string; kb: string; kind: string; files: Member[]; file?: Member; selector?:LiveSelector };
 type Scope = { id: string; revision: number };
 type DocumentSet = { documents: Record<string, (Member & { groups?:Tag[] })[]> };
+type PackageQuestionHit = { package_id:string; artifact_id:string; origin:string; source:string; path:string; revision:string|number; discovery_path:string|string[]; passages:{chunk_id:string;text:string;question_id?:string;evidence_revision?:number;locator?:{kind?:string;start?:number;end?:number}}[]; question_passages?:{chunk_id:string;text:string;question_id?:string;evidence_revision?:number;locator?:{kind?:string;start?:number;end?:number}}[] };
 type Review = { plan_id: string; token: string; body: Record<string, unknown>; files: (Member & { groups?:Tag[] })[]; missing:Member[] };
 const unbound = { headers: { "x-pheasant-knowledge-base": "" } };
 const post = <T,>(path: string, body: unknown) => request<T>(path, { ...unbound, method: "POST", body: JSON.stringify(body) });
@@ -68,6 +70,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [saved, setSaved] = useState("");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{path?: string; origin?: string; snippet?: string; text?: string}[] | null>(null);
+  const [packageHits,setPackageHits] = useState<PackageQuestionHit[]>([]);
+  const [questionPackageHits,setQuestionPackageHits] = useState<PackageQuestionHit[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [shared,setShared] = useState(false);
@@ -163,7 +167,9 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [askInitialScope,setAskInitialScope] = useState<"all"|"focus"|"draft">("all");
   const [groups,setGroups] = useState<Group[]>([]);
   const [menu,setMenu] = useState<{x:number;y:number;node?:Focus}|null>(null);
-  function openMenu(node:Focus|undefined,x:number,y:number) {
+  const menuReturnFocus=useRef<HTMLElement|null>(null);
+  function openMenu(node:Focus|undefined,x:number,y:number,returnFocus?:HTMLElement|null) {
+    if(returnFocus)menuReturnFocus.current=returnFocus;
     if(node)inspect(node);
     setMenu({x:Math.max(4,Math.min(x,window.innerWidth-242)),y:Math.max(4,Math.min(y,window.innerHeight-335)),node});
   }
@@ -180,10 +186,11 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   const [selectionSummary,setSelectionSummary] = useState("");
   const [questionsOpen,setQuestionsOpen] = useState(false);
   useEffect(()=>{
-    function dismiss(){setMenu(null);}
-    function escape(e:KeyboardEvent){if(e.key==="Escape"){dismiss();setDrawing(false);setRect(null);setAsk(false);setQuestionsOpen(false);}}
-    window.addEventListener("click",dismiss);window.addEventListener("keydown",escape);
-    return ()=>{window.removeEventListener("click",dismiss);window.removeEventListener("keydown",escape);};
+    function dismiss(restore=false){setMenu(null);if(restore){requestAnimationFrame(()=>menuReturnFocus.current?.focus());}}
+    function escape(e:KeyboardEvent){if(e.key==="Escape"){dismiss(true);setDrawing(false);setRect(null);setAsk(false);setQuestionsOpen(false);}}
+    const click=()=>dismiss();
+    window.addEventListener("click",click);window.addEventListener("keydown",escape);
+    return ()=>{window.removeEventListener("click",click);window.removeEventListener("keydown",escape);};
   },[]);
   function fileFocus(f:Member):Focus {
     return {id:identity(f),file:f,files:[f],name:f.path,kind:"file",kb:f.origin,description:f.description};
@@ -422,9 +429,12 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
   function search() {
     void run("Searching…", async () => {
       setHits(null);
-      const result = await post<{ results: NonNullable<typeof hits> }>("/compositions/search",
-        { composition_v1: true, composition_id: saved, query: query.trim(), limit: 10 });
+      setPackageHits([]);setQuestionPackageHits([]);
+      const result = await post<{ results: NonNullable<typeof hits>; packages?:PackageQuestionHit[]; also_found_via_questions?:PackageQuestionHit[] }>("/builder/packages",
+        { composition_id: saved, query: query.trim(), limit: 10 });
       setHits(result.results || []);
+      setPackageHits(result.packages ?? []);
+      setQuestionPackageHits(result.also_found_via_questions ?? []);
     });
   }
   // Draw from the deepest visible selected branches to the draft. Collapsing
@@ -527,6 +537,10 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           if (focused.current !== node.id) inspect(node);
           change(node.files, all,node.selector);
         }}>{all ? "✓" : "+"}</button>}
+      {node.files.length>0 && <QuestionChip
+        className="builder-node-question"
+        scope={{expression:node.selector ? selectionExpression([], [{include:true,selector:node.selector}]) : selectionExpression(node.files)}}
+        open={()=>{if(focused.current!==node.id)inspect(node);setQuestionsOpen(true);}} />}
     </div>;
   }
   function children(kb: string, group: Map<string, Branch>, parent: string): React.ReactNode {
@@ -653,9 +667,9 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             e.preventDefault();
             const el=(e.target as Element).closest(".builder-card");
             const node=el?nodes.current.get(el):undefined;
-            openMenu(node,e.clientX,e.clientY);
+            openMenu(node,e.clientX,e.clientY,el?.querySelector<HTMLElement>(".builder-node"));
           }}
-          onKeyDown={e=>{if(e.key!=="F10"||!e.shiftKey)return;const el=(e.target as Element).closest(".builder-card");const node=el?nodes.current.get(el):undefined;if(!node)return;e.preventDefault();const box=el!.getBoundingClientRect();openMenu(node,box.left,box.bottom);}}
+          onKeyDown={e=>{if(e.key!=="F10"||!e.shiftKey)return;const el=(e.target as Element).closest(".builder-card");const node=el?nodes.current.get(el):undefined;if(!node)return;e.preventDefault();const box=el!.getBoundingClientRect();openMenu(node,box.left,box.bottom,el!.querySelector<HTMLElement>(".builder-node"));}}
           onPointerDownCapture={e=>{
             if(!drawing || e.button!==0 || (e.target as Element).closest(".builder-target"))return;
             e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);
@@ -739,6 +753,20 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {focus && nodeQuestions && <QuestionChip scope={inDraft ? draftQuestions : nodeQuestions} open={()=>setQuestionsOpen(true)} />}
           {hits && <div><button className="btn" onClick={() => setHits(null)}>Close results</button>
             <h2>{hits.length} results</h2>{hits.map((hit,i) => <article key={i}><strong>{hit.path}</strong><p>{hit.snippet || hit.text}</p></article>)}</div>}
+          {hits && <details className="builder-package-matches"><summary>Optional package matches ({packageHits.length+questionPackageHits.length})</summary>
+            {packageHits.map((item,i)=><article key={item.package_id+":"+i}><strong>{item.package_id}</strong><small>{item.origin} · {item.source} / {item.path} · revision {item.revision}</small>
+              <details><summary>Matching trace</summary><p>{Array.isArray(item.discovery_path)?item.discovery_path.join(" → "):item.discovery_path || "Package match"}</p></details>
+              {[...item.passages,...(item.question_passages??[])].map((passage,j)=><details key={passage.chunk_id+":"+j}><summary>{passage.question_id?"Question evidence":"Evidence passage"}</summary><blockquote>{passage.text}</blockquote>
+                <small>{passage.chunk_id}{passage.locator?.kind==="text_span"?" · bytes "+passage.locator.start+"–"+passage.locator.end:""}{passage.evidence_revision!=null ? " · revision "+passage.evidence_revision : ""}</small>
+                <button className="btn" onClick={()=>inspect(fileFocus({origin:item.origin,id:item.artifact_id,source:item.source,path:item.path}))}>Open evidence file</button></details>)}
+            </article>)}
+            {questionPackageHits.map((item,i)=><article key={"question:"+item.package_id+":"+i}><strong>{item.package_id}</strong><small>Found via question · {item.origin} · {item.source} / {item.path} · revision {item.revision}</small>
+              <details><summary>Matching trace</summary><p>{Array.isArray(item.discovery_path)?item.discovery_path.join(" → "):item.discovery_path || "Question companion match"}</p></details>
+              {item.passages.map((passage,j)=><details key={passage.chunk_id+":"+j}><summary>Evidence passage</summary><blockquote>{passage.text}</blockquote>
+                <small>{passage.chunk_id}{passage.evidence_revision!=null ? " · revision "+passage.evidence_revision : ""}</small>
+                <button className="btn" onClick={()=>inspect(fileFocus({origin:item.origin,id:item.artifact_id,source:item.source,path:item.path}))}>Open evidence file</button></details>)}
+            </article>)}
+          </details>}
           {!hits && (focus ? <>
             <small>{focus.kind === "kb" ? "Knowledge base" : focus.kind === "topic" ? "Taxonomy" : focus.kind} · {focus.kb}</small>
             <h2>{focus.name}</h2>
@@ -763,6 +791,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             {focus.file && groups.filter(g=>g.members.some(f=>identity(f)===identity(focus.file!))).map(g=>
               <small key={g.uid}>{g.name} · {g.kind} · {g.query} · {g.scope}</small>)}
             {focus.file && <p className="builder-path">{focus.file.source} / {focus.file.path}</p>}
+            {focus.file && <BuilderCompanionHistory artifactId={focus.file.id} origin={focus.file.origin} scope={saved ? {composition_id:saved} : {expression:selectionExpression([focus.file])}} />}
             {mutable && focus.files.length > 0 && <button className="btn" onClick={() => change(focus.files, !!included,focus.selector)}>
               {included ? "Remove " : "Connect "}{plural(focus.files.length)}</button>}
             {focus.file ? <pre aria-label="File preview">{preview}</pre> :

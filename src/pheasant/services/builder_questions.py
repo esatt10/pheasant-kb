@@ -175,6 +175,96 @@ def get_question_companion(
     return matches[0]
 
 
+def inspect_question(
+    fluid, actor, question_id, composition_id=None, expression=None, origins=None, target=None
+):
+    """Inspect a question only after resolving its evidence against the current scope."""
+    if not isinstance(question_id, str) or not question_id or len(question_id) > 256:
+        raise ValueError("question unavailable")
+    companions, _ = _snapshot(fluid, actor, composition_id, expression, origins, target)
+    matches = [
+        {
+            **question,
+            **{
+                key: companion[key]
+                for key in ("origin", "artifact_id", "source", "path", "revision", "source_digest")
+            },
+        }
+        for companion in companions
+        for question in companion["questions"]
+        if question["id"] == question_id
+    ]
+    if len(matches) != 1:
+        raise ValueError("question unavailable")
+    return matches[0]
+
+
+def companion_history(
+    fluid, actor, artifact_id, composition_id=None, expression=None, origins=None
+):
+    """History is metadata only and never extends the current document grant."""
+    current = get_question_companion(fluid, actor, artifact_id, composition_id, expression, origins)
+    history = storage.list_history(fluid.state, artifact_id)
+    fresh = get_question_companion(fluid, actor, artifact_id, composition_id, expression, origins)
+    if fresh != current:
+        raise ValueError("scope changed during history read; refresh")
+    return {"artifact_id": artifact_id, "revision": current["revision"], "history": history}
+
+
+def start_job(
+    fluid,
+    actor,
+    artifact_ids,
+    action,
+    idempotency_key,
+    composition_id=None,
+    expression=None,
+    origins=None,
+):
+    if (
+        not isinstance(artifact_ids, list)
+        or not 1 <= len(artifact_ids) <= 100
+        or any(not isinstance(value, str) or not value for value in artifact_ids)
+        or len(set(artifact_ids)) != len(artifact_ids)
+    ):
+        raise ValueError("select between 1 and 100 distinct documents")
+    items, _ = _snapshot(fluid, actor, composition_id, expression, origins)
+    admitted = {item["artifact_id"] for item in items}
+    if not set(artifact_ids) <= admitted:
+        raise ValueError("one or more selected documents are unavailable")
+    return storage.request_job(fluid.state, artifact_ids, action, actor, idempotency_key)
+
+
+def get_job(fluid, actor, job_id, composition_id=None, expression=None, origins=None):
+    job = storage.get_job(fluid.state, job_id, actor)
+    if not job:
+        raise ValueError("job unavailable")
+    items, _ = _snapshot(fluid, actor, composition_id, expression, origins)
+    admitted = {item["artifact_id"] for item in items}
+    if not {target["artifact_id"] for target in job["targets"]} <= admitted:
+        raise ValueError("job unavailable")
+    return job
+
+
+def list_jobs(fluid, actor, composition_id=None, expression=None, origins=None):
+    items, _ = _snapshot(fluid, actor, composition_id, expression, origins)
+    admitted = {item["artifact_id"] for item in items}
+    return {
+        "jobs": [
+            job
+            for job in storage.list_jobs(fluid.state, actor)
+            if {target["artifact_id"] for target in job["targets"]} <= admitted
+        ]
+    }
+
+
+def cancel_job(fluid, actor, job_id, composition_id=None, expression=None, origins=None):
+    get_job(fluid, actor, job_id, composition_id, expression, origins)
+    if not storage.cancel_job(fluid.state, job_id, actor):
+        raise ValueError("job cannot be canceled")
+    return {"id": job_id, "status": "canceled"}
+
+
 def list_builder_questions(
     fluid,
     actor,
@@ -216,4 +306,12 @@ def list_builder_questions(
         status = companion["status"]
         counts[status] = counts.get(status, 0) + 1
     result["status_counts"] = counts
+    groups = {}
+    for question in questions:
+        label = question.get("section") or question["path"]
+        groups[label] = groups.get(label, 0) + 1
+    result["topic_groups"] = [
+        {"label": label, "count": count, "row_kind": "topic_overview"}
+        for label, count in sorted(groups.items())
+    ]
     return result

@@ -44,7 +44,21 @@ class CompanionGet(QuestionScope):
     artifact_id: str
 
 
+class QuestionInspect(QuestionScope):
+    question_id: str
+
+
+class QuestionJob(QuestionScope):
+    artifact_ids: list[str]
+    action: Literal["retry", "request_more"]
+    idempotency_key: str
+
+
 def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
+    from pheasant.api.companion_delivery import register_delivery
+
+    register_delivery(app, services)
+
     def question_call(operation, request):
         try:
             service, actor = fluid.builder_context(services)
@@ -64,12 +78,124 @@ def register_fluid_search_routes(app: FastAPI, *, services: Any) -> None:
             return operation(service, actor, **kwargs)
         except ValueError as exc:
             raise HTTPException(
-                status_code=409 if "cursor" in str(exc) else 400, detail=str(exc)
+                status_code=409 if "cursor" in str(exc) else 400,
+                detail={"code": "stale_cursor", "message": str(exc), "refresh": True}
+                if "cursor" in str(exc)
+                else str(exc),
             ) from exc
 
     @app.post("/builder/questions")
     def list_builder_questions(request: QuestionScope) -> dict:
         return question_call(builder_questions.list_builder_questions, request)
+
+    @app.post("/builder/question-rollup")
+    def question_rollup(request: QuestionScope) -> dict:
+        return question_call(builder_questions.list_builder_questions, request)
+
+    @app.post("/builder/question-companions/inspect")
+    def inspect_question(request: QuestionInspect) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            bound = kb_scope.requested()
+            return builder_questions.inspect_question(
+                service,
+                actor,
+                request.question_id,
+                request.composition_id,
+                request.expression,
+                origins={bound} if bound else None,
+                target=request.target,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def current_kb_scope():
+        kb = kb_scope.resolve(services)
+        return {"type": "leaf", "kb": kb}, {kb}
+
+    @app.post("/question-companion-jobs")
+    def start_question_companion_job(request: QuestionJob) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            bound = kb_scope.requested()
+            return builder_questions.start_job(
+                service,
+                actor,
+                request.artifact_ids,
+                request.action,
+                request.idempotency_key,
+                request.composition_id,
+                request.expression,
+                origins={bound} if bound else None,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/question-companion-jobs/{job_id}")
+    def get_question_companion_job(job_id: str) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            expression, origins = current_kb_scope()
+            return builder_questions.get_job(
+                service, actor, job_id, expression=expression, origins=origins
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/question-companion-jobs")
+    def list_question_companion_jobs() -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            expression, origins = current_kb_scope()
+            return builder_questions.list_jobs(
+                service, actor, expression=expression, origins=origins
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/question-companion-jobs/{job_id}/cancel")
+    def cancel_question_companion_job(job_id: str) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            expression, origins = current_kb_scope()
+            return builder_questions.cancel_job(
+                service, actor, job_id, expression=expression, origins=origins
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/question-companions/{question_id}")
+    def inspect_current_question(question_id: str) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            expression, origins = current_kb_scope()
+            return builder_questions.inspect_question(
+                service, actor, question_id, expression=expression, origins=origins
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/documents/{artifact_id:path}/question-companions")
+    def document_question_companion(artifact_id: str) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            expression, origins = current_kb_scope()
+            return builder_questions.get_question_companion(
+                service, actor, artifact_id, expression=expression, origins=origins
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/documents/{artifact_id:path}/question-companions/history")
+    def document_question_history(artifact_id: str) -> dict:
+        try:
+            service, actor = fluid.builder_context(services)
+            expression, origins = current_kb_scope()
+            return builder_questions.companion_history(
+                service, actor, artifact_id, expression=expression, origins=origins
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/builder/question-companions")
     def list_question_companions(request: QuestionScope) -> dict:

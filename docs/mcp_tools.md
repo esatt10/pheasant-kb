@@ -502,3 +502,32 @@ The equivalent HTTP POST routes are `/builder/question-companions`,
 `/builder/question-companions/get`, and `/builder/questions`. Their JSON bodies
 use the same arguments as the MCP methods. An expired or changed page cursor
 receives HTTP 409 and must be refreshed from the first page.
+
+For an existing selected document, POST `/builder/question-companions/inspect`
+with `question_id` and the same scope to reauthorize its current evidence.
+`GET /k/{kb}/documents/{artifact_id}/question-companions` returns the current
+companion, and its `/history` suffix returns metadata only; historical answer
+and evidence text are never returned. `GET /k/{kb}/question-companions/{id}`
+inspects a current question in the bound knowledge base. Rollups are also
+available at POST `/builder/question-rollup`; topic rows are labels and counts,
+not synthesized answers.
+
+A Contributor or Admin can POST `/question-companion-jobs` with the selection,
+`artifact_ids`, `action` (`retry` or `request_more`) and `idempotency_key`.
+`GET /k/{kb}/question-companion-jobs/{id}` reauthorizes the job's documents.
+Job work uses the worker's admitted-document policy, and every later read
+checks the caller's current access. A stale cursor yields HTTP 409 with a
+`stale_cursor` code and `refresh: true`.
+
+Optional model enrichment is disabled unless the worker operator sets
+`PHEASANT_QUESTION_COMPANION_POLICY` to an operator-owned JSON file. The file
+must explicitly allow each `{ "kb": "...", "source": "..." }` pair in
+`allow`, name an OpenAI-wire `provider` (`openai` or `azure`) and `api_key_env`,
+and provide `max_input_tokens`, `max_output_tokens`, `max_cost_per_job` (USD),
+`daily_input_tokens`, `daily_output_tokens`, `daily_cost_micros`,
+`input_rate_micros_per_million`, and `output_rate_micros_per_million`. Optional
+`base_url` and `timeout_seconds` configure the provider. Rates must be
+conservative upper bounds. The worker reserves quota before a call, with no
+refund on failure. Model calls use gpt-6-luna at low effort and receive only
+selected committed chunks; a separate call validates each literal UTF-8 span,
+answer and intent. Only operator-approved KB/source pairs may leave the region.

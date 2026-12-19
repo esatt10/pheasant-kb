@@ -5,6 +5,10 @@ from pheasant.services import builder_concepts, builder_questions, fluid, fluid_
 
 
 def register_fluid_search_tools(mcp, tools, anticipated):
+    from pheasant.mcp_server.companion_delivery import register_delivery
+
+    register_delivery(mcp, tools, anticipated)
+
     def question_call(operation, **kwargs):
         endpoint = kb_endpoints.current()
         if endpoint is None or endpoint.kind != "workspace":
@@ -33,9 +37,23 @@ def register_fluid_search_tools(mcp, tools, anticipated):
     @mcp.tool()
     @anticipated
     def get_question_companion(
-        artifact_id: str, composition_id: str | None = None, expression: dict | None = None
+        artifact_id: str | None = None,
+        composition_id: str | None = None,
+        expression: dict | None = None,
+        question_id: str | None = None,
+        target: dict | None = None,
     ):
-        """Get one authorized companion in a Builder selection."""
+        """Get one authorized document companion or inspect a current question."""
+        if bool(artifact_id) == bool(question_id):
+            raise ValueError("provide exactly one of artifact_id or question_id")
+        if question_id:
+            return question_call(
+                builder_questions.inspect_question,
+                question_id=question_id,
+                composition_id=composition_id,
+                expression=expression,
+                target=target,
+            )
         return question_call(
             builder_questions.get_question_companion,
             artifact_id=artifact_id,
@@ -62,6 +80,25 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             cursor=cursor,
             query=query,
             target=target,
+        )
+
+    @mcp.tool()
+    @anticipated
+    def start_question_companion_job(
+        artifact_ids: list[str],
+        action: str,
+        idempotency_key: str,
+        composition_id: str | None = None,
+        expression: dict | None = None,
+    ):
+        """Request bounded regeneration for authorized current documents."""
+        return question_call(
+            builder_questions.start_job,
+            artifact_ids=artifact_ids,
+            action=action,
+            idempotency_key=idempotency_key,
+            composition_id=composition_id,
+            expression=expression,
         )
 
     @mcp.tool()

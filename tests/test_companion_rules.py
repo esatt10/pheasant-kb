@@ -98,3 +98,103 @@ def test_epsilon_greedy_requires_the_complete_unconditional_statement():
         [],
     )
     assert extract(text.replace("1 - epsilon", "epsilon")) == ("no_supported_questions", [])
+
+
+def test_signature_is_syntax_only_and_never_runs_the_body():
+    code = "# π\nasync def submit(value: int = 3) -> bool:\n    raise AssertionError\n"
+    chunk = {"chunk_id": "c", "text": code, "start_line": 12}
+    status, [row] = generate("doc", "rev", "src/example.py", [chunk])
+    assert status == "ready"
+    assert row["minimal_answer"] == "async def submit(value: int = 3) -> bool:"
+    evidence = row["evidence"][0]
+    assert valid_span(evidence, code)
+    assert evidence["locator"]["start_line"] == 13
+    assert generate("doc", "r", "vendor/example.py", [chunk]) == ("unsupported", [])
+    chunk["text"] = "from lib import submit\n# def submit(value): ..."
+    assert generate("doc", "r", "src/example.py", [chunk])[1] == []
+
+
+def test_export_revalidates_rights_evidence_and_split_grants():
+    import io
+    import zipfile
+
+    import pytest
+
+    from pheasant.services.companion_exports import bundle, verify_okf
+
+    text = "Queue timeout defaults to 20 minutes."
+    _, [question] = extract(text)
+    question["evidence"][0]["excerpt"] = text
+    scope = dict(origin="kb", source="manuals", artifact_id="doc", source_digest="a" * 64)
+    doc = {**scope, "questions": [question]}
+    grant = dict(
+        **scope,
+        retain=True,
+        redistribute=True,
+        privacy_reviewed=True,
+        license="CC0",
+        family="manual",
+        domain="ops",
+        split_group="ops1",
+        purpose="okf",
+        approval_id="approval1",
+    )
+    config = {"grants": [grant]}
+    data = bundle([doc], config, "okf")
+    assert verify_okf(data, data) == data
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert "index.md" in z.namelist()
+        assert any(name.endswith(".questions.jsonl") for name in z.namelist())
+    with pytest.raises(ValueError):
+        verify_okf(data.replace(b"20 minutes", b"30 minutes"), data)
+    for bad in (
+        {"grants": []},
+        {**config, "revoked": ["approval1"]},
+        {"grants": [{**grant, "privacy_reviewed": False}]},
+    ):
+        with pytest.raises(ValueError):
+            bundle([doc], bad, "okf")
+    grant["purpose"] = "training"
+    assert bundle([doc], config, "training")
+    config["grants"].append({**grant, "purpose": "evaluation"})
+    with pytest.raises(ValueError):
+        bundle([doc], config, "training")
+    config["grants"].pop()
+    question["question"] = "Can I contact someone@example.org?"
+    with pytest.raises(ValueError):
+        bundle([doc], config, "training")
+
+
+def test_package_discovery_protects_baseline_and_checks_original_query(monkeypatch):
+    from pheasant.services import companion_packages as service
+
+    text = "Queue timeout defaults to 20 minutes."
+    assert service.relevance("What is the default value of queue timeout?", text)
+    for prompt in (
+        "queue timeout 10 minutes",
+        "queue timeout seconds",
+        "queue timeout not enabled",
+        "queue timeout staging",
+    ):
+        assert not service.relevance(prompt, text)
+    row = dict(
+        origin="demo",
+        source_id="s",
+        artifact_id="d",
+        sha256="a",
+        path="manual",
+        text=text,
+        chunk_id="c",
+    )
+    baseline = {"results": [row, row]}
+    monkeypatch.setattr(service.fluid_search, "search", lambda *a, **kw: baseline)
+    monkeypatch.setenv("PHEASANT_QUESTION_SEARCH_KBS", "demo")
+
+    def failed(*args):
+        raise RuntimeError("unavailable")
+
+    monkeypatch.setattr(service, "_routes", failed)
+    result = service.search(None, "actor", "id", "queue timeout", 5)
+    assert result["results"] is baseline["results"]
+    assert len(result["packages"][0]["passages"]) == 1
+    assert result["also_found_via_questions"] == []

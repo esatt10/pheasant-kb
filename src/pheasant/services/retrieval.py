@@ -300,10 +300,7 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     web = agentic_web.plan_search(context, request.web, request.query, kb_id, live)
     live = web.outside if web is not None else live
     request = replace(_scoped(request, context, kb_id), expand=parse_expansion(request.expand))
-    # Before the arms run, not after. A pinned search whose corpus has moved
-    # must not spend the retrieval and then discard it: the caller is going to
-    # attribute whatever comes back to the snapshot it named, so the only safe
-    # order is to establish that the name is still true first.
+    # Check snapshot drift before any retrieval arm can spend its budget.
     snapshot = _require_snapshot(context, request.snapshot_id)
     from pheasant.search.vector_resident import reading_at_least
     from pheasant.services import visibility
@@ -312,7 +309,9 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     floor = visibility.search_floor(context, request.visible_after, kb_id)
     with metering.METER.timed(metering.SEARCH), reading_at_least(floor):
         payload = _search(context, request, kb_id, snapshot, live)
-    return agentic_web.finish_search(payload, web)
+    from pheasant.services.companion_packages import live_navigation
+
+    return live_navigation(agentic_web.finish_search(payload, web), kb_id)
 
 
 def _scoped(request: SearchRequest, context: ServiceContext, kb_id: str) -> SearchRequest:

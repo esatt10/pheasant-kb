@@ -1453,6 +1453,9 @@ class StateStore:
         placeholders = ",".join("?" for _ in ids)
         params = tuple(ids)
         with self.conn:
+            from pheasant.persistence.question_companions import retract_in_transaction
+
+            retract_in_transaction(self, ids)
             self.conn.execute(
                 f"DELETE FROM chunks_fts WHERE artifact_id IN ({placeholders})", params
             )
@@ -1471,6 +1474,9 @@ class StateStore:
 
     def delete_source(self, source_id: str) -> None:
         with self.conn:
+            from pheasant.persistence.question_companions import retract_source_in_transaction
+
+            retract_source_in_transaction(self, source_id)
             self.conn.execute(
                 "INSERT INTO removed_sources(source_id, removed_at) VALUES(?,?) "
                 "ON CONFLICT(source_id) DO UPDATE SET removed_at=excluded.removed_at",
