@@ -45,10 +45,10 @@ from pheasant.registry.kb_names import KB_ID
 CAPABILITY = "composition_v1"
 TASK_PREFIX = "task--"
 #: The most knowledge bases, native and composed, one union may name.
-MAX_UNION = 50
+MAX_UNION = 500
 #: Hits asked of the arms per hit returned, before the cut filters them.
 OVERFETCH = 4
-MAX_FETCH = 100
+MAX_FETCH = 5000
 
 
 def pilot_enabled() -> bool:

@@ -15,7 +15,7 @@ from copy import deepcopy
 from pheasant.persistence import fluid as storage
 
 MAX_DEPTH = 8
-MAX_ORIGINS = 50
+MAX_ORIGINS = 500
 MAX_SOURCES = 256
 MAX_FILES = 1000
 MAX_GROUPS = 100
