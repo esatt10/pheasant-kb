@@ -137,7 +137,14 @@ def _client(source: Any) -> Any:
         raise LiveCallFailed(f"no in-process server is registered at {endpoint}")
     from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-    http = create_mcp_http_client(headers=headers_of(source))
+    from pheasant.federation import acl as live_acl
+
+    headers = (
+        live_acl.resolve_delegated_headers(source)
+        if getattr(settings_of(source), "auth_mode", "shared") == "delegated"
+        else headers_of(source)
+    )
+    http = create_mcp_http_client(headers=headers)
     return Client(streamable_http_client(endpoint, http_client=http))
 
 
@@ -207,9 +214,16 @@ def _reason(exc: BaseException) -> str:
 def api_search(source: Any, query: str, timeout: float) -> Any:
     """GET the endpoint with ``{query}`` filled in and return its JSON."""
 
+    from pheasant.federation import acl as live_acl
+
     endpoint = check_endpoint(endpoint_of(source))
     url = endpoint.replace("{query}", quote(query))
-    request = Request(url, headers={"Accept": "application/json", **headers_of(source)})
+    headers = (
+        live_acl.resolve_delegated_headers(source)
+        if getattr(settings_of(source), "auth_mode", "shared") == "delegated"
+        else headers_of(source)
+    )
+    request = Request(url, headers={"Accept": "application/json", **headers})
     try:
         with urlopen(request, timeout=max(0.05, timeout)) as response:
             return json.loads(response.read().decode("utf-8"))

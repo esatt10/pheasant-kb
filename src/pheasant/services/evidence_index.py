@@ -19,7 +19,8 @@ def strict_mode(requested: bool | None = None) -> bool:
 
 def _intern(conn: Any, kind: str, value: str) -> int:
     conn.execute(
-        "INSERT INTO evidence_dictionary(kind, value) VALUES(?, ?) ON CONFLICT(kind, value) DO NOTHING",
+        "INSERT INTO evidence_dictionary(kind, value) VALUES(?, ?) "
+        "ON CONFLICT(kind, value) DO NOTHING",
         (kind, value),
     )
     row = conn.execute(
