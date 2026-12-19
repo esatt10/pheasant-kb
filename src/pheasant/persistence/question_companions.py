@@ -18,6 +18,16 @@ from pheasant.persistence.question_companion_schema import SCHEMA as SCHEMA
 logger = logging.getLogger(__name__)
 
 
+def _claim_valid(rows: Any, claim: tuple[str, int]) -> bool:
+    cutoff = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+    return bool(
+        rows
+        and rows[0]["status"] == "running"
+        and rows[0]["attempts"] == claim[1]
+        and rows[0]["updated_at"] >= cutoff
+    )
+
+
 def revision(content_hash: str, path: str, chunk_digest: str) -> str:
     from pheasant.companion_rules import VERSION
 
@@ -148,13 +158,10 @@ def reconcile(
             continue
         if claim is not None:
             job_rows = state.rows(
-                "SELECT status, attempts FROM question_companion_jobs WHERE id=?", (claim[0],)
+                "SELECT status, attempts, updated_at FROM question_companion_jobs WHERE id=?",
+                (claim[0],),
             )
-            if (
-                not job_rows
-                or job_rows[0]["status"] != "running"
-                or job_rows[0]["attempts"] != claim[1]
-            ):
+            if not _claim_valid(job_rows, claim):
                 continue
         progress_rows = (
             state.rows(
@@ -201,7 +208,8 @@ def reconcile(
             chunks = [
                 dict(row)
                 for row in state.conn.execute(
-                    """SELECT c.id AS chunk_id, left(c.text, 65537) AS text, c.heading_path AS section,
+                    """SELECT c.id AS chunk_id, left(c.text, 65537) AS text,
+                          c.heading_path AS section,
                           c.start_line, c.end_line
                      FROM chunks c JOIN chunks_fts f ON f.chunk_id=c.id
                     WHERE c.artifact_id=? ORDER BY c.chunk_index, c.id LIMIT 257 OFFSET ?""",
@@ -232,14 +240,11 @@ def reconcile(
             try:
                 if claim is not None:
                     active = state.rows(
-                        "SELECT status, attempts FROM question_companion_jobs WHERE id=?",
+                        "SELECT status, attempts, updated_at FROM question_companion_jobs "
+                        "WHERE id=?",
                         (claim[0],),
                     )
-                    if (
-                        not active
-                        or active[0]["status"] != "running"
-                        or active[0]["attempts"] != claim[1]
-                    ):
+                    if not _claim_valid(active, claim):
                         continue
                 extra = enrich(
                     state,
@@ -294,14 +299,11 @@ def reconcile(
                 continue
             if claim is not None:
                 active = state.conn.execute(
-                    "SELECT status, attempts FROM question_companion_jobs WHERE id=? FOR UPDATE",
+                    "SELECT status, attempts, updated_at FROM question_companion_jobs "
+                    "WHERE id=? FOR UPDATE",
                     (claim[0],),
                 ).fetchall()
-                if (
-                    not active
-                    or active[0]["status"] != "running"
-                    or active[0]["attempts"] != claim[1]
-                ):
+                if not _claim_valid(active, claim):
                     continue
             previous_rows = state.conn.execute(
                 "SELECT revision, status, questions_json FROM question_companions "
@@ -609,8 +611,14 @@ def process_job(state: Any, *, enrich: Any = None) -> bool:
             status = "queued" if job["attempts"] < 3 else "failed"
     state.execute(
         """UPDATE question_companion_jobs SET status=?, updated_at=?
-            WHERE id=? AND status='running' AND attempts=?""",
-        (status, datetime.now(UTC).isoformat(), job["id"], job["attempts"]),
+            WHERE id=? AND status='running' AND attempts=? AND updated_at>=?""",
+        (
+            status,
+            datetime.now(UTC).isoformat(),
+            job["id"],
+            job["attempts"],
+            (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+        ),
     )
     return True
 
