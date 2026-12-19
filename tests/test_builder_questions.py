@@ -241,6 +241,7 @@ def test_configured_enrichment_respects_allowlist_and_budget(tmp_path, monkeypat
 
     from pheasant.assistant import providers
     from pheasant.persistence import question_companions
+    from pheasant.security.content_guard import Policy as GuardPolicy
     from pheasant.services.companion_enrichment import configured_enrich
 
     config = {
@@ -269,14 +270,18 @@ def test_configured_enrichment_respects_allowlist_and_budget(tmp_path, monkeypat
     monkeypatch.setattr(providers, "complete", lambda *args, **kwargs: '{"questions": []}')
     units = [{"chunk_id": str(i), "text": "Some committed text."} for i in range(8)]
     assert (
-        configured_enrich(None, "kb", "other", units, "lineage", "rev", path="doc.md")["status"]
+        configured_enrich(
+            None, "kb", "other", units, "lineage", "rev", path="doc.md", guard_policy=GuardPolicy()
+        )["status"]
         == "not_approved"
     )
     assert not reservations
     config["validator_approved"] = False
     path.write_text(json.dumps(config), encoding="utf-8")
     assert (
-        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="doc.md")["status"]
+        configured_enrich(
+            None, "kb", "s", units, "lineage", "rev", path="doc.md", guard_policy=GuardPolicy()
+        )["status"]
         == "not_approved"
     )
     assert not reservations
@@ -284,21 +289,27 @@ def test_configured_enrichment_respects_allowlist_and_budget(tmp_path, monkeypat
     config["base_url"] = "https://untrusted.example/v1"
     path.write_text(json.dumps(config), encoding="utf-8")
     assert (
-        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="doc.md")["status"]
+        configured_enrich(
+            None, "kb", "s", units, "lineage", "rev", path="doc.md", guard_policy=GuardPolicy()
+        )["status"]
         == "not_approved"
     )
     assert not reservations
     del config["base_url"]
     path.write_text(json.dumps(config), encoding="utf-8")
     assert (
-        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="doc.md")["status"]
+        configured_enrich(
+            None, "kb", "s", units, "lineage", "rev", path="doc.md", guard_policy=GuardPolicy()
+        )["status"]
         == "no_supported_questions"
     )
     assert len(reservations) == 1
     assert len(reservations[0][2]) == 3
     reservations.clear()
     assert (
-        configured_enrich(None, "kb", "s", units, "lineage", "rev", path="secret.env")["status"]
+        configured_enrich(
+            None, "kb", "s", units, "lineage", "rev", path="secret.env", guard_policy=GuardPolicy()
+        )["status"]
         == "not_approved"
     )
     assert not reservations

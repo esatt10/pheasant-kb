@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from pheasant.security.content_guard import Policy, Scanner
-from pheasant.services import builder_questions
+from pheasant.services import builder_questions, companion_worker
 
 PROFILE = "pheasant.question-companion.v1"
 MAX_BYTES = 16 * 1024 * 1024
@@ -194,14 +194,18 @@ def concept(rows):
     }
 
 
-def bundle(documents, config, purpose):
+def bundle(documents, config, purpose, policies=None):
     if purpose not in PURPOSES:
         raise ValueError("unknown export purpose")
-    scanner = Scanner(Policy(), salt="companion-export")
     files = {}
     selected = []
     links = []
     for doc in documents:
+        if policies is not None and doc["origin"] not in policies:
+            raise ValueError("content policy unavailable")
+        scanner = Scanner(
+            policies[doc["origin"]] if policies is not None else Policy(), salt="companion-export"
+        )
         grant = grant_for(config, doc, purpose)
         if not grant:
             continue
@@ -277,11 +281,24 @@ def verify_okf(data: bytes, authorized: bytes):
 def export(fluid, actor, composition_id, purpose, origins):
     config = policy()
     docs, binding = builder_questions._snapshot(fluid, actor, composition_id, None, origins)
-    data = bundle(docs, config, purpose)
+    context = getattr(fluid, "context", None)
+    if context is None or getattr(context, "config", None) is None:
+        raise ValueError("content policy unavailable")
+    policies = {
+        origin: companion_worker.content_policy(fluid.state, context.config, origin)
+        for origin in {doc["origin"] for doc in docs}
+    }
+    data = bundle(docs, config, purpose, policies)
     if purpose == "okf":
         verify_okf(data, data)
-    if (docs, binding) != builder_questions._snapshot(
-        fluid, actor, composition_id, None, origins
-    ) or (config != policy()):
+    if (
+        (docs, binding) != builder_questions._snapshot(fluid, actor, composition_id, None, origins)
+        or (config != policy())
+        or policies
+        != {
+            origin: companion_worker.content_policy(fluid.state, context.config, origin)
+            for origin in policies
+        }
+    ):
         raise ValueError("export authorization changed")
     return data

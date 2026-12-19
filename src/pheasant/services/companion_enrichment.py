@@ -230,7 +230,9 @@ def enrich(
         return {"status": "invalid_or_unavailable", "questions": []}
 
 
-def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=None):
+def configured_enrich(
+    state, kb, source, units, lineage_id, revision, *, path=None, guard_policy=None
+):
     """Load an operator-owned policy and make budgeted calls only for its allowlist.
 
     The worker supplies the authoritative KB/source, current revision, and the
@@ -245,15 +247,20 @@ def configured_enrich(state, kb, source, units, lineage_id, revision, *, path=No
     from pheasant.assistant import providers
     from pheasant.companion_rules import _SKIP
     from pheasant.persistence.question_companions import reserve_budgets
-    from pheasant.security.content_guard import Policy as GuardPolicy
     from pheasant.security.content_guard import Scanner
 
     policy_path = os.environ.get("PHEASANT_QUESTION_COMPANION_POLICY")
-    if not policy_path or not isinstance(path, str) or not path or _SKIP.search(path):
+    if (
+        not policy_path
+        or guard_policy is None
+        or not isinstance(path, str)
+        or not path
+        or _SKIP.search(path)
+    ):
         return {"status": "not_approved", "questions": []}
     try:
         config = json.loads(Path(policy_path).read_text(encoding="utf-8"))
-        scanner = Scanner(GuardPolicy(), salt="question-enrichment")
+        scanner = Scanner(guard_policy, salt="question-enrichment")
         if not isinstance(units, list) or any(
             not isinstance(unit, dict) or not isinstance(unit.get("text"), str) for unit in units
         ):
