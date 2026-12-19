@@ -16,12 +16,12 @@ export function recoverGroups(files:(Member & {groups?:Tag[]})[]) {
 type Hit = Member & {snippet?:string};
 type Props = {
   bases:{id:string;name:string}[]; focus:{name:string;files:Member[]}|null; files:Member[];
-  close:()=>void; create:(group:Group)=>void; inspect:(file:Member)=>void;
+  close:()=>void; create:(group:Group)=>void; inspect:(file:Member)=>void; initialQuestion?:string; initialScope?:"all"|"focus"|"draft"|"bases";
 };
-export function BuilderAsk({bases,focus,files,close,create,inspect}:Props) {
-  const [scope,setScope] = useState("all");
+export function BuilderAsk({bases,focus,files,close,create,inspect,initialQuestion="",initialScope="all"}:Props) {
+  const [scope,setScope] = useState<"all"|"focus"|"draft"|"bases">(initialScope);
   const [selected,setSelected] = useState<string[]>([]);
-  const [query,setQuery] = useState("");
+  const [query,setQuery] = useState(initialQuestion);
   const [depth,setDepth] = useState<"shallow"|"deep">("shallow");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -46,11 +46,12 @@ export function BuilderAsk({bases,focus,files,close,create,inspect}:Props) {
   return <section className="builder-ask" aria-label="Ask the catalog">
     <div className="builder-actions"><h2>Ask the catalog</h2><button className="btn" onClick={close}>Close</button></div>
     <form onSubmit={e=>{e.preventDefault();void search();}}>
+      {initialScope==="focus" && scope==="focus" && <small className="builder-scope-chip">Exact evidence file · {focus?.files[0]?.origin} / {focus?.files[0]?.source} / {focus?.files[0]?.path}</small>}
       <input aria-label="Concept" autoFocus maxLength={256} placeholder="Find a concept or phrase" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="Search depth" value={depth} onChange={e=>setDepth(e.target.value==="deep"?"deep":"shallow")}>
         <option value="shallow">Shallow · metadata</option><option value="deep">Deep · indexed text</option>
       </select>
-      <select aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value)}>
+      <select aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value as "all"|"bases"|"focus"|"draft")}>
         <option value="all">All accessible KBs</option><option value="bases">Choose KBs</option>
         <option value="focus" disabled={!focus?.files.length}>Selection · {focus?.name || "none"}</option>
         <option value="draft" disabled={!files.length}>Linked files ({files.length})</option>

@@ -7,6 +7,54 @@ export interface CanvasGeometry {
   height: number;
 }
 
+export interface CanvasBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width?: number;
+  height?: number;
+}
+
+export const MIN_VISIBLE_CANVAS_HEIGHT = 160;
+
+/** Cap a mobile bottom sheet so it leaves a usable strip of canvas visible. */
+export function mobileDockMaxHeight(
+  surfaceBottom: number,
+  canvasTop: number,
+  bottomInset = 8,
+  visibleCanvasHeight = MIN_VISIBLE_CANVAS_HEIGHT,
+): number {
+  return Math.max(0, surfaceBottom - canvasTop - bottomInset - visibleCanvasHeight);
+}
+
+/** Size the fit camera to the unobscured area around an overlay inspector. */
+export function canvasFitAvailableSize(
+  viewport: CanvasBounds,
+  overlay?: CanvasBounds,
+  gutter = 32,
+): { width: number; height: number } {
+  const width = Math.max(1, viewport.width ?? viewport.right - viewport.left);
+  const height = Math.max(1, viewport.height ?? viewport.bottom - viewport.top);
+  if (!overlay) return { width: Math.max(1, width - gutter), height: Math.max(1, height - gutter) };
+
+  const overlapWidth = Math.max(0, Math.min(viewport.right, overlay.right) - Math.max(viewport.left, overlay.left));
+  const overlapHeight = Math.max(0, Math.min(viewport.bottom, overlay.bottom) - Math.max(viewport.top, overlay.top));
+  const spansViewportWidth = overlapWidth >= width - gutter;
+  const anchoredBottom = overlay.bottom >= viewport.bottom - gutter;
+  const anchoredLeft = overlay.left <= viewport.left + gutter;
+  const anchoredRight = overlay.right >= viewport.right - gutter && overlay.left > viewport.left + gutter;
+  const coversViewportHeight = overlapHeight >= height - gutter;
+  // Mobile uses a wide bottom sheet: Fit should use the area above it. The
+  // desktop side inspector covers the full working height and reserves width.
+  const reservesBottom = spansViewportWidth && anchoredLeft && anchoredBottom ? overlapHeight : 0;
+  const reservesRight = !reservesBottom && anchoredRight && coversViewportHeight ? overlapWidth : 0;
+  return {
+    width: Math.max(1, width - reservesRight - gutter),
+    height: Math.max(1, height - reservesBottom - gutter),
+  };
+}
+
 /** Build a scrollable positive DOM plane for canvas coordinates that may be negative. */
 export function canvasGeometry(
   positions: Record<string, CanvasPoint>,

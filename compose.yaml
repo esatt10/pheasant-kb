@@ -204,6 +204,13 @@ services:
       - "${PHEASANT_BIND:-127.0.0.1}:${PHEASANT_PORT:-8765}:8765"
     environment:
       <<: [*kb-env, *oauth-clients]
+      # The Builder workspace serves Question Companions. Retrieval and live
+      # result labels are independent, explicit per-KB opt-ins.
+      PHEASANT_FLUID_PILOT: ${PHEASANT_FLUID_PILOT:-1}
+      PHEASANT_QUESTION_SEARCH_KBS: ${PHEASANT_QUESTION_SEARCH_KBS:-}
+      PHEASANT_LIVE_QUESTION_KBS: ${PHEASANT_LIVE_QUESTION_KBS:-}
+      PHEASANT_QUESTION_FANOUT: ${PHEASANT_QUESTION_FANOUT:-8}
+      PHEASANT_QUESTION_TIMEOUT_MS: ${PHEASANT_QUESTION_TIMEOUT_MS:-120}
       # Opens the accounts connected from the UI, MCP or HTTP; only the two
       # tiers that read with them hold it (`pheasant worker` refuses it).
       PHEASANT_CREDENTIAL_KEY_FILE: /run/pheasant/secrets/credential-key

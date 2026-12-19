@@ -10,7 +10,9 @@ from pheasant.services import fluid, fluid_ask, kb_scope
 
 class CompositionAsk(BaseModel):
     composition_v1: Literal[True]
-    composition_id: str
+    composition_id: str | None = None
+    expression: dict[str, Any] | None = None
+    target: dict[str, Any] | None = None
     question: str
     limit: int = 3
     idempotency_key: str | None = None
@@ -29,6 +31,8 @@ def register_fluid_ask_routes(app: FastAPI, *, services: Any) -> None:
                 request.question,
                 request.limit,
                 origins={bound} if bound else None,
+                expression=request.expression,
+                target=request.target,
                 idempotency_key=request.idempotency_key,
             )
         except ValueError as exc:

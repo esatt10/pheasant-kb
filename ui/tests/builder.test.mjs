@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "./load.mjs";
 
 const { catalogTree, selectionExpression, identity, reviewDrift } = await load("pages/builderTree.ts");
-const { canvasGeometry, routeCanvasLink } = await load("pages/builderCanvasGeometry.ts");
+const { canvasGeometry, canvasFitAvailableSize, mobileDockMaxHeight, routeCanvasLink } = await load("pages/builderCanvasGeometry.ts");
+const builderCss = readFileSync(new URL("../src/pages/knowledgeBuilder.css", import.meta.url), "utf8");
 const file = { id: "a", source: "guides", path: "handbook/ops/plan.md", taxonomy: [["Team", "Delivery"], ["Team", "Engineering"]] };
 const values = map => Array.from(map.values());
 
@@ -69,6 +71,44 @@ test("canvas geometry accommodates negative coordinates without moving its origi
   assert.ok(moved.height >= baseline.height);
   const far = canvasGeometry({node: {x: -5000, y: 20}}, {x: 500, y: 20}, {width: 400, height: 500});
   assert.ok(far.originX > moved.originX);
+});
+
+test("canvas fit respects the visible area above a mobile inspector or beside a desktop dock", () => {
+  const viewport = { left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 };
+  const dock = { left: 700, top: 0, right: 1000, bottom: 700 };
+  const sheet = { left: 8, top: 420, right: 992, bottom: 700 };
+
+  assert.deepEqual(canvasFitAvailableSize(viewport, dock), { width: 668, height: 668 });
+  assert.deepEqual(canvasFitAvailableSize(viewport, sheet), { width: 968, height: 388 });
+  assert.deepEqual(canvasFitAvailableSize(viewport, { left: 8, top: 0, right: 992, bottom: 700 }), { width: 968, height: 1 });
+});
+
+test("mobile inspector leaves at least 160 pixels of the canvas visible", () => {
+  const cap = mobileDockMaxHeight(790, 400, 8);
+  assert.equal(790 - 400 - 8 - cap, 160);
+  assert.equal(mobileDockMaxHeight(500, 400, 8), 0);
+});
+
+test("knowledge builder keeps one full-width canvas under a click-through inspector overlay", () => {
+  const surface = builderCss.match(/\.builder-surface\s*\{([^}]*)\}/)?.[1] ?? "";
+  const dockRules = [...builderCss.matchAll(/\.builder-dock\s*\{([^}]*)\}/g)].map(match => match[1]);
+  const desktopDock = dockRules.find(rule => /position:\s*absolute/.test(rule)) ?? "";
+  const mobileDock = dockRules.find(rule => /inset:\s*auto\s+8px\s+8px/.test(rule)) ?? "";
+
+  assert.match(surface, /grid-template-columns:\s*minmax\(0,1fr\)/);
+  assert.doesNotMatch(surface, /grid-template-columns:\s*minmax\(0,1fr\)\s+clamp/);
+  assert.match(desktopDock, /inset:\s*\S+\s+\S+\s+\S+\s+auto/);
+  assert.match(desktopDock, /width:\s*clamp\(/);
+  assert.match(desktopDock, /pointer-events:\s*none/);
+  assert.match(builderCss, /\.builder-dock\s*>\s*\*\s*\{\s*pointer-events:\s*auto;/);
+  assert.match(builderCss, /\.builder-browser\s*>\s*:not\(\.builder-tree\)\s*\{\s*margin-inline-end:\s*calc\(clamp\(/);
+  assert.match(builderCss, /\.builder-browser\s*>\s*:not\(\.builder-tree\)\s*\{\s*margin-inline-end:\s*0;/);
+  assert.match(mobileDock, /inset:\s*auto\s+\S+\s+\S+/);
+  assert.match(mobileDock, /max-height:\s*min\(var\(--builder-mobile-dock-max-height,/);
+  assert.match(builderCss, /\.builder-surface\s*\{[^}]*grid-template-rows:\s*minmax\(0,1fr\)/s);
+  assert.match(builderCss, /\.builder-header\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/s);
+  assert.match(builderCss, /\.builder-workspace-hint\s*\{\s*display:\s*none;/);
+  assert.match(builderCss, /\.canvas-tools\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/s);
 });
 
 test("canvas links route around intervening cards", () => {

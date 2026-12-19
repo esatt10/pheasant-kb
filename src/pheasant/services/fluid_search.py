@@ -7,26 +7,63 @@ from typing import Any
 MAX_CANDIDATES = 100
 
 
+def _resolve_scope(
+    fluid: Any,
+    actor: str,
+    composition_id: str | None,
+    expression: dict[str, Any] | None,
+    origins: set[str] | None,
+    target: dict[str, Any] | None = None,
+    bounds: set[tuple[str, str]] | None = None,
+) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+    if bool(composition_id) == (expression is not None):
+        raise ValueError("provide exactly one of composition_id or expression")
+    if composition_id:
+        scope = (
+            fluid.explain(actor, composition_id, bounds=bounds)
+            if bounds is not None
+            else fluid.explain(actor, composition_id)
+        )
+        key = composition_id
+    else:
+        from pheasant.persistence import fluid as fluid_storage
+
+        fluid._actor(actor)
+        with fluid.state.backend.conn as conn:
+            fluid_storage.lock(conn)
+            scope = fluid._resolve(actor, fluid._heads(conn, actor), {"draft": expression}, bounds)
+        key = "draft"
+    documents = [d for d in scope["documents"][key] if origins is None or d["origin"] in origins]
+    if target is not None:
+        _, _, selected = _resolve_scope(fluid, actor, None, target, origins, bounds=bounds)
+        members = {(d["origin"], d["id"]) for d in selected}
+        documents = [d for d in documents if (d["origin"], d["id"]) in members]
+    return scope, key, documents
+
+
 def search(
     fluid: Any,
     actor: str,
-    composition_id: str,
-    query: str,
+    composition_id: str | None = None,
+    query: str = "",
     limit: int = 10,
     origins: set[str] | None = None,
     *,
+    expression: dict[str, Any] | None = None,
+    target: dict[str, Any] | None = None,
     idempotency_key: str | None = None,
     record_receipt: bool = True,
 ) -> dict:
     """Resolve, rank only the resolved revisions, and revalidate before delivery."""
-    if not composition_id or not isinstance(query, str) or not query.strip():
+    if bool(composition_id) == (expression is not None):
+        raise ValueError("provide exactly one of composition_id or expression")
+    if not isinstance(query, str) or not query.strip():
         raise ValueError("composition id and query are required")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_CANDIDATES:
         raise ValueError(f"limit must be between 1 and {MAX_CANDIDATES}")
-    scope = fluid.explain(actor, composition_id)
-    documents = [
-        d for d in scope["documents"][composition_id] if origins is None or d["origin"] in origins
-    ]
+    scope, scope_key, documents = _resolve_scope(
+        fluid, actor, composition_id, expression, origins, target=target
+    )
     identities = {}
     for doc in documents:
         if not all(doc.get(key) for key in ("origin", "id")):
@@ -87,10 +124,18 @@ def search(
             }
             for item in selected
         ]
-    current = fluid.explain(
-        actor, composition_id, bounds={(d["origin"], d["id"]) for d in documents}
+    current, _, current_docs = _resolve_scope(
+        fluid,
+        actor,
+        composition_id,
+        expression,
+        origins,
+        target=target,
+        bounds={(d["origin"], d["id"]) for d in documents},
     )
-    if current["revision"] != scope["revision"] or current["revisions"] != scope["revisions"]:
+    if (composition_id and current.get("revision") != scope.get("revision")) or current.get(
+        "revisions"
+    ) != scope.get("revisions"):
         raise ValueError("composition changed during search; retry")
 
     def paths(docs):
@@ -100,7 +145,7 @@ def search(
             for p in d.get("permitted_paths", [d])
         }
 
-    allowed_now = paths(current["documents"][composition_id])
+    allowed_now = paths(current_docs)
     expected = paths(documents)
     if allowed_now != expected:
         raise ValueError("composition access or document revision changed; retry")
@@ -125,8 +170,8 @@ def search(
             )
     response = {
         "composition_id": composition_id,
-        "revision": scope["revision"],
-        "reference_revisions": scope["revisions"],
+        "revision": scope.get("revision") if composition_id else None,
+        "reference_revisions": scope.get("revisions", {}),
         "results": results,
         "coverage": {
             "backend": "lexical_tsvector+vector_exact" if vector_rows else "lexical_tsvector",
@@ -134,7 +179,7 @@ def search(
             "vector": vector_state,
         },
     }
-    if record_receipt:
+    if record_receipt and composition_id:
         from pheasant.services import fluid_evidence
 
         response["run_id"] = fluid_evidence.record(

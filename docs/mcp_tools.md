@@ -479,3 +479,92 @@ outputs alongside saved reports, files and threads.
 without changing promoted outputs. See [Artifact migration](how-to/artifact-migration.md)
 for retention, evidence links and compatibility details.
 
+
+### Builder Question Companions
+
+`list_question_companions`, `get_question_companion`, and `list_builder_questions`
+read questions within an authorized Builder selection on the workspace MCP
+endpoint. Supply exactly one of `composition_id` (a saved scope) or `expression`
+(a draft Builder selector). The same selectors and exclusions used by Builder
+apply. `get_question_companion` also takes `artifact_id`. The list methods take
+`limit` (1–100, default 25) and an optional `cursor`; `list_builder_questions`
+also accepts a case-insensitive `query` filter. Responses include `next_cursor`
+when another page is available. If a cursor is stale, start again without it.
+The question list includes `status_counts` for the selected documents.
+
+Each evidence item identifies an indexed chunk, a UTF-8 byte span and digest,
+and an exact excerpt. A companion is returned only for a currently authorized
+document revision; questions whose evidence is no longer valid are omitted.
+Generation is conservative, so a document may be pending, unsupported, or have
+no supported questions.
+
+The equivalent HTTP POST routes are `/builder/question-companions`,
+`/builder/question-companions/get`, and `/builder/questions`. Their JSON bodies
+use the same arguments as the MCP methods. An expired or changed page cursor
+receives HTTP 409 and must be refreshed from the first page.
+
+`search_composition` and `ask_composition` (and HTTP `/compositions/search` and
+`/compositions/ask`) accept either a saved `composition_id` or a draft
+`expression`, plus an optional `target` intersection expression. `ask_composition`
+returns verified `companion_matches` alongside extractive `citations`. Unsaved
+draft asks return `run_id: null` and persist no durable receipt.
+
+For an existing selected document, POST `/builder/question-companions/inspect`
+with `question_id` and the same scope to reauthorize its current evidence.
+`GET /k/{kb}/documents/{artifact_id}/question-companions` returns the current
+companion, and its `/history` suffix returns metadata only; historical answer
+and evidence text are never returned. `GET /k/{kb}/question-companions/{id}`
+inspects a current question in the bound knowledge base. Rollups are also
+available at POST `/builder/question-rollup`; topic rows are labels and counts,
+not synthesized answers.
+
+A Contributor or Admin can POST `/question-companion-jobs` with the selection,
+`artifact_ids`, `action` (`retry` or `request_more`) and `idempotency_key`.
+`GET /k/{kb}/question-companion-jobs/{id}` reauthorizes the job's documents.
+Job work uses the worker's admitted-document policy, and every later read
+checks the caller's current access. A stale cursor yields HTTP 409 with a
+`stale_cursor` code and `refresh: true`.
+
+Optional model enrichment is disabled unless the worker operator sets
+`PHEASANT_QUESTION_COMPANION_POLICY` to an operator-owned JSON file. The file
+must explicitly allow each `{ "kb": "...", "source": "..." }` pair in
+`allow`, name an OpenAI-wire `provider` (`openai` or `azure`) and `api_key_env`,
+and provide `max_input_tokens`, `max_output_tokens`, `max_cost_per_job` (USD),
+`daily_input_tokens`, `daily_output_tokens`, `daily_cost_micros`,
+`input_rate_micros_per_million`, `output_rate_micros_per_million`,
+`validator_model`, and `validator_approved: true`. Optional `timeout_seconds`
+sets the whole enrichment deadline. Azure also requires `base_url` on an
+approved Azure OpenAI or Foundry host; OpenAI uses its fixed endpoint. Rates must be
+conservative upper bounds. The worker reserves quota before a call, with no
+refund on failure. Model calls use gpt-6-luna at low effort and receive only
+selected committed chunks; a separate call validates each literal UTF-8 span,
+answer and intent. Only operator-approved KB/source pairs may leave the region.
+
+For example, an operator can supply a file like this, substituting their own
+approved source, validator deployment, limits and conservative provider rates:
+
+```json
+{
+  "allow": [{"kb": "engineering", "source": "handbook"}],
+  "provider": "openai",
+  "api_key_env": "OPENAI_API_KEY",
+  "validator_model": "gpt-6-luna",
+  "validator_approved": true,
+  "max_input_tokens": 16000,
+  "max_output_tokens": 512,
+  "max_cost_per_job": 0.10,
+  "daily_input_tokens": 500000,
+  "daily_output_tokens": 50000,
+  "daily_cost_micros": 1000000,
+  "input_rate_micros_per_million": 1000000,
+  "output_rate_micros_per_million": 10000000,
+  "timeout_seconds": 30
+}
+```
+
+The token rates and daily spending cap are in microdollars (one millionth of
+a US dollar); they are examples, not current provider prices. For each batch,
+the worker reserves the worst-case input, output and spending limits together
+before sending text. A missing policy, missing approval, unsupported path,
+sensitive-content detection, exhausted budget or provider failure prevents
+publication of model candidates.
