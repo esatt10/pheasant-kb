@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import zipfile
@@ -245,7 +246,82 @@ def bundle(documents, config, purpose, policies=None):
 
 
 def verify_okf(data: bytes, authorized: bytes):
-    """Refuse any attachment or locator not in the freshly authorized projection."""
+    """Preserve bounded extra metadata, but authenticate all published evidence."""
+    scanner = Scanner(Policy(), salt="companion-import")
+
+    class UniqueLoader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node):
+        result = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node)
+            if not isinstance(key, str) or key in result:
+                raise ValueError("invalid or duplicate metadata key")
+            result[key] = loader.construct_object(value_node)
+        return result
+
+    UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate manifest key")
+            result[key] = value
+        return result
+
+    def extra(value, depth=0):
+        if depth > 8:
+            raise ValueError("metadata too deep")
+        if isinstance(value, dict):
+            if len(value) > 100:
+                raise ValueError("metadata too large")
+            for key, child in value.items():
+                if not isinstance(key, str) or not KEY.fullmatch(key):
+                    raise ValueError("unsafe metadata key")
+                extra(child, depth + 1)
+        elif isinstance(value, list):
+            if len(value) > 100:
+                raise ValueError("metadata too large")
+            for child in value:
+                extra(child, depth + 1)
+        elif isinstance(value, str):
+            if len(value) > 4096 or UNSAFE.search(value) or scanner.check_text(value)[1]:
+                raise ValueError("unsafe metadata")
+        elif value is not None and type(value) not in (bool, int, float):
+            raise ValueError("unsafe metadata")
+        elif type(value) is float and not math.isfinite(value):
+            raise ValueError("unsafe metadata")
+
+    def matches(actual, expected, depth=0):
+        if depth > 8:
+            raise ValueError("metadata too deep")
+        if isinstance(expected, dict):
+            if not isinstance(actual, dict) or len(actual) > 100:
+                raise ValueError("invalid metadata")
+            for key, value in expected.items():
+                if key not in actual:
+                    raise ValueError("missing authorized metadata")
+                matches(actual[key], value, depth + 1)
+            for key in actual.keys() - expected.keys():
+                if not isinstance(key, str) or not KEY.fullmatch(key):
+                    raise ValueError("unsafe metadata key")
+                extra(actual[key], depth + 1)
+        elif isinstance(expected, list):
+            if not isinstance(actual, list) or len(actual) != len(expected):
+                raise ValueError("invalid metadata")
+            for item, reference in zip(actual, expected, strict=True):
+                matches(item, reference, depth + 1)
+        elif type(actual) is not type(expected) or actual != expected:
+            raise ValueError("authorized metadata changed")
+
+    def markdown_parts(raw):
+        if len(raw) > 1048576 or not raw.startswith(b"---\n"):
+            raise ValueError("invalid companion profile")
+        front, body = raw[4:].split(b"---\n", 1)
+        return yaml.load(front, Loader=UniqueLoader), body
+
     if len(data) > MAX_BYTES + 1048576:
         raise ValueError("bundle too large")
     try:
@@ -253,19 +329,35 @@ def verify_okf(data: bytes, authorized: bytes):
             zipfile.ZipFile(io.BytesIO(data)) as z,
             zipfile.ZipFile(io.BytesIO(authorized)) as local,
         ):
-            if sorted(z.namelist()) != sorted(local.namelist()) or "index.md" not in z.namelist():
+            if (
+                len(set(z.namelist())) != len(z.namelist())
+                or sorted(z.namelist()) != sorted(local.namelist())
+                or "index.md" not in z.namelist()
+            ):
                 raise ValueError("unexpected bundle entries")
             if sum(i.file_size for i in z.infolist()) > MAX_BYTES:
                 raise ValueError("bundle too large")
+            manifest = json.loads(z.read("manifest.json"), object_pairs_hook=unique_pairs)
+            reference_manifest = json.loads(local.read("manifest.json"))
+            files = manifest.pop("files")
+            reference_manifest.pop("files")
+            matches(manifest, reference_manifest)
+            if not isinstance(files, dict) or set(files) != set(z.namelist()) - {"manifest.json"}:
+                raise ValueError("invalid bundle hashes")
             for name in z.namelist():
                 if not KEY.fullmatch(name) or name in {".", ".."}:
                     raise ValueError("unsafe path")
                 raw = z.read(name)
-                if raw != local.read(name):
-                    raise ValueError("bundle no longer matches approved evidence")
+                if name == "manifest.json":
+                    continue
+                if files[name] != digest(raw):
+                    raise ValueError("bundle hash mismatch")
                 if name.endswith(".md") and name != "index.md":
-                    _, front, _ = raw.decode().split("---\n", 2)
-                    fields = yaml.safe_load(front)
+                    fields, body = markdown_parts(raw)
+                    reference_fields, reference_body = markdown_parts(local.read(name))
+                    if body != reference_body:
+                        raise ValueError("bundle body changed")
+                    matches(fields, reference_fields)
                     ext = fields["x-pheasant-companion"]
                     if (
                         fields["type"] != "Question Companion"
@@ -273,7 +365,9 @@ def verify_okf(data: bytes, authorized: bytes):
                         or ext["records_ref"] != "./" + name[:-3] + ".questions.jsonl"
                     ):
                         raise ValueError("invalid companion profile")
-    except (zipfile.BadZipFile, KeyError, yaml.YAMLError) as exc:
+                elif raw != local.read(name):
+                    raise ValueError("bundle no longer matches approved evidence")
+    except (zipfile.BadZipFile, KeyError, yaml.YAMLError, UnicodeError, TypeError) as exc:
         raise ValueError("invalid bundle") from exc
     return data
 

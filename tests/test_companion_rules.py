@@ -340,3 +340,62 @@ def test_export_fails_closed_when_content_policy_changes(monkeypatch):
     fluid.context = None
     with pytest.raises(ValueError, match="content policy unavailable"):
         companion_exports.export(fluid, "actor", "scope", "training", {"kb"})
+
+
+def test_okf_roundtrip_preserves_safe_extra_metadata_but_rejects_evidence_changes():
+    import io
+    import json
+    import zipfile
+
+    import pytest
+
+    from pheasant.services.companion_exports import bundle, digest, encoded, verify_okf
+
+    text = "Queue timeout defaults to 20 minutes."
+    _, [question] = extract(text)
+    question["evidence"][0]["excerpt"] = text
+    scope = dict(origin="kb", source="manuals", artifact_id="doc", source_digest="a" * 64)
+    grant = dict(
+        **scope,
+        retain=True,
+        redistribute=True,
+        privacy_reviewed=True,
+        license="CC0",
+        family="manual",
+        domain="ops",
+        split_group="ops1",
+        purpose="okf",
+        approval_id="approval1",
+    )
+    authorized = bundle([{**scope, "questions": [question]}], {"grants": [grant]}, "okf")
+    with zipfile.ZipFile(io.BytesIO(authorized)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    concept = next(name for name in files if name.endswith(".md") and name != "index.md")
+
+    def changed(content, update_hash=True):
+        modified = dict(files)
+        modified[concept] = content
+        manifest = json.loads(modified["manifest.json"])
+        if update_hash:
+            manifest["files"][concept] = digest(content)
+        modified["manifest.json"] = encoded(manifest)
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as archive:
+            for name, raw in modified.items():
+                archive.writestr(name, raw)
+        return out.getvalue()
+
+    original = files[concept]
+    safe = changed(original.replace(b"---\n", b"---\nx-owner-note: reviewed\n", 1))
+    assert verify_okf(safe, authorized) == safe
+    with pytest.raises(ValueError):
+        verify_okf(changed(original.replace(b"20 minutes", b"30 minutes")), authorized)
+    with pytest.raises(ValueError):
+        verify_okf(
+            changed(original.replace(b"---\n", b"---\nx-note: https://example.com\n", 1)),
+            authorized,
+        )
+    with pytest.raises(ValueError):
+        verify_okf(
+            changed(original.replace(b"---\n", b"---\nx-note: reviewed\n", 1), False), authorized
+        )

@@ -354,7 +354,7 @@ def configured_enrich(
         def validate(system, prompt, max_output_tokens, timeout):
             return provider_call(system, prompt, max_output_tokens, timeout, validator_model)
 
-        return enrich(
+        result = enrich(
             kb=kb,
             source=source,
             units=units,
@@ -365,5 +365,12 @@ def configured_enrich(
             lineage_id=lineage_id,
             revision=revision,
         )
+        if any(
+            any(scanner._matches(question.get(field, "")))
+            for question in result["questions"]
+            for field in ("question", "minimal_answer")
+        ):
+            return {"status": "sensitive", "questions": []}
+        return result
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
         return {"status": "not_approved", "questions": []}
