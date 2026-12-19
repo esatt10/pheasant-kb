@@ -4,15 +4,16 @@ import { useSession } from "../state/session";
 import "./tables.css";
 
 type Document = { source: string; path: string };
-type Description = { id: string; sha256: string; columns: string[]; types: string[]; row_count: number; sheet: string | null };
+type Description = { id: string; sha256: string; columns: string[]; types: string[]; row_count: number; sheet: string | null; sheets?: string[] };
 type Cell = { column: number; name: string; value: string };
 type Row = { row: number; passage: string | null; cells: Cell[] };
-type Operation = { op: "count" | "sum" | "avg"; column?: number; filters?: { column: number; value: string }[] };
-type Answer = { kb: string; source: string; path: string; sheet: string | null; id: string; sha256: string; columns: string[]; value: string | null; receipt_id: string; operation: Operation; lineage: Row[] };
+type Operation = { op: "count" | "sum" | "avg" | "sql"; sql?: string; column?: number; filters?: { column: number; value: string }[] };
+type Answer = { kb: string; source: string; path: string; sheet: string | null; id: string; sha256: string; columns: string[]; value: string | null; sql?: string; engine?: string; result_columns?: string[]; result_rows?: (string | null)[][]; receipt_id: string; operation: Operation; lineage: Row[] };
 type HistoryItem = { id: string; question: string; source: string; path: string; sheet: string | null };
 
 function method(answer: Answer): string {
   const { operation: op, columns } = answer;
+  if (op.op === "sql" || answer.sql) return `SQL (${answer.engine || "readonly"}): ${answer.sql || op.sql}`;
   const column = (index: number | undefined) => index === undefined ? "unknown column" : (columns[index] ?? `column ${index + 1}`);
   const action = op.op === "count" ? "Count rows" : `${op.op === "sum" ? "Sum" : "Average"} ${column(op.column)}`;
   const filters = op.filters?.map((filter) => `${column(filter.column)} = ${JSON.stringify(filter.value)}`).join(" and ");
@@ -107,6 +108,9 @@ export function TablesPanel() {
     {selected && description && <div className="tables-panel__workspace">
       <div className="tables-panel__eyebrow">Selected table</div><h3>{selected.path.split("/").pop()}</h3>
       <p className="tables-panel__source">{selected.source} / {selected.path}{description.sheet ? ` / ${description.sheet}` : ""} · {description.row_count.toLocaleString()} rows</p>
+      {description.sheets && description.sheets.length > 1 && (
+        <label className="tables-panel__hint">Workbook sheet <select value={sheet || description.sheet || ""} onChange={(e) => changeSheet(e.target.value)}>{description.sheets.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+      )}
       <p className="tables-panel__columns">{description.columns.map((name, i) => `${name} (${description.types[i]})`).join(" · ")}</p>
       <label className="tables-panel__question">Ask a question<input aria-label="Table question" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void compute(); }} /></label>
       <p className="tables-panel__hint">Try “count rows”, “sum Amount”, or “average Amount where Region = Northeast”.</p>
@@ -118,7 +122,13 @@ export function TablesPanel() {
       </details>
       {answer && <section className="table-receipt" aria-label="Calculation receipt">
         <div className="tables-panel__eyebrow">ASK / {getActiveKnowledgeBase() || "knowledge base"}</div><h3>{answeredQuery}</h3>
-        <div className="table-receipt__result"><strong>{answer.value ?? "No value"}</strong><span>Computed / {answer.lineage.length.toLocaleString()} of {description.row_count.toLocaleString()} rows</span></div>
+        <div className="table-receipt__result"><strong>{answer.value ?? "Computed table"}</strong><span>{answer.engine || "Computed"} / {answer.lineage.length.toLocaleString()} of {description.row_count.toLocaleString()} rows</span></div>
+        {answer.result_columns && answer.result_rows && answer.result_rows.length > 1 && (
+          <div className="table-receipt__scroll">
+            <table><thead><tr>{answer.result_columns.map((col) => <th key={col}>{col}</th>)}</tr></thead>
+            <tbody>{answer.result_rows.map((r, ri) => <tr key={ri}>{r.map((val, ci) => <td key={ci}>{val ?? "—"}</td>)}</tr>)}</tbody></table>
+          </div>
+        )}
         <p className="tables-panel__source">{selected.source} / {selected.path}{description.sheet ? ` / ${description.sheet}` : ""}</p>
         <div className="table-receipt__method"><h4>How I got this</h4><p>{method(answer)}</p></div>
         {answer.lineage.length ? <><div className="table-receipt__scroll"><table><thead><tr><th>Row</th><th>Values</th><th /></tr></thead><tbody>{(showAll ? answer.lineage : answer.lineage.slice(0, 2)).map((row) => <tr key={row.row}><td>{row.row}</td><td>{(row.cells ?? []).slice(0, 3).map((cell) => <span className="table-receipt__preview" key={cell.column}><b>{cell.name}:</b> {cell.value || "—"}</span>)}{row.cells.length > 3 && <span className="table-receipt__preview">+ {row.cells.length - 3} more columns</span>}</td><td><button className="table-receipt__open" onClick={() => setExpanded(expanded === row.row ? null : row.row)} aria-expanded={expanded === row.row}>Open row {row.row}</button></td></tr>)}</tbody></table></div>

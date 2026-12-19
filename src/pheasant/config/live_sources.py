@@ -54,12 +54,18 @@ class LiveSourceSettings(ModelMixin):
     #: ``None`` takes ``search.live``'s value.
     max_results: int | None = None
     timeout_seconds: float | None = None
+    #: ``shared`` uses the source's connection; ``delegated`` requires the calling
+    #: user's own connected account and refuses with ``auth_required`` otherwise.
+    auth_mode: str = "shared"
+    acl_check: bool = True
 
     def __post_init__(self) -> None:
         if self.adapter not in ADAPTERS:
             raise ValueError(f"live.adapter must be one of {', '.join(ADAPTERS)}")
         if self.mode not in MODES:
             raise ValueError(f"live.mode must be one of {', '.join(MODES)}")
+        if self.auth_mode not in ("shared", "delegated"):
+            raise ValueError("live.auth_mode must be 'shared' or 'delegated'")
 
 
 @dataclass

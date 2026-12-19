@@ -153,8 +153,10 @@ def _item_key(hit: dict[str, Any]) -> str:
     return str(hit.get("item_id") or hit.get("node_id") or "")
 
 
-def _cache_key(source: str, query: str, limit: int) -> tuple[str, str, int]:
-    return source, " ".join(str(query).lower().split()), int(limit)
+def _cache_key(source: str, query: str, limit: int) -> tuple[str, str, str, int]:
+    from pheasant.federation import acl as live_acl
+
+    return live_acl.caller_cache_scope(), source, " ".join(str(query).lower().split()), int(limit)
 
 
 #: A source's own failures, which count toward its breaker (a refusal by
@@ -179,7 +181,7 @@ class LiveQuery:
     max_turns: int = 1
     turn_seconds: float = 0.0
     _lock: Any = field(default_factory=threading.Lock, repr=False)
-    _cache: dict[tuple[str, str, int], tuple[list[dict], dict]] = field(
+    _cache: dict[tuple[str, str, str, int], tuple[list[dict], dict]] = field(
         default_factory=dict, repr=False
     )
 
@@ -187,6 +189,15 @@ class LiveQuery:
         """Give each source the turns and seconds an answer of ``depth`` allows."""
 
         self.max_turns, self.turn_seconds = PACES.get(str(depth or ""), PACES["search"])
+        return self
+
+    def apply_profile(self, profile: str | None) -> LiveQuery:
+        """Apply fast-profile hard live deadline (900 ms) when requested."""
+        if str(profile or "").lower() == "fast":
+            from pheasant.federation.acl import FAST_LIVE_SECONDS
+
+            self.turn_seconds = FAST_LIVE_SECONDS
+            self.max_turns = 1
         return self
 
     @property
@@ -224,6 +235,8 @@ class LiveQuery:
                 for source in asking
             }
             deadline = max(self._longest(timeout), float(self.turn_seconds or 0.0)) + 0.5
+            if self.turn_seconds and self.turn_seconds <= 0.9:
+                deadline = float(self.turn_seconds)
             done, pending = wait(futures, timeout=deadline) if futures else (set(), set())
             pool.shutdown(wait=False, cancel_futures=True)
             for future in done:
@@ -414,6 +427,11 @@ class LiveQuery:
                         limit,
                         items_field=getattr(source.connector, "api_items_field", None),
                         content_field=getattr(source.connector, "api_content_field", None),
+                    )
+                    from pheasant.federation import acl as live_acl
+
+                    page = live_acl.filter_live_hits(
+                        page, acl_check=bool(getattr(settings, "acl_check", True))
                     )
                     fresh = [hit for hit in page if _item_key(hit) not in seen]
                     seen.update(_item_key(hit) for hit in fresh)

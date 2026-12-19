@@ -40,12 +40,18 @@ from pheasant.registry.kb_names import KB_ID, owner_of
 from pheasant.services import kb_scope
 from pheasant.services import knowledge_bases as kb_service
 from pheasant.services.errors import (
+    CompositionUnsupported,
     KnowledgeBaseScopeUnsupported,
+    ReadOnlyComposition,
     SourceNotFound,
     UnknownKnowledgeBase,
 )
 
 HEADER = "x-pheasant-knowledge-base"
+CAPABILITIES_HEADER = "x-pheasant-capabilities"
+_VIRTUAL_POST_READ_PATHS = re.compile(
+    r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
+)
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
 #: Paths whose next segment is a source name.
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
@@ -104,11 +110,16 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
     ]
 
     @app.get("/knowledge-bases")
-    def list_knowledge_bases(include_archived: bool = True) -> dict:
+    def list_knowledge_bases(include_archived: bool = True, composition_v1: bool = False) -> dict:
         """Transport adapter. The operation is `services.knowledge_bases.list_all`."""
 
+        negotiated = composition_v1 or kb_scope.has_capability("composition_v1")
         return {
-            "knowledge_bases": kb_service.list_all(services, include_archived=include_archived),
+            "knowledge_bases": kb_service.list_all(
+                services,
+                include_archived=include_archived,
+                composition_v1=negotiated,
+            ),
             "configured": services.config.knowledge_base_id,
         }
 
@@ -254,7 +265,19 @@ class KnowledgeBaseBinding:
             # The configured knowledge base by its label (``pheasant.display_name``).
             requested = configured
         kb_id = requested or configured
-        refusal = self._check(scope, path, kb_id, configured)
+        query = scope.get("query_string") or b""
+        parsed = parse_qs(query.decode("latin-1")) if query else {}
+        caps: set[str] = set()
+        for name, value in scope.get("headers") or []:
+            if name == CAPABILITIES_HEADER.encode():
+                for part in value.decode("latin-1").split(","):
+                    token_name = part.strip()
+                    if token_name:
+                        caps.add(token_name)
+        for val in parsed.get("composition_v1") or []:
+            if val.strip().lower() in {"1", "true", "yes"}:
+                caps.add("composition_v1")
+        refusal = self._check(scope, path, kb_id, configured, parsed, caps)
         if refusal is not None:
             if scope["type"] == "http":
                 await self._send(send, *refusal)
@@ -262,25 +285,48 @@ class KnowledgeBaseBinding:
                 await send({"type": "websocket.close", "code": 4404})
             return
         token = kb_scope.bind(requested)
+        cap_token = kb_scope.bind_capabilities(caps)
         try:
             await self.app(scope, receive, send)
         finally:
+            kb_scope.unbind_capabilities(cap_token)
             kb_scope.unbind(token)
 
     def _check(
-        self, scope: dict, path: str, kb_id: str, configured: str
+        self,
+        scope: dict,
+        path: str,
+        kb_id: str,
+        configured: str,
+        parsed: dict[str, list[str]],
+        caps: set[str],
     ) -> tuple[int, bytes] | None:
+        is_virtual = False
         if kb_id != configured:
             if not KB_ID.match(kb_id):
                 return _refusal(UnknownKnowledgeBase(kb_id))
             row = kb_scope.lifecycle_row(self.services.state, kb_id)
             if row is None or row.get("status") == "purged":
-                return _refusal(UnknownKnowledgeBase(kb_id))
-        query = scope.get("query_string") or b""
-        parsed = parse_qs(query.decode("latin-1")) if query else {}
+                from pheasant.services import fluid_cut
+
+                if fluid_cut.known_virtual_kb(self.services.state, kb_id):
+                    is_virtual = True
+                    if "composition_v1" not in caps:
+                        return _refusal(CompositionUnsupported(kb_id))
+                    method = str(scope.get("method") or "GET").upper()
+                    if method in {"POST", "PUT", "PATCH", "DELETE"} and not (
+                        method == "POST" and _VIRTUAL_POST_READ_PATHS.match(path)
+                    ):
+                        return _refusal(ReadOnlyComposition(kb_id))
+                else:
+                    return _refusal(UnknownKnowledgeBase(kb_id))
         if kb_id != configured:
             if _UNSCOPED.match(path) or (_TAXONOMY.match(path) and not parsed.get("source")):
                 return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
+        if is_virtual:
+            # Virtual KBs reference sources owned by origin KBs; fluid_cut enforces
+            # the allowed source/document cut after authentication.
+            return None
         names: list[str] = []
         found = _SOURCE_PATHS.match(path)
         if found and found.group(1) not in _SOURCE_WORDS:

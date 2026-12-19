@@ -259,10 +259,19 @@ export function SourcesPage() {
                   <SourceStatus source={source} />
                 )}
                 <div>
-                  Detection: {detection?.schedule ?? "Unknown"} · Provider check: {detection?.last_provider_check_at
+                  Detection: {detection?.mode ? `${detection.mode} · ` : ""}{detection?.schedule ?? "Unknown"} · Provider check: {detection?.last_provider_check_at
                     ? new Date(detection.last_provider_check_at).toLocaleString() : "unknown"}
                   {detection?.coverage ? ` · ${detection.coverage.checked}/${detection.coverage.listed ?? "?"} pages checked` : ""}
                 </div>
+                {(() => {
+                  const meas = monitor.data?.sources.find((row) => row.source === source.name)?.freshness.measured;
+                  if (!meas) return null;
+                  return (
+                    <div>
+                      Measured visibility: p50 {meas.p50_seconds ?? "—"}s · p95 {meas.p95_seconds ?? "—"}s ({meas.documents} docs)
+                    </div>
+                  );
+                })()}
                 {source.repository?.managed ? (
                   <div
                     className={
@@ -403,11 +412,30 @@ export function SourcesPage() {
 function SourceSyncButton({ source, syncing, queued, onSync }: { source: string; syncing: boolean; queued: boolean; onSync: () => void }) {
   const receipt = useSourceSyncReceipt(source);
   const { forgetSyncReceipt } = useActivity();
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState("");
   const pending = syncing || queued || Boolean(receipt?.pending);
+  const stop = async () => {
+    setStopping(true);
+    setStopError("");
+    try {
+      await api.cancelSync(source);
+    } catch (e) {
+      setStopError(e instanceof Error ? e.message : "Could not stop sync");
+    } finally {
+      setStopping(false);
+    }
+  };
   return <>
     <button data-permission="sources.manage" data-sync-origin={source} type="button" className="btn btn--small btn--primary" disabled={pending} onClick={onSync}>
       {syncing ? "Syncing…" : receipt?.error ? "Unconfirmed" : pending ? "Queued" : "Sync"}
     </button>
+    {(syncing || queued) && (
+      <button data-permission="sources.manage" type="button" className="btn btn--small btn--danger" disabled={stopping} onClick={() => void stop()}>
+        {stopping ? "Stopping…" : "Stop"}
+      </button>
+    )}
+    {stopError && <span className="error small" role="alert">{stopError}</span>}
     {receipt && <span className="source-receipt">{receipt.error ? <span className="error" role="alert">{receipt.error} </span> : null}{receipt.receipt.requestId ? <Link data-sync-origin={source} to={receipt.href}>View sync activity</Link> : null}{!receipt.pending || receipt.error ? <button type="button" className="btn btn--small btn--ghost" onClick={() => forgetSyncReceipt(source)} aria-label={`Dismiss sync receipt for ${source}`}>Dismiss</button> : null}</span>}
   </>;
 }

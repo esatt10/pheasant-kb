@@ -234,6 +234,7 @@ class SearchRequest:
     expand: Any = None
     #: Several knowledge bases in one retrieval, ``["*"]`` all (`services.workspace_search`).
     knowledge_bases: list[str] | None = None
+    composition_v1: bool = False  # Enables composed and task knowledge bases.
 
     @property
     def filtering(self) -> bool:
@@ -286,14 +287,15 @@ def search(context: ServiceContext, request: SearchRequest) -> dict[str, Any]:
     retrieval latency.
     """
 
-    from pheasant.services import models
+    from pheasant.services import fluid_cut, models
 
+    if (hit := fluid_cut.maybe_search(context, request)) is not None:
+        return hit
     if workspace_search.wanted(request) is not None:
         return workspace_search.run(context, request)
     kb_id = context.knowledge_base(request.knowledge_base)
     models.follow(context)  # the embedding model an admin switched to, if it moved
-    # A malformed expansion is refused before anything is retrieved.
-    from pheasant.services import agentic_web, live_sources
+    from pheasant.services import agentic_web, live_sources  # validated before retrieval
 
     request, live = live_sources.for_search(context, kb_id, request)
 
@@ -588,13 +590,14 @@ def search_batch(context: ServiceContext, request: BatchSearchRequest) -> dict[s
     """
 
     queries = _batch_queries(request.queries, request.criteria.max_results)
+    from pheasant.services import fluid_cut
+
+    if (hit := fluid_cut.maybe_search_batch(context, request, queries)) is not None:
+        return hit
     if workspace_search.wanted(request.criteria) is not None:
         return workspace_search.run_batch(context, request, queries)
     kb_id = context.knowledge_base(request.criteria.knowledge_base)
-    # Expanded once over the merged context, not once per query: the queries
-    # of a batch overlap, and a walk per query would repeat the same
-    # neighbourhoods up to 25 times over.
-    expansion = parse_expansion(request.criteria.expand)
+    expansion = parse_expansion(request.criteria.expand)  # expand once over merged hits
     criteria = replace(_scoped(request.criteria, context, kb_id), expand=None)
     snapshot = _require_snapshot(context, request.criteria.snapshot_id)
 
@@ -813,19 +816,7 @@ def _lineage(
 
 
 def memory_enabled(context: ServiceContext) -> bool:
-    """Whether this region has an enabled memory source.
-
-    The same question `describe_retrieval` and the memory routes ask, asked the
-    same way — through `memory_source`, with the state store passed so the
-    runtime-registry fallback applies. Memory enabled from the UI lives in the
-    registry and reaches `config.sources` only in the process that created it,
-    so a check reading the config alone would report "off" on every replica but
-    one.
-
-    Public because the readiness probes ask it too, and a predicate two callers
-    share is not an internal detail of either.
-    """
-
+    """Whether this region has an enabled memory source (via runtime registry)."""
     try:
         from pheasant.artifacts.store import memory_source
 

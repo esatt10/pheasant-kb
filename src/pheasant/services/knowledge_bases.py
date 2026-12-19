@@ -400,7 +400,28 @@ def _shape(row: dict[str, Any], counts: dict[str, Any], configured: bool) -> dic
     return entry
 
 
-def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[dict[str, Any]]:
+def list_for_mcp(
+    context: ServiceContext,
+    *,
+    overview_mode: bool = False,
+    access: bool = False,
+    composition_v1: bool = False,
+) -> dict[str, Any]:
+    from pheasant.services import kb_access
+
+    result = (
+        overview(context)
+        if overview_mode
+        else {"knowledge_bases": list_all(context, composition_v1=composition_v1)}
+    )
+    if access:
+        result["access"] = kb_access.access_map(context)
+    return result
+
+
+def list_all(
+    context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
+) -> list[dict[str, Any]]:
     """Every knowledge base the caller may see: the configured one first."""
 
     from pheasant.services import kb_scope
@@ -437,7 +458,20 @@ def list_all(context: ServiceContext, *, include_archived: bool = True) -> list[
                 True,
             )
         )
-    listed.sort(key=lambda entry: (entry["kind"] != "configured", entry["name"].lower()))
+    if composition_v1:
+        from pheasant.services import fluid_cut
+
+        for entry in listed:
+            entry.setdefault("composition_mode", "owned")
+            entry.setdefault("lifetime_mode", "managed")
+        listed.extend(fluid_cut.list_virtual(context))
+    listed.sort(
+        key=lambda entry: (
+            entry["kind"] != "configured",
+            entry["kind"] in {"composed", "task"},
+            entry["name"].lower(),
+        )
+    )
     return listed
 
 

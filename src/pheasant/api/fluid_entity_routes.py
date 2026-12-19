@@ -38,10 +38,12 @@ def register_fluid_entity_routes(app: FastAPI, *, services: Any) -> None:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/pilot/entities/{entity_id}")
+    @app.get("/entities/{entity_id}/detail")
     def detail(entity_id: str, knowledge_base: str | None = None):
         return call(lambda: Entities(services, knowledge_base).detail(entity_id))
 
     @app.post("/pilot/entity-plans")
+    @app.post("/entities/plans")
     def plan(body: Plan):
         return call(
             lambda: Entities(services, body.knowledge_base).plan(
@@ -50,12 +52,14 @@ def register_fluid_entity_routes(app: FastAPI, *, services: Any) -> None:
         )
 
     @app.post("/pilot/entity-plans/{operation_id}/apply")
+    @app.post("/entities/plans/{operation_id}/apply")
     def apply(operation_id: str, body: Apply):
         return call(
             lambda: Entities(services, body.knowledge_base).apply(operation_id, body.preview_token)
         )
 
     @app.post("/pilot/entity-operations/{operation_id}/undo")
+    @app.post("/entities/operations/{operation_id}/undo")
     def undo(operation_id: str, body: Undo):
         return call(
             lambda: Entities(services, body.knowledge_base).undo(

@@ -11,7 +11,7 @@ def register_fluid_canvas_tools(mcp, tools, anticipated):
         if endpoint is None or endpoint.kind != "workspace":
             raise ValueError("pilot tools require a workspace endpoint")
         with kb_scope.searching_across(endpoint.knowledge_bases):
-            service, actor = fluid.from_context(tools.services)
+            service, actor = fluid.builder_context(tools.services)
             return fn(cls(service, actor))
 
     @mcp.tool()
@@ -161,3 +161,11 @@ def register_fluid_canvas_tools(mcp, tools, anticipated):
     def get_pilot_task_evidence(task_id: str, generation: int, run_id: str):
         """Read task evidence only while the task and snapshot remain live."""
         return call(Tasks, lambda t: t.receipt(task_id, generation, run_id))
+
+    @mcp.tool()
+    @anticipated
+    def propose_canvas_changes(
+        board_id: str, summary: str, actions: list[dict], proposer: str = "agent"
+    ):
+        """Submit proposed cards, assertions or edges to a board's proposal tray."""
+        return call(Canvas, lambda c: c.propose(board_id, proposer, summary, actions))

@@ -101,21 +101,83 @@ class GDriveConnector(SourceConnector):
         return (self.source.connector.api_endpoint or DEFAULT_BASE_URL).rstrip("/")
 
     def list_items(self) -> list[ConnectorItem]:
-        files: list[dict[str, Any]] = []
-        token: str | None = None
-        while True:
-            params = {"pageSize": PAGE_SIZE, "fields": LIST_FIELDS, "q": "trashed = false"}
-            if token:
-                params["pageToken"] = token
-            result = _gdrive_request(
-                f"{self._base_url()}/files?{urlencode(params)}",
-                self._token(),
-                self.source.connector.request_timeout_seconds,
+        import os
+
+        from pheasant.connectors import gdrive_delta
+
+        base = self._base_url()
+        token_val = self._token()
+        timeout = self.source.connector.request_timeout_seconds
+        self._delta_token: str | None = None
+        self._delta_checked_at: str | None = None
+        self._delta_files: dict[str, dict[str, Any]] | None = None
+        files: list[dict[str, Any]] | None = None
+
+        if (
+            os.environ.get("PHEASANT_GDRIVE_DELTA", "1") != "0"
+            and self.sync_mode == "incremental"
+            and self._previous_cursor
+            and (self._previous_cursor.get("changes_page_token"))
+        ):
+            stage_key = f"gdrive-delta-stage:{self.source.name}"
+            raw_stage = (
+                self.state.get_fingerprint(stage_key)
+                if getattr(self, "state", None) is not None
+                else None
             )
-            files.extend(result.get("files", []))
-            token = result.get("nextPageToken")
-            if not token:
-                break
+            stage = json.loads(raw_stage) if raw_stage else None
+
+            def _save_stage(value: dict[str, Any] | None) -> None:
+                if value is not None and getattr(self, "state", None) is not None:
+                    self.state.set_fingerprint(
+                        stage_key, "gdrive-delta-v1", json.dumps(value, sort_keys=True)
+                    )
+
+            try:
+                delta = gdrive_delta.collect(
+                    _gdrive_request,
+                    base,
+                    token_val,
+                    timeout,
+                    {
+                        "page_token": self._previous_cursor.get("changes_page_token"),
+                        "files": self._previous_cursor.get("delta_files") or {},
+                    },
+                    stage,
+                    _save_stage,
+                )
+                if not delta.get("requires_reconcile"):
+                    self._delta_token = delta.get("page_token")
+                    self._delta_checked_at = delta.get("checked_at")
+                    self._delta_files = delta.get("files") or {}
+                    files = list(self._delta_files.values())
+            except ConnectorUnavailable:
+                files = None
+
+        if files is None:
+            files = []
+            page_token: str | None = None
+            while True:
+                params = {"pageSize": PAGE_SIZE, "fields": LIST_FIELDS, "q": "trashed = false"}
+                if page_token:
+                    params["pageToken"] = page_token
+                result = _gdrive_request(
+                    f"{base}/files?{urlencode(params)}",
+                    token_val,
+                    timeout,
+                )
+                files.extend(result.get("files", []))
+                page_token = result.get("nextPageToken")
+                if not page_token:
+                    break
+            if os.environ.get("PHEASANT_GDRIVE_DELTA", "1") != "0":
+                self._delta_token = gdrive_delta.fetch_start_token(
+                    _gdrive_request, base, token_val, timeout
+                )
+                self._delta_files = {str(f.get("id")): f for f in files if f.get("id")}
+                from datetime import UTC, datetime
+
+                self._delta_checked_at = datetime.now(UTC).isoformat()
 
         items: list[ConnectorItem] = []
         for file in sorted(files, key=lambda f: str(f.get("id"))):
@@ -194,7 +256,17 @@ class GDriveConnector(SourceConnector):
             for item in items
         }
         newest = max(versions.values(), default="")
-        return {"file_versions": versions}, {"max_modified": newest, "file_count": len(items)}
+        cursor: dict[str, Any] = {"file_versions": versions}
+        watermark: dict[str, Any] = {"max_modified": newest, "file_count": len(items)}
+        if getattr(self, "_delta_token", None):
+            cursor["changes_page_token"] = self._delta_token
+            if getattr(self, "_delta_files", None) is not None:
+                cursor["delta_files"] = self._delta_files
+            watermark["delta"] = {
+                "mode": "changes_api",
+                "last_provider_check_at": getattr(self, "_delta_checked_at", None),
+            }
+        return cursor, watermark
 
 
 def _drive_acl(file: dict[str, Any]) -> dict[str, Any]:

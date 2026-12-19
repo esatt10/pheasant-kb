@@ -200,6 +200,11 @@ def record(
                     expires_at.isoformat(),
                 ),
             )
+    from pheasant.services import evidence_index
+
+    evidence_index.record_compact(
+        fluid.state, actor, run_id, kind=kind, query=question, occurrences=occurrences
+    )
     return run_id
 
 
@@ -280,6 +285,26 @@ def reverse(fluid, actor, origin, document_id):
     if not origin or not document_id:
         raise ValueError("origin and document_id required")
     store.initialize(fluid.state)
+    from pheasant.services import evidence_index
+
+    indexed = evidence_index.reverse_by_document(fluid.state, actor, origin, document_id)
+    if indexed:
+        run_ids = list(dict.fromkeys(str(r["run_id"]) for r in indexed))
+        found = []
+        for rid in run_ids:
+            rows = fluid.state.rows(
+                "SELECT receipt_json FROM fluid_evidence_receipts WHERE owner=? AND run_id=?",
+                (actor, rid),
+            )
+            if not rows:
+                continue
+            receipt = json.loads(rows[0]["receipt_json"])
+            try:
+                _authorize(fluid, actor, receipt)
+            except ValueError:
+                continue
+            found.append({"run_id": rid, **receipt})
+        return {"receipts": found, "index": "evidence_postings"}
     rows = fluid.state.rows(
         "SELECT run_id,receipt_json FROM fluid_evidence_receipts "
         "WHERE owner=? ORDER BY created_at DESC",
