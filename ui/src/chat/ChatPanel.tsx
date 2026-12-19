@@ -318,6 +318,20 @@ export function ChatPanel({
       : voice.data.reason || "not configured on the server"
     : "checking…";
 
+  const askAbortRef = useRef<AbortController | null>(null);
+  const askEpochRef = useRef(0);
+  const stopAsk = () => {
+    askEpochRef.current += 1;
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    setProgress([]);
+    setAnswerPreview("");
+    const latest = state.turns[state.turns.length - 1];
+    if (latest && !latest.answer && !latest.error) {
+      forgetPending(latest.id);
+      dispatch({ type: "ask-failed", id: latest.id, error: "Stopped." });
+    }
+  };
   const ask = useMutation({
     mutationFn: ({
       id,
@@ -334,17 +348,25 @@ export function ChatPanel({
       /** Receipt ids of files added for this question. */
       attachments?: string[];
     }) => {
+      askAbortRef.current?.abort();
+      const controller = new AbortController();
+      askAbortRef.current = controller;
+      const epoch = ++askEpochRef.current;
       setProgress([]);
       setAnswerPreview("");
       // The text lands as soon as it exists; a visual follows and replaces
       // the pending placeholder in the same turn.
       const onAnswer = (answer: ChatAnswer) => {
+        if (askEpochRef.current !== epoch) return;
         setProgress([]);
         setAnswerPreview("");
         dispatch({ type: "answered", id, answer });
       };
-      const onStep = (step: WorkflowStep) => setProgress((prev) => [...prev, step]);
-      if (resume) return collectAnswer(answerId, { onStep, onAnswer });
+      const onStep = (step: WorkflowStep) => {
+        if (askEpochRef.current !== epoch) return;
+        setProgress((prev) => [...prev, step]);
+      };
+      if (resume) return collectAnswer(answerId, { onStep, onAnswer, signal: controller.signal });
       return api.chatStream(
         {
           question,
@@ -378,12 +400,16 @@ export function ChatPanel({
           decision_model: decisionModel,
         },
         onStep,
-        undefined,
+        controller.signal,
         onAnswer,
-        (delta) => setAnswerPreview((previous) => previous + delta),
+        (delta) => {
+          if (askEpochRef.current === epoch) setAnswerPreview((previous) => previous + delta);
+        },
       );
     },
     onSuccess: (answer, { id }) => {
+      if (askAbortRef.current === null) return;
+      askAbortRef.current = null;
       forgetPending(id);
       setProgress([]);
       setAnswerPreview("");
@@ -391,6 +417,8 @@ export function ChatPanel({
       if (answer.archive) refreshArchive();
     },
     onError: (error: Error, { id }) => {
+      if (error.name === "AbortError" || askAbortRef.current === null) return;
+      askAbortRef.current = null;
       forgetPending(id);
       setProgress([]);
       setAnswerPreview("");
@@ -619,15 +647,27 @@ export function ChatPanel({
           {voice.data?.available || dictation.state !== "off" ? (
             <MicButton control={dictation} unavailable={dictation.state === "off" ? micUnavailable : null} />
           ) : null}
-          <button
-            className="composer__send"
-            onClick={() => submit(draft)}
-            disabled={!draft.trim() || ask.isPending || !routingReady}
-            aria-label="Send"
-            title="Send (Enter)"
-          >
-            ↑
-          </button>
+          {ask.isPending ? (
+            <button
+              type="button"
+              className="composer__send composer__stop"
+              onClick={stopAsk}
+              aria-label="Stop"
+              title="Stop answering"
+            >
+              ■
+            </button>
+          ) : (
+            <button
+              className="composer__send"
+              onClick={() => submit(draft)}
+              disabled={!draft.trim() || !routingReady}
+              aria-label="Send"
+              title="Send (Enter)"
+            >
+              ↑
+            </button>
+          )}
         </div>
         <div className="composer__hint">
           {uploadNote ? (

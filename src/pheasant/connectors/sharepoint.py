@@ -371,7 +371,7 @@ class SharePointConnector(SourceConnector):
     def _drive_files(self, token: str, drive: dict[str, Any], within: str, library: str):
         drive_id = str(drive["id"])
         if (
-            os.environ.get("PHEASANT_SHAREPOINT_DELTA") == "1"
+            os.environ.get("PHEASANT_SHAREPOINT_DELTA", "1") != "0"
             and self.sync_mode == "incremental"
             and not within
         ):

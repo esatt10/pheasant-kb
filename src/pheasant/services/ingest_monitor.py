@@ -153,13 +153,26 @@ def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, 
                 checked.append(float(entry["checked_at"]))
         coverage = {"checked": len(checked), "listed": watermark.get("item_count")}
     provider_at = datetime.fromtimestamp(max(checked), UTC).isoformat() if checked else None
-    if kind == "sharepoint":
+    detection_mode = schedule.get("mode") if schedule else "unknown"
+    if kind in {"sharepoint", "gdrive", "google_drive", "onedrive"}:
         _, watermark = _web_schedule(context, name)
-        provider_at = (watermark.get("delta") or {}).get("last_provider_check_at")
+        delta_meta = watermark.get("delta") or {}
+        if delta_meta.get("last_provider_check_at"):
+            provider_at = delta_meta.get("last_provider_check_at")
+            detection_mode = "delta"
+    from pheasant.services import push_capture
+
+    pushed = push_capture.last_push(context.state, name)
+    last_push_at = pushed.get("last_push_at") if pushed else None
+    if last_push_at:
+        detection_mode = "push"
+        if not provider_at or str(last_push_at) > str(provider_at):
+            provider_at = last_push_at
     return {
-        "mode": schedule.get("mode") if schedule else "unknown",
+        "mode": detection_mode,
         "schedule": schedule.get("label") if schedule else "Unknown",
         "last_provider_check_at": provider_at,
+        "last_push_at": last_push_at,
         "coverage": coverage,
     }
 
@@ -207,6 +220,8 @@ def _measured(context: ServiceContext, kb_id: str) -> dict[str, dict[str, Any]]:
         found[str(row["source"])] = {
             "p50_seconds": _seconds(total.get("p50")),
             "p95_seconds": _seconds(total.get("p95")),
+            "p50_visible_ms": total.get("p50"),
+            "p95_visible_ms": total.get("p95"),
             "documents": int(total["count"]),
         }
     return found

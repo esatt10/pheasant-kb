@@ -297,6 +297,10 @@ class VectorIndexer:
                     for item in batch
                 ],
             )
+            # Fast-lane small-edit visibility: flush immediately without waiting
+            # for the 250ms group-commit window when a tiny batch arrives idle.
+            if len(batch) <= 32 and self._inflight <= 1 and not self._pending:
+                self._group.commit()
         with self._state:
             self._outstanding.difference_update(item["seq"] for item in batch)
             self._state.notify_all()

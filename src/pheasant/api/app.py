@@ -2123,6 +2123,9 @@ def create_app(
     register_control_routes(app, services=services)
     register_telemetry_status_routes(app, services=services)
     register_fleet_routes(app, services=services)
+    from pheasant.api.push_routes import register_push_routes
+
+    register_push_routes(app, services=services)
     if os.environ.get("PHEASANT_FLUID_PILOT") == "1":
         register_fluid_search_routes(app, services=services)
         register_fluid_ask_routes(app, services=services)
@@ -2131,7 +2134,7 @@ def create_app(
         register_fluid_evidence_history_routes(app, services=services)
         register_fluid_evidence_routes(app, services=services)
         register_fluid_routes(app, services=services)
-    if os.environ.get("PHEASANT_TABLES_PILOT") == "1":
+    if os.environ.get("PHEASANT_TABLES_PILOT", "1") != "0":
         register_table_pilot_routes(app, services=services)
     register_job_routes(app, services=services, jobs=jobs)
     register_activity_routes(app, services=services, jobs=jobs)
