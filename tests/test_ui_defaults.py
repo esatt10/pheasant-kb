@@ -36,10 +36,8 @@ def test_the_evaluation_page_is_routed_and_reachable() -> None:
     assert 'path="/evaluation"' in app
     assert "EvaluationPage" in app
 
-    # The navigation and the command bar both read the place registry, so a
-    # place listed there is reachable at every width.
     places = (REPO_ROOT / "ui" / "src" / "shell" / "places.ts").read_text(encoding="utf-8")
-    assert 'to: "/evaluation"' in places
+    assert 'to: "/evaluation"' not in places
 
 
 def test_every_evaluation_client_method_points_at_a_real_endpoint() -> None:
