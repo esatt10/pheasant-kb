@@ -54,3 +54,46 @@ run "rejects_bad_name" {
   }
   expect_failures = [var.storage_account_name]
 }
+
+run "a_scope_and_container_per_workspace" {
+  command = apply
+  variables {
+    workspaces = ["acme", "globex-industries"]
+  }
+  assert {
+    condition     = length(azurerm_storage_encryption_scope.workspace) == 2 && alltrue([for s in azurerm_storage_encryption_scope.workspace : s.source == "Microsoft.Storage" && s.infrastructure_encryption_required])
+    error_message = "Each workspace gets its own Microsoft-managed encryption scope."
+  }
+  assert {
+    condition     = alltrue([for id, c in azurerm_storage_container.workspace : c.default_encryption_scope == azurerm_storage_encryption_scope.workspace[id].name && !c.encryption_scope_override_enabled && c.container_access_type == "private"])
+    error_message = "A workspace's container encrypts every blob with its scope and refuses another."
+  }
+  assert {
+    condition     = alltrue([for id, r in azurerm_role_assignment.workspace : r.scope == azurerm_storage_container.workspace[id].id])
+    error_message = "The identity's data role is granted per workspace container."
+  }
+  assert {
+    condition     = can(regex("^ws[a-z0-9]{3,61}$", output.workspace_storage["globex-industries"].encryption_scope)) && can(regex("^ws-[a-z0-9-]{3,60}$", output.workspace_storage["acme"].container))
+    error_message = "Scope and container names stay within Azure's naming rules."
+  }
+  assert {
+    condition     = azurerm_storage_container.vectors.name == "pheasant-vectors" && output.vector_uri == "az://pheasant-vectors/prd"
+    error_message = "The shared container is unchanged."
+  }
+}
+
+run "no_workspaces_adds_nothing" {
+  command = plan
+  assert {
+    condition     = length(azurerm_storage_encryption_scope.workspace) == 0 && length(azurerm_storage_container.workspace) == 0
+    error_message = "A region with no workspaces listed creates no scopes or containers."
+  }
+}
+
+run "rejects_bad_workspace_id" {
+  command = plan
+  variables {
+    workspaces = ["Bad_Id"]
+  }
+  expect_failures = [var.workspaces]
+}

@@ -384,6 +384,7 @@ def serve(path: str, slots: int = 1) -> None:
             release = getattr(engine.graph_builder.graph, "release_clean_cache", None)
             if release is not None:
                 release()
+        _flush_meter()
         emit({"marker": "pheasant.writer.result", "rid": rid, "report": report})
         return report
 
@@ -402,6 +403,15 @@ def serve(path: str, slots: int = 1) -> None:
     finally:
         executor.shutdown(wait=True)
         engine.close()
+
+
+def _flush_meter() -> None:
+    from pheasant.telemetry.usage import METER
+
+    try:
+        METER.flush()
+    except Exception:  # noqa: BLE001 - a missed flush is retried by the next one
+        logger.debug("usage could not be flushed after a writer task", exc_info=True)
 
 
 if __name__ == "__main__":

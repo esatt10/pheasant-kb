@@ -320,8 +320,19 @@ def _partition(store: Any) -> None:
     )
     for statement in parent_index_ddl():
         conn.execute(statement)
+    if _compression(store, target) == "l":
+        conn.execute(f"ALTER TABLE {PARTITIONED} ALTER COLUMN text SET COMPRESSION lz4")
     conn.commit()
     _record(store, CONVERTED_MARKER)
+
+
+def _compression(store: Any, table: str) -> str:
+    found = store.rows(
+        "SELECT a.attcompression AS method FROM pg_attribute a JOIN pg_class c "
+        "ON c.oid = a.attrelid WHERE c.relname = ? AND a.attname = 'text'",
+        (table,),
+    )
+    return str(found[0]["method"] or "") if found else ""
 
 
 def partitioned_parent_ddl() -> str:
@@ -407,6 +418,8 @@ def ensure_partitions(store: Any, workspaces: list[str] | None = None) -> list[s
                 )
             store.conn.commit()
             made.append(table)
+        if made and _compression(store, PARTITIONED) == "l":
+            store.conn.execute(f"ALTER TABLE {PARTITIONED} ALTER COLUMN text SET COMPRESSION lz4")
         store.conn.commit()
         if made and workspace_scope.REGION.enforced:
             for table in made:
