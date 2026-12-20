@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, api } from "../api/client";
 import type { CandidateInteraction, MemoryCandidate } from "../api/types";
+import { Button, Checkbox, TextInput } from "../components/form";
 
 const PAGE = 25;
 
@@ -127,9 +128,9 @@ function CriteriaPanel({
           <code>{call.operation}</code>
           <span className="candidate__hint">{relative(call.started_at)}</span>
         </div>
-        <button type="button" className="sidepanel__close" onClick={onClear} aria-label="Clear selection">
+        <Button className="sidepanel__close" variant="plain" onClick={onClear} aria-label="Clear selection">
           Clear
-        </button>
+        </Button>
       </header>
       <p className="sidepanel__sub candidate__hint">
         One call behind <code>{candidate.rule_id}</code>
@@ -189,9 +190,8 @@ function CriteriaPanel({
                 const isOpen = keyId === id;
                 return (
                   <li key={id}>
-                    <button
-                      type="button"
-                      className="sidepanel__key"
+                    <Button
+                      className="sidepanel__key" variant="plain"
                       onClick={() => onFocusKey(isOpen ? null : id)}
                       aria-expanded={isOpen}
                       title={id}
@@ -200,7 +200,7 @@ function CriteriaPanel({
                         {isOpen ? "▾" : "▸"} {head}
                       </span>
                       {hash && <code className="sidepanel__key-hash">sha256={hash.slice(0, 12)}…</code>}
-                    </button>
+                    </Button>
                     {isOpen && (
                       <div className="sidepanel__resolved">
                         <KeyRow label="id" value={id} />
@@ -315,14 +315,13 @@ function Evidence({
 
       {interactions.length > 0 && (
         <>
-          <button
-            type="button"
-            className="candidate__disclose"
+          <Button
+            className="candidate__disclose" variant="plain"
             onClick={() => setShowTrace((open) => !open)}
             aria-expanded={showTrace}
           >
             {showTrace ? "▾" : "▸"} Trace — the steps that led here
-          </button>
+          </Button>
           {showTrace && (
             <>
               <p className="candidate__hint candidate__trace-hint">
@@ -343,60 +342,55 @@ function Evidence({
                         {call.duration_ms === null ? "—" : `${call.duration_ms.toFixed(1)}ms`}
                       </span>
                       <span className="candidate__hint">trace</span>
-                      <button
-                        type="button"
-                        className="candidate__key"
+                      <Button
+                        className="candidate__key" variant="plain"
                         onClick={() => onSelect(call, null)}
                         aria-pressed={isSelected}
                         title={`trace id ${call.trace_id}`}
                       >
                         {call.trace_id.slice(0, 12)}
-                      </button>
+                      </Button>
                       <span className="candidate__hint">span</span>
-                      <button
-                        type="button"
-                        className="candidate__key"
+                      <Button
+                        className="candidate__key" variant="plain"
                         onClick={() => onSelect(call, null)}
                         aria-pressed={isSelected}
                         title={`span id ${call.span_id}`}
                       >
                         {call.span_id.slice(0, 8)}
-                      </button>
+                      </Button>
                       {call.parent_span_id && (
                         <>
                           <span className="candidate__hint">← parent</span>
-                          <button
-                            type="button"
-                            className="candidate__key"
+                          <Button
+                            className="candidate__key" variant="plain"
                             onClick={() => onSelect(call, null)}
                             aria-pressed={isSelected}
                             title={`parent span id ${call.parent_span_id}`}
                           >
                             {call.parent_span_id.slice(0, 8)}
-                          </button>
+                          </Button>
                         </>
                       )}
                       {hasCriteria && (
-                        <button
-                          type="button"
-                          className="candidate__key candidate__key--criteria"
+                        <Button
+                          className="candidate__key candidate__key--criteria" variant="plain"
                           onClick={() => onSelect(call, null)}
                           aria-pressed={isSelected}
                           title="the criteria this search ran under"
                         >
                           criteria
-                        </button>
+                        </Button>
                       )}
                       {keyCount > 0 && (
-                        <button
-                          type="button"
-                          className="candidate__key candidate__key--criteria"
+                        <Button
+                          className="candidate__key candidate__key--criteria" variant="plain"
                           onClick={() => onSelect(call, null)}
                           aria-pressed={isSelected}
                           title="the content-addressed ids this call returned"
                         >
                           {keyCount} key{keyCount === 1 ? "" : "s"}
-                        </button>
+                        </Button>
                       )}
                     </li>
                   );
@@ -522,7 +516,7 @@ export function CandidateReview() {
       </p>
 
       <div className="candidates__toolbar">
-        <input
+        <TextInput
           className="input"
           type="search"
           placeholder="Filter proposals…"
@@ -531,8 +525,7 @@ export function CandidateReview() {
           aria-label="Filter proposals"
         />
         <label className="candidates__all">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={allVisibleSelected}
             onChange={() =>
               setSelected(allVisibleSelected ? new Set() : new Set(visible))
@@ -543,22 +536,20 @@ export function CandidateReview() {
         <span className="candidates__selection">
           {selected.size > 0 ? `${selected.size} selected` : ""}
         </span>
-        <button data-permission="artifacts.manage"
-          type="button"
-          className="button button--primary"
+        <Button data-permission="artifacts.manage"
+          className="button button--primary" variant="plain"
           disabled={selected.size === 0 || decide.isPending}
           onClick={() => decide.mutate({ ids: [...selected], promote: true })}
         >
           Promote
-        </button>
-        <button data-permission="artifacts.manage"
-          type="button"
-          className="button"
+        </Button>
+        <Button data-permission="artifacts.manage"
+          className="button" variant="plain"
           disabled={selected.size === 0 || decide.isPending}
           onClick={() => decide.mutate({ ids: [...selected], promote: false })}
         >
           Reject
-        </button>
+        </Button>
       </div>
       {decide.isError && <p className="error">{String(decide.error)}</p>}
 
@@ -570,18 +561,16 @@ export function CandidateReview() {
         return (
           <div className="candidates__group" key={rule}>
             <div className="candidates__group-head">
-              <button
-                type="button"
-                className="candidate__disclose"
+              <Button
+                className="candidate__disclose" variant="plain"
                 onClick={() => setCollapsed(toggle(collapsed, rule))}
                 aria-expanded={!isCollapsed}
               >
                 {isCollapsed ? "▸" : "▾"} <code>{rule}</code>
                 <span className="candidates__count">{bucket.length}</span>
-              </button>
-              <button
-                type="button"
-                className="candidates__link"
+              </Button>
+              <Button
+                className="candidates__link" variant="plain"
                 onClick={() =>
                   setSelected((current) => {
                     const next = new Set(current);
@@ -591,7 +580,7 @@ export function CandidateReview() {
                 }
               >
                 {groupSelected ? "clear group" : "select group"}
-              </button>
+              </Button>
             </div>
 
             {!isCollapsed &&
@@ -600,21 +589,19 @@ export function CandidateReview() {
                 return (
                   <div className="candidate" key={candidate.id}>
                     <div className="candidate__row">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={selected.has(candidate.id)}
                         onChange={() => setSelected(toggle(selected, candidate.id))}
                         aria-label={`Select ${candidate.text}`}
                       />
-                      <button
-                        type="button"
-                        className="candidate__disclose"
+                      <Button
+                        className="candidate__disclose" variant="plain"
                         onClick={() => setOpened(toggle(opened, candidate.id))}
                         aria-expanded={isOpen}
                         aria-label={isOpen ? "Hide evidence" : "Show evidence"}
                       >
                         {isOpen ? "▾" : "▸"}
-                      </button>
+                      </Button>
                       <span className="candidate__text">{candidate.text}</span>
                       <span className="chip">{candidate.kind}</span>
                       <span className="chip">{candidate.scope}</span>
@@ -624,26 +611,24 @@ export function CandidateReview() {
                       </span>
                       <span className="candidate__hint">{relative(candidate.last_seen)}</span>
                       <span className="candidate__row-actions">
-                        <button data-permission="artifacts.manage"
-                          type="button"
-                          className="button button--primary"
+                        <Button data-permission="artifacts.manage"
+                          className="button button--primary" variant="plain"
                           disabled={decide.isPending}
                           onClick={() =>
                             decide.mutate({ ids: [candidate.id], promote: true })
                           }
                         >
                           Promote
-                        </button>
-                        <button data-permission="artifacts.manage"
-                          type="button"
-                          className="button"
+                        </Button>
+                        <Button data-permission="artifacts.manage"
+                          className="button" variant="plain"
                           disabled={decide.isPending}
                           onClick={() =>
                             decide.mutate({ ids: [candidate.id], promote: false })
                           }
                         >
                           Reject
-                        </button>
+                        </Button>
                       </span>
                     </div>
                     {isOpen && (
@@ -658,13 +643,12 @@ export function CandidateReview() {
               })}
 
             {!isCollapsed && bucket.length > limit && (
-              <button
-                type="button"
-                className="candidates__link"
+              <Button
+                className="candidates__link" variant="plain"
                 onClick={() => setShown({ ...shown, [rule]: limit + PAGE })}
               >
                 Show {Math.min(PAGE, bucket.length - limit)} more of {bucket.length}
-              </button>
+              </Button>
             )}
           </div>
         );

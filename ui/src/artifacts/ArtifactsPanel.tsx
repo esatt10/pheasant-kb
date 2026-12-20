@@ -6,6 +6,7 @@ import type { ArtifactSummary } from "../api/types";
 import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
 import { artifactFolder } from "./folders";
+import { Button, Checkbox, NumberInput } from "../components/form";
 
 export const ARTIFACTS_SOURCE = "artifacts";
 
@@ -37,22 +38,20 @@ function ArtifactSettingsBar() {
   return (
     <div className="artifacts__settings">
       <label className="artifacts__switch" title="Keep every composed answer the moment it is written">
-        <input data-permission="artifacts.manage"
-          type="checkbox"
+        <Checkbox data-permission="artifacts.manage"
           checked={current.auto_save}
           disabled={change.isPending}
           onChange={(event) => change.mutate({ auto_save: event.target.checked })}
         />
         Auto-save composed answers
       </label>
-      <button type="button" className="btn btn--small" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <Button size="small" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? "Hide settings" : "Settings"}
-      </button>
+      </Button>
       {open ? (
         <div className="artifacts__settings-detail small">
           <label title="Start the artifacts sync as soon as something is saved">
-            <input data-permission="artifacts.manage"
-              type="checkbox"
+            <Checkbox data-permission="artifacts.manage"
               checked={current.index_on_save}
               onChange={(event) => change.mutate({ index_on_save: event.target.checked })}
             />{" "}
@@ -60,8 +59,7 @@ function ArtifactSettingsBar() {
           </label>
           <label>
             Also index every{" "}
-            <input data-permission="artifacts.manage"
-              type="number"
+            <NumberInput data-permission="artifacts.manage"
               min={0}
               defaultValue={Math.round(current.index_interval_seconds / 60)}
               onBlur={(event) => number("index_interval_seconds", String(Number(event.target.value) * 60))}
@@ -69,8 +67,7 @@ function ArtifactSettingsBar() {
             min
           </label>
           <label title="Hold artifact indexing while content sources sync">
-            <input data-permission="artifacts.manage"
-              type="checkbox"
+            <Checkbox data-permission="artifacts.manage"
               checked={current.yield_to_content}
               onChange={(event) => change.mutate({ yield_to_content: event.target.checked })}
             />{" "}
@@ -78,20 +75,18 @@ function ArtifactSettingsBar() {
           </label>
           <label>
             Archive drafts after{" "}
-            <input data-permission="artifacts.manage"
-              type="number"
+            <NumberInput data-permission="artifacts.manage"
               min={0}
               defaultValue={current.retention_days}
               onBlur={(event) => number("retention_days", event.target.value)}
             />{" "}
             days (0 keeps)
           </label>
-          <label>Keep finished jobs for <input data-permission="artifacts.manage" type="number" min={0}
+          <label>Keep finished jobs for <NumberInput data-permission="artifacts.manage" min={0}
             defaultValue={current.job_retention_days}
             onBlur={event => number("job_retention_days", event.target.value)} /> days (0 keeps)</label>
           <label>
-            <input data-permission="artifacts.manage"
-              type="checkbox"
+            <Checkbox data-permission="artifacts.manage"
               checked={current.enabled}
               onChange={(event) => change.mutate({ enabled: event.target.checked })}
             />{" "}
@@ -145,46 +140,44 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
       <ArtifactSettingsBar />
       <div className="artifacts__dir-head">
         <span className="artifacts__views">
-          <button type="button" className={`chip${archived ? "" : " chip--active"}`} onClick={() => setArchived(false)}>
+          <Button className={`chip${archived ? "" : " chip--active"}`} variant="plain" onClick={() => setArchived(false)}>
             Live
-          </button>
-          <button type="button" className={`chip${archived ? " chip--active" : ""}`} onClick={() => setArchived(true)}>
+          </Button>
+          <Button className={`chip${archived ? " chip--active" : ""}`} variant="plain" onClick={() => setArchived(true)}>
             Archived
-          </button>
+          </Button>
         </span>
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           onClick={() => { dispatch({ type: "open-browser", source: ARTIFACTS_SOURCE, path: "" }); navigate("/"); }}
           title="Browse every artifact's files in the taxonomy view"
         >
           Browse all
-        </button>
+        </Button>
       </div>
       {chosen.size ? (
         <div className="artifacts__bulk">
           <span className="small">{chosen.size} selected</span>
           {archived ? (
-            <button data-permission="artifacts.manage" type="button" className="btn btn--small" onClick={() => bulk.mutate("restore")}>
+            <Button data-permission="artifacts.manage" size="small" onClick={() => bulk.mutate("restore")}>
               Restore
-            </button>
+            </Button>
           ) : (
-            <button data-permission="artifacts.manage" type="button" className="btn btn--small" onClick={() => bulk.mutate("archive")}>
+            <Button data-permission="artifacts.manage" size="small" onClick={() => bulk.mutate("archive")}>
               Archive
-            </button>
+            </Button>
           )}
-          <button data-permission="artifacts.manage"
-            type="button"
-            className="btn btn--small btn--danger"
+          <Button data-permission="artifacts.manage"
+            variant="danger" size="small"
             onClick={() => {
               if (window.confirm(`Remove ${chosen.size} artifact(s) from active knowledge? Published versions remain in history.`)) bulk.mutate("delete");
             }}
           >
             Delete
-          </button>
-          <button type="button" className="btn btn--small" onClick={() => setChosen(new Set())}>
+          </Button>
+          <Button size="small" onClick={() => setChosen(new Set())}>
             Clear
-          </button>
+          </Button>
           {bulk.isError ? <span className="error small">{(bulk.error as Error).message}</span> : null}
           {bulk.data && "note" in bulk.data ? <span className="muted small">{String(bulk.data.note)}</span> : null}
         </div>
@@ -209,28 +202,26 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
       {[...groups.entries()].map(([key, { details, members }]) => {
         return (
           <section key={key} className="artifacts__group">
-            <button
-              type="button"
-              className="artifacts__group-head"
+            <Button
+              className="artifacts__group-head" variant="plain"
               disabled={!details.browsable}
               onClick={() => { dispatch({ type: "open-browser", source: details.source, path: details.path }); navigate("/"); }}
               title="Open this folder in the taxonomy view"
             >
               <span>{details.label}</span>
               {details.owner ? <span className="muted small">{details.owner === "shared" ? "Shared" : details.owner}</span> : null}
-            </button>
+            </Button>
             <ul className="artifacts__list">
               {members.map((item) => (
                 <li key={item.id} className="artifacts__row">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={`Select ${item.title}`}
                     checked={chosen.has(item.id)}
                     disabled={item.bulk_supported === false}
                     title={item.bulk_supported === false ? "Manage this artifact individually" : undefined}
                     onChange={() => toggle(item.id)}
                   />
-                  <button type="button" className="artifacts__item" data-telemetry-action="artifact.select" onClick={() => onSelect(item.id)}>
+                  <Button className="artifacts__item" variant="plain" data-telemetry-action="artifact.select" onClick={() => onSelect(item.id)}>
                     <span className="artifacts__item-title">{item.title}</span>
                     <span className="muted small">
                       {describe(item)}
@@ -240,7 +231,7 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
                         </span>
                       ) : null}
                     </span>
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -340,9 +331,9 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
         <p className="muted small">
           {gone ? "This artifact is no longer kept: it was deleted or removed from the index." : (artifact.error as Error).message}
         </p>
-        <button type="button" className="btn btn--small" onClick={onBack}>
+        <Button size="small" onClick={onBack}>
           All artifacts
-        </button>
+        </Button>
       </div>
     );
   }
@@ -368,9 +359,9 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <div className="artifact">
       <div className="artifact__head">
-        <button type="button" className="btn btn--small btn--ghost" onClick={onBack} title="All artifacts" aria-label="All artifacts">
+        <Button variant="ghost" size="small" onClick={onBack} title="All artifacts" aria-label="All artifacts">
           ←
-        </button>
+        </Button>
         <div className="artifact__title">
           <strong title={data.title}>{data.title}</strong>
           <span className="muted small">
@@ -380,9 +371,8 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
         <div className="artifact__head-actions">
           {watched.data?.enabled ? (
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button
+              size="small"
               onClick={() => watching.mutate(!isWatched)}
               disabled={watching.isPending || Boolean(data.archived_at)}
               title={
@@ -392,12 +382,11 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
               }
             >
               {isWatched ? "Unwatch" : "Watch"}
-            </button>
+            </Button>
           ) : null}
           {data.folder ? (
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button
+              size="small"
               onClick={() => {
                 dispatch({ type: "open-browser", source: data.source ?? ARTIFACTS_SOURCE, path: data.folder ?? "" });
                 navigate("/");
@@ -405,53 +394,50 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
               title={`Its files in the taxonomy view: ${data.source}/${data.folder}`}
             >
               Folder
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
       <div className="artifact__bar">
         <div className="artifact__tabs" role="tablist" aria-label="Files">
-          <button
-            type="button"
+          <Button
             role="tab"
             aria-selected={file === null}
-            className={`chip${file === null ? " chip--active" : ""}`}
+            className={`chip${file === null ? " chip--active" : ""}`} variant="plain"
             onClick={() => setFile(null)}
           >
             {data.kind === "report" ? "Report" : "Everything"}
-          </button>
+          </Button>
           {data.files.map((f) => (
-            <button
-              type="button"
+            <Button
               role="tab"
               key={f.name}
               aria-selected={file === f.name}
-              className={`chip chip--mono${file === f.name ? " chip--active" : ""}`}
+              className={`chip chip--mono${file === f.name ? " chip--active" : ""}`} variant="plain"
               onClick={() => setFile(f.name)}
             >
               {f.name}
-            </button>
+            </Button>
           ))}
         </div>
         <details className="artifact__export" ref={exportRef}>
           <summary className="btn btn--small">Export ▾</summary>
           <div className="artifact__export-menu" role="menu">
             {data.files.length ? (
-              <button type="button" role="menuitem" onClick={() => exportAs("zip")} title="Every file, a README and the HTML report">
+              <Button variant="plain" role="menuitem" onClick={() => exportAs("zip")} title="Every file, a README and the HTML report">
                 Download .zip
-              </button>
+              </Button>
             ) : null}
-            <button type="button" role="menuitem" onClick={() => exportAs("html")} title="One self-contained page, in pheasant's style">
+            <Button variant="plain" role="menuitem" onClick={() => exportAs("html")} title="One self-contained page, in pheasant's style">
               HTML page
-            </button>
-            <button type="button" role="menuitem" onClick={() => exportAs("markdown")}>
+            </Button>
+            <Button variant="plain" role="menuitem" onClick={() => exportAs("markdown")}>
               Markdown
-            </button>
+            </Button>
           </div>
         </details>
-        <button data-permission="artifacts.manage"
-          type="button"
-          className="btn btn--small btn--ghost artifact__delete"
+        <Button data-permission="artifacts.manage"
+          className="artifact__delete" variant="ghost" size="small"
           onClick={() => {
             if (window.confirm(`Remove "${data.title}" from active knowledge and search? Published versions remain in history.`))
               remove.mutate();
@@ -459,28 +445,28 @@ function ArtifactViewer({ id, onBack }: { id: string; onBack: () => void }) {
           title="Delete this artifact"
         >
           Delete
-        </button>
+        </Button>
       </div>
       {current ? (
         <div className="artifact__actions" aria-label={`${current.name}`}>
           {current.previewable && !current.binary ? (
             <div className="segmented" role="group" aria-label="Show as">
-              <button type="button" className={mode === "preview" ? "active" : ""} onClick={() => setMode("preview")}>
+              <Button className={mode === "preview" ? "active" : ""} variant="plain" onClick={() => setMode("preview")}>
                 Preview
-              </button>
-              <button type="button" className={mode === "code" ? "active" : ""} onClick={() => setMode("code")}>
+              </Button>
+              <Button className={mode === "code" ? "active" : ""} variant="plain" onClick={() => setMode("code")}>
                 Code
-              </button>
+              </Button>
             </div>
           ) : null}
           {!current.binary ? (
-            <button type="button" className="btn btn--small" onClick={copy}>
+            <Button size="small" onClick={copy}>
               {copied ? "Copied" : "Copy"}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" className="btn btn--small" onClick={() => download.mutate({ file: current.name })}>
+          <Button size="small" onClick={() => download.mutate({ file: current.name })}>
             Download
-          </button>
+          </Button>
         </div>
       ) : null}
       {error ? <p className="error small">{error.message}</p> : null}
@@ -513,9 +499,8 @@ export function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactSummary; 
   const download = useMutation({ mutationFn: () => api.downloadArtifact(artifact.id, { format: "zip" }) });
   return (
     <div className="artifact-card">
-      <button
-        type="button"
-        className="artifact-card__open"
+      <Button
+        className="artifact-card__open" variant="plain"
         onClick={() => {
           onOpen();
           showArtifacts();
@@ -531,11 +516,11 @@ export function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactSummary; 
             {artifact.files.length ? artifact.files.map((f) => f.name).join(" · ") : describe(artifact)}
           </span>
         </span>
-      </button>
+      </Button>
       {artifact.files.length ? (
-        <button type="button" className="btn btn--small" onClick={() => download.mutate()} disabled={download.isPending}>
+        <Button size="small" onClick={() => download.mutate()} disabled={download.isPending}>
           {download.isPending ? "…" : "Download .zip"}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

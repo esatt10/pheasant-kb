@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { RegionControls, RegionControlsChange } from "../api/admin";
+import { Button, Field, NumberInput, TextInput } from "../components/form";
 
 const money = (amount: number | null, currency: string | null) => {
   if (amount == null) return "—";
@@ -88,14 +89,13 @@ function KillSwitch({
       ) : null}
       {data.can_change ? (
         suspended ? (
-          <button
-            type="button"
-            className="btn btn--primary"
+          <Button
+            variant="primary"
             disabled={busy}
             onClick={() => onChange({ suspended: false })}
           >
             Restore access
-          </button>
+          </Button>
         ) : (
           <form
             className="controls-card__form"
@@ -109,19 +109,17 @@ function KillSwitch({
                 onChange({ suspended: true, reason: reason.trim() || null });
             }}
           >
-            <label className="field">
-              <span>Reason (optional, shown to everyone refused)</span>
-              <input
-                className="text-input"
+            <Field label="Reason (optional, shown to everyone refused)">
+              <TextInput
                 value={reason}
                 maxLength={280}
                 placeholder="e.g. Billing review, back on Monday"
                 onChange={(event) => setReason(event.target.value)}
               />
-            </label>
-            <button type="submit" className="btn btn--danger" disabled={busy}>
+            </Field>
+            <Button type="submit" variant="danger" disabled={busy}>
               Suspend access
-            </button>
+            </Button>
           </form>
         )
       ) : null}
@@ -213,30 +211,26 @@ function SpendLimit({
             if (valid) onChange({ monthly_spend_limit: parsed });
           }}
         >
-          <label className="field">
-            <span>Monthly limit ({spend.currency || "USD"})</span>
-            <input
-              className="text-input"
-              type="number"
+          <Field label={<>Monthly limit ({spend.currency || "USD"})</>}>
+            <NumberInput
               inputMode="decimal"
               min={0}
               step="any"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
             />
-          </label>
+          </Field>
           <div className="controls-card__actions">
-            <button
+            <Button
               type="submit"
-              className="btn btn--primary"
+              variant="primary"
               disabled={busy || !valid || parsed === spend.limit}
             >
               Save limit
-            </button>
+            </Button>
             {spend.custom_limit ? (
-              <button
-                type="button"
-                className="btn"
+              <Button
+                
                 disabled={busy}
                 onClick={() => onChange({ monthly_spend_limit: null })}
                 title={
@@ -246,7 +240,7 @@ function SpendLimit({
                 }
               >
                 Use the default
-              </button>
+              </Button>
             ) : null}
           </div>
         </form>
@@ -317,11 +311,8 @@ function AnswerLimit({
             if (changed) onChange({ max_concurrent_answers: parsed });
           }}
         >
-          <label className="field">
-            <span>Answers at once, per server (1 to {answers.max_allowed})</span>
-            <input
-              className="text-input"
-              type="number"
+          <Field label={<>Answers at once, per server (1 to {answers.max_allowed})</>}>
+            <NumberInput
               inputMode="numeric"
               min={1}
               max={answers.max_allowed}
@@ -329,19 +320,18 @@ function AnswerLimit({
               value={concurrent}
               onChange={(event) => setConcurrent(event.target.value)}
             />
-          </label>
+          </Field>
           <div className="controls-card__actions">
-            <button
+            <Button
               type="submit"
-              className="btn btn--primary"
+              variant="primary"
               disabled={busy || !valid || !changed}
             >
               Save answer limit
-            </button>
+            </Button>
             {answers.custom_max_concurrent ? (
-              <button
-                type="button"
-                className="btn"
+              <Button
+                
                 disabled={busy}
                 onClick={() => onChange({ max_concurrent_answers: null })}
                 title={`Back to ${
@@ -349,7 +339,7 @@ function AnswerLimit({
                 } at once`}
               >
                 Use the default
-              </button>
+              </Button>
             ) : null}
           </div>
         </form>
@@ -436,44 +426,37 @@ function DeepResearchLimits({
             if (Object.keys(body).length) onChange(body);
           }}
         >
-          <label className="field">
-            <span>Limit per answer ({deep.currency || "USD"})</span>
-            <input
-              className="text-input"
-              type="number"
+          <Field label={<>Limit per answer ({deep.currency || "USD"})</>}>
+            <NumberInput
               inputMode="decimal"
               min={0}
               step="any"
               value={limit}
               onChange={(event) => setLimit(event.target.value)}
             />
-          </label>
-          <label className="field">
-            <span>Deep answers at once, per server (0 for no separate cap)</span>
-            <input
-              className="text-input"
-              type="number"
+          </Field>
+          <Field label="Deep answers at once, per server (0 for no separate cap)">
+            <NumberInput
               inputMode="numeric"
               min={0}
               step={1}
               value={concurrent}
               onChange={(event) => setConcurrent(event.target.value)}
             />
-          </label>
+          </Field>
           <div className="controls-card__actions">
-            <button
+            <Button
               type="submit"
-              className="btn btn--primary"
+              variant="primary"
               disabled={
                 busy || !limitValid || !concurrentValid || !(limitChanged || concurrentChanged)
               }
             >
               Save deep research limits
-            </button>
+            </Button>
             {deep.custom_answer_spend_limit || deep.custom_max_concurrent ? (
-              <button
-                type="button"
-                className="btn"
+              <Button
+                
                 disabled={busy}
                 onClick={() =>
                   onChange({ deep_answer_spend_limit: null, max_concurrent_deep_answers: null })
@@ -485,7 +468,7 @@ function DeepResearchLimits({
                 } per answer and ${deep.default_max_concurrent} at once`}
               >
                 Use the defaults
-              </button>
+              </Button>
             ) : null}
           </div>
         </form>

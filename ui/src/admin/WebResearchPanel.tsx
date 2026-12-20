@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type SettingScope } from "../api/client";
 import type { WebResearchMode, WebResearchSettings } from "../api/types";
+import { Checkbox, TextInput } from "../components/form";
 
 const MODE_LABEL: Record<WebResearchMode, string> = {
   off: "Off",
@@ -55,7 +56,7 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
         <legend className="muted small">Default for every answer</legend>
         {data.modes.map((value) => (
           <label key={value} className="small">
-            <input
+            <TextInput
               type="radio"
               name="web-research-mode"
               checked={mode === value}
@@ -65,7 +66,7 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
           </label>
         ))}
         <label className="small">
-          <input type="checkbox" checked={keep} onChange={(event) => change.mutate({ keep: event.target.checked })} />{" "}
+          <Checkbox checked={keep} onChange={(event) => change.mutate({ keep: event.target.checked })} />{" "}
           Keep the pages an answer cites as a source
         </label>
       </fieldset>
