@@ -7,6 +7,7 @@ import { caption, type ActivityItem } from "./model";
 import { ProgressBar } from "../components/SyncProgress";
 import { UploadDrop } from "../components/UploadDrop";
 import { usePermissions } from "../state/permissions";
+import { Button } from "../components/form";
 
 type Source = Monitor["sources"][number];
 type Item = Source["unreadable"]["items"][number];
@@ -123,9 +124,9 @@ function SourceRow({ source, item, renderer }: { source: Source; item?: Activity
         </td>
         <td>
           {unreadable.total ? (
-            <button type="button" className="link-button small" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Button variant="plain" className="link-button small" aria-expanded={open} onClick={() => setOpen(!open)}>
               {unreadable.total} {open ? "▴" : "▾"}
-            </button>
+            </Button>
           ) : (
             <span className="muted small">none</span>
           )}
@@ -196,16 +197,14 @@ function UnreadableItem({ source, entry, renderer }: { source: string; entry: It
         {entry.fixes
           .filter((option) => option.action !== "use_rendered" || renderer)
           .map((option) => (
-            <button
+            <Button size="small"
               key={option.action}
-              type="button"
-              className="btn btn--small"
               data-permission={option.action === "upload_as_files" ? undefined : "sources.manage"}
               disabled={fix.isPending || (!manage && option.action !== "upload_as_files")}
               onClick={() => fix.mutate(option.action)}
             >
               {option.label}
-            </button>
+            </Button>
           ))}
       </div>
       {note ? <div className="small">{note}</div> : null}

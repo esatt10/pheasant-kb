@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { StageTiming } from "../api/types";
 import { ago } from "../chat/trustModel";
 import { duration } from "./timingFormat";
+import { Button } from "../components/form";
 
 const WINDOWS = [
   { hours: 1, label: "Last hour" },
@@ -30,15 +31,14 @@ export function IndexingTimings() {
         <h2 className="activity__group-title">Change to sync end</h2>
         <div className="chip-row" role="group" aria-label="Window">
           {WINDOWS.map((window) => (
-            <button
+            <Button variant="plain"
               key={window.hours}
-              type="button"
               className={`chip${hours === window.hours ? " chip--active" : ""}`}
               aria-pressed={hours === window.hours}
               onClick={() => setHours(window.hours)}
             >
               {window.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>

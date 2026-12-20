@@ -15,6 +15,7 @@ import { OmitToggle } from "./OmitToggle";
 import { RemoveButton } from "./RemoveButton";
 import { focusFromPassage, passageText, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
+import { Button, TextInput } from "../components/form";
 
 type Mode = "rendered" | "source";
 
@@ -87,9 +88,9 @@ export function FileViewer({
     return (
       <div className="viewer viewer--empty">
         <p className="error small">{(content.error as Error | null)?.message ?? "This file could not be opened."}</p>
-        <button type="button" className="btn btn--small" onClick={onClose}>
+        <Button size="small" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
     );
   }
@@ -218,9 +219,9 @@ function LoadedViewer({
               {crumbs.map((crumb, index) => (
                 <span key={`${crumb.path}-${index}`}>
                   {index > 0 ? <span className="viewer__sep">/</span> : null}
-                  <button type="button" className="link-button" onClick={() => onBrowse(crumb.path)}>
+                  <Button variant="plain" className="link-button" onClick={() => onBrowse(crumb.path)}>
                     {crumb.name}
-                  </button>
+                  </Button>
                 </span>
               ))}
             </nav>
@@ -228,9 +229,9 @@ function LoadedViewer({
           <ScopeToggle source={doc.source} path={doc.path} kind="file" />
           <OmitToggle source={doc.source} path={doc.path} />
           <RemoveButton source={doc.source} path={doc.path} onRemoved={onClose} />
-          <button type="button" className="btn btn--small btn--icon btn--ghost" onClick={onClose} aria-label="Close file" title="Close file">
+          <Button variant="ghost" size="small" onClick={onClose} aria-label="Close file" title="Close file">
             ✕
-          </button>
+          </Button>
         </div>
         <div className="viewer__meta">
           <span className="pill">{viewer}</span>
@@ -276,47 +277,43 @@ function LoadedViewer({
         <div className="viewer__toolbar">
           {renderable && (text !== "" || page) ? (
             <div className="segmented" role="group" aria-label="View">
-              <button
-                type="button"
+              <Button variant="plain"
                 className={mode === "rendered" ? "active" : undefined}
                 onClick={() => setMode("rendered")}
               >
                 {renderedLabel}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button variant="plain"
                 className={mode === "source" ? "active" : undefined}
                 onClick={() => setMode("source")}
               >
                 {page || viewer === "pdf" || viewer === "spreadsheet" || viewer === "slides" || viewer === "document"
                   ? "Text"
                   : "Source"}
-              </button>
+              </Button>
             </div>
           ) : null}
           {outline.length > 0 ? (
-            <button
-              type="button"
+            <Button variant="plain"
               className={`btn btn--small${showOutline ? " btn--active" : ""}`}
               aria-pressed={showOutline}
               onClick={() => setShowOutline((value) => !value)}
             >
               Outline · {outline.length}
-            </button>
+            </Button>
           ) : null}
           {mode === "source" && text ? (
-            <button
-              type="button"
+            <Button variant="plain"
               className={`btn btn--small${wrap ? " btn--active" : ""}`}
               aria-pressed={wrap}
               onClick={() => setWrap((value) => !value)}
             >
               Wrap
-            </button>
+            </Button>
           ) : null}
           {findable && text ? (
             <div className="viewer__find">
-              <input
+              <TextInput
                 className="text-input"
                 value={find}
                 placeholder="Find in file"
@@ -339,31 +336,27 @@ function LoadedViewer({
           ) : null}
           <span className="viewer__spacer" />
           {text ? (
-            <button type="button" className="btn btn--small btn--ghost" onClick={copy} title="Copy the text">
+            <Button variant="ghost" size="small" onClick={copy} title="Copy the text">
               {copied ? "Copied" : "Copy"}
-            </button>
+            </Button>
           ) : null}
           {data.raw.available ? (
-            <button type="button" className="btn btn--small btn--ghost" onClick={download} title="Download the original file">
+            <Button variant="ghost" size="small" onClick={download} title="Download the original file">
               Download
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="btn btn--small btn--ghost"
+          <Button variant="ghost" size="small"
             onClick={() => onAsk(`@doc ${JSON.stringify(`${doc.source}/${doc.path}`)}`)}
             title="Describe this document in the chat: outline, symbols, links in and out"
           >
             Ask
-          </button>
-          <button
-            type="button"
-            className="btn btn--small btn--ghost"
+          </Button>
+          <Button variant="ghost" size="small"
             onClick={() => onShowInGraph(doc.id)}
             title="Center the graph on this document"
           >
             Graph
-          </button>
+          </Button>
         </div>
         {focus ? (
           <div className="viewer__focus">
@@ -372,9 +365,9 @@ function LoadedViewer({
               {focus.start_line ? ` · lines ${focus.start_line}–${focus.end_line ?? focus.start_line}` : ""}
               {focus.heading_path ? ` · ${focus.heading_path.split(">").pop()?.trim()}` : ""}
             </span>
-            <button type="button" className="link-button" onClick={() => setFocusCleared(true)}>
+            <Button variant="plain" className="link-button" onClick={() => setFocusCleared(true)}>
               clear
-            </button>
+            </Button>
           </div>
         ) : null}
       </header>
@@ -383,8 +376,7 @@ function LoadedViewer({
         {showOutline ? (
           <nav className="viewer__outline" aria-label="Outline">
             {outline.map((item) => (
-              <button
-                type="button"
+              <Button variant="plain"
                 key={item.key}
                 className="viewer__outline-item"
                 style={{ paddingLeft: 8 + Math.max(0, item.level - 1) * 12 }}
@@ -392,7 +384,7 @@ function LoadedViewer({
                 title={item.line ? `line ${item.line}` : undefined}
               >
                 {item.title}
-              </button>
+              </Button>
             ))}
           </nav>
         ) : null}

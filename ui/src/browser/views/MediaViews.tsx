@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
+import { Button } from "../../components/form";
 
 export function useObjectUrl(load: (() => Promise<string>) | null, key: string) {
   const [url, setUrl] = useState<string | null>(null);
@@ -36,28 +37,24 @@ export function ImageView({ documentId, name, caption }: { documentId: string; n
   return (
     <div className="image-view">
       <div className="image-view__bar">
-        <button type="button" className={`btn btn--small${zoom === "fit" ? " btn--active" : ""}`} onClick={() => setZoom("fit")}>
+        <Button variant="plain" className={`btn btn--small${zoom === "fit" ? " btn--active" : ""}`} onClick={() => setZoom("fit")}>
           Fit
-        </button>
-        <button type="button" className={`btn btn--small${zoom === 1 ? " btn--active" : ""}`} onClick={() => setZoom(1)}>
+        </Button>
+        <Button variant="plain" className={`btn btn--small${zoom === 1 ? " btn--active" : ""}`} onClick={() => setZoom(1)}>
           100%
-        </button>
-        <button
-          type="button"
-          className="btn btn--small btn--icon"
+        </Button>
+        <Button variant="icon" size="small"
           aria-label="Zoom out"
           onClick={() => setZoom((z) => Math.max(0.1, (z === "fit" ? 1 : z) / 1.25))}
         >
           −
-        </button>
-        <button
-          type="button"
-          className="btn btn--small btn--icon"
+        </Button>
+        <Button variant="icon" size="small"
           aria-label="Zoom in"
           onClick={() => setZoom((z) => Math.min(8, (z === "fit" ? 1 : z) * 1.25))}
         >
           +
-        </button>
+        </Button>
         {scale ? <span className="muted small">{Math.round(scale * 100)}%</span> : null}
       </div>
       <div className={`image-view__stage${zoom === "fit" ? " image-view__stage--fit" : ""}`}>
@@ -155,15 +152,14 @@ export function PageView({ source, path, url }: { source: string; path: string; 
   return (
     <div className="page-view">
       <div className="image-view__bar">
-        <button
-          type="button"
+        <Button variant="plain"
           className={`btn btn--small${assets ? " btn--active" : ""}`}
           aria-pressed={assets}
           onClick={() => setAssets((value) => !value)}
           title="Fetch the page's stylesheets, images and fonts from its site. Scripts never run."
         >
           Styles &amp; images
-        </button>
+        </Button>
         <span className="muted small page-view__note">As indexed · scripts off</span>
         <span className="viewer__spacer" />
         <a className="btn btn--small btn--ghost" href={url} target="_blank" rel="noopener noreferrer" title={url}>

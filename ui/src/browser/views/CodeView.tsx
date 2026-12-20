@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { highlightLines, languageFor } from "../highlight";
+import { Button } from "../../components/form";
 
 const LINE_WINDOW = 5000;
 
@@ -95,9 +96,9 @@ export function CodeView({
         })}
       </div>
       {visibleCount < lines.length ? (
-        <button type="button" className="btn btn--small code-view__more" onClick={() => setShowAll(true)}>
+        <Button size="small" className="code-view__more" onClick={() => setShowAll(true)}>
           Show the remaining {(lines.length - visibleCount).toLocaleString()} lines
-        </button>
+        </Button>
       ) : null}
     </div>
   );

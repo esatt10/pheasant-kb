@@ -9,6 +9,7 @@ import { useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
 import { Icon } from "./Icon";
 import { isCurrent, navigation, sections, type Place } from "./places";
+import { Button } from "../components/form";
 
 export function AppNav() {
   const extensions = useUiExtensions();
@@ -65,15 +66,14 @@ export function AppNav() {
       aria-label="Main"
       ref={navRef}
     >
-      <button
-        type="button"
+      <Button variant="plain"
         className="appnav__collapse"
         aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
         aria-expanded={!collapsed}
         onClick={() => setCollapsed((value) => !value)}
       >
         <span aria-hidden="true">{collapsed ? "›" : "‹"}</span>
-      </button>
+      </Button>
       <ul className="appnav__primary">
         {primary.map((place) => (
           <li key={place.id}>
@@ -85,8 +85,7 @@ export function AppNav() {
           </li>
         ))}
         <li className="appnav__more-item">
-          <button
-            type="button"
+          <Button variant="plain"
             className={`appnav__link appnav__more-btn${moreCurrent ? " appnav__link--current" : ""}`}
             aria-expanded={moreOpen}
             aria-controls="appnav-more"
@@ -94,7 +93,7 @@ export function AppNav() {
           >
             <Icon name="more" />
             <span className="appnav__label">More</span>
-          </button>
+          </Button>
         </li>
       </ul>
       <div id="appnav-more" className="appnav__more">

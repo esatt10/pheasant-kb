@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ArchivedDocument } from "../api/types";
 import { useArchiveRefresh } from "./archive";
+import { Button } from "../components/form";
 
 export function ArchivedList({ source, path }: { source: string; path: string }) {
   const [open, setOpen] = useState(false);
@@ -20,14 +21,13 @@ export function ArchivedList({ source, path }: { source: string; path: string })
   if (!documents.length) return null;
   return (
     <div className="archived-list">
-      <button
-        type="button"
+      <Button variant="plain"
         className="link-button archived-list__toggle"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         {open ? "▾" : "▸"} Removed here · {archived.data?.total ?? documents.length}
-      </button>
+      </Button>
       {open ? (
         <ul className="archived-list__rows">
           {documents.map((document) => (
@@ -36,15 +36,13 @@ export function ArchivedList({ source, path }: { source: string; path: string })
                 {document.path.slice(path ? path.length + 1 : 0)}
               </span>
               {document.reinstatable ? (
-                <button data-permission="sources.manage"
-                  type="button"
-                  className="btn btn--small"
+                <Button size="small" data-permission="sources.manage"
                   disabled={reinstate.isPending}
                   onClick={() => reinstate.mutate(document)}
                   title="Index it again: its source syncs and reads the file"
                 >
                   Reinstate
-                </button>
+                </Button>
               ) : (
                 <span className="pill pill--warn" title="An uploaded file: removing it deleted it">
                   deleting

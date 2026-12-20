@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, request } from "../api/client";
+import { Button, Checkbox, TextInput } from "../components/form";
 
 export function EntityCard({
   id,
@@ -23,9 +24,9 @@ export function EntityCard({
           {card.data ? card.data.entity.label : card.isLoading ? "Loading…" : "Entity"}
         </span>
         {onClose ? (
-          <button type="button" className="btn btn--small btn--quiet btn--icon" aria-label="Close entity" onClick={onClose}>
+          <Button variant="icon" size="small" className="btn--quiet" aria-label="Close entity" onClick={onClose}>
             ✕
-          </button>
+          </Button>
         ) : null}
       </div>
       {card.error ? (
@@ -122,27 +123,27 @@ function EntityAuditEditor({ entityId, onUpdated }: { entityId: string; onUpdate
         <div className="small">
           <p className="muted">Overlay revision {detail.data.revision}</p>
           <div className="button-row">
-            <button type="button" className={`btn btn--small${mode === "merge" ? " btn--primary" : ""}`} onClick={() => { setMode("merge"); setPlan(null); }}>Merge</button>
-            <button type="button" className={`btn btn--small${mode === "split" ? " btn--primary" : ""}`} onClick={() => { setMode("split"); setPlan(null); }}>Split</button>
+            <Button variant="plain" className={`btn btn--small${mode === "merge" ? " btn--primary" : ""}`} onClick={() => { setMode("merge"); setPlan(null); }}>Merge</Button>
+            <Button variant="plain" className={`btn btn--small${mode === "split" ? " btn--primary" : ""}`} onClick={() => { setMode("split"); setPlan(null); }}>Split</Button>
           </div>
           {mode === "merge" ? (
-            <label className="field"><span>Target entity ID</span><input className="text-input" value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="canonical_entity:..." /></label>
+            <label className="field"><span>Target entity ID</span><TextInput className="text-input" value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="canonical_entity:..." /></label>
           ) : (
             <div className="chip-row">
               {detail.data.entity.mentions.map((m) => (
                 <label key={m.id} className="chip">
-                  <input type="checkbox" checked={selectedMentions.includes(m.id)} onChange={(e) => setSelectedMentions((prev) => e.target.checked ? [...prev, m.id] : prev.filter((x) => x !== m.id))} /> {m.label || m.id}
+                  <Checkbox checked={selectedMentions.includes(m.id)} onChange={(e) => setSelectedMentions((prev) => e.target.checked ? [...prev, m.id] : prev.filter((x) => x !== m.id))} /> {m.label || m.id}
                 </label>
               ))}
             </div>
           )}
-          <label className="field"><span>Reason</span><input className="text-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why merge or split?" /></label>
-          <button type="button" className="btn btn--small" disabled={busy || !reason.trim() || (mode === "merge" ? !targetId.trim() : !selectedMentions.length)} onClick={() => void runPreview()}>Preview edit</button>
+          <label className="field"><span>Reason</span><TextInput className="text-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why merge or split?" /></label>
+          <Button size="small" disabled={busy || !reason.trim() || (mode === "merge" ? !targetId.trim() : !selectedMentions.length)} onClick={() => void runPreview()}>Preview edit</Button>
           {plan ? (
             <div className="banner">
               <p>Move {plan.mention_ids.length} mention(s) → {plan.target_entity_id}</p>
-              <button type="button" className="btn btn--small btn--primary" disabled={busy} onClick={() => void applyPlan()}>Apply</button>{" "}
-              <button type="button" className="btn btn--small" onClick={() => setPlan(null)}>Cancel</button>
+              <Button variant="primary" size="small" disabled={busy} onClick={() => void applyPlan()}>Apply</Button>{" "}
+              <Button size="small" onClick={() => setPlan(null)}>Cancel</Button>
             </div>
           ) : null}
           {detail.data.history.length ? (
@@ -150,7 +151,7 @@ function EntityAuditEditor({ entityId, onUpdated }: { entityId: string; onUpdate
               {detail.data.history.slice(0, 5).map((h, i) => (
                 <li key={h.operation_id + h.revision}>
                   r{h.revision} {h.action}: {h.reason}{" "}
-                  {i === 0 && h.action === "apply" ? <button type="button" className="btn btn--small btn--ghost" disabled={busy} onClick={() => void undoOp(h.operation_id)}>Undo</button> : null}
+                  {i === 0 && h.action === "apply" ? <Button variant="ghost" size="small" disabled={busy} onClick={() => void undoOp(h.operation_id)}>Undo</Button> : null}
                 </li>
               ))}
             </ul>
@@ -211,9 +212,9 @@ function Body({
         {documents.items.map((doc) => (
           <li key={doc.id}>
             {onOpenFile ? (
-              <button type="button" className="link-button small" onClick={() => onOpenFile(doc.source, doc.path)}>
+              <Button variant="plain" className="link-button small" onClick={() => onOpenFile(doc.source, doc.path)}>
                 {doc.path}
-              </button>
+              </Button>
             ) : (
               <span className="small">{doc.path}</span>
             )}
@@ -239,9 +240,9 @@ export function EntityChips({
   return (
     <div className="chip-row entity-chips" aria-label="Entities mentioned">
       {entities.map((entity) => (
-        <button key={entity.id} type="button" className="chip" onClick={() => onPick(entity.id)} title={entity.id}>
+        <Button variant="plain" key={entity.id} className="chip" onClick={() => onPick(entity.id)} title={entity.id}>
           {entity.label}
-        </button>
+        </Button>
       ))}
     </div>
   );

@@ -8,6 +8,7 @@ import type { GraphLink, GraphNode } from "../api/types";
 import { colorForNode } from "./graphStyles";
 import { EntityCard, EntityChips } from "./EntityCard";
 import { PilotEntityDetail } from "./PilotEntityDetail";
+import { Button } from "../components/form";
 
 const ENTITY_TYPES = new Set(["entity", "canonical_entity"]);
 
@@ -115,44 +116,43 @@ export function NodeInspector({
       {ENTITY_TYPES.has(node.type ?? "") && <PilotEntityDetail key={node.id} entityId={node.id} />}
 
       <div className="pane__actions">
-        <button className="btn btn--small" onClick={() => onExpand(selectedId)}>
+        <Button size="small" onClick={() => onExpand(selectedId)}>
           Expand neighbourhood
-        </button>
+        </Button>
         {ARTIFACT_TYPES.has(node.type ?? "") ? (
-          <button className="btn btn--small" onClick={() => onShowChunks(selectedId)}>
+          <Button size="small" onClick={() => onShowChunks(selectedId)}>
             Show passages on graph
-          </button>
+          </Button>
         ) : null}
         {onOpenFile && OPENABLE_TYPES.has(node.type ?? "") && node.source_id && node.relative_path ? (
-          <button
-            className="btn btn--small"
+          <Button size="small"
             onClick={() => onOpenFile(String(node.source_id), String(node.relative_path))}
             title="Open this file, rendered, beside the chat"
           >
             Open file
-          </button>
+          </Button>
         ) : null}
       </div>
 
       <div className="tabs">
-        <button
+        <Button variant="plain"
           className={tab === "overview" ? "tab active" : "tab"}
           onClick={() => setTab("overview")}
         >
           Overview
-        </button>
-        <button
+        </Button>
+        <Button variant="plain"
           className={tab === "relationships" ? "tab active" : "tab"}
           onClick={() => setTab("relationships")}
         >
           Links
-        </button>
-        <button
+        </Button>
+        <Button variant="plain"
           className={tab === "content" ? "tab active" : "tab"}
           onClick={() => setTab("content")}
         >
           Content
-        </button>
+        </Button>
       </div>
 
       {ENTITY_TYPES.has(node.type ?? "") ? <EntityCard id={selectedId} onOpenFile={onOpenFile} /> : null}
@@ -202,18 +202,18 @@ export function NodeInspector({
             <>
               {isMarkdown ? (
                 <div className="content-toolbar">
-                  <button
+                  <Button variant="plain"
                     className={view === "rich" ? "btn btn--small active" : "btn btn--small"}
                     onClick={() => setView("rich")}
                   >
                     Rendered
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="plain"
                     className={view === "raw" ? "btn btn--small active" : "btn btn--small"}
                     onClick={() => setView("raw")}
                   >
                     Raw
-                  </button>
+                  </Button>
                 </div>
               ) : null}
               {isMarkdown && view === "rich" ? (
@@ -259,7 +259,7 @@ function RelGroup({
         {title} · {items.length}
       </div>
       {items.map((item, index) => (
-        <button
+        <Button variant="plain"
           key={`${item.type}-${item.other}-${index}`}
           className="rel-item"
           onClick={() => onPivot(item.other)}
@@ -267,7 +267,7 @@ function RelGroup({
         >
           <span className="rel-item__type">{item.type}</span>
           <span className="rel-item__node">{nodeById.get(item.other)?.label ?? item.other}</span>
-        </button>
+        </Button>
       ))}
     </div>
   );

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { Button, Select } from "../components/form";
 
 type Mode = "incremental" | "full";
 
@@ -15,19 +16,19 @@ export function SyncPreview({ onStarted }: { onStarted: () => void }) {
     onSuccess: () => { preview.reset(); setOpen(false); onStarted(); },
   });
   const edit = () => { preview.reset(); run.reset(); };
-  if (!open) return <button className="btn btn--small" type="button" onClick={() => setOpen(true)}>Preview a sync</button>;
+  if (!open) return <Button size="small" onClick={() => setOpen(true)}>Preview a sync</Button>;
   return <section className="activity__group" aria-label="Preview a sync">
     <h2 className="activity__group-title">Preview a sync</h2>
     <p className="muted small">Choose a source in the current knowledge base. Other jobs keep their existing controls.</p>
-    <label>Source <select disabled={run.isPending || preview.isPending} value={source} onChange={(e) => { setSource(e.target.value); edit(); }}>
+    <label>Source <Select disabled={run.isPending || preview.isPending} value={source} onChange={(e) => { setSource(e.target.value); edit(); }}>
       <option value="">Select a source</option>
       {(sources.data ?? []).filter((item) => Boolean(item.enabled)).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-    </select></label>{" "}
-    <label>Mode <select disabled={run.isPending || preview.isPending} value={mode} onChange={(e) => { setMode(e.target.value as Mode); edit(); }}>
+    </Select></label>{" "}
+    <label>Mode <Select disabled={run.isPending || preview.isPending} value={mode} onChange={(e) => { setMode(e.target.value as Mode); edit(); }}>
       <option value="incremental">Incremental</option><option value="full">Full</option>
-    </select></label>{" "}
-    <button type="button" className="btn btn--small" disabled={!source || preview.isPending || run.isPending} onClick={() => preview.mutate()}>Preview</button>{" "}
-    <button type="button" className="btn btn--small" disabled={run.isPending || preview.isPending} onClick={() => { edit(); setOpen(false); }}>Cancel preview</button>
+    </Select></label>{" "}
+    <Button size="small" disabled={!source || preview.isPending || run.isPending} onClick={() => preview.mutate()}>Preview</Button>{" "}
+    <Button size="small" disabled={run.isPending || preview.isPending} onClick={() => { edit(); setOpen(false); }}>Cancel preview</Button>
     {sources.error ? <p className="error small" role="alert">{(sources.error as Error).message}</p> : null}
     {preview.error ? <p className="error small" role="alert">{(preview.error as Error).message}</p> : null}
     {run.error ? <p className="error small" role="alert">{(run.error as Error).message}</p> : null}
@@ -37,8 +38,8 @@ export function SyncPreview({ onStarted }: { onStarted: () => void }) {
       <p className="small">Duration: {preview.data.duration}. Calls: {preview.data.calls}. {preview.data.web}</p>
       <p className="small">Writes: {preview.data.writes}</p>
       {preview.data.limitations.map((text) => <p key={text} className="muted small">{text}</p>)}
-      <button type="button" className="btn btn--primary" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Starting…" : "Run sync"}</button>{" "}
-      <button type="button" className="btn btn--small" disabled={run.isPending} onClick={edit}>Edit</button>
+      <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Starting…" : "Run sync"}</Button>{" "}
+      <Button size="small" disabled={run.isPending} onClick={edit}>Edit</Button>
     </div> : null}
   </section>;
 }

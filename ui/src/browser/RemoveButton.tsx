@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useArchiveRefresh } from "./archive";
+import { Button } from "../components/form";
 
 export function RemoveButton({
   source,
@@ -45,8 +46,7 @@ export function RemoveButton({
 
   return (
     <>
-      <button data-permission="sources.manage"
-        type="button"
+      <Button variant="plain" data-permission="sources.manage"
         className={`scope-toggle scope-toggle--remove${armed ? " scope-toggle--armed" : ""}`}
         disabled={remove.isPending}
         onClick={() => (armed ? remove.mutate() : setArmed(true))}
@@ -56,7 +56,7 @@ export function RemoveButton({
           🗑
         </span>
         {remove.isPending ? "Removing…" : armed ? confirm : label}
-      </button>
+      </Button>
       {remove.isError ? (
         <span className="error small" role="alert">
           {(remove.error as Error).message}

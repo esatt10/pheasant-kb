@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { matchPassage, normalizeForMatch, usePassageHighlight } from "../passage";
 import { ViewerLoading, useObjectUrl } from "./MediaViews";
 import type { PDFDocumentProxy } from "./pdfjs";
+import { Button } from "../../components/form";
 
 const RENDER_MARGIN = "800px 0px";
 const MIN_ZOOM = 0.25;
@@ -73,9 +74,9 @@ function NativePdf({
         {failure ? (
           <span className="muted small">This PDF could not be drawn with highlights ({failure}).</span>
         ) : (
-          <button type="button" className="btn btn--small" onClick={onHighlights}>
+          <Button size="small" onClick={onHighlights}>
             Show highlights
-          </button>
+          </Button>
         )}
         {citedPage ? <span className="muted small">cited passage on page {citedPage}</span> : null}
       </div>
@@ -226,19 +227,18 @@ function PdfPages({
   return (
     <div className="pdf-shell">
       <div className="pdf-bar">
-        <button
-          type="button"
+        <Button variant="plain"
           className={`btn btn--small${zoom === "fit" ? " btn--active" : ""}`}
           onClick={() => setZoom("fit")}
         >
           Fit width
-        </button>
-        <button type="button" className="btn btn--small btn--icon" aria-label="Zoom out" onClick={() => step(1 / 1.2)}>
+        </Button>
+        <Button variant="icon" size="small" aria-label="Zoom out" onClick={() => step(1 / 1.2)}>
           −
-        </button>
-        <button type="button" className="btn btn--small btn--icon" aria-label="Zoom in" onClick={() => step(1.2)}>
+        </Button>
+        <Button variant="icon" size="small" aria-label="Zoom in" onClick={() => step(1.2)}>
           +
-        </button>
+        </Button>
         <span className="muted small">
           {Math.round(scale * 100)}% · {doc.numPages} page{doc.numPages === 1 ? "" : "s"}
         </span>
@@ -248,14 +248,12 @@ function PdfPages({
           </span>
         ) : null}
         <span className="viewer__spacer" />
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
+        <Button variant="ghost" size="small"
           onClick={onNative}
           title="Open in the browser's own PDF viewer, for printing and searching"
         >
           Browser viewer
-        </button>
+        </Button>
       </div>
       <div className="pdf-stage" ref={stageRef}>
         {Array.from({ length: doc.numPages }, (_, index) => (
