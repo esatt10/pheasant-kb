@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Select } from "../components/form";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
@@ -36,9 +37,9 @@ export function WatchesPage() {
         <section className="watches__notices" aria-label="Notices">
           <div className="watches__notices-head">
             <h2>Notices</h2>
-            <button type="button" className="btn btn--small" onClick={() => readAll.mutate()} disabled={readAll.isPending}>
+            <Button size="small" onClick={() => readAll.mutate()} disabled={readAll.isPending}>
               Mark all read
-            </button>
+            </Button>
           </div>
           <ul>
             {unreadNotices.map((notice) => (
@@ -120,9 +121,9 @@ function WatchRow({
   return (
     <>
       <div className="watches__row">
-        <button type="button" className="watches__title" onClick={onToggle} aria-expanded={open}>
+        <Button variant="plain" className="watches__title" onClick={onToggle} aria-expanded={open}>
           {watch.question || watch.title}
-        </button>
+        </Button>
         <span className={`pill${watch.unread ? " pill--warn" : ""}`}>{status}</span>
       </div>
       <p className="muted small">
@@ -133,26 +134,24 @@ function WatchRow({
       </p>
       <div className="watches__actions">
         {watch.unread ? (
-          <button type="button" className="btn btn--small" onClick={onSeen} disabled={busy}>
+          <Button size="small" onClick={onSeen} disabled={busy}>
             Mark seen
-          </button>
+          </Button>
         ) : null}
-        <button type="button" className="btn btn--small" onClick={onPause} disabled={busy || watch.archived}>
+        <Button size="small" onClick={onPause} disabled={busy || watch.archived}>
           {watch.state === "active" ? "Pause" : "Resume"}
-        </button>
-        <button
-          type="button"
-          className="btn btn--small"
+        </Button>
+        <Button size="small"
           onClick={() => {
             dispatch({ type: "open-artifact", id: watch.artifact_id });
             navigate(`/artifacts?artifact=${encodeURIComponent(watch.artifact_id)}`);
           }}
         >
           Open
-        </button>
-        <button type="button" className="btn btn--small btn--ghost" onClick={onUnwatch} disabled={busy}>
+        </Button>
+        <Button variant="ghost" size="small" onClick={onUnwatch} disabled={busy}>
           Unwatch
-        </button>
+        </Button>
       </div>
       {watch.rechecked ? <VerifyControl watch={watch} /> : null}
       {open && watch.rechecked ? <Changes id={watch.id} /> : null}
@@ -177,8 +176,7 @@ function VerifyControl({ watch }: { watch: Watch }) {
           {verificationLabel(mark)}
         </span>
       ) : null}
-      <select
-        className="text-input text-input--small"
+      <Select compact
         aria-label="Verify for"
         value={days}
         onChange={(event) => setDays(event.target.value)}
@@ -187,14 +185,14 @@ function VerifyControl({ watch }: { watch: Watch }) {
         <option value="90">90 days</option>
         <option value="180">180 days</option>
         <option value="none">Until it changes</option>
-      </select>
-      <button type="button" className="btn btn--small" onClick={() => verify.mutate()} disabled={verify.isPending}>
+      </Select>
+      <Button size="small" onClick={() => verify.mutate()} disabled={verify.isPending}>
         {mark ? "Verify again" : "Verify"}
-      </button>
+      </Button>
       {mark ? (
-        <button type="button" className="btn btn--small btn--ghost" onClick={() => clear.mutate()} disabled={clear.isPending}>
+        <Button variant="ghost" size="small" onClick={() => clear.mutate()} disabled={clear.isPending}>
           Remove verification
-        </button>
+        </Button>
       ) : null}
       {verify.isError ? <span className="error small">{(verify.error as Error).message}</span> : null}
       {clear.isError ? <span className="error small">{(clear.error as Error).message}</span> : null}

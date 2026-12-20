@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "../components/form";
 import { useNavigate } from "react-router-dom";
 import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
@@ -73,14 +74,12 @@ export function WorkspacePage() {
               <dt>Last indexed</dt>
               <dd>{entry.last_indexed_at ? new Date(entry.last_indexed_at).toLocaleString() : "Never"}</dd>
             </dl>
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button size="small"
               disabled={entry.id === active}
               onClick={() => open(entry, configured)}
             >
               {entry.id === active ? "Open now" : "Open"}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

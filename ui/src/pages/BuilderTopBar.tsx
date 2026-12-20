@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Button, Select, TextInput } from "../components/form";
 import { request } from "../api/client";
 import type { Member } from "./builderTree";
 import {
@@ -369,7 +370,7 @@ export function BuilderTopBar({
         }}
       >
         <label className="builder-topbar__query" title={scopeLabel}>
-          <input
+          <TextInput
             type="search"
             aria-label="Find questions, files, or sources in this scope"
             style={{ minWidth: 0, width: "100%" }}
@@ -379,7 +380,7 @@ export function BuilderTopBar({
           />
         </label>
         <div className="builder-topbar__scope">
-          <select
+          <Select
             aria-label={`Search scope: ${scopeLabel}`}
             title={scopeLabel}
             value={scopedChoice}
@@ -391,20 +392,19 @@ export function BuilderTopBar({
               Selection
             </option>
             <option value="draft">Draft</option>
-          </select>
+          </Select>
         </div>
-        <button type="submit" className="btn builder-topbar__find" disabled={!canFind || !!busy}>
+        <Button type="submit" className="builder-topbar__find" disabled={!canFind || !!busy}>
           {busy === "find" ? "Finding…" : "Find"}
-        </button>
-        <button
-          type="button"
-          className="btn builder-topbar__ask"
+        </Button>
+        <Button
+          className="builder-topbar__ask"
           disabled={!canAsk || !!busy}
           title={`Answer using verified evidence in ${scopeLabel}.`}
           onClick={() => void runAsk(query)}
         >
           {busy === "ask" ? "Asking…" : "Ask"}
-        </button>
+        </Button>
       </form>
       {error && <p role="alert">{error}</p>}
       {answer && (
@@ -425,17 +425,15 @@ export function BuilderTopBar({
             </div>
             <div className="builder-topbar__actions">
               {mutable && (
-                <button
-                  type="button"
-                  className="btn"
+                <Button
                   onClick={() => onGroupByConcept(answer.data.question, scopedChoice)}
                 >
                   Group matching files…
-                </button>
+                </Button>
               )}
-              <button type="button" className="btn" onClick={dismissAnswer}>
+              <Button onClick={dismissAnswer}>
                 Dismiss
-              </button>
+              </Button>
             </div>
           </div>
           <h3>{answer.data.question}</h3>
@@ -461,9 +459,7 @@ export function BuilderTopBar({
                     </div>
                   ))}
                   <div className="builder-topbar__actions">
-                    <button
-                      type="button"
-                      className="btn"
+                    <Button
                       onClick={() =>
                         onInspect({
                           origin: match.origin,
@@ -474,7 +470,7 @@ export function BuilderTopBar({
                       }
                     >
                       Inspect evidence file
-                    </button>
+                    </Button>
                   </div>
                 </article>
               ))}
@@ -493,9 +489,7 @@ export function BuilderTopBar({
                   </small>
                   <p>{citation.snippet}</p>
                   <div className="builder-topbar__actions">
-                    <button
-                      type="button"
-                      className="btn"
+                    <Button
                       onClick={() =>
                         onInspect({
                           origin: citation.origin,
@@ -506,11 +500,9 @@ export function BuilderTopBar({
                       }
                     >
                       Inspect file
-                    </button>
+                    </Button>
                     {mutable && (
-                      <button
-                        type="button"
-                        className="btn"
+                      <Button
                         onClick={() =>
                           onConnect([
                             {
@@ -523,7 +515,7 @@ export function BuilderTopBar({
                         }
                       >
                         Connect to draft
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </article>
@@ -582,23 +574,19 @@ export function BuilderTopBar({
                   <strong>{question.question}</strong>
                   {question.minimal_answer && <small>{question.minimal_answer}</small>}
                   <div className="builder-topbar__actions">
-                    <button
-                      type="button"
-                      className="btn"
+                    <Button
                       onClick={() => {
                         onQueryChange(question.question);
                         void runAsk(question.question);
                       }}
                     >
                       Ask
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
+                    </Button>
+                    <Button
                       onClick={() => updateQuery(question.question)}
                     >
                       Use text
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))
@@ -610,8 +598,7 @@ export function BuilderTopBar({
             <h3>Files ({results.files.length})</h3>
             {results.files.length ? (
               results.files.map((file) => (
-                <button
-                  type="button"
+                <Button variant="plain"
                   className="builder-topbar__result"
                   key={file.origin + file.id + file.source + file.path}
                   onClick={() => onInspect(file)}
@@ -620,7 +607,7 @@ export function BuilderTopBar({
                   <small>
                     {file.origin} · {file.source} {file.snippet || file.text || ""}
                   </small>
-                </button>
+                </Button>
               ))
             ) : (
               <p>No matching files in this scope.</p>
@@ -635,13 +622,11 @@ export function BuilderTopBar({
                   <small>
                     {source.origin} · {source.count} matching file(s)
                   </small>
-                  <button
-                    type="button"
-                    className="btn"
+                  <Button
                     onClick={() => source.files[0] && onInspect(source.files[0])}
                   >
                     Inspect a matching file
-                  </button>
+                  </Button>
                 </div>
               ))
             ) : (
@@ -650,22 +635,18 @@ export function BuilderTopBar({
           </section>
           <section>
             <h3>Actions</h3>
-            <button
-              type="button"
-              className="btn"
+            <Button
               disabled={!mutable || !results.files.length}
               onClick={() => onConnect(results.files)}
             >
               Connect {results.files.length} matching file(s) to draft
-            </button>
+            </Button>
             {mutable && (
-              <button
-                type="button"
-                className="btn"
+              <Button
                 onClick={() => onGroupByConcept(query.trim(), scopedChoice)}
               >
                 Group matching files…
-              </button>
+              </Button>
             )}
             <small>Find searches this scope. Ask returns verified passages and companion answers.</small>
           </section>
