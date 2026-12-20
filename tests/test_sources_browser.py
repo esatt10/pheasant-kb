@@ -38,13 +38,13 @@ def _wait_for_fit(page, trigger, *, above=False):
 
 
 def _settled(page, locator):
-    last = None
+    page.locator(".quick-add-inline").wait_for(state="attached")
+    boxes: list = []
     for _ in range(40):
-        box = locator.bounding_box()
-        if box is not None and box == last:
+        boxes = [*boxes[-2:], locator.bounding_box()]
+        if len(boxes) == 3 and boxes[0] is not None and boxes.count(boxes[0]) == 3:
             return
-        last = box
-        page.wait_for_timeout(150)
+        page.wait_for_timeout(250)
 
 
 def _check_menu(browser, url, sync_api):
