@@ -37,6 +37,16 @@ def _wait_for_fit(page, trigger, *, above=False):
     )
 
 
+def _settled(page, locator):
+    last = None
+    for _ in range(40):
+        box = locator.bounding_box()
+        if box is not None and box == last:
+            return
+        last = box
+        page.wait_for_timeout(150)
+
+
 def _check_menu(browser, url, sync_api):
     for width, height in [(320, 568), (390, 720)]:
         page = browser.new_page(
@@ -45,6 +55,7 @@ def _check_menu(browser, url, sync_api):
         page.route("**/sources", _stub_sources)
         page.goto(f"{url}/sources")
         first = page.get_by_role("button", name="More for source-0")
+        _settled(page, first)
         first.tap()
         menu = page.get_by_role("menu", name="More for source-0")
         sync_api.expect(menu).to_be_visible()
