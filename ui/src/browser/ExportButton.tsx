@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ExportJobResult, JobRecord } from "../api/types";
 import { exportJobFor, takeExport, wantExport } from "../state/background";
+import { Button, Checkbox } from "../components/form";
 
 type Format = "zip" | "jsonl" | "parquet";
 
@@ -88,31 +89,27 @@ export function ExportPanel({
         ))}
       </div>
       <label className="export-control__check small">
-        <input type="checkbox" checked={chunks} onChange={(event) => setChunks(event.target.checked)} />
+        <Checkbox checked={chunks} onChange={(event) => setChunks(event.target.checked)} />
         Include chunks (line spans and heading paths)
       </label>
       <div className="export-control__actions">
-        <button
-          type="button"
-          className="btn btn--small btn--primary"
+        <Button variant="primary" size="small"
           disabled={running}
           onClick={() => start.mutate()}
         >
           {running ? "Exporting…" : `Download ${FORMATS.find((f) => f.value === format)!.label}`}
-        </button>
+        </Button>
         {result
           ? result.files.map((file) => (
-              <button
+              <Button size="small"
                 key={file.part}
-                type="button"
-                className="btn btn--small"
                 onClick={() => {
                   takeExport(jobId!);
                   void api.downloadJobFile(jobId!, file.part, file.filename);
                 }}
               >
                 Save {file.filename} again
-              </button>
+              </Button>
             ))
           : null}
         {status ? (
@@ -152,8 +149,7 @@ export function ExportButton({ source, path = "" }: { source: string; path?: str
 
   return (
     <span className="export-control" ref={box}>
-      <button
-        type="button"
+      <Button variant="plain"
         className={`scope-toggle${open ? " scope-toggle--active" : ""}`}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -164,7 +160,7 @@ export function ExportButton({ source, path = "" }: { source: string; path?: str
           ⤓
         </span>
         {busy && open ? "Exporting…" : `Export ${what}`}
-      </button>
+      </Button>
       {open ? (
         <div
           className="export-control__panel"

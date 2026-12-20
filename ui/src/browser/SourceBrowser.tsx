@@ -14,6 +14,7 @@ import { RemoveButton } from "./RemoveButton";
 import { ScopeToggle } from "./ScopeToggle";
 import { FileViewer } from "./FileViewer";
 import { fileIcon, formatBytes } from "./fileIcons";
+import { Button, TextInput } from "../components/form";
 
 const PAGE_SIZE = 200;
 
@@ -112,15 +113,15 @@ export function SourceBrowser({
         <TileGrip />
         <span className="pane__title">Taxonomy</span>
         <nav className="browser__crumbs" aria-label="Folder">
-          <button type="button" className="link-button" onClick={() => go(null, "")}>
+          <Button variant="plain" className="link-button" onClick={() => go(null, "")}>
             All sources
-          </button>
+          </Button>
           {(first?.breadcrumbs ?? []).map((crumb) => (
             <span key={`${crumb.source}:${crumb.path}`}>
               <span className="viewer__sep">›</span>
-              <button type="button" className="link-button" onClick={() => go(crumb.source, crumb.path)}>
+              <Button variant="plain" className="link-button" onClick={() => go(crumb.source, crumb.path)}>
                 {crumb.name}
-              </button>
+              </Button>
             </span>
           ))}
         </nav>
@@ -148,15 +149,13 @@ export function SourceBrowser({
               onRemoved={() => go(browser.source, first.path.split("/").slice(0, -1).join("/"))}
             />
           ) : null}
-          <button
-            type="button"
-            className="btn btn--small btn--icon btn--ghost"
+          <Button variant="ghost" size="small"
             onClick={() => dispatch({ type: "close-browser" })}
             aria-label="Close the source browser"
             title="Close"
           >
             ✕
-          </button>
+          </Button>
           <TileDock />
           <TileFold />
         </div>
@@ -168,17 +167,15 @@ export function SourceBrowser({
       >
         <div className="browser__list">
           <div className="browser__tools">
-            <button
-              type="button"
-              className="btn btn--small btn--icon"
+            <Button variant="icon" size="small"
               onClick={up}
               disabled={!browser.source}
               aria-label="Up one folder"
               title="Up one folder (← or Backspace)"
             >
               ↑
-            </button>
-            <input
+            </Button>
+            <TextInput
               className="text-input browser__filter"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
@@ -193,15 +190,14 @@ export function SourceBrowser({
           ) : listing.isError ? (
             <div className="browser__state">
               <p className="error small">{(listing.error as Error).message}</p>
-              <button type="button" className="btn btn--small" onClick={() => go(browser.source, "")}>
+              <Button size="small" onClick={() => go(browser.source, "")}>
                 {browser.source ? `Back to the root of ${browser.source}` : "Retry"}
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="browser__rows" role="listbox" aria-label="Folders and files" onKeyDown={onListKeyDown}>
               {shownFolders.map((folder) => (
-                <button
-                  type="button"
+                <Button variant="plain"
                   role="option"
                   aria-selected={false}
                   key={`d:${folder.source ?? ""}:${folder.path}`}
@@ -226,13 +222,12 @@ export function SourceBrowser({
                   <span className="browser-row__chevron" aria-hidden>
                     ›
                   </span>
-                </button>
+                </Button>
               ))}
               {shownFiles.map((file) => {
                 const active = browser.file?.source === browser.source && browser.file?.path === file.path;
                 return (
-                  <button
-                    type="button"
+                  <Button variant="plain"
                     role="option"
                     aria-selected={active}
                     key={`f:${file.id ?? file.path}`}
@@ -259,7 +254,7 @@ export function SourceBrowser({
                       </span>
                     ) : null}
                     <span className="browser-row__size">{formatBytes(file.size_bytes)}</span>
-                  </button>
+                  </Button>
                 );
               })}
               {!shownFolders.length && !shownFiles.length ? (
@@ -269,16 +264,15 @@ export function SourceBrowser({
               ) : null}
               {browser.source ? <ArchivedList source={browser.source} path={browser.path} /> : null}
               {listing.hasNextPage ? (
-                <button
-                  type="button"
-                  className="btn btn--small browser__more"
+                <Button size="small"
+                  className="browser__more"
                   disabled={listing.isFetchingNextPage}
                   onClick={() => listing.fetchNextPage()}
                 >
                   {listing.isFetchingNextPage
                     ? "Loading…"
                     : `Load more files (${((first?.totals.files ?? 0) - files.length).toLocaleString()} left)`}
-                </button>
+                </Button>
               ) : null}
             </div>
           )}

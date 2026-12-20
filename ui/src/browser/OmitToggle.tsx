@@ -1,4 +1,5 @@
 import { useSession } from "../state/session";
+import { Button } from "../components/form";
 
 export function OmitToggle({ source, path }: { source: string; path: string }) {
   const { state, dispatch } = useSession();
@@ -6,8 +7,7 @@ export function OmitToggle({ source, path }: { source: string; path: string }) {
   const omitted = state.excluded.includes(document);
   const scoped = state.pathScope?.kind === "file" && state.pathScope.source === source && state.pathScope.path === path;
   return (
-    <button
-      type="button"
+    <Button variant="plain"
       className={`scope-toggle${omitted ? " scope-toggle--omitted" : ""}`}
       aria-pressed={omitted}
       disabled={scoped && !omitted}
@@ -24,6 +24,6 @@ export function OmitToggle({ source, path }: { source: string; path: string }) {
         ⊘
       </span>
       {omitted ? "Omitted from answers" : "Omit from answers"}
-    </button>
+    </Button>
   );
 }

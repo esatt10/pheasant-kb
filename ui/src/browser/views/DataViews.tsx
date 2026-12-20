@@ -1,6 +1,7 @@
 import yaml from "js-yaml";
 import { useMemo, useState } from "react";
 import { locatePassage, normalizeForMatch } from "../passage";
+import { Button } from "../../components/form";
 
 export function parseStructured(
   text: string,
@@ -31,26 +32,22 @@ export function StructuredTree({ value, find }: { value: unknown; find?: string 
   return (
     <div className="tree-view">
       <div className="tree-view__bar">
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
+        <Button variant="ghost" size="small"
           onClick={() => {
             setDepth(Infinity);
             setGeneration((g) => g + 1);
           }}
         >
           Expand all
-        </button>
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
+        </Button>
+        <Button variant="ghost" size="small"
           onClick={() => {
             setDepth(1);
             setGeneration((g) => g + 1);
           }}
         >
           Collapse all
-        </button>
+        </Button>
       </div>
       <TreeNode key={generation} label={null} value={value} level={0} openDepth={depth} needle={needle} />
     </div>
@@ -103,8 +100,7 @@ function TreeNode({
   const summary = isArray ? `[${entries.length}]` : `{${entries.length}}`;
   return (
     <div className="tree-branch">
-      <button
-        type="button"
+      <Button variant="plain"
         className="tree-row tree-row--toggle"
         style={{ paddingLeft: level * 14 }}
         onClick={() => setOpen((v) => !v)}
@@ -114,7 +110,7 @@ function TreeNode({
         {key}
         {key ? <span className="tree-colon">: </span> : null}
         <span className="tree-summary">{summary}</span>
-      </button>
+      </Button>
       {open
         ? entries.slice(0, 2000).map(([childKey, child]) => (
             <TreeNode
@@ -220,8 +216,7 @@ export function DataTable({ rows, find, passage }: { rows: string[][]; find?: st
               <th className="grid-table__index" data-passage-skip>#</th>
               {Array.from({ length: width }, (_, column) => (
                 <th key={column}>
-                  <button
-                    type="button"
+                  <Button variant="plain"
                     onClick={() =>
                       setSort((current) =>
                         current?.column === column
@@ -237,7 +232,7 @@ export function DataTable({ rows, find, passage }: { rows: string[][]; find?: st
                     <span className="grid-table__sort">
                       {sort?.column === column ? (sort.descending ? "▾" : "▴") : ""}
                     </span>
-                  </button>
+                  </Button>
                 </th>
               ))}
             </tr>
@@ -257,9 +252,9 @@ export function DataTable({ rows, find, passage }: { rows: string[][]; find?: st
         </table>
       </div>
       {body.length > limit ? (
-        <button type="button" className="btn btn--small" onClick={() => setLimit((l) => l + ROW_WINDOW * 5)}>
+        <Button size="small" onClick={() => setLimit((l) => l + ROW_WINDOW * 5)}>
           Show more rows ({(body.length - limit).toLocaleString()} left)
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -327,8 +322,7 @@ export function SpreadsheetView({ text, find, passage }: { text: string; find?: 
       {sheets.length > 1 ? (
         <div className="sheet-view__tabs" role="tablist" data-passage-skip>
           {sheets.map((candidate, index) => (
-            <button
-              type="button"
+            <Button variant="plain"
               role="tab"
               aria-selected={index === active}
               key={`${candidate.name}-${index}`}
@@ -336,7 +330,7 @@ export function SpreadsheetView({ text, find, passage }: { text: string; find?: 
               onClick={() => setActive(index)}
             >
               {candidate.name}
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}

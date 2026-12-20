@@ -1,4 +1,5 @@
 import { useSession } from "../state/session";
+import { Button } from "../components/form";
 
 export function ScopeToggle({
   source,
@@ -34,8 +35,7 @@ export function ScopeToggle({
   };
 
   return (
-    <button
-      type="button"
+    <Button variant="plain"
       className={`scope-toggle${active ? " scope-toggle--active" : ""}`}
       aria-pressed={active}
       onClick={toggle}
@@ -51,6 +51,6 @@ export function ScopeToggle({
         ⌖
       </span>
       {label}
-    </button>
+    </Button>
   );
 }
