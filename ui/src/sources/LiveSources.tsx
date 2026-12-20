@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { LiveSourceList, LiveSourceRow } from "../api/types";
+import { Button, Checkbox, Field, Select, TextInput } from "../components/form";
 
 export function useLiveSources() {
   return useQuery<LiveSourceList>({ queryKey: ["live-sources"], queryFn: api.liveSources, staleTime: 15_000 });
@@ -75,33 +76,31 @@ export function LiveSourcesPanel() {
       {error ? (
         <div className="banner banner--error" role="status">
           <span>{error}</span>{" "}
-          <button className="btn btn--small btn--ghost" onClick={() => setError(null)}>
+          <Button variant="ghost" size="small" onClick={() => setError(null)}>
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
       {data ? (
         <div className="button-row live-sources__switch">
-          <label className="composer__memory live-toggle" title="Turn every live source on or off for this region">
-            <input
-              type="checkbox"
-              data-permission="settings.manage"
-              checked={data.enabled}
-              disabled={settings.isPending}
-              onChange={(event) => settings.mutate({ enabled: event.target.checked })}
-            />
-            live sources on
-          </label>
-          <label className="composer__memory live-toggle" title="Whether a question with no @key asks the live sources too">
-            <input
-              type="checkbox"
-              data-permission="settings.manage"
-              checked={data.default === "include"}
-              disabled={settings.isPending || !data.enabled}
-              onChange={(event) => settings.mutate({ default: event.target.checked ? "include" : "exclude" })}
-            />
-            ask them on every question
-          </label>
+          <Checkbox
+            label="live sources on"
+            className="composer__memory live-toggle"
+            title="Turn every live source on or off for this region"
+            data-permission="settings.manage"
+            checked={data.enabled}
+            disabled={settings.isPending}
+            onChange={(event) => settings.mutate({ enabled: event.target.checked })}
+          />
+          <Checkbox
+            label="ask them on every question"
+            className="composer__memory live-toggle"
+            title="Whether a question with no @key asks the live sources too"
+            data-permission="settings.manage"
+            checked={data.default === "include"}
+            disabled={settings.isPending || !data.enabled}
+            onChange={(event) => settings.mutate({ default: event.target.checked ? "include" : "exclude" })}
+          />
         </div>
       ) : null}
       {data?.sources.length ? (
@@ -132,53 +131,48 @@ export function LiveSourcesPanel() {
             if (name.trim() && endpoint.trim()) register.mutate();
           }}
         >
-          <label className="field">
-            <span>Name</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="linear" required />
-          </label>
-          <label className="field">
-            <span>Address</span>
-            <input
+          <Field className="field" label="Name">
+            <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="linear" required />
+          </Field>
+          <Field className="field" label="Address">
+            <TextInput
               value={endpoint}
               onChange={(event) => setEndpoint(event.target.value)}
               placeholder="https://mcp.linear.app/mcp"
               required
             />
-          </label>
-          <label className="field">
-            <span>@key (optional)</span>
-            <input value={key} onChange={(event) => setKey(event.target.value)} placeholder="made from the name" />
-          </label>
-          <label className="field">
-            <span>What to keep</span>
-            <select value={mode} onChange={(event) => setMode(event.target.value as LiveSourceRow["mode"])}>
+          </Field>
+          <Field className="field" label="@key (optional)">
+            <TextInput value={key} onChange={(event) => setKey(event.target.value)} placeholder="made from the name" />
+          </Field>
+          <Field className="field" label="What to keep">
+            <Select value={mode} onChange={(event) => setMode(event.target.value as LiveSourceRow["mode"])}>
               {MODES.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Credentials</span>
-            <select value={authMode} onChange={(event) => setAuthMode(event.target.value as "shared" | "delegated")}>
+            </Select>
+          </Field>
+          <Field className="field" label="Credentials">
+            <Select value={authMode} onChange={(event) => setAuthMode(event.target.value as "shared" | "delegated")}>
               <option value="shared">Shared region connection</option>
               <option value="delegated">Delegated per-user account</option>
-            </select>
-          </label>
+            </Select>
+          </Field>
           <span className="button-row">
-            <button className="btn btn--primary btn--small" type="submit" disabled={register.isPending}>
+            <Button variant="primary" size="small" type="submit" disabled={register.isPending}>
               {register.isPending ? "Checking…" : "Add live source"}
-            </button>
-            <button className="btn btn--small btn--ghost" type="button" onClick={() => setAdding(false)}>
+            </Button>
+            <Button variant="ghost" size="small" onClick={() => setAdding(false)}>
               Cancel
-            </button>
+            </Button>
           </span>
         </form>
       ) : (
-        <button className="btn btn--small" data-permission="sources.manage" onClick={() => setAdding(true)}>
+        <Button size="small" data-permission="sources.manage" onClick={() => setAdding(true)}>
           + Add live source
-        </button>
+        </Button>
       )}
     </section>
   );

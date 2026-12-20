@@ -10,19 +10,6 @@ const FORM_DIR = join(UI, "src", "components", "form");
 const BARE = new Set(["input", "select", "textarea", "button"]);
 
 const ALLOWLIST = [
-  ["extensions/gtm/ui/CompanyList.tsx", 14],
-  ["extensions/gtm/ui/GtmAccountBrief.tsx", 2],
-  ["extensions/gtm/ui/GtmCatalog.tsx", 20],
-  ["extensions/gtm/ui/GtmCompanyDetail.tsx", 8],
-  ["extensions/gtm/ui/GtmEnrichmentControls.tsx", 2],
-  ["extensions/gtm/ui/GtmManualValues.tsx", 10],
-  ["extensions/gtm/ui/GtmPage.tsx", 2],
-  ["extensions/gtm/ui/GtmRegistration.tsx", 21],
-  ["extensions/gtm/ui/GtmResearchActivity.tsx", 1],
-  ["extensions/gtm/ui/GtmResearchFields.tsx", 6],
-  ["extensions/gtm/ui/GtmResearchLimits.tsx", 2],
-  ["extensions/gtm/ui/GtmTechnologySelection.tsx", 8],
-  ["extensions/gtm/ui/GtmTelemetryPanel.tsx", 3],
   ["extensions/workplace/ui/SettingsPanel.tsx", 12],
   ["extensions/workplace/ui/WorkplacePage.tsx", 8],
   ["ui/src/activity/IndexingTimings.tsx", 1],
@@ -119,11 +106,6 @@ const ALLOWLIST = [
   ["ui/src/pages/builderViewport.tsx", 4],
   ["ui/src/shell/AppNav.tsx", 2],
   ["ui/src/shell/CommandBar.tsx", 1],
-  ["ui/src/sources/AddSourceWizard.tsx", 32],
-  ["ui/src/sources/Connections.tsx", 11],
-  ["ui/src/sources/DirectoryBrowser.tsx", 7],
-  ["ui/src/sources/LiveSources.tsx", 11],
-  ["ui/src/sources/TablesPanel.tsx", 14],
 ];
 
 function walk(dir) {
