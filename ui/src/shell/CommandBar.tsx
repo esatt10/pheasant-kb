@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 import { askShell, onShell, SHELL_EVENTS } from "./events";
 import { navigation } from "./places";
 import { opensBar, rank, step, type CommandEntry } from "./commands";
+import { TextInput } from "../components/form";
 
 interface Command extends CommandEntry {
   icon: string;
@@ -217,7 +218,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       <div className="cmdbar__panel" role="dialog" aria-modal="true" aria-label="Command bar">
         <div className="cmdbar__field">
           <Icon name="search" size={18} />
-          <input
+          <TextInput
             ref={inputRef}
             className="cmdbar__input"
             role="combobox"

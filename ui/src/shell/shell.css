@@ -663,7 +663,11 @@
   color: var(--muted);
 }
 
-.cmdbar__input {
+.cmdbar__input.cmdbar__input {
+  width: auto;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
   flex: 1;
   min-width: 0;
   border: none;
