@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, TextInput } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -31,6 +31,15 @@ export function GraphPage() {
     setSearchParams(params, { replace: true });
   };
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
+  const centerParam = searchParams.get("center");
+  useEffect(() => {
+    if (!centerParam) return;
+    dispatch({ type: "center-node", nodeId: centerParam });
+    setTab("node");
+    const params = new URLSearchParams(searchParams);
+    params.delete("center");
+    setSearchParams(params, { replace: true });
+  }, [centerParam]);
   const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem("pheasant.graph.sideCollapsed") === "1";

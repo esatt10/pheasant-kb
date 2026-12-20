@@ -21,9 +21,13 @@ const PAGE_SIZE = 200;
 export function SourceBrowser({
   onAsk,
   onShowInGraph,
+  fullScreen = false,
+  onToggleFullScreen,
 }: {
   onAsk: (text: string) => void;
   onShowInGraph: (nodeId: string) => void;
+  fullScreen?: boolean;
+  onToggleFullScreen?: () => void;
 }) {
   const { state, dispatch } = useSession();
   const { browser, browserCollapsed, browserTreeWidth } = state;
@@ -156,6 +160,15 @@ export function SourceBrowser({
           >
             ✕
           </Button>
+          {onToggleFullScreen ? (
+            <Button variant="ghost" size="small"
+              onClick={onToggleFullScreen}
+              aria-pressed={fullScreen}
+              title={fullScreen ? "Return to the Ask layout" : "Give the taxonomy the whole window"}
+            >
+              {fullScreen ? "Restore" : "Full Screen"}
+            </Button>
+          ) : null}
           <TileDock />
           <TileFold />
         </div>
