@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { UsageReport, UsageTotals } from "../api/admin";
 import { TraceExplorer, type TraceTarget } from "./TraceExplorer";
+import { Button, Select } from "../components/form";
 
 type Metric = "questions" | "tokens" | "cost";
 
@@ -78,8 +79,8 @@ export function UsagePanel() {
   return (
     <>
       <div className="admin-toolbar">
-        <select
-          className="text-input text-input--small admin-toolbar__select"
+        <Select compact
+          className="admin-toolbar__select"
           value={days}
           aria-label="Period"
           onChange={(event) => setDays(Number(event.target.value))}
@@ -89,16 +90,15 @@ export function UsagePanel() {
               Last {value} days
             </option>
           ))}
-        </select>
+        </Select>
         <span className="muted small">
           {data.window.from} to {data.window.to} (UTC)
         </span>
         <div className="admin-toolbar__actions">
           {(["csv", "json"] as const).map((format) => (
-            <button
+            <Button
               key={format}
-              type="button"
-              className="btn btn--small"
+              size="small"
               disabled={exported.isPending}
               onClick={() => exported.mutate(format)}
               title={
@@ -110,7 +110,7 @@ export function UsagePanel() {
               {exported.isPending && exported.variables === format
                 ? "Exporting…"
                 : `Export ${format.toUpperCase()}`}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -170,15 +170,15 @@ export function UsagePanel() {
           <div className="tabs admin-tabs--inline" role="tablist">
             {(["questions", "tokens", ...(data.cost_visible ? ["cost"] : [])] as Metric[]).map(
               (name) => (
-                <button
+                <Button
                   key={name}
                   role="tab"
                   aria-selected={shown === name}
-                  className={shown === name ? "tab active" : "tab"}
+                  className={shown === name ? "tab active" : "tab"} variant="plain"
                   onClick={() => setMetric(name)}
                 >
                   {name === "questions" ? "Questions" : name === "tokens" ? "Tokens" : "Cost"}
-                </button>
+                </Button>
               ),
             )}
           </div>
@@ -351,14 +351,13 @@ function Table({
               {row.map((cell, column) => (
                 <td key={column}>
                   {column === 0 && onOpen && (openable?.(index) ?? true) ? (
-                    <button
-                      type="button"
-                      className="link-button usage-open"
+                    <Button
+                      className="link-button usage-open" variant="plain"
                       title={`See the sessions and traces behind ${cell}`}
                       onClick={() => onOpen(index)}
                     >
                       {cell} <span aria-hidden="true">›</span>
-                    </button>
+                    </Button>
                   ) : (
                     cell
                   )}

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { CatalogModel } from "../api/types";
 import { PricesSection } from "./PricesSection";
+import { Button } from "../components/form";
 
 export function ModelsPanel() {
   const queryClient = useQueryClient();
@@ -71,8 +72,8 @@ export function ModelsPanel() {
                     </td>
                     <td className="admin-actions">
                       {!model.active && data.embedding.can_change ? (
-                        <button
-                          className="btn btn--small"
+                        <Button
+                          size="small"
                           disabled={select.isPending || pending || !model.available}
                           onClick={() => {
                             if (
@@ -84,7 +85,7 @@ export function ModelsPanel() {
                           }}
                         >
                           Switch to this
-                        </button>
+                        </Button>
                       ) : null}
                     </td>
                   </tr>
@@ -171,13 +172,13 @@ function ModelList({
             <strong>{label(provisioned)}</strong>.
           </span>
           {canSet ? (
-            <button
-              className="btn btn--small"
+            <Button
+              size="small"
               disabled={choose.isPending}
               onClick={() => choose.mutate(null)}
             >
               Restore deployment default
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -209,8 +210,8 @@ function ModelList({
                 {canSet ? (
                   <td className="admin-actions">
                     {!model.default ? (
-                      <button
-                        className="btn btn--small"
+                      <Button
+                        size="small"
                         disabled={choose.isPending || !model.available}
                         title={
                           model.available
@@ -220,7 +221,7 @@ function ModelList({
                         onClick={() => choose.mutate(model.id)}
                       >
                         Make default
-                      </button>
+                      </Button>
                     ) : null}
                   </td>
                 ) : null}

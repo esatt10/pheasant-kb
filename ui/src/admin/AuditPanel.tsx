@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { AuditEvent, AuditFilters } from "../api/types";
+import { Button, TextInput } from "../components/form";
 
 export function AuditPanel() {
   const [draft, setDraft] = useState<AuditFilters>({});
@@ -17,8 +18,7 @@ export function AuditPanel() {
   const field = (key: keyof AuditFilters, label: string, placeholder: string, type = "text") => (
     <label className="audit__field">
       <span className="muted small">{label}</span>
-      <input
-        className="text-input text-input--small"
+      <TextInput compact
         type={type}
         value={draft[key] ?? ""}
         placeholder={placeholder}
@@ -50,15 +50,15 @@ export function AuditPanel() {
         {field("since", "From", "", "date")}
         {field("until", "To", "", "date")}
         <div className="audit__buttons">
-          <button type="submit" className="btn btn--small">
+          <Button type="submit" size="small">
             Filter
-          </button>
-          <button type="button" className="btn btn--small" disabled={save.isPending} onClick={() => save.mutate("csv")}>
+          </Button>
+          <Button size="small" disabled={save.isPending} onClick={() => save.mutate("csv")}>
             Export CSV
-          </button>
-          <button type="button" className="btn btn--small" disabled={save.isPending} onClick={() => save.mutate("jsonl")}>
+          </Button>
+          <Button size="small" disabled={save.isPending} onClick={() => save.mutate("jsonl")}>
             Export JSONL
-          </button>
+          </Button>
         </div>
       </form>
       {save.isError ? <div className="banner banner--error">{(save.error as Error).message}</div> : null}
@@ -85,14 +85,13 @@ export function AuditPanel() {
         </div>
       ) : null}
       {events.hasNextPage ? (
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           disabled={events.isFetchingNextPage}
           onClick={() => events.fetchNextPage()}
         >
           Older events
-        </button>
+        </Button>
       ) : null}
     </section>
   );

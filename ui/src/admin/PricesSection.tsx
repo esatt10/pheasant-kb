@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ModelPrice, ModelPrices } from "../api/admin";
 import { operatorOnly } from "./ModelsPanel";
+import { Button, NumberInput } from "../components/form";
 
 const FIELDS: { key: keyof ModelPrice; label: string }[] = [
   { key: "input", label: "Input" },
@@ -87,9 +88,8 @@ export function PricesSection() {
                   {FIELDS.map(({ key, label }) => (
                     <td key={key}>
                       {open ? (
-                        <input
-                          className="text-input text-input--small prices-input"
-                          type="number"
+                        <NumberInput compact
+                          className="prices-input"
                           inputMode="decimal"
                           min={0}
                           step="any"
@@ -111,37 +111,34 @@ export function PricesSection() {
                   <td className="admin-actions">
                     {open ? (
                       <>
-                        <button
-                          type="button"
-                          className="btn btn--small btn--primary"
+                        <Button
+                          variant="primary" size="small"
                           disabled={save.isPending || !update || !Object.keys(update).length}
                           onClick={() => update && save.mutate({ [model.id]: update })}
                         >
                           Save
-                        </button>
-                        <button type="button" className="btn btn--small" onClick={() => setEditing(null)}>
+                        </Button>
+                        <Button size="small" onClick={() => setEditing(null)}>
                           Cancel
-                        </button>
+                        </Button>
                       </>
                     ) : (
                       <>
-                        <button
-                          type="button"
-                          className="btn btn--small"
+                        <Button
+                          size="small"
                           onClick={() => begin(model.id, model.effective)}
                         >
                           Change
-                        </button>
+                        </Button>
                         {model.override ? (
-                          <button
-                            type="button"
-                            className="btn btn--small"
+                          <Button
+                            size="small"
                             disabled={save.isPending}
                             onClick={() => save.mutate({ [model.id]: null })}
                             title="Go back to the deployment's price, from now on"
                           >
                             Use catalog price
-                          </button>
+                          </Button>
                         ) : null}
                       </>
                     )}
