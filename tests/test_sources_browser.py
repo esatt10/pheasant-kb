@@ -90,6 +90,8 @@ def _check_mobile_taxonomy_switch(browser, url, sync_api):
         chat.tap()
         sync_api.expect(taxonomy).to_have_count(0)
         sources.tap()
+        sync_api.expect(taxonomy).to_have_count(0)
+        page.get_by_role("tab", name="Taxonomy").tap()
         sync_api.expect(taxonomy.get_by_role("navigation", name="Folder")).to_contain_text(
             "architecture-notes"
         )

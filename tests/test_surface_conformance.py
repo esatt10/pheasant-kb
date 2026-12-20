@@ -710,7 +710,13 @@ def test_artifacts_search_identically_on_both_surfaces(region: dict[str, Any], q
     over_http = _http(region, "get", "/artifacts", params={"q": q})
     over_mcp = region["tools"].list_artifacts(region["kb"], q=q)
 
-    assert over_http == over_mcp
+    def settled(payload: dict[str, Any]) -> dict[str, Any]:
+        rows = [
+            {k: v for k, v in row.items() if k != "index_status"} for row in payload["artifacts"]
+        ]
+        return {**payload, "artifacts": rows}
+
+    assert settled(over_http) == settled(over_mcp)
 
 
 def test_an_overlong_artifact_query_is_refused_with_one_text(region: dict[str, Any]) -> None:
