@@ -873,7 +873,8 @@ export interface AnswerReuseSettings {
   changed: string[];
   updated_at?: string | null;
   updated_by?: string | null;
-  stored: number;
+  /** What is kept: answers held and how often they were reused. */
+  stored: { answers: number; hits: number };
   /** Where it applies (`services/setting_scopes.py`). */
   scope?: "workspace" | "knowledge_base";
   /** The keys a pooled knowledge base may set for itself. */

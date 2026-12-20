@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Telemetry } from "./components/Telemetry";
 import { TopBar } from "./components/TopBar";
 import { SuspendedNotice } from "./components/SuspendedNotice";
@@ -44,6 +45,16 @@ const AdminPage = lazy(() => import("./pages/AdminPage").then((m) => ({ default:
  * on a phone, a rail on a tablet and a rail with labels on a desktop, the
  * same element and the same places in the same order at every width.
  */
+/** The route outlet's boundary: a page that throws shows its error, and moving to another route resets it. */
+function RouteBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary key={pathname} label="this page">
+      {children}
+    </ErrorBoundary>
+  );
+}
+
 export function App() {
   return (
     <SessionProvider>
@@ -58,6 +69,7 @@ export function App() {
                 <RegionNotice />
                 <WriteReceipts />
                 <main className="app__main" id="main">
+                  <RouteBoundary>
                   <Suspense fallback={<PageLoading />}>
                     <Routes>
                       <Route path="/" element={<Notebook />} />
@@ -99,6 +111,7 @@ export function App() {
                       <Route path="/admin" element={<AdminPage />} />
                     </Routes>
                   </Suspense>
+                  </RouteBoundary>
                 </main>
               </div>
               <CommandBar />
