@@ -98,6 +98,36 @@ def test_placeholders_and_prose_are_not_findings(text: str) -> None:
     assert _detected(text) == set(), text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pheasant}",
+        "password: ${DB_PASSWORD}",
+        "password: $DB_PASSWORD",
+        "password=%DB_PASSWORD%",
+        "password: your-password",
+        "password: changeme",
+        "password: <password>",
+        "password: xxxxxxxx",
+        "password: ********",
+        "password: example",
+        "password: password",
+        'password: ""',
+        "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+        "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ],
+)
+def test_env_references_placeholders_and_aws_examples_are_not_findings(text: str) -> None:
+    assert _detected(text) == set(), text
+
+
+def test_real_looking_values_are_still_findings_beside_the_ignored_ones() -> None:
+    assert "password_assignment" in _detected("password: ${A}\npassword: S3cure!pass#2026")
+    assert "aws_access_key" in _detected(f"AKIAIOSFODNN7EXAMPLE and {AWS_KEY}")
+    secret = "aws_secret_access_key = " + "Zq8Lm2Vx9Rt4Wb7Nc1Hd5Ke3Jf6Gp0Ya" + "/Ux+SzQ3"
+    assert "aws_secret_key" in _detected(secret)
+
+
 def test_secrets_and_identifiers_can_never_be_allowed() -> None:
     with pytest.raises(ValueError, match="never allowed"):
         content_guard.validate_actions({"secrets": "allow"})
@@ -532,3 +562,34 @@ def test_a_document_whose_findings_were_all_kept_is_not_called_masked() -> None:
     both = kept + [{"detector": "github_token", "action": "mask", "exception": None}]
     assert "masked" in _meaning("index", both)
     assert _meaning("hold", kept).startswith("held out")
+
+
+@pytest.mark.parametrize(("outcome", "code"), [("masked", "masked"), ("flagged", "recorded")])
+def test_a_masked_or_recorded_value_is_a_neutral_mark_not_a_warning(
+    outcome: str, code: str
+) -> None:
+    from pheasant.sync.health import file_quality
+
+    quality = file_quality(
+        held=True, chunks=3, tokens=400, sensitive={"count": 2, "outcome": outcome}
+    )
+    assert quality["status"] == "ok"
+    assert [(f["code"], f["severity"]) for f in quality["flags"]] == [(code, "info")]
+    assert quality["flags"][0]["reason"]
+
+
+def test_held_and_blocked_findings_still_make_the_file_an_error() -> None:
+    from pheasant.sync.health import file_quality
+
+    for outcome in ("held", "blocked"):
+        quality = file_quality(held=False, sensitive={"count": 1, "outcome": outcome})
+        assert quality["status"] == "error"
+        assert quality["flags"][-1]["severity"] == "error"
+    unmasked = file_quality(
+        held=True, chunks=3, tokens=400, sensitive={"count": 1, "outcome": "indexed_unmasked"}
+    )
+    assert unmasked["status"] == "warning"
+    # A real problem beside a mark still sets the status, and the mark stays.
+    mixed = file_quality(held=True, chunks=0, sensitive={"count": 1, "outcome": "masked"})
+    assert mixed["status"] == "warning"
+    assert {f["code"] for f in mixed["flags"]} == {"no_text", "masked"}
