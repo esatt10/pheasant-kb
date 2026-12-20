@@ -33,7 +33,7 @@ Migrating a button with a handler keeps the handler and picks a variant:
 <Button variant="primary" onClick={save}>Save</Button>
 ```
 
-`variant` is `primary`, `secondary` (the default), `ghost`, `danger` or `icon`. `plain` keeps a button's own look (a tab, a chip, a list row, a link-like control): it adds no `.btn` classes, only `form-control`, which holds the 24px (44px on touch) target, so the element's own `className` styles it as before. `size="small"` replaces `btn--small`. `Button` defaults to `type="button"`; pass `type="submit"` inside a `<form>`.
+`variant` is `primary`, `secondary` (the default), `ghost`, `danger` or `icon`. `plain` keeps a button's own look (a tab, a chip, a list row, a link-like control): it adds no `.btn` classes, only `form-control`, which holds the 24px (44px on touch) target, so the element's own `className` styles it as before. `TextInput`, `Select` and `TextArea` take a `plain` prop for the same reason: a control that was not a `.text-input` before (the chat composer, an inline filter) keeps its own look and gains only `form-control`. `size="small"` replaces `btn--small`. `Button` defaults to `type="button"`; pass `type="submit"` inside a `<form>`.
 
 `forms.test.mjs` keeps an `ALLOWLIST` of files that still hold bare elements, with a count each. A count may only fall: migrating a file means lowering or deleting its entry, and the test fails when an entry is stale. The sweep is done when the list is empty.
 
