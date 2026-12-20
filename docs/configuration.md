@@ -61,6 +61,7 @@ standalone is selected:
 | `storage.graph_checkpoint_seconds` | `120` | `60` |
 | `storage.graph_checkpoint_max_seconds` | `300` | `1800` |
 | `storage.max_state_size_gb` | `250` | `10` |
+| `storage.row_security` | `true` | `false` |
 | `search.max_results_default` | `100` | `10` |
 | `search.embeddings.enabled` | `true` | `false` |
 | `search.embeddings.dimensions` | `1536` | unset |
@@ -459,6 +460,7 @@ writes a snapshot inline after each sync instead.
 | `pool_size` | integer | `10` | Server-side connections this process may hold. Each is a real process on the database, so size it against the server's `max_connections` across every tier. |
 | `lexical_index` | `pg_textsearch` \| `tsvector` | `pg_textsearch` | What the lexical arm ranks with on Postgres: BM25 from the pg_textsearch extension (Postgres 17+, preloaded), or the stock `tsvector`/`ts_rank_cd` arm. See [below](#bm25-on-postgres-storagelexical_index). |
 | `keep_tsvector_index` | bool | `true` | Under `pg_textsearch` only: `false` drops the GIN index on `chunks_fts.search_vector` at the next start, because BM25 ranks every search with terms and the GIN serves only fallbacks, which then scan. Measured at 46% of `chunks_fts`'s bytes on the repository's own docs. `true` (or `lexical_index: tsvector`) builds it again. |
+| `row_security` | bool | `false` (pheasant-kb: `true`) | Company workspaces enforced by the database. On, every content, sync and settings table carries `workspace_id`, Postgres `FORCE ROW LEVEL SECURITY` admits only the rows of the workspace a transaction names, and a request with no workspace reads nothing. The migration is idempotent and runs at every start. Off, the columns still exist and nothing is filtered. See [Company workspaces](how-to/workspaces.md). |
 
 The driver is a core dependency (pg8000 and SQLAlchemy's connection pool,
 both permissively licensed). The server must be able to load the pg_textsearch
@@ -1405,12 +1407,15 @@ See [Host a region for someone else](how-to/hosted-regions.md).
 | `url` | string | `""` | The address people reach this stack at. Defaults to `security.entra.public_url`. |
 | `dsn_env` | string | `PHEASANT_FLEET_DATABASE_URL` | The *name* of the variable holding the directory's Postgres DSN. |
 | `claimed` | bool | `false` | `true` for a stack already in use, such as a deployment's first knowledge base. `false` registers it as a free slot an Admin can claim. |
+| `unit_capacity` | integer | `80` | How many [company workspaces](how-to/workspaces.md) one stack holds before placement moves to the next. |
+| `placement` | `fill_first` \| `spread` | `fill_first` | Where `POST /workspaces/placement` puts a new workspace: the fullest stack with room, or the emptiest. |
 
 ## `knowledge_bases` (many knowledge bases on this region, optional)
 
 A pooled knowledge base is a row on this region, not a deployment: it shares
 the api, indexer, workers, database, queue and vectors, and sees only its own
-sources. See [Knowledge bases on one region](how-to/knowledge-bases.md).
+sources. See [Knowledge bases on one region](how-to/knowledge-bases.md), and
+[Company workspaces](how-to/workspaces.md) for isolating companies from one another.
 A running server reads these per call.
 
 | Key | Type | Default | Notes |

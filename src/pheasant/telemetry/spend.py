@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import workspace_scope
 from pheasant.telemetry import usage as metering
 
 logger = logging.getLogger(__name__)
@@ -110,11 +111,12 @@ def read_price_overrides(config: Any, state: Any) -> dict[str, Any]:
     if state is None:
         return {}
     try:
-        rows = state.rows(
-            "SELECT data_json, updated_at, updated_by FROM region_settings "
-            "WHERE kb_id=? AND section=?",
-            (config.knowledge_base_id, PRICES_SECTION),
-        )
+        with workspace_scope.pool():
+            rows = state.rows(
+                "SELECT data_json, updated_at, updated_by FROM region_settings "
+                "WHERE kb_id=? AND section=?",
+                (config.knowledge_base_id, PRICES_SECTION),
+            )
     except Exception:  # noqa: BLE001 - a store without the row prices as deployed
         return {}
     if not rows:
@@ -133,13 +135,14 @@ def read_price_overrides(config: Any, state: Any) -> dict[str, Any]:
 def write_price_overrides(config: Any, state: Any, saved: dict[str, Any], actor: str) -> None:
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     body = {k: v for k, v in saved.items() if k not in {"updated_at", "updated_by"}}
-    state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (config.knowledge_base_id, PRICES_SECTION, json.dumps(body), stamp, actor),
-    )
+    with workspace_scope.pool():
+        state.execute(
+            "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
+            "data_json=excluded.data_json, updated_at=excluded.updated_at, "
+            "updated_by=excluded.updated_by",
+            (config.knowledge_base_id, PRICES_SECTION, json.dumps(body), stamp, actor),
+        )
     GUARD.forget()
 
 
@@ -176,11 +179,12 @@ def read_controls(config: Any, state: Any) -> dict[str, Any]:
     if state is None:
         return {}
     try:
-        rows = state.rows(
-            "SELECT data_json, updated_at, updated_by FROM region_settings "
-            "WHERE kb_id=? AND section=?",
-            (config.knowledge_base_id, REGION_CONTROLS),
-        )
+        with workspace_scope.pool():
+            rows = state.rows(
+                "SELECT data_json, updated_at, updated_by FROM region_settings "
+                "WHERE kb_id=? AND section=?",
+                (config.knowledge_base_id, REGION_CONTROLS),
+            )
     except Exception:  # noqa: BLE001 - a store without the row answers as provisioned
         return {}
     if not rows:
@@ -199,13 +203,14 @@ def read_controls(config: Any, state: Any) -> dict[str, Any]:
 def write_controls(config: Any, state: Any, saved: dict[str, Any], actor: str) -> None:
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     body = {k: v for k, v in saved.items() if k not in {"updated_at", "updated_by"}}
-    state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (config.knowledge_base_id, REGION_CONTROLS, json.dumps(body), stamp, actor),
-    )
+    with workspace_scope.pool():
+        state.execute(
+            "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
+            "data_json=excluded.data_json, updated_at=excluded.updated_at, "
+            "updated_by=excluded.updated_by",
+            (config.knowledge_base_id, REGION_CONTROLS, json.dumps(body), stamp, actor),
+        )
     GUARD.forget()
 
 

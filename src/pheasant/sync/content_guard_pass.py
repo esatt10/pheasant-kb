@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from pheasant.persistence import guard_tables
+from pheasant.persistence import guard_tables, workspace_rls
 from pheasant.registry.kb_names import owner_of
 from pheasant.security import content_guard
 
@@ -44,7 +44,12 @@ class GuardPass:
         if not base.enabled and not _has_row(engine.state, configured):
             return Off()
         kb_id = owner_of(source.name, configured)
-        policy = content_guard.resolve(engine.state, configured, kb_id, base)
+        workspace = (
+            configured
+            if kb_id == configured
+            else workspace_rls.workspace_of_kb(engine.state, kb_id, configured)
+        )
+        policy = content_guard.resolve(engine.state, workspace, kb_id, base)
         if not policy.enabled:
             return Off()
         exception = getattr(connector, "content_guard_exception", None)

@@ -99,8 +99,22 @@ def expand_principal(
         identities.add(group if group.startswith("group:") else f"group:{group}")
     if domain := domain_of(principal):
         identities.add(domain)
-    identities.add(ORGANIZATION)
+    if _of_home_tenant(principal):
+        identities.add(ORGANIZATION)
     return identities
+
+
+def _of_home_tenant(principal: str) -> bool:
+    from pheasant.persistence import workspace_scope
+    from pheasant.security.identity import current_identity
+
+    home = workspace_scope.home_tenant()
+    identity = current_identity()
+    if home is None or identity is None or not identity.is_person or not identity.tenant_id:
+        return True
+    if (identity.principal or "").lower() != principal.lower():
+        return True
+    return identity.tenant_id.lower() == home
 
 
 def is_allowed(

@@ -139,7 +139,13 @@ def _customer_admin(clients, tenant: Tenant) -> dict[str, str]:
 def test_every_stack_registers_and_the_operator_sees_all_of_them(fleet, tenant):
     _, clients = fleet
     seen = clients["kb-01"].get("/fleet", headers=_operator(tenant)).json()
-    assert seen["capacity"] == {"slots": 3, "claimed": 1, "free": 2}
+    assert seen["capacity"] == {
+        "slots": 3,
+        "claimed": 1,
+        "free": 2,
+        "unit_capacity": 80,
+        "placement": "fill_first",
+    }
     assert [(kb["slot"], kb["status"]) for kb in seen["knowledge_bases"]] == [
         ("kb-01", "claimed"),
         ("kb-02", "free"),
@@ -300,3 +306,62 @@ def test_a_region_outside_a_fleet_opens_no_directory(tmp_path, tenant, monkeypat
         assert fleet_store.slot_admins(app.state.config) == []
     app.state.engine.close()
     METER.unbind()
+
+
+def test_fill_first_fills_one_region_before_the_next():
+    counts = {"kb-01": 2, "kb-02": 1}
+    slots = ["kb-01", "kb-02", "kb-03"]
+    assert fleet_store.choose_slot(slots, counts, 3, "fill_first") == "kb-01"
+    assert fleet_store.choose_slot(slots, {**counts, "kb-01": 3}, 3, "fill_first") == "kb-02"
+    assert fleet_store.choose_slot(slots, counts, 3, "spread") == "kb-03"
+    full = {"kb-01": 3, "kb-02": 3, "kb-03": 3}
+    assert fleet_store.choose_slot(slots, full, 3, "fill_first") is None
+
+
+def test_the_operator_places_workspaces_fill_first(fleet, tenant):
+    apps, clients = fleet
+    for app in apps.values():
+        app.state.config.fleet.unit_capacity = 2
+    op, first = _operator(tenant), clients["kb-01"]
+    placed = [
+        first.post("/workspaces/placement", json={"workspace_id": name}, headers=op).json()
+        for name in ("acme", "globex", "initech", "acme")
+    ]
+    assert [p["slot"] for p in placed] == ["kb-01", "kb-01", "kb-02", "kb-01"]
+    assert placed[0]["url"] == "https://kb-01.example.test" and placed[0]["current"]
+    seen = first.get("/fleet", headers=op).json()
+    by_slot = {kb["slot"]: kb["workspaces"] for kb in seen["knowledge_bases"]}
+    assert by_slot == {"kb-01": 2, "kb-02": 1, "kb-03": 0}
+    assert seen["capacity"]["unit_capacity"] == 2
+    created = first.post("/workspaces", json={"workspace_id": "hooli", "name": "Hooli"}, headers=op)
+    assert created.status_code == 200, created.text
+    store = fleet_store.open_store(apps["kb-01"].state.config)
+    assert fleet_store.placement_of(store, "hooli")["slot"] == "kb-01"
+    later = [
+        first.post("/workspaces/placement", json={"workspace_id": name}, headers=op).json()
+        for name in ("umbrella", "wayne", "stark")
+    ]
+    assert [p["slot"] for p in later] == ["kb-02", "kb-03", "kb-03"]
+    full = first.post("/workspaces/placement", json={"workspace_id": "tyrell"}, headers=op)
+    assert full.status_code == 409 and full.json()["code"] == "WORKSPACE_NO_CAPACITY"
+
+
+def test_creating_a_workspace_records_where_it_lives(fleet, tenant):
+    apps, clients = fleet
+    op = _operator(tenant)
+    created = clients["kb-02"].post(
+        "/workspaces", json={"workspace_id": "contoso", "tenant_id": ORG}, headers=op
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["unit"] == "kb-02"
+    store = fleet_store.open_store(apps["kb-02"].state.config)
+    assert fleet_store.placement_of(store, "contoso")["slot"] == "kb-02"
+
+
+def test_only_the_operator_places_a_workspace(fleet, tenant):
+    _, clients = fleet
+    kim = _customer_admin(clients, tenant)
+    refused = clients["kb-01"].post(
+        "/workspaces/placement", json={"workspace_id": "acme"}, headers=kim
+    )
+    assert refused.status_code == 403

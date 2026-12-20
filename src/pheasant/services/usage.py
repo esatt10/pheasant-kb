@@ -110,6 +110,8 @@ def _blank() -> dict[str, Any]:
 
 def _add(into: dict[str, Any], row: dict[str, Any], prices: dict[str, Any]) -> None:
     kind = row["kind"]
+    if kind in (metering.CHUNKS_INDEXED, metering.CHUNKS_STORED):
+        return
     if kind == metering.ANSWER:
         into["questions"] += int(row["requests"])
     elif kind == metering.SEARCH:
@@ -206,7 +208,13 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
     today = datetime.now(UTC).date()
     first = today - timedelta(days=days - 1)
     kb_id = config.knowledge_base_id
-    rows = usage_ledger.window(context.state, kb_id, first.isoformat(), today.isoformat())
+    scope = _usage_scope()
+    metered = usage_ledger.window(
+        context.state, kb_id, first.isoformat(), today.isoformat(), workspace=scope
+    )
+    rows = [
+        r for r in metered if r["kind"] not in (metering.CHUNKS_INDEXED, metering.CHUNKS_STORED)
+    ]
     show_cost = is_operator(config)
     prices = _ledger_prices(context) if show_cost else {}
     home = config.security.entra.tenant_id
@@ -318,4 +326,54 @@ def describe(context: ServiceContext, *, days: int = 30) -> dict[str, Any]:
         "people_omitted": max(0, len(people) - MAX_PEOPLE),
         "unpriced_models": sorted(unpriced) if show_cost else [],
         "size": _size(context),
+        "workspace": None if scope is None else (scope or default_workspace_id(context)),
+        "meters": meters(context, metered),
+    }
+
+
+def _usage_scope() -> str | None:
+    from pheasant.persistence import workspace_scope
+
+    if workspace_scope.is_pool():
+        return None
+    return metering.metered_workspace()
+
+
+def default_workspace_id(context: ServiceContext) -> str:
+    from pheasant.persistence import workspace_scope
+
+    return workspace_scope.REGION.default_workspace or context.config.knowledge_base_id
+
+
+def meters(context: ServiceContext, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    default = default_workspace_id(context)
+    by_workspace: dict[str, dict[str, Any]] = {}
+    latest: dict[str, str] = {}
+    for row in rows:
+        name = str(row.get("workspace_id") or "") or default
+        entry = by_workspace.setdefault(
+            name,
+            {"searches": 0, "questions": 0, "chunks_indexed": 0, "chunks_stored": None},
+        )
+        kind = row["kind"]
+        if kind == metering.SEARCH:
+            entry["searches"] += int(row["requests"])
+        elif kind == metering.ANSWER:
+            entry["questions"] += int(row["requests"])
+        elif kind == metering.CHUNKS_INDEXED:
+            entry["chunks_indexed"] += int(row["requests"])
+        elif kind == metering.CHUNKS_STORED and row["day"] >= latest.get(name, ""):
+            latest[name] = row["day"]
+            entry["chunks_stored"] = int(row["requests"])
+    return {
+        "by_workspace": [
+            {"workspace": name, "chunks_stored_on": latest.get(name), **entry}
+            for name, entry in sorted(by_workspace.items())
+        ],
+        "definitions": {
+            "searches": "Searches run (search_context, POST /search, @search), per day.",
+            "questions": "Questions answered.",
+            "chunks_indexed": "Passages written by syncs in the window (re-indexing counts).",
+            "chunks_stored": "Passages held, sampled once a day; the latest sample is shown.",
+        },
     }

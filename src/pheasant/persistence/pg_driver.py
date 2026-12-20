@@ -4,6 +4,7 @@ import datetime as _dt
 import decimal
 import itertools
 import logging
+import re
 import socket
 import ssl
 import uuid
@@ -329,6 +330,26 @@ def _bind_message(name: bytes, encoded: Sequence[bytes | None]) -> bytes:
 _BEGIN_MESSAGES = _message(b"P", b"\x00BEGIN\x00\x00\x00") + _bind_message(b"\x00", ()) + _EXECUTE
 
 
+_UNPIPELINED = re.compile(
+    r"\s*(?:VACUUM|CHECKPOINT|REINDEX|CLUSTER|ALTER\s+SYSTEM|(?:CREATE|DROP|ALTER)\s+DATABASE"
+    r"|(?:CREATE|DROP)\s+TABLESPACE|(?:CREATE|DROP)\s+INDEX\s+CONCURRENTLY)\b",
+    re.IGNORECASE,
+)
+
+
+def _scope_messages(raw: Any) -> bytes:
+    from pheasant.persistence.workspace_scope import prelude_sql
+
+    sql = prelude_sql()
+    if sql is None:
+        return b""
+    return (
+        _parse_message(b"\x00", sql, (), raw._client_encoding)
+        + _bind_message(b"\x00", ())
+        + _EXECUTE
+    )
+
+
 def _encode_values(raw: Any, values: Sequence[Any]) -> list[bytes | None]:
     encoding = raw._client_encoding
     out: list[bytes | None] = []
@@ -421,10 +442,12 @@ class Connection:
             self._uses.clear()
         return error
 
-    def _begin_bytes(self) -> bytes:
-        if self._autocommit or self.in_transaction:
+    def _begin_bytes(self, sql: str = "") -> bytes:
+        if self.in_transaction:
             return b""
-        return _BEGIN_MESSAGES
+        if self._autocommit:
+            return b"" if _UNPIPELINED.match(sql) else _scope_messages(self._raw)
+        return _BEGIN_MESSAGES + _scope_messages(self._raw)
 
     def _close_bytes(self, raw: Any) -> bytes:
         if not self._pending_close:
@@ -462,7 +485,7 @@ class Connection:
         try:
             encoded = _encode_values(raw, values)
             payload = bytearray(self._close_bytes(raw))
-            payload += self._begin_bytes()
+            payload += self._begin_bytes(sql)
             if prepared is not None:
                 self._prepared.move_to_end(key)
                 context.columns = prepared.columns
@@ -520,7 +543,7 @@ class Connection:
         total = 0
         try:
             payload = bytearray(self._close_bytes(raw))
-            payload += self._begin_bytes()
+            payload += self._begin_bytes(sql)
             payload += _parse_message(NULL_BYTE, sql, tuple(oids), raw._client_encoding)
             payload += _message(b"D", b"S" + NULL_BYTE)
             pending = 0

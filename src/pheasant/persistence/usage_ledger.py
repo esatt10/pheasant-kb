@@ -31,11 +31,13 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   b8 INTEGER NOT NULL DEFAULT 0,
   b9 INTEGER NOT NULL DEFAULT 0,
   cost_micros BIGINT,
-  PRIMARY KEY (kb_id, day, kind, model, tenant_id, principal, channel)
+  workspace_id TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (kb_id, day, kind, model, tenant_id, principal, channel, workspace_id)
 );
 """
 
-_KEYS = ("kb_id", "day", "kind", "model", "tenant_id", "principal", "channel")
+_KEYS = ("kb_id", "day", "kind", "model", "tenant_id", "principal", "channel", "workspace_id")
+_PRIMARY = "PRIMARY KEY (" + ", ".join(_KEYS) + ")"
 _SUMS = (
     "requests",
     "errors",
@@ -46,7 +48,7 @@ _SUMS = (
     "duration_ms",
     *(f"b{i}" for i in range(10)),
 )
-_COLUMNS = (*_KEYS, *_SUMS, "cost_micros")
+_COLUMNS = (*_KEYS[:-1], *_SUMS, "cost_micros", "workspace_id")
 _FROZEN = (
     "CAST(ROUND(usage_daily.input_tokens * ? + usage_daily.output_tokens * ? "
     "+ usage_daily.cached_input_tokens * ?) AS BIGINT)"
@@ -84,7 +86,8 @@ def add(
 
 
 def _add_one(state: Any, kb_id: str, key: tuple[str, ...], totals: Any, price: Any = None) -> None:
-    day, kind, model, tenant, principal, channel = key
+    day, kind, model, tenant, principal, channel, *rest = key
+    workspace = str(rest[0]) if rest else ""
     sums = (
         totals.requests,
         totals.errors,
@@ -109,6 +112,7 @@ def _add_one(state: Any, kb_id: str, key: tuple[str, ...], totals: Any, price: A
             channel,
             *(max(0, v) for v in sums),
             None if cost is None else max(0, int(cost)),
+            workspace,
             fresh,
             written,
             cached,
@@ -161,6 +165,20 @@ def protect(store: Any) -> None:
     if columns and "cost_micros" not in columns:
         store.conn.execute("ALTER TABLE usage_daily ADD COLUMN cost_micros BIGINT")
         store.conn.commit()
+    if columns and "workspace_id" not in columns:
+        store.conn.execute(
+            "ALTER TABLE usage_daily ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''"
+        )
+        store.conn.commit()
+    key = store.rows(
+        "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint "
+        "WHERE conrelid = 'usage_daily'::regclass AND contype = 'p'",
+        (),
+    )
+    if key and "workspace_id" not in str(key[0]["def"]):
+        store.conn.execute(f"ALTER TABLE usage_daily DROP CONSTRAINT {key[0]['conname']}")
+        store.conn.execute(f"ALTER TABLE usage_daily ADD {_PRIMARY}")
+        store.conn.commit()
     store.conn.execute(_PG_FUNCTION)
     store.conn.commit()
     present = {
@@ -195,10 +213,32 @@ def freeze_costs(state: Any, kb_id: str, prices: dict[str, Any]) -> int:
     return changed
 
 
-def window(state: Any, kb_id: str, first_day: str, last_day: str) -> list[dict[str, Any]]:
+def window(
+    state: Any, kb_id: str, first_day: str, last_day: str, workspace: str | None = None
+) -> list[dict[str, Any]]:
+    scoped = "" if workspace is None else " AND workspace_id=?"
     found = state.rows(
         f"SELECT {','.join(_COLUMNS)} FROM usage_daily "
-        "WHERE kb_id=? AND day>=? AND day<=? ORDER BY day",
-        (kb_id, first_day, last_day),
+        f"WHERE kb_id=? AND day>=? AND day<=?{scoped} ORDER BY day",
+        (kb_id, first_day, last_day, *(() if workspace is None else (workspace,))),
     )
     return [dict(row) for row in found]
+
+
+def sample(
+    state: Any,
+    kb_id: str,
+    day: str,
+    kind: str,
+    value: int,
+    workspace: str = "",
+    channel: str = "internal",
+) -> bool:
+    _, count = state.backend.statement(
+        "INSERT INTO usage_daily(kb_id, day, kind, model, tenant_id, principal, channel, "
+        "requests, workspace_id) VALUES(?,?,?,'','','',?,?,?) "
+        f"ON CONFLICT({','.join(_KEYS)}) DO NOTHING",
+        (kb_id, day, kind, channel, max(0, int(value)), workspace),
+    )
+    state.backend.commit()
+    return bool(count)

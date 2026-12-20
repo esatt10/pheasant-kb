@@ -40,6 +40,7 @@ class AccessTools:
         name: str | None = None,
         domains: list[str] | None = None,
         default_role: str | None = None,
+        workspace: str | None = None,
     ) -> dict:
         from pheasant.services import access
 
@@ -50,6 +51,7 @@ class AccessTools:
                 name=name,
                 domains=list(domains or []),
                 default_role=default_role,
+                workspace=workspace,
             ),
         )
 
@@ -86,6 +88,48 @@ class AccessTools:
             return offboarding.enable_person(self.services, person=str(person))
         raise InvalidRequest("action is list, disable, enable or sessions")
 
+    def workspaces(
+        self,
+        action: str = "current",
+        workspace_id: str | None = None,
+        name: str | None = None,
+        tenant_id: str | None = None,
+        home_kb: str | None = None,
+        status: str | None = None,
+    ) -> dict:
+        from pheasant.services import workspaces
+        from pheasant.services.errors import InvalidRequest
+
+        if action == "current":
+            return workspaces.current(self.services)
+        if action == "list":
+            return workspaces.list_workspaces(self.services)
+        if action in {"describe", "create", "update", "place"} and not workspace_id:
+            raise InvalidRequest(f"{action} needs workspace_id")
+        if action == "describe":
+            return workspaces.describe(self.services, str(workspace_id))
+        if action == "create":
+            return workspaces.create(
+                self.services,
+                str(workspace_id),
+                name=name or "",
+                tenant_id=tenant_id,
+                home_kb=home_kb,
+                actor="mcp",
+            )
+        if action == "update":
+            return workspaces.update(
+                self.services,
+                str(workspace_id),
+                name=name,
+                tenant_id=tenant_id,
+                home_kb=home_kb,
+                status=status,
+            )
+        if action == "place":
+            return workspaces.place(self.services, str(workspace_id), tenant_id)
+        raise InvalidRequest("action is current, list, describe, create, update or place")
+
 
 def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     @mcp.tool(description=TOOLS["list_access"])
@@ -115,8 +159,9 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         name: str | None = None,
         domains: list[str] | None = None,
         default_role: str | None = None,
+        workspace: str | None = None,
     ) -> dict:
-        return tools.connect_organization(tenant_id, name, domains, default_role)
+        return tools.connect_organization(tenant_id, name, domains, default_role, workspace)
 
     @mcp.tool(description=TOOLS["disconnect_organization"])
     @anticipated
@@ -132,3 +177,15 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         session_idle_minutes: int | None = None,
     ) -> dict:
         return tools.offboarding(action, person, session_hours, session_idle_minutes)
+
+    @mcp.tool(description=TOOLS["workspaces"])
+    @anticipated
+    def workspaces(
+        action: str = "current",
+        workspace_id: str | None = None,
+        name: str | None = None,
+        tenant_id: str | None = None,
+        home_kb: str | None = None,
+        status: str | None = None,
+    ) -> dict:
+        return tools.workspaces(action, workspace_id, name, tenant_id, home_kb, status)

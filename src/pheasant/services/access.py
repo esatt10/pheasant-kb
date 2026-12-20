@@ -14,6 +14,7 @@ from pheasant.services.errors import (
     AccessNotDelegated,
     AccessRoleNotGrantable,
     InvalidRequest,
+    OperatorRequired,
     OrganizationNotConnected,
 )
 
@@ -42,6 +43,7 @@ class OrganizationRequest:
     name: str | None = None
     domains: list[str] = field(default_factory=list)
     default_role: str | None = None
+    workspace: str | None = None
 
 
 def _audit(
@@ -118,6 +120,7 @@ def _organization(row: dict[str, Any], settings: Any) -> dict[str, Any]:
         "name": row.get("display_name") or name,
         "domains": row.get("domains") or [],
         "default_role": row.get("role"),
+        "workspace": row.get("workspace_id"),
         "connected_by": row.get("granted_by"),
         "connected_at": row.get("granted_at"),
         "sign_in_url": f"{public}/auth/login?org={name}" if public else None,
@@ -344,6 +347,25 @@ def revoke_access(
     return {"status": "revoked", "id": grant_id, "email": row.get("email")}
 
 
+def _organization_workspace(context: ServiceContext, requested: str | None, tenant: str) -> str:
+    from pheasant.persistence import workspace_scope
+    from pheasant.services import workspaces
+
+    default = workspaces.default_workspace(context)
+    scope = workspace_scope.current()
+    wanted = (requested or "").strip()
+    if not wanted:
+        if scope not in (workspace_scope.ALL, default):
+            raise OperatorRequired("connect an organization to a company workspace")
+        return default
+    if wanted == default:
+        return default
+    if scope != workspace_scope.ALL:
+        raise OperatorRequired("bind an organization to a workspace")
+    workspaces.update(context, wanted, tenant_id=tenant)
+    return wanted
+
+
 def connect_organization(context: ServiceContext, request: OrganizationRequest) -> dict[str, Any]:
     settings = _settings(context)
     require_permission("security.manage")
@@ -365,6 +387,7 @@ def connect_organization(context: ServiceContext, request: OrganizationRequest) 
     for domain in domains:
         if not _DOMAIN.match(domain):
             raise InvalidRequest(f"{domain!r} is not a domain name")
+    workspace = _organization_workspace(context, request.workspace, tenant)
     kb_id = context.config.knowledge_base_id
     taken = access_grants.snapshot(context.state, kb_id).domains
     clash = next((d for d in domains if taken.get(d, tenant) != tenant), None)
@@ -381,6 +404,11 @@ def connect_organization(context: ServiceContext, request: OrganizationRequest) 
         display_name=(request.name or "").strip() or None,
         domains=domains,
     )
+    if row.get("id"):
+        context.state.execute(
+            "UPDATE access_grants SET workspace_id=? WHERE id=?", (workspace, row["id"])
+        )
+        row["workspace_id"] = workspace
     logger.info(
         "organization connected: by=%s tenant=%s default_role=%s",
         caller["principal"],

@@ -154,7 +154,7 @@ class NodeIndex:
     def candidate_query(
         self,
         tokens: list[str],
-        source_name: str | None = None,
+        source_name: Any = None,
         limit: int = 2000,
     ) -> tuple[str, list[Any]] | None:
         if not self.ensure():
@@ -169,7 +169,13 @@ class NodeIndex:
             "WHERE search_vector @@ q"
         )
         params: list[Any] = [expression]
-        if source_name:
+        if isinstance(source_name, (list, tuple)):
+            from pheasant.search.criteria import source_scope_sql
+
+            scope_sql, scope_params = source_scope_sql("source_id", list(source_name), None)
+            sql += scope_sql
+            params.extend(scope_params)
+        elif source_name:
             sql += " AND source_id = ?"
             params.append(source_name)
         sql += " LIMIT ?"
@@ -183,7 +189,7 @@ class NodeIndex:
     def candidates(
         self,
         tokens: list[str],
-        source_name: str | None = None,
+        source_name: Any = None,
         limit: int = 2000,
     ) -> list[str] | None:
         built = self.candidate_query(tokens, source_name, limit)

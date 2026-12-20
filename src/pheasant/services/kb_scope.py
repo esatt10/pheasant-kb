@@ -160,12 +160,24 @@ def lifecycle_row(state: Any, kb_id: str) -> dict[str, Any] | None:
     return _cached(state, f"row:{kb_id}", load)
 
 
+def _in_workspace(row: dict[str, Any]) -> bool:
+    from pheasant.persistence import workspace_scope
+
+    scope = workspace_scope.current()
+    if scope == workspace_scope.ALL:
+        return True
+    owner = str(row.get("workspace_id") or workspace_scope.REGION.default_workspace)
+    return scope == owner
+
+
 def visible(row: dict[str, Any], state: Any = None, config: Any = None) -> bool:
     from pheasant.security.identity import current_identity
     from pheasant.services.local_account import TENANT, allowed_kbs
 
     identity = current_identity()
     kb_id = str(row.get("kb_id") or row.get("id") or "")
+    if not _in_workspace(row):
+        return False
     if identity is not None and identity.tenant_id == TENANT:
         configured = getattr(config, "knowledge_base_id", None)
         if state is None or (kb_id != configured and kb_id not in allowed_kbs(state)):

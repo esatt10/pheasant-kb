@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Any
 
+from pheasant.persistence import workspace_scope
 from pheasant.persistence.lexical_index import bm25_document_expression, bm25_index_name
 from pheasant.search.ranking import RankingParameters
 
@@ -57,6 +59,60 @@ def bm25_counts_for(state: Any, ranking: RankingParameters) -> tuple[int, ...] |
     return None
 
 
+_PARTITIONS_TTL_SECONDS = 30.0
+
+
+def _partitions(state: Any, index: str, *, fresh: bool = False) -> list[tuple[str, str]]:
+    cache = getattr(state, "_bm25_partitions", None)
+    if cache is None:
+        cache = {}
+        try:
+            state._bm25_partitions = cache
+        except AttributeError:
+            pass
+    cached = cache.get(index)
+    now = time.monotonic()
+    if not fresh and cached is not None and now - cached[0] < _PARTITIONS_TTL_SECONDS:
+        return cached[1]
+    try:
+        with workspace_scope.pool():
+            rows = state.rows(
+                "SELECT t.relname AS part, ci.relname AS idx FROM pg_inherits i "
+                "JOIN pg_class ci ON ci.oid = i.inhrelid "
+                "JOIN pg_index x ON x.indexrelid = ci.oid "
+                "JOIN pg_class t ON t.oid = x.indrelid "
+                "WHERE i.inhparent = to_regclass(?) ORDER BY t.relname",
+                (index,),
+            )
+    except Exception:
+        logger.debug("listing chunks_fts partitions failed", exc_info=True)
+        rows = []
+    found = [(str(row["part"]), str(row["idx"])) for row in rows]
+    cache[index] = (now, found)
+    return found
+
+
+def scan_targets(state: Any, counts: tuple[int, ...]) -> list[tuple[str, str]]:
+    index = bm25_index_name(counts)
+    partitions = _partitions(state, index)
+    if not partitions:
+        return [("chunks_fts", index)]
+    bound = workspace_scope.bound()
+    if workspace_scope.REGION.enforced and bound not in (
+        None,
+        workspace_scope.ALL,
+        workspace_scope.NONE,
+    ):
+        table = workspace_scope.partition_table(bound)
+        own = [target for target in partitions if target[0] == table]
+        if not own:
+            partitions = _partitions(state, index, fresh=True)
+            own = [target for target in partitions if target[0] == table]
+        if own:
+            return own
+    return partitions
+
+
 def bm25_query_text(tokens: list[str]) -> str:
     terms = re.findall(r"[a-z0-9]+", " ".join(tokens).lower())
     return " ".join(dict.fromkeys(terms))
@@ -76,6 +132,31 @@ def bm25_scan_limits(max_results: int, *, filtered: bool) -> list[int]:
     return limits
 
 
+def _relation(table: str) -> str:
+    return "chunks_fts" if table == "chunks_fts" else f"{table} AS chunks_fts"
+
+
+def _default_targets(counts: tuple[int, ...]) -> list[tuple[str, str]]:
+    return [("chunks_fts", bm25_index_name(counts))]
+
+
+def _scan(expression: str, query_text: str, targets: list[tuple[str, str]], scan_where: str) -> str:
+    parts = [
+        f"""(SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
+                       chunks_fts.path, chunks_fts.heading_path,
+                       ({expression}) <@> to_bm25query('{query_text}', '{index}') AS bm25_cost
+                FROM {_relation(table)}
+                WHERE TRUE{scan_where}
+                ORDER BY ({expression}) <@> '{index}:{query_text}'::bm25query
+                LIMIT ?)"""
+        for table, index in targets
+    ]
+    if len(parts) == 1:
+        return parts[0]
+    union = "\n UNION ALL \n".join(parts)
+    return f"(SELECT * FROM ({union}) AS scanned ORDER BY bm25_cost, chunk_id LIMIT ?)"
+
+
 def pg_textsearch_sql(
     query_text: str,
     counts: tuple[int, ...],
@@ -89,9 +170,10 @@ def pg_textsearch_sql(
     scan_where: str = "",
     scan_params: list[object] | None = None,
     scan_limit: int | None = None,
+    targets: list[tuple[str, str]] | None = None,
 ) -> tuple[str, list[object]]:
     expression = bm25_document_expression(counts, table="chunks_fts")
-    index = bm25_index_name(counts)
+    targets = targets or _default_targets(counts)
     depth = bm25_candidate_depth(max_results)
     limit = scan_limit if scan_limit is not None else depth
     sql = f"""
@@ -111,15 +193,7 @@ def pg_textsearch_sql(
                        artifacts.relative_path, chunks_fts.bm25_cost,
                        {prior_sql} AS prior,
                        COALESCE(chunks_fts.bm25_cost < 0{filter_where}, FALSE) AS admits
-                FROM (
-                    SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
-                           chunks_fts.path, chunks_fts.heading_path,
-                           ({expression}) <@> to_bm25query('{query_text}', '{index}') AS bm25_cost
-                    FROM chunks_fts
-                    WHERE TRUE{scan_where}
-                    ORDER BY ({expression}) <@> '{index}:{query_text}'::bm25query
-                    LIMIT ?
-                ) AS chunks_fts
+                FROM {_scan(expression, query_text, targets, scan_where)} AS chunks_fts
                 JOIN chunks ON chunks.id = chunks_fts.chunk_id
                 JOIN artifacts ON artifacts.id = chunks_fts.artifact_id
                 {memory_join}
@@ -131,7 +205,12 @@ def pg_textsearch_sql(
     ORDER BY admits DESC, rank_score, chunk_id
     LIMIT ?
     """
-    return sql, [*prior_params, *filter_params, *(scan_params or []), limit, depth, max_results]
+    scans: list[object] = []
+    for _target in targets:
+        scans.extend([*(scan_params or []), limit])
+    if len(targets) > 1:
+        scans.append(limit)
+    return sql, [*prior_params, *filter_params, *scans, depth, max_results]
 
 
 def pg_textsearch_unfenced_sql(
@@ -144,34 +223,41 @@ def pg_textsearch_unfenced_sql(
     filter_where: str,
     filter_params: list[object],
     max_results: int,
+    targets: list[tuple[str, str]] | None = None,
 ) -> tuple[str, list[object]]:
     expression = bm25_document_expression(counts, table="chunks_fts")
-    index = bm25_index_name(counts)
+    targets = targets or _default_targets(counts)
     depth = bm25_candidate_depth(max_results)
-    sql = f"""
-    SELECT chunk_id, source_id, artifact_id, path, heading_path, text,
-           start_line, end_line, absolute_path, relative_path,
-           bm25_cost / prior AS rank_score
-    FROM (
-        SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
+    parts = [
+        f"""(SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
                chunks_fts.path, chunks_fts.heading_path, chunks.text,
                chunks.start_line, chunks.end_line, artifacts.path AS absolute_path,
                artifacts.relative_path,
                ({expression}) <@> to_bm25query('{query_text}', '{index}') AS bm25_cost,
                {prior_sql} AS prior
-        FROM chunks_fts
+        FROM {_relation(table)}
         JOIN chunks ON chunks.id = chunks_fts.chunk_id
         JOIN artifacts ON artifacts.id = chunks_fts.artifact_id
         {memory_join}
         WHERE TRUE{filter_where}
         ORDER BY ({expression}) <@> '{index}:{query_text}'::bm25query
-        LIMIT ?
-    ) AS candidates
+        LIMIT ?)"""
+        for table, index in targets
+    ]
+    union = "\n UNION ALL \n".join(parts)
+    sql = f"""
+    SELECT chunk_id, source_id, artifact_id, path, heading_path, text,
+           start_line, end_line, absolute_path, relative_path,
+           bm25_cost / prior AS rank_score
+    FROM ({union}) AS candidates
     WHERE bm25_cost < 0
     ORDER BY rank_score, chunk_id
     LIMIT ?
     """
-    return sql, [*prior_params, *filter_params, depth, max_results]
+    params: list[object] = []
+    for _target in targets:
+        params.extend([*prior_params, *filter_params, depth])
+    return sql, [*params, max_results]
 
 
 def bm25_rows(
@@ -190,6 +276,7 @@ def bm25_rows(
 ) -> tuple[list[Any], str]:
     filtered = bool(joined_where or memory_join)
     depth = bm25_candidate_depth(max_results)
+    targets = scan_targets(state, counts)
     for attempt, scan_limit in enumerate(bm25_scan_limits(max_results, filtered=filtered)):
         sql, params = pg_textsearch_sql(
             query_text,
@@ -203,6 +290,7 @@ def bm25_rows(
             scan_where=source_where,
             scan_params=source_params,
             scan_limit=scan_limit,
+            targets=targets,
         )
         result = state.rows(sql, tuple(params))
         scanned = int(result[0]["scanned"]) if result else 0
@@ -218,5 +306,6 @@ def bm25_rows(
         filter_where=source_where + joined_where,
         filter_params=[*source_params, *joined_params],
         max_results=max_results,
+        targets=targets,
     )
     return state.rows(sql, tuple(params)), "unfenced"

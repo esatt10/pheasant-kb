@@ -11,6 +11,7 @@ from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from pheasant.persistence import workspace_scope
 from pheasant.security.service_auth import outbound_token
 from pheasant.telemetry.interactions import inject_traceparent, note_internal_hop
 from pheasant.telemetry.spans import instrument
@@ -180,6 +181,9 @@ class GraphQueryClient:
                 headers["Host"] = host_header
             inject_traceparent(headers)
             headers["X-Pheasant-Modality"] = "internal"
+            scope = workspace_scope.bound()
+            if scope is not None:
+                headers["X-Pheasant-Workspace"] = scope
             ticked = time.perf_counter()
             status = None
             try:

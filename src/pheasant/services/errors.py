@@ -537,3 +537,4 @@ from pheasant.services.guard_errors import *  # noqa: E402,F401,F403 (content gu
 from pheasant.services.kb_errors import *  # noqa: E402,F401,F403 (pooled kbs' refusals)
 from pheasant.services.live_errors import *  # noqa: E402,F401,F403 (live sources)
 from pheasant.services.stewardship_errors import *  # noqa: E402,F401,F403 (stewardship)
+from pheasant.services.workspace_errors import *  # noqa: E402,F401,F403 (workspaces)

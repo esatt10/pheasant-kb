@@ -656,6 +656,7 @@ class _QueueDrainer:
                 else None
             ),
             on_claim_failure=lambda exc, failures: _drain_failed(log, exc, failures),
+            workspace_of=_workspace_lookup(engine.state, configured),
         )
         log.info(
             "draining index queue in %d lanes (%d for live work only)",
@@ -687,6 +688,27 @@ def _own_partitions(queue, state, owner: str):
 
 
 DRAIN_RETRY_MAX_SECONDS = 30.0
+
+
+def _workspace_lookup(state, configured: str):
+    import time
+
+    from pheasant.persistence import workspace_rls
+
+    known: dict[str, tuple[float, str]] = {}
+
+    def lookup(kb: str) -> str:
+        now = time.monotonic()
+        hit = known.get(kb)
+        if hit is not None and now - hit[0] < 60.0:
+            return hit[1]
+        found = (
+            configured if kb == configured else workspace_rls.workspace_of_kb(state, kb, configured)
+        )
+        known[kb] = (now, found)
+        return found
+
+    return lookup
 
 
 def _drain_failed(log, exc: BaseException, failures: int) -> float:

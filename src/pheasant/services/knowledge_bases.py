@@ -41,6 +41,7 @@ class CreateRequest:
     sources: list[str] = field(default_factory=list)
     actor: str = "ui"
     transport: str = "http"
+    workspace: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,25 @@ def _expiry(context: ServiceContext, ttl_days: int | None, start: datetime) -> s
     return _iso(start + timedelta(days=int(days)))
 
 
+def _workspace_for(context: ServiceContext, requested: str | None) -> str:
+    from pheasant.persistence import workspace_scope
+    from pheasant.services import workspaces
+
+    scope = workspace_scope.current()
+    wanted = (requested or "").strip()
+    if scope == workspace_scope.NONE:
+        raise workspaces.UnknownWorkspace("This request has no workspace.")
+    if scope != workspace_scope.ALL:
+        if wanted and wanted != scope:
+            raise workspaces.UnknownWorkspace(f"Unknown workspace: {wanted}")
+        return scope
+    if not wanted:
+        return workspaces.default_workspace(context)
+    if not any(r["workspace_id"] == wanted for r in workspaces.directory(context, fresh=True)):
+        raise workspaces.UnknownWorkspace(f"Unknown workspace: {wanted}")
+    return wanted
+
+
 def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
     require_permission("sources.manage")
     settings = _settings(context)
@@ -194,6 +214,7 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
             if not context.state.source_removed(str(row["name"]))
             and not str(row["name"]).startswith("__")
         ]
+    workspace = _workspace_for(context, request.workspace)
     now = _now()
     expires = _expiry(context, request.ttl_days, now)
     owner = _actor()
@@ -204,8 +225,8 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
     )
     context.state.execute(
         "INSERT INTO knowledge_base_lifecycle(kb_id,kind,status,visibility,owner,template,"
-        "copied_from,expires_at,archived_at,purge_after,pinned,created_at,updated_at,updated_by) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kb_id) DO NOTHING",
+        "copied_from,expires_at,archived_at,purge_after,pinned,created_at,updated_at,updated_by,"
+        "workspace_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kb_id) DO NOTHING",
         (
             kb_id,
             "short" if expires else "long",
@@ -221,6 +242,7 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
             _iso(now),
             _iso(now),
             owner,
+            workspace,
         ),
     )
     invalidate()

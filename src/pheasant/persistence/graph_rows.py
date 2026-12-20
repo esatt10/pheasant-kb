@@ -447,7 +447,7 @@ class GraphRowStore:
         self,
         kb_id: str,
         tokens: list[str],
-        source_name: str | None = None,
+        source_name: Any = None,
         limit: int = 2000,
     ) -> Iterator[tuple[tuple[str, str], dict[int, dict]]]:
         return graph_candidates.candidate_edges(self, kb_id, tokens, source_name, limit)

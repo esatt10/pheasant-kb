@@ -235,6 +235,28 @@ export function UsagePanel() {
         />
       </section>
 
+      {data.meters?.by_workspace.length ? (
+        <section className="section">
+          <h2 className="section__title">By workspace</h2>
+          <p className="muted small">
+            Searches and questions asked, chunks indexed in this period, and chunks stored at the
+            last daily sample.
+          </p>
+          <Table
+            head={["Workspace", "Searches", "Questions", "Chunks indexed", "Chunks stored", "Sampled"]}
+            rows={data.meters.by_workspace.map((row) => [
+              row.workspace,
+              compact(row.searches),
+              compact(row.questions),
+              compact(row.chunks_indexed),
+              row.chunks_stored == null ? "not sampled" : compact(row.chunks_stored),
+              row.chunks_stored_on ?? "",
+            ])}
+            empty="No workspace activity in this period."
+          />
+        </section>
+      ) : null}
+
       <section className="section">
         <h2 className="section__title">By surface</h2>
         <p className="muted small">

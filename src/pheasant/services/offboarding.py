@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import workspace_scope
 from pheasant.security import offboarding
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
@@ -45,10 +46,12 @@ def _channel() -> str:
 
 
 def _overlay(state: Any, kb_id: str) -> dict[str, Any]:
-    rows = state.rows(
-        "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
-        (kb_id, SECTION),
-    )
+    with workspace_scope.pool():
+        rows = state.rows(
+            "SELECT data_json, updated_at, updated_by FROM region_settings "
+            "WHERE kb_id=? AND section=?",
+            (kb_id, SECTION),
+        )
     if not rows:
         return {}
     row = dict(rows[0])
@@ -123,6 +126,9 @@ def set_sessions(
     session_idle_minutes: int | None = None,
 ) -> dict[str, Any]:
     settings = _require(context)
+    from pheasant.services.setting_scopes import require_pool
+
+    require_pool(context, "session limits")
     kb_id = context.config.knowledge_base_id
     ceiling_hours = int(settings.session_hours)
     ceiling_idle = int(getattr(settings, "session_idle_minutes", 0) or 0)
@@ -146,13 +152,14 @@ def set_sessions(
         current["session_idle_minutes"] = idle
     actor, method = _actor()
     now = datetime.now(UTC).isoformat(timespec="seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (kb_id, SECTION, json.dumps(current, sort_keys=True), now, actor),
-    )
+    with workspace_scope.pool():
+        context.state.execute(
+            "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
+            "data_json=excluded.data_json, updated_at=excluded.updated_at, "
+            "updated_by=excluded.updated_by",
+            (kb_id, SECTION, json.dumps(current, sort_keys=True), now, actor),
+        )
     _forget_policy()
     from pheasant.persistence import audit_rows
 

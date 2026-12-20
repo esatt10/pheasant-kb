@@ -285,6 +285,7 @@ def test_the_reused_score_is_the_standalone_score(indexed) -> None:
         filter_where="",
         filter_params=[],
         max_results=10,
+        targets=pg_textsearch.scan_targets(indexed.state, DEFAULT_COUNTS),
     )
     statement = sql
 
@@ -322,6 +323,7 @@ def _unfenced(state, query: str, **kwargs) -> list[str]:
             filter_where=parts["source_where"] + parts["joined_where"],
             filter_params=[*parts["source_params"], *parts["joined_params"]],
             max_results=parts["max_results"],
+            targets=pg_textsearch.scan_targets(state, counts),
         )
         return state.rows(sql, tuple(params)), "unfenced"
 

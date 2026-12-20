@@ -209,3 +209,31 @@ def test_a_partition_still_running_is_released_only_once_idle(state):
     a.step()
     b.step()
     assert moving in b.held()
+
+
+def test_a_workspace_publishes_on_its_own_subjects_and_claims_take_turns(queue, state):
+    from pheasant.sync.partitioned_queue import WORKSPACE_KEY
+
+    tokens = {"acme~a": "acme1234", "acme~b": "acme1234", "acme~c": "acme1234"}
+    queue.workspace_token = lambda source: tokens.get(source, "")
+    ownership = PartitionOwnership(state, "indexer-a", busy=queue.busy)
+    ownership.step()
+    queue.ownership = ownership
+    for source in ("acme~a", "acme~b", "acme~c", "docs"):
+        queue.publish(_task(source))
+    subjects = set(queue.subject_counts())
+    assert any(".w.acme1234.p." in s for s in subjects)
+    assert any(s.startswith(f"{queue.subject}.p.") for s in subjects)
+    assert queue.workspace_depths() == {"": 1, "acme1234": 3}
+
+    claimed = []
+    for _ in range(4):
+        task = queue.claim("indexer-a")
+        assert task is not None
+        claimed.append(task)
+    sources = [str(t.source_id) for t in claimed]
+    assert "docs" in sources[:2]
+    assert all(t.payload.get(WORKSPACE_KEY) == "acme1234" for t in claimed if t.source_id != "docs")
+    for task in claimed:
+        queue.ack(task)
+    assert queue.claim("indexer-a") is None

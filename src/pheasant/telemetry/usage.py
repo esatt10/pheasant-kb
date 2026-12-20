@@ -15,10 +15,11 @@ logger = logging.getLogger(__name__)
 BUCKETS_MS = (250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000)
 FLUSH_SECONDS = 30.0
 CHAT, DECISION, EMBEDDING, ANSWER, SEARCH = "chat", "decision", "embedding", "answer", "search"
+CHUNKS_INDEXED, CHUNKS_STORED = "chunks_indexed", "chunks_stored"
 MODEL_KINDS = (CHAT, DECISION, EMBEDDING)
 
 _CHANNEL: ContextVar[str] = ContextVar("pheasant_usage_channel", default="")
-Key = tuple[str, str, str, str, str, str]
+Key = tuple[str, str, str, str, str, str, str]
 
 
 @contextmanager
@@ -182,6 +183,20 @@ def tally():
         _TALLIES.reset(token)
 
 
+def workspace_token(workspace: str) -> str:
+    from pheasant.persistence import workspace_scope
+
+    if not workspace or workspace in (workspace_scope.ALL, workspace_scope.NONE):
+        return ""
+    return "" if workspace == workspace_scope.REGION.default_workspace else workspace
+
+
+def metered_workspace() -> str:
+    from pheasant.persistence import workspace_scope
+
+    return workspace_token(workspace_scope.bound() or "")
+
+
 def bucket_of(milliseconds: float) -> int:
     for index, bound in enumerate(BUCKETS_MS):
         if milliseconds <= bound:
@@ -213,6 +228,7 @@ class Meter:
         self._mirror: Any = None
         self._flushed_at = time.monotonic()
         self._flushing = False
+        self._sampled: tuple[int, str] | None = None
 
     @property
     def bound(self) -> bool:
@@ -250,7 +266,7 @@ class Meter:
             self._rows.clear()
             self._inflight = {}
 
-    def _key(self, kind: str, model: str) -> Key:
+    def _key(self, kind: str, model: str, workspace: str | None = None) -> Key:
         from pheasant.security.identity import current_identity
 
         identity = current_identity()
@@ -262,7 +278,40 @@ class Meter:
             (identity.tenant_id if person else "") or "",
             (identity.principal if identity is not None else "") or "",
             _channel_for(kind),
+            metered_workspace() if workspace is None else workspace,
         )
+
+    def count(self, kind: str, amount: int, *, workspace: str | None = None) -> None:
+        if self._target is None or amount <= 0:
+            return
+        with self._lock:
+            row = self._rows.setdefault(self._key(kind, "", workspace), Totals())
+            row.requests += int(amount)
+        self._maybe_flush()
+
+    def sample_stored(self, state: Any, kb_id: str) -> None:
+        from pheasant.persistence import usage_ledger, workspace_scope
+
+        day = datetime.now(UTC).date().isoformat()
+        if self._sampled == (id(state), day):
+            return
+        self._sampled = (id(state), day)
+        try:
+            with workspace_scope.pool():
+                rows = state.rows(
+                    "SELECT workspace_id, COUNT(*) AS n FROM chunks GROUP BY workspace_id", ()
+                )
+                for row in rows:
+                    usage_ledger.sample(
+                        state,
+                        kb_id,
+                        day,
+                        CHUNKS_STORED,
+                        int(row["n"] or 0),
+                        workspace=workspace_token(str(row["workspace_id"] or "")),
+                    )
+        except Exception:  # noqa: BLE001 - a sample missed today is taken tomorrow
+            logger.debug("chunks stored could not be sampled", exc_info=True)
 
     def model_call(  # noqa: PLR0913 - one argument per reported figure
         self,
@@ -393,6 +442,7 @@ class Meter:
                     logger.debug("usage totals could not be mirrored to the fleet directory")
             try:
                 usage_ledger.add(target[0], target[1], rows, price_of)
+                self.sample_stored(target[0], target[1])
             except Exception as exc:  # noqa: BLE001 - counting must never fail a request
                 unwritten = getattr(exc, "remaining", rows)
                 self._requeue(unwritten)

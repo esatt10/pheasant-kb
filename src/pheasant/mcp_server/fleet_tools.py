@@ -41,6 +41,7 @@ class FleetTools:
         template: str = "empty",
         copy_from: str | None = None,
         sources: list[str] | None = None,
+        workspace: str | None = None,
     ) -> dict:
         from pheasant.services import fleet, knowledge_bases
 
@@ -60,6 +61,7 @@ class FleetTools:
                 template=template,
                 copy_from=copy_from,
                 sources=list(sources or []),
+                workspace=workspace,
                 actor="mcp",
                 transport="mcp",
             ),
@@ -153,9 +155,19 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         template: str = "empty",
         copy_from: str | None = None,
         sources: list[str] | None = None,
+        workspace: str | None = None,
     ) -> dict:
         return tools.create_knowledge_base(
-            name, description, admins, placement, ttl_days, visibility, template, copy_from, sources
+            name,
+            description,
+            admins,
+            placement,
+            ttl_days,
+            visibility,
+            template,
+            copy_from,
+            sources,
+            workspace,
         )
 
     @mcp.tool(description=TOOLS["manage_knowledge_base"])

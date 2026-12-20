@@ -4,6 +4,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pheasant.persistence import workspace_scope
+
 SCHEDULES = ("auto", "manual")
 MAX_DEFERRAL_INTERVALS = 4
 CADENCES = (900, 1800, 3600, 7200, 21600, 43200, 86400, 604800)
@@ -36,10 +38,11 @@ def default_interval(config: Any, state: Any) -> int | None:
     scheduler = getattr(getattr(config, "sync", None), "scheduler", None)
     configured = getattr(scheduler, "default_source_interval_seconds", None)
     try:
-        rows = state.rows(
-            "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?",
-            (config.knowledge_base_id, SCHEDULE_SECTION),
-        )
+        with workspace_scope.pool():
+            rows = state.rows(
+                "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?",
+                (config.knowledge_base_id, SCHEDULE_SECTION),
+            )
     except Exception:  # noqa: BLE001 - a store without the table has no override
         rows = []
     if rows:

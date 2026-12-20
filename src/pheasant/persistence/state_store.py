@@ -74,6 +74,12 @@ class StateStore:
                 "(SQLite was removed in 2.0). Set storage.backend: postgres, or delete the key."
             )
         lexical_index = str(getattr(storage, "lexical_index", "") or "pg_textsearch")
+        from pheasant.persistence import workspace_scope
+
+        workspace_scope.configure(
+            str(getattr(config, "knowledge_base_id", "") or ""),
+            enforced=bool(getattr(storage, "row_security", False)),
+        )
         from pheasant.search.ranking import RankingParameters
 
         base = RankingParameters.from_config(config)
@@ -440,9 +446,10 @@ class StateStore:
             )
             self.conn.executemany(
                 """INSERT INTO chunks_fts(
-                    chunk_id,source_id,artifact_id,title,path,heading_path,text
+                    chunk_id,source_id,artifact_id,title,path,heading_path,text,
+                    workspace_id,kb_id
                 )
-                VALUES(?,?,?,?,?,?,?)""",
+                VALUES(?,?,?,?,?,?,?,pheasant_workspace_of_source(?),pheasant_kb_of_source(?))""",
                 [
                     (
                         chunk["id"],
@@ -452,6 +459,8 @@ class StateStore:
                         path,
                         chunk.get("heading_path") or "",
                         chunk["text"],
+                        chunk["source_id"],
+                        chunk["source_id"],
                     )
                     for chunk in chunks
                 ],

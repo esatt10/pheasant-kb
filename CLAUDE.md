@@ -2373,6 +2373,33 @@ operator provisions, the users decide.
   per-pooled-kb model cost (the spend limit reads the stack's ledger).
   `tests/test_vector_scope.py`, `tests/test_embedding_reuse.py`,
   `tests/test_storage_savings.py`.
+- **Companies are workspaces, isolated by the database**
+  (`persistence/workspace_scope.py`, `persistence/workspace_rls.py`,
+  `services/workspaces.py`, `api/workspace_binding.py`; `/workspaces*`, MCP
+  `workspaces`; `docs/how-to/workspaces.md`). `storage.row_security`
+  (pheasant-kb on, standalone off) adds `workspace_id`/`kb_id` to every
+  content, sync and settings table and `FORCE ROW LEVEL SECURITY` keyed on
+  a per-transaction `pheasant.workspace_id`, sent by `pg_driver` in the same
+  round trip as a transaction's first statement, with the app as the
+  non-owner `pheasant_app` role. Unbound (background work, an operator
+  admin) is the pool, `*`, which reads everything; `''` reads nothing, which
+  is what a request from a tenant bound to no workspace, or a suspended one,
+  gets. One Entra tenant binds one workspace (`group:organization` is that
+  tenant only); the default workspace is `config.knowledge_base_id`, so a
+  one-workspace region is unchanged. `chunks_fts` is list-partitioned per
+  workspace and BM25 always scans a partition with its *own* index
+  (`pg_textsearch.scan_targets`): `<@>` against the partitioned parent's
+  index scores 0 when the planner seq-scans a partition, which a test found
+  after `ANALYZE`. The text and graph arms push a multi-source scope into
+  their queries (`criteria.arm_scope`). Index subjects are
+  `<subject>.w.<token>.p.NNN` outside the default workspace and claims and
+  lanes rotate workspaces, then knowledge bases (`LaneScheduler._fair`);
+  search admission is `search/fair_admission.py`. Shared-machinery settings
+  (controls, prices, embedding model, cadence, session policy) are the
+  operator-only `pool` scope (`setting_scopes.POOL`). `usage_daily` carries
+  `workspace_id` with searches, chunks indexed and chunks stored meters; a
+  fleet places workspaces fill-first (`fleet.unit_capacity`, 80).
+  `tests/test_workspace_isolation.py`, `tests/test_workspace_tenants.py`.
 - **An operator holds a kill switch and a monthly spend limit**
   (`telemetry/spend.py`, `services/region_controls.py`, `region_settings`
   section `region_controls`; `GET`/`PUT /region/controls`, MCP
