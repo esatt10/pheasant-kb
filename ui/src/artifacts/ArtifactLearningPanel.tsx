@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { Button, Checkbox, Field, NumberInput, Select } from "../components/form";
 
 type ArtifactLearningSettings = {
   consolidation_enabled?: boolean;
@@ -52,18 +53,15 @@ export function ArtifactLearningPanel() {
   return (
     <div className="memory-panel">
       <label className="checkbox">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={Boolean(draft.consolidation_enabled)}
           onChange={(event) => set({ consolidation_enabled: event.target.checked })}
         />
         Consolidate superseded and expired records
       </label>
 
-      <label className="field">
-        <span>How typed artifacts take part in a search that does not say</span>
-        <select
-          className="text-input"
+      <Field label="How typed artifacts take part in a search that does not say">
+        <Select
           value={draft.default_policy ?? "auto"}
           onChange={(event) => set({ default_policy: event.target.value })}
         >
@@ -71,12 +69,11 @@ export function ArtifactLearningPanel() {
           <option value="off">off — never in results</option>
           <option value="only">only — learned artifacts</option>
           <option value="prefer">prefer — keeps a share of the slots</option>
-        </select>
-      </label>
+        </Select>
+      </Field>
 
       <label className="checkbox">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={Boolean(draft.steering_enabled)}
           onChange={(event) => set({ steering_enabled: event.target.checked })}
         />
@@ -84,8 +81,7 @@ export function ArtifactLearningPanel() {
       </label>
 
       <label className="checkbox">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={Boolean(draft.usage_tracking)}
           onChange={(event) => set({ usage_tracking: event.target.checked })}
         />
@@ -103,9 +99,7 @@ export function ArtifactLearningPanel() {
         ).map(([key, label]) => (
           <label className="field" key={key}>
             <span>{label}</span>
-            <input
-              className="text-input"
-              type="number"
+            <NumberInput
               min={0}
               placeholder="unbounded"
               value={draft[key] === null || draft[key] === undefined ? "" : String(draft[key])}
@@ -116,9 +110,9 @@ export function ArtifactLearningPanel() {
       </div>
 
       <div className="memory-panel__actions">
-        <button data-permission="artifacts.manage" className="button button--primary" onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button data-permission="artifacts.manage" className="button button--primary" variant="plain" onClick={() => save.mutate()} disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save"}
-        </button>
+        </Button>
         {note && <span className="section__hint">{note}</span>}
       </div>
     </div>
