@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PLATFORM_LABEL, workplaceApi } from "./api";
 import type { Platform, WorkplaceSettings } from "./api";
+import { Button, Checkbox, Select, TextInput } from "@pheasant/ui/components/form";
 
 const yes = (flag: boolean) => (flag ? "set" : "missing");
 
@@ -56,26 +57,26 @@ export function SettingsPanel() {
         <section className="card">
           <h2 className="section__title">Choices</h2>
           <label className="field">Public address of this region (used in links the bot sends)
-            <input className="text-input mono" value={draft.public_url} placeholder="https://pheasant.example.com"
+            <TextInput className="mono" value={draft.public_url} placeholder="https://pheasant.example.com"
               onChange={(e) => setDraft({ ...draft, public_url: e.target.value })} />
           </label>
           <label className="field">A channel nobody bound
-            <select className="text-input" value={draft.unbound_channels}
+            <Select value={draft.unbound_channels}
               onChange={(e) => setDraft({ ...draft, unbound_channels: e.target.value as WorkplaceSettings["unbound_channels"] })}>
               <option value="refuse">is refused</option>
               <option value="allow">answers from every source the person may read</option>
-            </select>
+            </Select>
           </label>
           <label className="wp-check">
-            <input type="checkbox" checked={draft.direct_messages}
+            <Checkbox checked={draft.direct_messages}
               onChange={(e) => setDraft({ ...draft, direct_messages: e.target.checked })} /> Answer direct messages
           </label>
           <label className="field">Source a saved thread goes to when its channel names none
-            <input className="text-input mono" value={draft.save_source}
+            <TextInput className="mono" value={draft.save_source}
               onChange={(e) => setDraft({ ...draft, save_source: e.target.value })} />
           </label>
           {save.error ? <p className="error">{(save.error as Error).message}</p> : null}
-          <button type="button" className="btn btn--small btn--primary" disabled={save.isPending} onClick={() => save.mutate()}>Save</button>
+          <Button variant="primary" size="small" disabled={save.isPending} onClick={() => save.mutate()}>Save</Button>
         </section>
       ) : null}
       <section className="card">
@@ -86,19 +87,19 @@ export function SettingsPanel() {
             <li key={`${b.platform}:${b.channel_id}`}>
               <strong>{b.label || b.channel_id}</strong>{" "}
               <span className="muted small">{PLATFORM_LABEL[b.platform]} · <code>{b.channel_id}</code> · {b.sources.length ? b.sources.join(", ") : "every source"}</span>{" "}
-              <button type="button" className="btn btn--small btn--ghost" onClick={() => unbind.mutate({ platform: b.platform, channel: b.channel_id })}>Unbind</button>
+              <Button variant="ghost" size="small" onClick={() => unbind.mutate({ platform: b.platform, channel: b.channel_id })}>Unbind</Button>
             </li>
           ))}
         </ul>
         <div className="wp-quiet">
-          <select className="text-input text-input--small" value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>
+          <Select compact aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>
             <option value="slack">Slack</option>
             <option value="teams">Teams</option>
-          </select>
-          <input className="text-input text-input--small mono" placeholder="Channel id" value={channel} onChange={(e) => setChannel(e.target.value)} />
-          <input className="text-input text-input--small" placeholder="Name" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <input className="text-input text-input--small" placeholder="Sources, comma separated" value={sources} onChange={(e) => setSources(e.target.value)} />
-          <button type="button" className="btn btn--small btn--primary" disabled={!channel.trim() || bind.isPending} onClick={() => bind.mutate()}>Bind</button>
+          </Select>
+          <TextInput compact aria-label="Channel id" className="mono" placeholder="Channel id" value={channel} onChange={(e) => setChannel(e.target.value)} />
+          <TextInput compact aria-label="Name" placeholder="Name" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <TextInput compact aria-label="Sources, comma separated" placeholder="Sources, comma separated" value={sources} onChange={(e) => setSources(e.target.value)} />
+          <Button variant="primary" size="small" disabled={!channel.trim() || bind.isPending} onClick={() => bind.mutate()}>Bind</Button>
         </div>
         {bind.error ? <p className="error">{(bind.error as Error).message}</p> : null}
       </section>
@@ -110,7 +111,7 @@ export function SettingsPanel() {
             <li key={`${link.platform}:${link.team_id}:${link.user_id}`}>
               <strong>{link.user_name || link.user_id}</strong>{" "}
               <span className="muted small">{PLATFORM_LABEL[link.platform]} · acts as {link.principal} · since {link.created_at}</span>{" "}
-              <button type="button" className="btn btn--small btn--danger" onClick={() => unlink.mutate(link)}>Unlink</button>
+              <Button variant="danger" size="small" onClick={() => unlink.mutate(link)}>Unlink</Button>
             </li>
           ))}
         </ul>
