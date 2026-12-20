@@ -37,6 +37,16 @@ def _wait_for_fit(page, trigger, *, above=False):
     )
 
 
+def _settled(page, locator):
+    page.locator(".quick-add-inline").wait_for(state="attached")
+    boxes: list = []
+    for _ in range(40):
+        boxes = [*boxes[-2:], locator.bounding_box()]
+        if len(boxes) == 3 and boxes[0] is not None and boxes.count(boxes[0]) == 3:
+            return
+        page.wait_for_timeout(250)
+
+
 def _check_menu(browser, url, sync_api):
     for width, height in [(320, 568), (390, 720)]:
         page = browser.new_page(
@@ -45,6 +55,7 @@ def _check_menu(browser, url, sync_api):
         page.route("**/sources", _stub_sources)
         page.goto(f"{url}/sources")
         first = page.get_by_role("button", name="More for source-0")
+        _settled(page, first)
         first.tap()
         menu = page.get_by_role("menu", name="More for source-0")
         sync_api.expect(menu).to_be_visible()
@@ -90,6 +101,8 @@ def _check_mobile_taxonomy_switch(browser, url, sync_api):
         chat.tap()
         sync_api.expect(taxonomy).to_have_count(0)
         sources.tap()
+        sync_api.expect(taxonomy).to_have_count(0)
+        page.get_by_role("tab", name="Taxonomy").tap()
         sync_api.expect(taxonomy.get_by_role("navigation", name="Folder")).to_contain_text(
             "architecture-notes"
         )

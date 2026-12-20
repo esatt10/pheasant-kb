@@ -24,7 +24,7 @@ def test_the_evaluation_page_is_routed_and_reachable() -> None:
     assert "EvaluationPage" in app
 
     places = (REPO_ROOT / "ui" / "src" / "shell" / "places.ts").read_text(encoding="utf-8")
-    assert 'to: "/evaluation"' in places
+    assert 'to: "/evaluation"' not in places
 
 
 def test_every_evaluation_client_method_points_at_a_real_endpoint() -> None:

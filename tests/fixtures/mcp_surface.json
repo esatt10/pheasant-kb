@@ -4053,6 +4053,58 @@
     },
     "name": "assess_evidence"
    },
+   "bind_workplace_channel": {
+    "description": "Bind a Slack or Teams channel: @pheasant there answers from these sources only.",
+    "inputSchema": {
+     "properties": {
+      "channel_id": {
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "label": {
+       "default": "",
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "save_source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sources": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "platform",
+      "channel_id"
+     ],
+     "type": "object"
+    },
+    "name": "bind_workplace_channel"
+   },
    "browse_source": {
     "description": "Browse a source like a file collection: one folder at a time.\n\nWith no source_name, lists the sources themselves as folders. With one,\nlists the folder at path (\"\" is the source's root): its sub-folders,\neach with the number of documents beneath it, and the files directly\nin it (paged with limit, at most 500, and offset). breadcrumbs and\nparent lead back up. Each file carries its viewer (\"markdown\", \"code\",\n\"pdf\", \"table\" ...) and its id, which is its graph node id; read it\nwith read_document. Each file carries \"quality\" (ok, warning or error,\nand its flags with reasons), and each folder -- and the folder listed\n-- \"health\": the percent readable and the ok / warning / error counts\nbeneath it. A file the source lists and never read appears with id\nnull and its url. Reads what was indexed, not the filesystem. With\nsecurity.acl_enforced on, only documents the principal may read.",
     "inputSchema": {
@@ -9371,6 +9423,21 @@
     },
     "name": "list_watches"
    },
+   "list_workplace_bindings": {
+    "description": "Slack and Teams channels bound to a knowledge base, with their sources.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "list_workplace_bindings"
+   },
    "live_sources": {
     "description": "Live sources: systems (an MCP server, a search API) asked at question\ntime. action: list | describe | add | test | keep | forget | settings |\non | off. add: name, endpoint, optional key (the @key) and options\n(mode live|keep_cited|sync_selected, search_tool). test: with query,\nsearches once. keep/forget: item_id from a hit. on/off: every live\nsource. Search one with a leading @key on search_context or\nask_knowledge_base; live=\"exclude\" skips them.",
     "inputSchema": {
@@ -12870,6 +12937,72 @@
     },
     "name": "set_model_prices"
    },
+   "set_notice_delivery": {
+    "description": "Send your watch and gap notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned ([] stops them).\nQuiet hours are HH:MM in tz.",
+    "inputSchema": {
+     "properties": {
+      "kinds": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "quiet_end": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "quiet_start": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tz": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "platform"
+     ],
+     "type": "object"
+    },
+    "name": "set_notice_delivery"
+   },
    "set_region_controls": {
     "description": "Suspend or restore access, or set the spend limits (operator admin only).\n\n``suspended`` true cuts access for everyone but an operator admin at\nonce (within seconds on every replica); false restores it. ``reason``\nis shown to everyone refused. ``monthly_spend_limit`` is the month's\nlimit in the catalog's currency (0 or more), or \"default\" for the\ndeployment's. ``deep_answer_spend_limit`` is what one deep-research\nanswer may spend (0 or more, or \"default\"); research wraps up at 95% of\nit. ``max_concurrent_deep_answers`` is how many deep answers one api\nprocess runs at once (0 for no separate cap, or \"default\"); past it a\ncaller gets DEEP_RESEARCH_BUSY, retryable. ``max_concurrent_answers`` is\nhow many answers of any kind one api process runs at once (1 to 256, or\n\"default\"); past it a question waits briefly for a slot, then gets\nASSISTANT_BUSY, retryable. Only an operator admin (an\nAdmin the deployment pinned, or the shared token) may call it:\nOPERATOR_REQUIRED otherwise. Returns get_region_controls.",
     "inputSchema": {
@@ -14033,6 +14166,29 @@
      "type": "object"
     },
     "name": "test_telemetry_destination"
+   },
+   "unbind_workplace_channel": {
+    "description": "Remove a channel's binding.",
+    "inputSchema": {
+     "properties": {
+      "channel_id": {
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "platform",
+      "channel_id"
+     ],
+     "type": "object"
+    },
+    "name": "unbind_workplace_channel"
    },
    "undo_composition": {
     "description": "Restore an actor-owned operation's prior expressions.",
@@ -16379,5 +16535,269 @@
    "name": "graph_slice_resource",
    "uriTemplate": "pheasant://knowledge-bases/{kb_id}/graph-slices/{node_id}"
   }
- ]
+ ],
+ "workplace": {
+  "tools": {
+   "bind_workplace_channel": {
+    "description": "Bind a Slack or Teams channel: @pheasant there answers from these sources only.",
+    "inputSchema": {
+     "properties": {
+      "channel_id": {
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "label": {
+       "default": "",
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "save_source": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "sources": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "platform",
+      "channel_id"
+     ],
+     "type": "object"
+    },
+    "name": "bind_workplace_channel"
+   },
+   "get_job": {
+    "description": "Inspect phase, counts, messages, and outcome of a background job.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "get_job"
+   },
+   "get_region_status": {
+    "description": "Say whether the region is fully awake, and if not, what is still starting.\n\nA region that scales to zero wakes on its first request, and its parts\ncome up at different speeds. ``status`` is ``ready`` (nothing to wait\nfor), ``waking`` (a part is still starting; calls that need it may\nfail, so wait and retry), ``warming`` (everything answers, but the\ndatabase is still reloading its cache, so the first answers may be\nslower) or ``unavailable``. ``components`` gives each part's state and\na sentence; ``elapsed_seconds`` is how long this wake has taken so far\nand ``typical_seconds`` how long one usually takes. Call it when a\ntool times out or reports something unreachable.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "get_region_status"
+   },
+   "list_activity": {
+    "description": "Every action in the region as one item, from requested to done: the\nsame list the UI's Activity view shows (GET /activity).\n\nEach item's state is waiting (published, no indexer has claimed it yet;\nretry or lapsed say why it is waiting again), claimed, running, stalled\nor done (outcome: succeeded, failed, cancelled, dead or published).\nUnlike list_jobs it includes syncs that are published but not yet\nclaimed, so an agent can tell a busy indexer from a missing one; the\nitem keeps one id from waiting to done (its job_id once claimed, for\nget_job and wait_for_job). origin says which surface started it (ui,\napi, mcp, cli). queue.unlisted_waiting counts waiting syncs the queue\ncannot list. Cancel with cancel_sync.",
+    "inputSchema": {
+     "properties": {
+      "active_only": {
+       "default": false,
+       "type": "boolean"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "limit": {
+       "default": 50,
+       "type": "integer"
+      },
+      "request_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "list_activity"
+   },
+   "list_knowledge_bases": {
+    "description": "This region's knowledge bases: size, freshness, kind, expiry.\n\n``overview`` (Admin): totals, activity; ``access``: who can open each;\n``composition_v1``: include saved compositions and active task KBs.",
+    "inputSchema": {
+     "properties": {
+      "access": {
+       "default": false,
+       "type": "boolean"
+      },
+      "composition_v1": {
+       "default": false,
+       "type": "boolean"
+      },
+      "overview": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    },
+    "name": "list_knowledge_bases"
+   },
+   "list_workplace_bindings": {
+    "description": "Slack and Teams channels bound to a knowledge base, with their sources.",
+    "inputSchema": {
+     "properties": {
+      "knowledge_base": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base"
+     ],
+     "type": "object"
+    },
+    "name": "list_workplace_bindings"
+   },
+   "set_notice_delivery": {
+    "description": "Send your watch and gap notices to your linked Slack or Teams account.\n\nkinds: watch_change, watch_notice, gap_assigned ([] stops them).\nQuiet hours are HH:MM in tz.",
+    "inputSchema": {
+     "properties": {
+      "kinds": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "quiet_end": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "quiet_start": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tz": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "platform"
+     ],
+     "type": "object"
+    },
+    "name": "set_notice_delivery"
+   },
+   "unbind_workplace_channel": {
+    "description": "Remove a channel's binding.",
+    "inputSchema": {
+     "properties": {
+      "channel_id": {
+       "type": "string"
+      },
+      "knowledge_base": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "knowledge_base",
+      "platform",
+      "channel_id"
+     ],
+     "type": "object"
+    },
+    "name": "unbind_workplace_channel"
+   },
+   "wait_for_job": {
+    "description": "Wait for a background job (an export, upload, sync or composition) to\nfinish, for at most timeout_seconds (55 at most per call).\n\nReturns the job when it is done, or as it stands with timed_out true:\ncall again with the same job_id to keep waiting. progress has its\nphase, current and total; result holds what it produced.",
+    "inputSchema": {
+     "properties": {
+      "job_id": {
+       "type": "string"
+      },
+      "timeout_seconds": {
+       "default": 30.0,
+       "type": "number"
+      }
+     },
+     "required": [
+      "job_id"
+     ],
+     "type": "object"
+    },
+    "name": "wait_for_job"
+   }
+  }
+ }
 }
