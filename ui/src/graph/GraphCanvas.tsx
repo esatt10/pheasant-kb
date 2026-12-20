@@ -16,6 +16,7 @@ import {
   toElements,
 } from "./graphStyles";
 import { useAppliedTheme } from "../hooks/useTheme";
+import { Button } from "../components/form";
 
 interface GraphCanvasProps {
   nodes: GraphNode[];
@@ -177,15 +178,15 @@ export function GraphCanvas({
   return (
     <div className="graph-canvas-shell" ref={shellRef}>
       <div className="graph-zoom" role="group" aria-label="Zoom and pan">
-        <button className="graph-zoom__btn" onClick={() => zoomBy(1.3)} title="Zoom in" aria-label="Zoom in">
+        <Button variant="plain" className="graph-zoom__btn" onClick={() => zoomBy(1.3)} title="Zoom in" aria-label="Zoom in">
           +
-        </button>
-        <button className="graph-zoom__btn" onClick={() => zoomBy(1 / 1.3)} title="Zoom out" aria-label="Zoom out">
+        </Button>
+        <Button variant="plain" className="graph-zoom__btn" onClick={() => zoomBy(1 / 1.3)} title="Zoom out" aria-label="Zoom out">
           −
-        </button>
-        <button className="graph-zoom__btn graph-zoom__btn--wide" onClick={fitView} title="Fit the whole graph in view" aria-label="Fit to view">
+        </Button>
+        <Button variant="plain" className="graph-zoom__btn graph-zoom__btn--wide" onClick={fitView} title="Fit the whole graph in view" aria-label="Fit to view">
           Fit
-        </button>
+        </Button>
       </div>
       {layouting ? <div className="graph-busy">Arranging graph…</div> : null}
       {columns ? <EdgeKey links={links} drawn={columns.columnOf} /> : null}

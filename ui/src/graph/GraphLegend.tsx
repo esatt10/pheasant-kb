@@ -1,4 +1,5 @@
 import { ALL_NODE_TYPES, NODE_TYPE_SHAPES, colorForNode } from "./graphStyles";
+import { Button } from "../components/form";
 
 export function GraphLegend({
   counts,
@@ -16,7 +17,7 @@ export function GraphLegend({
       {types.map((type) => {
         const off = hidden.includes(type);
         return (
-          <button
+          <Button variant="plain"
             key={type}
             className={`legend-entry${off ? " legend-entry--off" : ""}`}
             onClick={() => onToggle(type)}
@@ -28,7 +29,7 @@ export function GraphLegend({
             />
             {type.replace(/_/g, " ")}
             {counts[type] ? <span className="muted"> {counts[type]}</span> : null}
-          </button>
+          </Button>
         );
       })}
     </div>
