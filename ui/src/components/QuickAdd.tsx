@@ -20,6 +20,9 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
   const [name, setName] = useState("");
   const [split, setSplit] = useState(false);
   const [connection, setConnection] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(
+    () => typeof window === "undefined" || !window.matchMedia("(max-width: 859px)").matches,
+  );
 
   const add = useMutation({
     mutationFn: () =>
@@ -56,9 +59,12 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
 
   return (
     <div className={inline ? "quick-add-inline" : "modal-scrim"} onClick={inline ? undefined : onClose}>
-      <div className={inline ? "quick-add-inline__content" : "modal"} onClick={(event) => event.stopPropagation()}>
+      <div className={inline ? `quick-add-inline__content${expanded ? "" : " quick-add-inline__content--collapsed"}` : "modal"} onClick={(event) => event.stopPropagation()}>
         <header className={inline ? "quick-add-inline__header" : "modal__header"}>
           <h2>Add a source</h2>
+          {inline && <Button variant="plain" className="quick-add-inline__toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Hide" : "Show"}
+          </Button>}
           {!inline && <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
           </Button>}

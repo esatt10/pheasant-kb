@@ -335,7 +335,9 @@ export function SourcesPage() {
       </div>
 
       </section>
-      <aside className="sources-page__activity" aria-labelledby="sources-activity-heading">
+      <aside className="sources-page__side" aria-label="Live sources and recent activity">
+      <LiveSourcesPanel />
+      <div className="sources-page__activity">
         <h2 id="sources-activity-heading">Recent activity</h2>
         <div className="sources-page__activity-card">
           {activity.length ? (
@@ -350,14 +352,13 @@ export function SourcesPage() {
           ) : <p className="muted small">No recent activity.</p>}
           <Link to="/activity">View all activity →</Link>
         </div>
+      </div>
       </aside>
       </div>
 
       <ConnectionsPanel />
 
       <TablesPanel />
-
-      <LiveSourcesPanel />
 
       {showWizard && <AddSourceWizard onClose={() => setShowWizard(false)} />}
       {editingSource && (
