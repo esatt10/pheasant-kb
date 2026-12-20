@@ -1,4 +1,4 @@
-import { ArtifactsPanel, SHOW_ARTIFACTS_EVENT } from "../artifacts/ArtifactsPanel";
+import { SHOW_ARTIFACTS_EVENT } from "../artifacts/ArtifactsPanel";
 import { Button } from "../components/form";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -7,19 +7,14 @@ import type { CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import type { GraphNode } from "../api/types";
 import { ChatPanel } from "../chat/ChatPanel";
 import { ModelDialog } from "../chat/ModelDialog";
-import { GraphCanvas } from "../graph/LazyGraphCanvas";
-import { HorizonControls } from "../graph/HorizonControls";
 import { NodeInspector } from "../graph/NodeInspector";
-import { GraphLegend } from "../graph/GraphLegend";
 import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { SourceRail } from "../components/SourceRail";
 import { EmptyState } from "../components/EmptyState";
 import { PaneResizer } from "../components/PaneResizer";
 import { WorkflowPanel } from "../components/WorkflowPanel";
-import { colorForNode } from "../graph/graphStyles";
 import { useSessionId } from "../hooks/useSessionId";
 import {
   TileColumnView,
@@ -37,7 +32,6 @@ import {
 import type { TileSpec } from "../components/Tiles";
 import {
   DEFAULT_BROWSER_HEIGHT,
-  DEFAULT_DEPTH,
   DEFAULT_INNER_WIDTH,
   DEFAULT_PANEL_WIDTH,
   DEFAULT_RAIL_WIDTH,
@@ -47,8 +41,8 @@ import {
 } from "../state/session";
 import type { BrowserState, PanelTab, TileColumn, TileId, TileLayout } from "../state/session";
 
-type MobileTab = "chat" | "sources";
-const PHONE_PANEL_TABS: PanelTab[] = ["graph", "node"];
+type MobileTab = "chat" | "sources" | "taxonomy";
+const PHONE_PANEL_TABS: PanelTab[] = ["node"];
 
 const DEFAULT_SIDE_STACK = 360;
 
@@ -93,7 +87,7 @@ export function Notebook() {
 
   const centerId = state.centerId ?? overview.data?.knowledge_base ?? null;
 
-  const { graph, isLoading, isFetching, mode } = useHorizonGraph({
+  const { graph } = useHorizonGraph({
     centerId,
     depth: state.depth,
     showAll: state.showAll,
@@ -109,16 +103,6 @@ export function Notebook() {
     [graph.nodes],
   );
 
-  const citedIds = useMemo(
-    () => (state.answer?.citations ?? []).filter((c) => c.node_id).map((c) => c.node_id as string),
-    [state.answer],
-  );
-
-  const centerLabel = useMemo(() => {
-    if (!centerId) return null;
-    return labelOf(nodeById.get(centerId), centerId);
-  }, [centerId, nodeById]);
-
   const focusNode = useCallback(
     (nodeId: string | undefined) => {
       if (!nodeId) return;
@@ -131,7 +115,8 @@ export function Notebook() {
 
   const narrow = useMediaQuery("(max-width: 1180px)");
   const compact = useMediaQuery("(max-width: 860px)");
-  const [mobileTab, setMobileTab] = useState<MobileTab>(() => state.browser.open ? "sources" : "chat");
+  const [mobileTab, setMobileTab] = useState<MobileTab>(() => (state.browser.open ? "taxonomy" : "chat"));
+  const [taxonomyFull, setTaxonomyFull] = useState(false);
   const navigate = useNavigate();
 
   const askInChat = useCallback(
@@ -146,22 +131,14 @@ export function Notebook() {
 
   const artifactId = state.artifactId;
   useEffect(() => {
-    if (!compact) return;
     const show = () => navigate(artifactId ? `/artifacts?artifact=${encodeURIComponent(artifactId)}` : "/artifacts");
     window.addEventListener(SHOW_ARTIFACTS_EVENT, show);
     return () => window.removeEventListener(SHOW_ARTIFACTS_EVENT, show);
-  }, [compact, navigate, artifactId]);
+  }, [navigate, artifactId]);
 
   const showInGraph = useCallback(
-    (nodeId: string) => {
-      dispatch({ type: "center-node", nodeId });
-      if (compact) {
-        navigate("/graph");
-        return;
-      }
-      dispatch({ type: "open-tab", tab: "graph" });
-    },
-    [dispatch, compact, navigate],
+    (nodeId: string) => navigate(`/graph?center=${encodeURIComponent(nodeId)}`),
+    [navigate],
   );
 
   const hasContent = overview.data?.has_content ?? false;
@@ -173,7 +150,7 @@ export function Notebook() {
   const [dockDrop, setDockDrop] = useState<{ before: PanelTab | null } | null>(null);
   const [narrowRailOpen, setNarrowRailOpen] = useState(false);
   const layout = useMemo<TileLayout>(() => {
-    if (compact) return { left: [], inner: [], center: [mobileTab === "chat" ? "chat" : browserOpen ? "taxonomy" : "sources"], right: [] };
+    if (compact) return { left: [], inner: [], center: [mobileTab === "taxonomy" && browserOpen ? "taxonomy" : mobileTab === "chat" ? "chat" : "sources"], right: [] };
     if (!narrow) return state.tiles;
     const left = state.tiles.left.filter((tile) => tile !== "sources");
     return {
@@ -190,8 +167,11 @@ export function Notebook() {
   useEffect(() => {
     if (lastBrowserKey.current === browserKey) return;
     lastBrowserKey.current = browserKey;
-    if (browserOpen) setMobileTab("sources");
+    if (browserOpen) setMobileTab("taxonomy");
   }, [browserKey, browserOpen]);
+  useEffect(() => {
+    if (!browserOpen && mobileTab === "taxonomy") setMobileTab("sources");
+  }, [browserOpen, mobileTab]);
 
   const groupTabs: PanelTab[] = compact ? PHONE_PANEL_TABS : state.docked;
   const isDocked = (tab: PanelTab) => groupTabs.includes(tab);
@@ -201,7 +181,7 @@ export function Notebook() {
       : (groupTabs.find((tab) => tab !== "taxonomy" || browserOpen) ?? groupTabs[0]);
   const taxonomyInPanel = !compact && browserOpen && activeTab === "taxonomy"
     && !state.panelCollapsed && Object.values(layout).some((column) => column.includes("panel"));
-  const lastUtilityTab = useRef<PanelTab>("artifacts");
+  const lastUtilityTab = useRef<PanelTab>("node");
   useEffect(() => {
     if (!compact && activeTab && activeTab !== "taxonomy") lastUtilityTab.current = activeTab;
   }, [activeTab, compact]);
@@ -218,7 +198,7 @@ export function Notebook() {
   }
 
   const dock = (tab: PanelTab) => (compact || isDocked(tab) ? undefined : () => dispatch({ type: "dock-tab", tab }));
-  const tabSpec = (tab: Exclude<PanelTab, "taxonomy">): TileSpec => ({
+  const tabSpec = (tab: "node"): TileSpec => ({
     id: tab,
     title: PANEL_TAB_LABELS[tab],
     visible: true,
@@ -276,9 +256,7 @@ export function Notebook() {
       onToggle: () => dispatch({ type: "toggle-panel" }),
       host: hosts.panel,
     },
-    graph: tabSpec("graph"),
     node: tabSpec("node"),
-    artifacts: tabSpec("artifacts"),
   };
   const visibleIds = (column: TileColumn) => layout[column].filter((id) => specs[id].visible);
   const columns = {
@@ -306,88 +284,7 @@ export function Notebook() {
     columns,
   };
 
-  const tabBody = (tab: Exclude<PanelTab, "taxonomy">) => {
-    if (tab === "artifacts")
-      return (
-        <div className="pane__body">
-          <ArtifactsPanel
-            selectedId={state.artifactId}
-            onSelect={(id) => dispatch({ type: "open-artifact", id })}
-          />
-        </div>
-      );
-    if (tab === "graph")
-      return (
-        <>
-            <div className="graph-pane__body">
-              <div className="graph-overlay">
-                <HorizonControls
-                  mode={mode}
-                  depth={state.depth}
-                  centerLabel={centerLabel}
-                  surfacedCount={state.surfacedIds.length}
-                  nodeCount={graph.nodes.length}
-                  truncated={Boolean(graph.truncated)}
-                  busy={isFetching}
-                  dirty={
-                    state.selectedId !== null ||
-                    state.centerId !== null ||
-                    state.surfacedIds.length > 0 ||
-                    state.showAll ||
-                    state.depth !== DEFAULT_DEPTH
-                  }
-                  layout={state.layout}
-                  onLayout={(layout) => dispatch({ type: "set-layout", layout })}
-                  onDepth={(depth) => dispatch({ type: "set-depth", depth })}
-                  onShowAll={(value) => dispatch({ type: "show-all", value })}
-                  onClearAnswerFilter={() => dispatch({ type: "clear-answer-filter" })}
-                  onClear={() => dispatch({ type: "clear-view" })}
-                />
-              </div>
-              {isLoading ? (
-                <div className="centered muted">
-                  <span className="spinner" />
-                </div>
-              ) : !contentKnown ? (
-                <div className="centered muted small">Waiting for the knowledge base to answer…</div>
-              ) : graph.nodes.length === 0 ? (
-                <div className="centered muted small">
-                  Nothing within {state.depth} layers of here. Widen the depth, or show all.
-                </div>
-              ) : (
-                <GraphCanvas
-                  nodes={graph.nodes}
-                  links={graph.links}
-                  depths={graph.depths}
-                  selectedId={state.selectedId}
-                  focusIds={state.focusIds}
-                  citedIds={citedIds}
-                  layoutName={state.layout}
-                  spacing={1}
-                  shapeAlgorithm="node_type"
-                  onSelect={(id) => dispatch({ type: "select-node", nodeId: id })}
-                  onRecenter={(id) => dispatch({ type: "center-node", nodeId: id })}
-                />
-              )}
-              {state.selectedId && groupTabs.includes("node") ? (
-                <SelectedNodeCard
-                  node={nodeById.get(state.selectedId)}
-                  nodeId={state.selectedId}
-                  onDetails={() => dispatch({ type: "open-tab", tab: "node" })}
-                  onCenter={() =>
-                    state.selectedId && dispatch({ type: "center-node", nodeId: state.selectedId })
-                  }
-                  onClose={() => dispatch({ type: "select-node", nodeId: null })}
-                />
-              ) : null}
-            </div>
-            <GraphLegend
-              counts={overview.data?.node_counts ?? {}}
-              hidden={state.hiddenTypes}
-              onToggle={(nodeType) => dispatch({ type: "toggle-type", nodeType })}
-            />
-        </>
-      );
+  const tabBody = () => {
     return (
           <div className="pane__body">
             <NodeInspector
@@ -400,7 +297,7 @@ export function Notebook() {
                   dispatch({ type: "toggle-type", nodeType: "chunk" });
                 }
                 dispatch({ type: "center-node", nodeId });
-                dispatch({ type: "open-tab", tab: "graph" });
+                navigate(`/graph?center=${encodeURIComponent(nodeId)}`);
               }}
               onPivot={focusNode}
               onOpenFile={(source, path) => dispatch({ type: "open-file", file: { source, path } })}
@@ -408,6 +305,7 @@ export function Notebook() {
           </div>
     );
   };
+  const fullTaxonomy = !compact && taxonomyFull && browserOpen && tabShown("taxonomy");
   const sideTrack = (column: TileColumn, width: string) =>
     columns[column].length === 0
       ? dragging && !narrow
@@ -437,7 +335,7 @@ export function Notebook() {
   return (
     <TileDragProvider value={dragValue}>
     <div
-      className={`notebook${dragging ? " notebook--dragging" : ""}${compact ? " notebook--tabs" : ""}`}
+      className={`notebook${dragging ? " notebook--dragging" : ""}${compact ? " notebook--tabs" : ""}${fullTaxonomy ? " notebook--taxonomy-full" : ""}`}
       ref={layoutRef}
       style={
         {
@@ -459,6 +357,7 @@ export function Notebook() {
             [
               ["chat", "Chat"],
               ["sources", "Sources"],
+              ["taxonomy", "Taxonomy"],
             ] as const
           ).map(([id, label]) => (
             <Button variant="plain"
@@ -467,7 +366,12 @@ export function Notebook() {
               role="tab"
               aria-selected={mobileTab === id}
               className={`nb-tabs__tab${mobileTab === id ? " nb-tabs__tab--active" : ""}`}
-              onClick={() => setMobileTab(id)}
+              onClick={() => {
+                if (id === "taxonomy" && !browserOpen) {
+                  dispatch({ type: "open-browser", source: state.sourceFilter ?? null, path: "", within: true });
+                }
+                setMobileTab(id);
+              }}
             >
               {label}
               {id === "sources" && (state.sourceFilter || state.alsoSources.length) ? (
@@ -555,7 +459,12 @@ export function Notebook() {
                   </section>
                 }
               >
-                <SourceBrowser onAsk={askInChat} onShowInGraph={showInGraph} />
+                <SourceBrowser
+                  onAsk={askInChat}
+                  onShowInGraph={showInGraph}
+                  fullScreen={fullTaxonomy}
+                  onToggleFullScreen={compact ? undefined : () => setTaxonomyFull((value) => !value)}
+                />
               </Suspense>
             </TileScope>,
             hosts.taxonomy,
@@ -697,12 +606,12 @@ export function Notebook() {
           )
         : null}
 
-      {(["graph", "node", "artifacts"] as const).map((tab) =>
+      {(["node"] as const).map((tab) =>
         tabShown(tab)
           ? createPortal(
               <TileScope key={tab} spec={specs[tab]}>
                 {isDocked(tab) ? (
-                  <div className="panel-tab">{tabBody(tab)}</div>
+                  <div className="panel-tab">{tabBody()}</div>
                 ) : (
                   <section className="pane pane--panel">
                     <header className="pane__header">
@@ -713,7 +622,7 @@ export function Notebook() {
                         <TileFold />
                       </div>
                     </header>
-                    {tabBody(tab)}
+                    {tabBody()}
                   </section>
                 )}
               </TileScope>,
@@ -768,50 +677,4 @@ export function Notebook() {
 function browserLocation(browser: BrowserState): string {
   const where = browser.source ? [browser.source, ...browser.path.split("/").filter(Boolean)].join(" / ") : "All sources";
   return browser.file ? `${where} · ${browser.file.path.split("/").pop()}` : where;
-}
-
-function SelectedNodeCard({
-  node,
-  nodeId,
-  onDetails,
-  onCenter,
-  onClose,
-}: {
-  node: GraphNode | undefined;
-  nodeId: string;
-  onDetails: () => void;
-  onCenter: () => void;
-  onClose: () => void;
-}) {
-  const type = node?.type ?? "node";
-  return (
-    <div className="selected-node-card" role="status" aria-live="polite">
-      <span className="dot" style={{ background: colorForNode(type) }} />
-      <div className="selected-node-card__text">
-        <span className="selected-node-card__label" title={nodeId}>
-          {labelOf(node, nodeId)}
-        </span>
-        <span className="selected-node-card__type">{type.replace(/_/g, " ")}</span>
-      </div>
-      <Button variant="primary" size="small" onClick={onDetails}>
-        Details
-      </Button>
-      <Button size="small" onClick={onCenter} title="Explore around this node">
-        Center
-      </Button>
-      <Button variant="plain"
-        type="button"
-        className="btn btn--ghost btn--icon btn--small"
-        onClick={onClose}
-        aria-label="Clear the selection"
-      >
-        ✕
-      </Button>
-    </div>
-  );
-}
-
-function labelOf(node: GraphNode | undefined, fallback: string): string {
-  const label = node?.label ?? fallback;
-  return label.length > 40 ? `…${label.slice(label.length - 39)}` : label;
 }

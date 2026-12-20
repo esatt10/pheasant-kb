@@ -12,22 +12,14 @@ import type {
 import { getActiveKnowledgeBase, onKnowledgeBaseChanged, setActiveConversation } from "../api/client";
 import { NOISY_NODE_TYPES } from "../graph/graphStyles";
 import { browseFile, browseFolder } from "./browserNavigation";
+import { DEFAULT_DOCKED, DEFAULT_PANEL_TAB, isPanelTab } from "./panelTabs";
+import type { PanelTab } from "./panelTabs";
 import type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
 
 export type { BrowserNavigation, BrowserState, OpenFile } from "./browserNavigation";
 
-export type PanelTab = "graph" | "node" | "artifacts" | "taxonomy";
-export const PANEL_TABS: PanelTab[] = ["graph", "node", "artifacts", "taxonomy"];
-export const PANEL_TAB_LABELS: Record<PanelTab, string> = {
-  graph: "Graph",
-  node: "Node",
-  artifacts: "Artifacts",
-  taxonomy: "Taxonomy",
-};
-
-export function isPanelTab(id: string | null | undefined): id is PanelTab {
-  return (PANEL_TABS as string[]).includes(id ?? "");
-}
+export { DEFAULT_DOCKED, DEFAULT_PANEL_TAB, PANEL_TABS, PANEL_TAB_LABELS, isPanelTab } from "./panelTabs";
+export type { PanelTab } from "./panelTabs";
 
 export interface PathScope {
   source: string;
@@ -47,8 +39,6 @@ export const DEFAULT_TILE_LAYOUT: TileLayout = {
   center: ["chat"],
   right: ["panel"],
 };
-
-export const DEFAULT_DOCKED: PanelTab[] = ["artifacts", "graph", "node", "taxonomy"];
 
 export function newConversationId(): string {
   const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -121,7 +111,7 @@ const INITIAL: SessionState = {
   pathScope: null,
   sourceTypeFilter: null,
   hiddenTypes: NOISY_NODE_TYPES,
-  panelTab: "artifacts",
+  panelTab: DEFAULT_PANEL_TAB,
   artifactId: null,
   selectedId: null,
   centerId: null,
@@ -278,7 +268,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       };
     case "open-artifact":
       return action.id
-        ? { ...state, artifactId: action.id, panelTab: "artifacts", panelCollapsed: false, ...unfoldTab(state, "artifacts") }
+        ? { ...state, artifactId: action.id }
         : { ...state, artifactId: null };
     case "open-tab":
       return { ...state, panelTab: action.tab, ...unfoldTab(state, action.tab) };
@@ -345,7 +335,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         showAll: false,
         ...(action.answer.artifact
           ? firstAnswer || state.artifactId === action.answer.artifact.id
-            ? { panelTab: "artifacts" as PanelTab, artifactId: action.answer.artifact.id, ...unfoldTab(state, "artifacts") }
+            ? { artifactId: action.answer.artifact.id }
             : {}
           : {}),
       };
@@ -468,7 +458,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         selectedId: null,
         centerId: null,
         showAll: false,
-        panelTab: "artifacts",
+        panelTab: DEFAULT_PANEL_TAB,
       };
     case "switch-knowledge-base":
       return {
@@ -487,7 +477,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
 }
 
 export function firstOpenTab(docked: PanelTab[], browserOpen: boolean): PanelTab {
-  return docked.find((tab) => tab !== "taxonomy" || browserOpen) ?? "graph";
+  return docked.find((tab) => tab !== "taxonomy" || browserOpen) ?? "node";
 }
 
 function unfoldTab(state: SessionState, tab: PanelTab): Partial<SessionState> {

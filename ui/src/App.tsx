@@ -15,6 +15,7 @@ import { AppNav } from "./shell/AppNav";
 import { CommandBar } from "./shell/CommandBar";
 import { RegionNotice } from "./shell/RegionNotice";
 import { WriteReceipts } from "./components/WriteReceipts";
+import { ToastHost } from "./components/Toast";
 import "./shell/shell.css";
 
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
@@ -95,6 +96,7 @@ export function App() {
                 </main>
               </div>
               <CommandBar />
+              <ToastHost />
               <SuspendedNotice />
             </div>
           </ActivityProvider>

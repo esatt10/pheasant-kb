@@ -27,7 +27,8 @@ import {
   keywordMatches,
   useKeywordReference,
 } from "./KeywordReference";
-import { ArtifactCard, showArtifacts } from "../artifacts/ArtifactsPanel";
+import { ArtifactCard } from "../artifacts/ArtifactsPanel";
+import { artifactToast } from "../components/Toast";
 import { McpAppFrame } from "./McpAppFrame";
 import { forgetPending, newAnswerId, pendingAnswer, rememberPending } from "./pendingAnswer";
 import { MicButton, useDictation } from "./MicButton";
@@ -133,7 +134,7 @@ export function ChatPanel({
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      showArtifacts();
+      artifactToast(saved.id, "Thread saved");
     },
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1043,7 +1044,7 @@ function AnswerTurn({
       if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      showArtifacts();
+      artifactToast(saved.id, composed ? "Files saved" : "Report saved");
     },
   });
   const notAnswered = useMutation({
@@ -1157,7 +1158,7 @@ function AnswerTurn({
             onSaved={(id) => {
               queryClient.invalidateQueries({ queryKey: ["artifacts"] });
               dispatch({ type: "open-artifact", id });
-              showArtifacts();
+              artifactToast(id, "Diagram saved");
             }}
             title={visual.diagram?.title ?? "Visual"}
           />

@@ -7299,3 +7299,50 @@ select.text-input {
   max-width: 70%;
   font-family: var(--font-mono);
 }
+
+.toast {
+  position: fixed;
+  right: calc(16px * var(--sp));
+  bottom: calc(16px * var(--sp));
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--sp));
+  max-width: min(420px, calc(100vw - 32px));
+  padding: calc(8px * var(--sp)) calc(12px * var(--sp));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: calc(13px * var(--fs));
+}
+
+.toast__message {
+  min-width: 0;
+}
+
+.toast__link {
+  color: var(--accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.notebook--taxonomy-full > .resizer,
+.notebook--taxonomy-full > .drag-handle,
+.notebook--taxonomy-full > .tile-col:not(:has([data-tile-host="taxonomy"])) {
+  display: none;
+}
+
+.notebook--taxonomy-full {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "full";
+}
+
+.notebook--taxonomy-full > .tile-col:has([data-tile-host="taxonomy"]) {
+  grid-area: full;
+}
+
+.notebook--taxonomy-full > .tile-col > .tile:not(:has([data-tile-host="taxonomy"])) {
+  display: none;
+}
