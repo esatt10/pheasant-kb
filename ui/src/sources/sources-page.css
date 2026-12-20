@@ -37,7 +37,7 @@
 .sources-page__activity-card li p { margin: 4px 0 0; }
 .sources-page__activity-card a { color: var(--accent-text); font-weight: 600; }
 .sources-page .table-scroll--cards { overflow-x: visible; border: 0; background: transparent; }
-.sources-page .data-table--cards { display: block; min-width: 0; background: transparent; }
+.sources-page .data-table--cards, .sources-page .table-scroll .data-table--cards { display: block; min-width: 0; background: transparent; }
 .sources-page .data-table--cards thead { display: none; }
 .sources-page .data-table--cards tbody { display: flex; flex-direction: column; gap: 8px; }
 .sources-page .data-table--cards tr { display: block; padding: 14px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius); }
@@ -64,6 +64,9 @@
   .quick-add-inline .form-grid { gap: 8px; }
   .quick-add-inline .form-grid > .field:first-child { min-height: 32px; justify-content: center; }
   .quick-add-inline .modal__footer .btn { min-height: 32px; }
+}
+.sources-page__layout > section { container: sources-list / inline-size; }
+@container sources-list (min-width: 600px) {
   .sources-page .data-table--cards tbody { gap: 4px; }
   .sources-page .data-table--cards tr {
     display: grid;

@@ -62,7 +62,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
       <div className={inline ? `quick-add-inline__content${expanded ? "" : " quick-add-inline__content--collapsed"}` : "modal"} onClick={(event) => event.stopPropagation()}>
         <header className={inline ? "quick-add-inline__header" : "modal__header"}>
           <h2>Add a source</h2>
-          {inline && <Button variant="plain" className="quick-add-inline__toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {inline && <Button variant="ghost" className="quick-add-inline__toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? "Hide" : "Show"}
           </Button>}
           {!inline && <Button variant="icon" onClick={onClose} aria-label="Close">
