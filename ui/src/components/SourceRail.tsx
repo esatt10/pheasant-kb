@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, onApiAuthChanged } from "../api/client";
@@ -65,48 +66,46 @@ export function SourceRail({
         <span className="pane__title">Sources</span>
         <div className="pane__actions">
           {onBrowse ? (
-            <button
-              className="btn btn--small"
+            <Button size="small"
               onClick={() => onBrowse(selected)}
               title="Browse folders and files beside the chat (@taxonomy)"
             >
               Browse
-            </button>
+            </Button>
           ) : null}
-          <button data-permission="sources.manage"
-            className="btn btn--small btn--primary"
+          <Button variant="primary" size="small" data-permission="sources.manage"
             onClick={() => setAdding(true)}
             title="Add a folder, repo or URL"
           >
             + Add
-          </button>
+          </Button>
           <TileFold />
         </div>
       </header>
       <div className="pane__body">
         {types.length > 1 ? (
           <div className="source-types" role="group" aria-label="Filter sources by type">
-            <button
+            <Button variant="plain"
               className={`chip${selectedType === null ? " chip--active" : ""}`}
               onClick={() => onSelectType(null)}
               title="Every kind of source"
             >
               all types
-            </button>
+            </Button>
             {types.map((type) => (
-              <button
+              <Button variant="plain"
                 key={type}
                 className={`chip${selectedType === type ? " chip--active" : ""}`}
                 onClick={() => onSelectType(selectedType === type ? null : type)}
                 title={`Ask only what came from ${type} sources`}
               >
                 {type}
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}
         <div className="source-list">
-          <button
+          <Button variant="plain"
             className={`source-item${selected === null ? " active" : ""}`}
             onClick={() => onSelect(null)}
           >
@@ -122,7 +121,7 @@ export function SourceRail({
                   : `${sources.length} indexed`}
               {summary.isSuccess ? ` · ${documents.toLocaleString()} docs` : ""}
             </span>
-          </button>
+          </Button>
 
           {visible.map((source) => {
             const inScope = selected === source.name || alsoSelected.includes(source.name);
@@ -133,7 +132,7 @@ export function SourceRail({
               key={source.id ?? source.name}
               className={`source-item${inScope ? " active" : ""}`}
             >
-              <button
+              <Button variant="plain"
                 className="source-item__select"
                 data-telemetry-action="source.select"
                 onClick={(event) =>
@@ -172,11 +171,10 @@ export function SourceRail({
                     ? `Archives: ${source.uploaded_archives.join(", ")}`
                     : source.path}
                 </span>
-              </button>
+              </Button>
               <div className="source-item__actions">
                 {onToggle ? (
-                  <button
-                    className="btn btn--small btn--ghost"
+                  <Button variant="ghost" size="small"
                     aria-pressed={inScope}
                     onClick={() => onToggle(source.name)}
                     title={
@@ -186,26 +184,24 @@ export function SourceRail({
                     }
                   >
                     {inScope ? "− scope" : "+ scope"}
-                  </button>
+                  </Button>
                 ) : null}
                 {onBrowse ? (
-                  <button
-                    className="btn btn--small btn--ghost"
+                  <Button variant="ghost" size="small"
                     onClick={() => onBrowse(source.name)}
                     title={`Browse ${source.name}'s folders and files beside the chat`}
                   >
                     browse
-                  </button>
+                  </Button>
                 ) : null}
-                <button data-permission="sources.manage"
-                  className="btn btn--small btn--ghost"
+                <Button variant="ghost" size="small" data-permission="sources.manage"
                   onClick={() => sync.mutate(source.name)}
                   disabled={sync.isPending || Boolean(source.syncing)}
                 >
                   {(sync.isPending && sync.variables === source.name) || source.syncing
                     ? "syncing…"
                     : "sync"}
-                </button>
+                </Button>
               </div>
             </div>
             );

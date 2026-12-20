@@ -1,3 +1,4 @@
+import { Button, Checkbox, Select, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -83,8 +84,7 @@ export function EmbeddingsPanel() {
       </div>
 
       <label className="checkbox">
-        <input data-permission="security.manage"
-          type="checkbox"
+        <Checkbox data-permission="security.manage"
           checked={Boolean(value("enabled"))}
           onChange={(event) =>
             save.mutate({
@@ -142,22 +142,22 @@ export function EmbeddingsPanel() {
         <span>Provider</span>
         <div className="radio-cards">
           {data.providers.map((entry) => (
-            <button
+            <Button variant="plain"
               key={entry.id}
               className={`radio-card${value("provider") === entry.id ? " active" : ""}`}
               onClick={() => setDraft((prev) => ({ ...prev, provider: entry.id }))}
             >
               <span className="radio-card__title">{entry.label}</span>
               <span className="radio-card__sub">{entry.description}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       <label className="field">
         <span>Model</span>
-        <input
-          className="text-input"
+        <TextInput
+         
           value={String(value("model") ?? "")}
           onChange={(event) => setDraft((prev) => ({ ...prev, model: event.target.value }))}
         />
@@ -166,8 +166,8 @@ export function EmbeddingsPanel() {
       <div className="field-row">
         <label className="field">
           <span>Dimensions</span>
-          <input
-            className="text-input"
+          <TextInput
+           
             type="number"
             min={16}
             max={4096}
@@ -188,8 +188,8 @@ export function EmbeddingsPanel() {
         </label>
         <label className="field">
           <span>Batch size</span>
-          <input
-            className="text-input"
+          <TextInput
+           
             type="number"
             min={1}
             max={512}
@@ -201,8 +201,8 @@ export function EmbeddingsPanel() {
         </label>
         <label className="field">
           <span>Vector store</span>
-          <select
-            className="text-input"
+          <Select
+           
             value={currentStore || storeForEnable}
             onChange={(event) =>
               setDraft((prev) => ({ ...prev, store_provider: event.target.value }))
@@ -216,7 +216,7 @@ export function EmbeddingsPanel() {
             {usableStores.some((entry) => entry.id === currentStore) ? null : (
               <option value={currentStore}>{currentStore} (not installed)</option>
             )}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -224,16 +224,16 @@ export function EmbeddingsPanel() {
         <>
           <label className="field">
             <span>Endpoint</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               value={String(value("base_url") ?? "")}
               onChange={(event) => setDraft((prev) => ({ ...prev, base_url: event.target.value }))}
             />
           </label>
           <label className="field">
             <span>API key environment variable</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               value={String(value("api_key_env") ?? "")}
               onChange={(event) =>
                 setDraft((prev) => ({ ...prev, api_key_env: event.target.value }))
@@ -269,8 +269,7 @@ export function EmbeddingsPanel() {
       ) : null}
 
       <div className="button-row">
-        <button data-permission="security.manage"
-          className="btn btn--primary"
+        <Button variant="primary" data-permission="security.manage"
           disabled={!dirty || save.isPending}
           onClick={() =>
             save.mutate({
@@ -285,23 +284,21 @@ export function EmbeddingsPanel() {
           }
         >
           {save.isPending ? "Saving…" : "Save"}
-        </button>
-        <button data-permission="security.manage"
-          className="btn"
+        </Button>
+        <Button data-permission="security.manage"
           disabled={!data.active || rebuild.isPending}
           onClick={() => rebuild.mutate(false)}
           title="Embed indexed passages that have no vector yet"
         >
           {rebuild.isPending ? "Building…" : "Build missing vectors"}
-        </button>
-        <button data-permission="security.manage"
-          className="btn"
+        </Button>
+        <Button data-permission="security.manage"
           disabled={!data.active || rebuild.isPending}
           onClick={() => rebuild.mutate(true)}
           title="Discard every vector and embed from scratch"
         >
           Rebuild from scratch
-        </button>
+        </Button>
       </div>
     </div>
   );

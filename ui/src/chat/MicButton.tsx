@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dictation } from "./dictation";
 
@@ -146,7 +147,7 @@ export function MicButton({ control, unavailable }: MicButtonProps) {
           {clock(remaining)}
         </span>
       ) : null}
-      <button
+      <Button variant="plain"
         type="button"
         className={`composer__mic-btn${on ? " composer__mic-btn--on" : ""}${state === "starting" ? " composer__mic-btn--starting" : ""}`}
         onMouseDown={(event) => event.preventDefault()}
@@ -158,7 +159,7 @@ export function MicButton({ control, unavailable }: MicButtonProps) {
         data-state={state}
       >
         <MicIcon on={on} />
-      </button>
+      </Button>
     </span>
   );
 }

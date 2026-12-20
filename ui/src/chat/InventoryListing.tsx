@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useState } from "react";
 import { api } from "../api/client";
 import type {
@@ -123,23 +124,21 @@ export function InventoryListing({
       <div className="inv__controls">
         {remaining > 0 ? (
           <>
-            <button
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               disabled={loading}
               onClick={() => fetchMore(false)}
             >
               {loading ? "Loading…" : `Load ${Math.min(page.size, remaining)} more`}
-            </button>
-            <button
+            </Button>
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               disabled={loading}
               onClick={() => fetchMore(true)}
               title={`Pull the remaining rows into this table (up to ${LOAD_ALL_CAP})`}
             >
               Load all {remaining > LOAD_ALL_CAP ? `(first ${LOAD_ALL_CAP})` : remaining}
-            </button>
+            </Button>
           </>
         ) : (
           <span className="inv__done">All {page.total} shown.</span>
@@ -163,16 +162,16 @@ function PathButton({
 }) {
   return (
     <>
-      <button
+      <Button variant="plain"
         type="button"
         className="inv__path"
         onClick={() => onSelect(doc.id)}
         title="Show this document in the graph"
       >
         {bare ? doc.path : `${doc.source}/${doc.path}`}
-      </button>
+      </Button>
       {onOpen ? (
-        <button
+        <Button variant="plain"
           type="button"
           className="source-chip__visualize inv__open"
           onClick={() => onOpen({ source: doc.source, path: doc.path })}
@@ -180,7 +179,7 @@ function PathButton({
           aria-label={`Open ${doc.path}`}
         >
           ↗
-        </button>
+        </Button>
       ) : null}
     </>
   );

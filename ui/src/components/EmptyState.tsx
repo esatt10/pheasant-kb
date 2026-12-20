@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useState } from "react";
 import type { Overview } from "../api/types";
 import { QuickAdd } from "./QuickAdd";
@@ -34,9 +35,9 @@ export function EmptyState({
               <p className="muted small" style={{ margin: "0 0 8px" }}>
                 Paste a path or URL and pheasant detects the rest.
               </p>
-              <button className="btn btn--primary" onClick={() => setAdding(true)}>
+              <Button variant="primary" onClick={() => setAdding(true)}>
                 Add a source
-              </button>
+              </Button>
             </div>
           </div>
 

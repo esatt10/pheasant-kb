@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { DragHandle } from "../browser/DragHandle";
@@ -149,16 +150,15 @@ export function TileFold() {
   const tile = useContext(TileContext);
   if (!tile) return null;
   return (
-    <button
-      type="button"
-      className="btn btn--small btn--icon tile-fold"
+    <Button variant="icon" size="small"
+      type="button" className="tile-fold"
       onClick={tile.onToggle}
       aria-label={tile.collapsed ? `Expand ${tile.title}` : `Collapse ${tile.title}`}
       aria-expanded={!tile.collapsed}
       title={tile.collapsed ? `Expand ${tile.title}` : `Collapse ${tile.title} to its header`}
     >
       {tile.collapsed ? "▸" : "▾"}
-    </button>
+    </Button>
   );
 }
 
@@ -166,15 +166,14 @@ export function TileDock() {
   const tile = useContext(TileContext);
   if (!tile?.onDock) return null;
   return (
-    <button
-      type="button"
-      className="btn btn--small btn--icon btn--ghost tile-dock"
+    <Button variant="ghost" size="small"
+      type="button" className="tile-dock"
       onClick={tile.onDock}
       aria-label={`Put ${tile.title} back in the panel`}
       title={`Put ${tile.title} back in the panel (or drag it onto the panel's tabs)`}
     >
       ⇲
-    </button>
+    </Button>
   );
 }
 

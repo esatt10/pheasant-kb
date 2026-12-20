@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
@@ -30,7 +31,7 @@ export function CancelSyncButton({
   const finished = error instanceof ApiError && error.code === "SYNC_NOT_RUNNING";
   return (
     <>
-      <button
+      <Button variant="plain"
         data-permission="sources.manage"
         type="button"
         className={className}
@@ -39,7 +40,7 @@ export function CancelSyncButton({
         title="Stop running and queued syncs for this source. Indexed work is kept."
       >
         {cancel.isPending ? "Cancelling…" : finished ? "Already finished" : (answer ?? label)}
-      </button>
+      </Button>
       {error && !finished ? <span className="error small">{error.message}</span> : null}
     </>
   );

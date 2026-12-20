@@ -1,3 +1,4 @@
+import { Button, Select } from "./form";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -85,7 +86,7 @@ function Scopes({ info }: { info: McpInfo }) {
       <h3 className="section__title">Which knowledge bases</h3>
       <div className="tabs" role="tablist" aria-label="Which knowledge bases the agent reaches">
         {SCOPES.map((entry) => (
-          <button
+          <Button variant="plain"
             key={entry.id}
             type="button"
             role="tab"
@@ -94,7 +95,7 @@ function Scopes({ info }: { info: McpInfo }) {
             onClick={() => setScope(entry.id)}
           >
             {entry.id === "this_knowledge_base" && urls ? urls.knowledge_base : entry.label}
-          </button>
+          </Button>
         ))}
       </div>
       <p className="muted small" style={{ margin: "8px 0" }}>
@@ -103,14 +104,14 @@ function Scopes({ info }: { info: McpInfo }) {
       {profiles.length ? (
         <label className="field small" style={{ marginBottom: 8 }}>
           <span>Tools</span>
-          <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+          <Select value={profile} onChange={(event) => setProfile(event.target.value)}>
             <option value="">All tools</option>
             {profiles.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       ) : null}
       {line ? (
@@ -194,9 +195,9 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
       <div className="modal modal--wide" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
           <h2>Connect a coding agent</h2>
-          <button className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
+          <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
 
         {info.isLoading ? (

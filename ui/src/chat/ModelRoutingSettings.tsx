@@ -1,3 +1,4 @@
+import { Button, Checkbox, TextArea } from "../components/form";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -57,10 +58,9 @@ export function ModelRoutingSettings({
   const policy = value ?? catalog.routing.settings;
   return (
     <>
-      <button
+      <Button size="small"
         ref={button}
-        type="button"
-        className="btn btn--small model-routing__trigger"
+        type="button" className="model-routing__trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Choose which model answers in this conversation"
@@ -69,7 +69,7 @@ export function ModelRoutingSettings({
         <span className="model-routing__trigger-label">Model</span>
         {routingSummary(policy, catalog)}
         {value ? <span className="model-routing__dot" title="Changed for this conversation" /> : null}
-      </button>
+      </Button>
       {open ? createPortal(
         <ModelRoutingDialog
           catalog={catalog}
@@ -179,16 +179,16 @@ function ModelRoutingDialog({
       >
         <header className="modal__header">
           <h2 id="model-routing-title">Answering model</h2>
-          <button type="button" className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
+          <Button variant="icon" type="button" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
         <p className="model-routing__lead">
           Choose which model writes the answers in this conversation.
         </p>
 
         <div className="radio-cards model-routing__choice" role="radiogroup" aria-label="How to choose">
-          <button
+          <Button variant="plain"
             type="button"
             role="radio"
             aria-checked={choice === "auto"}
@@ -201,8 +201,8 @@ function ModelRoutingDialog({
               Picks the right model for each question: a light one for quick lookups, a stronger
               one for hard or detailed answers.
             </span>
-          </button>
-          <button
+          </Button>
+          <Button variant="plain"
             type="button"
             role="radio"
             aria-checked={choice === "one"}
@@ -212,7 +212,7 @@ function ModelRoutingDialog({
           >
             <span className="radio-card__title">One model</span>
             <span className="radio-card__sub">Every answer comes from the model you choose.</span>
-          </button>
+          </Button>
         </div>
 
         {choice === "one" ? (
@@ -220,7 +220,7 @@ function ModelRoutingDialog({
             <h3 className="model-routing__heading">Model</h3>
             <div className="model-routing__list" role="radiogroup">
               {models.map((model) => (
-                <button
+                <Button variant="plain"
                   key={model.id}
                   type="button"
                   role="radio"
@@ -239,7 +239,7 @@ function ModelRoutingDialog({
                   {model.description ? (
                     <span className="model-routing__model-note">{model.description}</span>
                   ) : null}
-                </button>
+                </Button>
               ))}
             </div>
           </section>
@@ -248,7 +248,7 @@ function ModelRoutingDialog({
             <h3 className="model-routing__heading">Choose from</h3>
             <div className="segmented model-routing__pool" role="group" aria-label="Choose from">
               {families.map((family) => (
-                <button
+                <Button variant="plain"
                   key={family}
                   type="button"
                   className={policy.mode === family ? "active" : ""}
@@ -256,9 +256,9 @@ function ModelRoutingDialog({
                   onClick={() => update({ ...policy, mode: family as ModelRoutingPolicy["mode"], models: [] })}
                 >
                   All {FAMILY_LABEL[family]} models
-                </button>
+                </Button>
               ))}
-              <button
+              <Button variant="plain"
                 type="button"
                 className={policy.mode === "custom" ? "active" : ""}
                 aria-pressed={policy.mode === "custom"}
@@ -274,7 +274,7 @@ function ModelRoutingDialog({
                 }
               >
                 Models I pick
-              </button>
+              </Button>
             </div>
             <p className="model-routing__note">
               For each question pheasant weighs how hard it is and how detailed an answer it asks
@@ -291,8 +291,7 @@ function ModelRoutingDialog({
                   >
                     {policy.mode === "custom" ? (
                       <label className="model-routing__include">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={included}
                           disabled={!model.available && !included}
                           onChange={(event) =>
@@ -315,7 +314,7 @@ function ModelRoutingDialog({
                     {!model.available ? <span className="pill pill--warn">unavailable</span> : null}
                     <div className="segmented model-routing__strength" role="group" aria-label={`Strength of ${model.label}`}>
                       {STRENGTHS.map((option) => (
-                        <button
+                        <Button variant="plain"
                           key={option.label}
                           type="button"
                           title={option.title}
@@ -325,7 +324,7 @@ function ModelRoutingDialog({
                           onClick={() => setStrength(model, option.value)}
                         >
                           {option.label}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   </div>
@@ -343,7 +342,7 @@ function ModelRoutingDialog({
                 The instructions the selector follows. Write your own to favour, say, clear prose or
                 low cost.
               </p>
-              <textarea
+              <TextArea
                 className="text-input model-routing__criteria"
                 aria-label="Selection guidance"
                 rows={6}
@@ -351,15 +350,14 @@ function ModelRoutingDialog({
                 value={policy.criteria}
                 onChange={(event) => update({ ...policy, criteria: event.target.value })}
               />
-              <button
+              <Button size="small"
                 type="button"
-                className="btn btn--small"
                 onClick={() =>
                   update({ ...policy, criteria: catalog.routing.defaults.criteria, reasoning_levels: {} })
                 }
               >
                 Reset guidance and strengths
-              </button>
+              </Button>
             </details>
           </section>
         )}
@@ -375,7 +373,7 @@ function ModelRoutingDialog({
               {catalog.decisions.map((model) => {
                 const active = (decisionModel ?? catalog.default_decision) === model.id;
                 return (
-                  <button
+                  <Button variant="plain"
                     key={model.id}
                     type="button"
                     className={active ? "active" : ""}
@@ -386,7 +384,7 @@ function ModelRoutingDialog({
                   >
                     {model.label}
                     {model.id === catalog.default_decision ? " (default)" : ""}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -399,24 +397,23 @@ function ModelRoutingDialog({
           </span>
           <div className="model-routing__actions">
             {value ? (
-              <button type="button" className="btn btn--small" onClick={() => { save.reset(); onChange(null); }}>
+              <Button size="small" type="button" onClick={() => { save.reset(); onChange(null); }}>
                 Use region default
-              </button>
+              </Button>
             ) : null}
             {catalog.routing.can_save && value ? (
-              <button
+              <Button size="small"
                 type="button"
-                className="btn btn--small"
                 disabled={autoInvalid || !policy.criteria.trim() || save.isPending}
                 onClick={() => save.mutate()}
                 title="Make this everyone's default in this knowledge base"
               >
                 {save.isPending ? "Saving…" : "Save as region default"}
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="btn btn--primary btn--small" onClick={onClose}>
+            <Button variant="primary" size="small" type="button" onClick={onClose}>
               Done
-            </button>
+            </Button>
           </div>
         </footer>
         {save.isSuccess ? (

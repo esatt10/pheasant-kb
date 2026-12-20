@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Figure } from "../api/types";
@@ -27,9 +28,9 @@ export function FigureImage({ figure, onOpen }: { figure: Figure; onOpen?: () =>
   return (
     <figure className="answer-figure">
       {url ? (
-        <button type="button" className="answer-figure__open" onClick={onOpen} title="Show in graph">
+        <Button variant="plain" type="button" className="answer-figure__open" onClick={onOpen} title="Show in graph">
           <img src={url} alt={figure.alt || figure.caption || figure.relative_path || "figure"} />
-        </button>
+        </Button>
       ) : (
         <div className="answer-figure__placeholder">
           {failed ? "Image unavailable" : "Loading image…"}

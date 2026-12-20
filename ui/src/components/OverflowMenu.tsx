@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -117,10 +118,9 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
 
   return (
     <span className="overflow">
-      <button
+      <Button variant="icon" size="small"
         ref={button}
-        type="button"
-        className="btn btn--small btn--icon overflow__button"
+        type="button" className="overflow__button"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -134,7 +134,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
         }}
       >
         <span aria-hidden="true">⋯</span>
-      </button>
+      </Button>
       {open ? createPortal(
         <div ref={menu} id={id} className="menu overflow__menu" role="menu" aria-label={label} onKeyDown={onMenuKey}>
           {items.map((item) => {
@@ -145,7 +145,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
                 {text}
               </Link>
             ) : (
-              <button
+              <Button variant="plain"
                 key={item.id}
                 type="button"
                 role="menuitem"
@@ -156,7 +156,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
                 onClick={() => choose(item)}
               >
                 {text}
-              </button>
+              </Button>
             );
           })}
         </div>, document.body

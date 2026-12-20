@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
@@ -24,13 +25,12 @@ export class ErrorBoundary extends Component<Props, { error: Error | null; attem
           <p className="small">
             Something went wrong showing {this.props.label ?? "this view"}: {error.message}
           </p>
-          <button
+          <Button size="small"
             type="button"
-            className="btn btn--small"
             onClick={() => this.setState((state) => ({ error: null, attempt: state.attempt + 1 }))}
           >
             Reload this view
-          </button>
+          </Button>
         </div>
       );
     }

@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, getActiveKnowledgeBase } from "../api/client";
@@ -58,7 +59,7 @@ export function AttachmentChips({
           title={`${attachment.relative_path} is read for your next question, before it is indexed`}
         >
           {attachment.relative_path}
-          <button
+          <Button variant="plain"
             type="button"
             className="scope-pill__clear"
             onClick={() => onRemove(attachment.receipt_id)}
@@ -66,7 +67,7 @@ export function AttachmentChips({
             title="Leave this file out of the next question (it stays added)"
           >
             ✕
-          </button>
+          </Button>
         </span>
       ))}
     </div>
@@ -96,7 +97,7 @@ export function NextQuestions({
   return (
     <div className="next-questions" aria-label="Ask next">
       {suggestions.map((s) => (
-        <button
+        <Button variant="plain"
           key={s.question}
           type="button"
           className="suggestion suggestion--small"
@@ -104,7 +105,7 @@ export function NextQuestions({
           title={`From the guide to ${s.source}`}
         >
           {s.question}
-        </button>
+        </Button>
       ))}
     </div>
   );

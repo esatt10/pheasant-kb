@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useState } from "react";
 import { api, onAccessSuspended, setApiToken } from "../api/client";
 
@@ -11,12 +12,11 @@ export function SuspendedNotice() {
         <h1 id="suspended-title">Access is paused</h1>
         <p>{message}</p>
         <div className="suspended-notice__actions">
-          <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
+          <Button variant="primary" type="button" onClick={() => window.location.reload()}>
             Try again
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn"
             onClick={() => {
               api
                 .signOut()
@@ -28,7 +28,7 @@ export function SuspendedNotice() {
             }}
           >
             Sign out
-          </button>
+          </Button>
         </div>
       </div>
     </div>
