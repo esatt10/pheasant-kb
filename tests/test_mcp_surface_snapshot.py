@@ -70,8 +70,9 @@ def _differences(old, new, path="") -> list[str]:
 
 
 def test_the_mcp_surface_matches_its_snapshot(monkeypatch):
-    if not any(e.id == "gtm" for e in extensions.installed_extensions()):
-        pytest.skip("the snapshot includes the gtm extension")
+    installed = {e.id for e in extensions.installed_extensions()}
+    if not {"gtm", "workplace"} <= installed:
+        pytest.skip("the snapshot includes the gtm and workplace extensions")
     current = surface(monkeypatch)
     if os.environ.get("PHEASANT_UPDATE_SNAPSHOT") == "1":
         SNAPSHOT.write_bytes((json.dumps(current, indent=1, sort_keys=True) + "\n").encode())
