@@ -50,7 +50,7 @@ def test_preview_run_checks_permission_scope_and_staleness(loaded_config):
             def __init__(self):
                 self.calls = {}
 
-            def tool(self):
+            def tool(self, **_kwargs):
                 def add(fn):
                     self.calls[fn.__name__] = fn
                     return fn
