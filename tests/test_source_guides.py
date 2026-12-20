@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +85,8 @@ def test_a_guide_names_the_sources_sections_and_questions_it_can_answer(region):
     headings = {entry["heading"] for entry in guide["headings"]}
     assert {"Freeze windows", "Rollback", "Queue depth"} <= headings
     assert guide["questions"], guide
-    assert all(q.startswith("What does docs say about ") for q in guide["questions"])
+    assert all(q.startswith(("What is ", "How does ")) for q in guide["questions"])
+    assert not any(re.match(r"What does .* say about", q) for q in guide["questions"])
     assert len(guide["questions"]) <= source_guides.MAX_QUESTIONS
 
 
@@ -155,8 +157,8 @@ def test_a_question_no_scoped_search_can_answer_is_dropped(region, monkeypatch):
     region["tools"].services.state.execute("DELETE FROM source_guides")
     questions = _overview(region)["guide"]["questions"]
 
-    assert "What does docs say about Rollback?" not in questions
-    assert "What does docs say about Freeze windows?" in questions
+    assert "How does Rollback work?" not in questions
+    assert "What is Freeze windows?" in questions
 
 
 def test_the_guide_is_stored_reused_and_rebuilt_when_the_source_changes(region):
@@ -302,7 +304,8 @@ def test_under_access_rules_next_questions_come_from_the_cited_documents(region)
 
     assert 0 < len(suggestions) <= 3, suggestions
     questions = [entry["question"] for entry in suggestions]
-    assert all(q.startswith("What does docs say about ") for q in questions)
+    assert all(q.startswith(("What is ", "How does ")) for q in questions)
+    assert not any(re.match(r"What does .* say about", q) for q in questions)
     assert any("Freeze windows" in q or "Rollback" in q for q in questions), questions
     assert services.state.rows("SELECT 1 FROM source_guides") == []
     assert source_guides.next_questions(services, kb, asked, []) == []
@@ -343,4 +346,74 @@ def test_a_question_heading_is_not_offered_and_named_sections_come_before_one_wo
 
     assert questions, found
     assert not any("What is in it" in q for q in questions), questions
-    assert questions[0] == "What does docs say about Upgrade from the old image?", questions
+    assert questions[0] == "How do I upgrade from the old image?", questions
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Related",
+        "Sources",
+        "Example Usage",
+        "Four",
+        "first",
+        "4",
+        "iv",
+        "Details",
+        "Input",
+        "Rollback",
+    ],
+)
+def test_generic_ordinal_and_lone_words_are_not_subjects(heading):
+    assert not source_guides.askable(heading)
+
+
+@pytest.mark.parametrize(
+    "heading", ["Attributes Reference", "See also", "2. Table of Contents", "Examples"]
+)
+def test_generic_section_names_are_not_headings(heading):
+    assert source_guides._heading_of(heading) is None
+    assert not source_guides.askable(heading, entity=True)
+
+
+def test_symbols_phrases_and_entities_are_subjects():
+    assert source_guides.askable("freeze_release")
+    assert source_guides.askable("SyncEngine.sync_source()")
+    assert source_guides.askable("`rollback`")
+    assert source_guides.askable("Queue depth")
+    assert source_guides.askable("Kubernetes", entity=True)
+    assert not source_guides.askable("Kubernetes")
+    assert source_guides.phrase("freeze_release") == "How does freeze_release work?"
+    assert source_guides.phrase("Token rotation") == "How does Token rotation work?"
+    assert source_guides.phrase("Queue depth") == "What is Queue depth?"
+
+
+def test_a_guide_never_asks_what_the_source_says_about_generic_headings(region):
+    (region["workspace"] / "generic.md").write_text(
+        "# Generic\n\n## Related\n\nRollback notes here.\n\n## Sources\n\nRollback.\n\n"
+        "## Example Usage\n\nRollback example.\n\n## Four\n\nRollback four.\n",
+        encoding="utf-8",
+    )
+    region["tools"].engine.sync_source("docs", "incremental")
+    questions = _overview(region)["guide"]["questions"]
+    assert questions
+    assert not any(re.search(r"Related|Sources|Example Usage|Four", q) for q in questions)
+    assert not any(re.match(r"What does .* say about", q) for q in questions)
+
+
+def test_verified_companion_questions_are_preferred(region, monkeypatch):
+    from pheasant.persistence import question_companions
+
+    def current(state: Any, ids: list[str]) -> dict[str, Any]:
+        return {
+            ids[0]: {
+                "status": "ready",
+                "questions": [{"question": "When do deploys freeze?"}],
+            },
+            ids[1]: {"status": "pending", "questions": [{"question": "Unverified?"}]},
+        }
+
+    monkeypatch.setattr(question_companions, "list_current", current)
+    questions = _overview(region)["guide"]["questions"]
+    assert questions[0] == "When do deploys freeze?"
+    assert "Unverified?" not in questions

@@ -30,7 +30,7 @@ from typing import Any
 
 from pheasant.graph.boilerplate import RULES_REVISION, is_furniture_entity
 from pheasant.ingestion.taxonomy import PATH_SEPARATOR
-from pheasant.registry.kb_names import local_name, owner_of
+from pheasant.registry.kb_names import owner_of
 from pheasant.services import ServiceContext, kb_scope
 
 logger = logging.getLogger(__name__)
@@ -68,6 +68,120 @@ _FURNITURE = frozenset(
 )
 
 
+#: Bump when the rules for what a guide offers change, so stored guides rebuild.
+GUIDE_REVISION = "3"
+_GENERATION_PREFIX = f"{RULES_REVISION}.{GUIDE_REVISION}:"
+
+#: Headings that name a kind of section every document has, never a subject.
+#: Compared after `_normalized` (lowercase, punctuation and numbering stripped).
+GENERIC_HEADINGS = frozenset(
+    {
+        "related",
+        "related links",
+        "related topics",
+        "related resources",
+        "sources",
+        "source",
+        "example",
+        "examples",
+        "example usage",
+        "usage",
+        "details",
+        "detail",
+        "overview",
+        "input",
+        "inputs",
+        "output",
+        "outputs",
+        "arguments",
+        "argument",
+        "attributes reference",
+        "attribute reference",
+        "argument reference",
+        "see also",
+        "references",
+        "reference",
+        "table of contents",
+        "introduction",
+        "summary",
+        "notes",
+        "note",
+        "description",
+        "parameters",
+        "returns",
+        "next steps",
+        "getting started",
+        "background",
+        "prerequisites",
+        "requirements",
+        "faq",
+        "faqs",
+    }
+)
+_NUMBER_WORDS = frozenset(
+    """zero one two three four five six seven eight nine ten eleven twelve
+    first second third fourth fifth sixth seventh eighth ninth tenth""".split()
+)
+_ROMAN = re.compile(r"^[ivxlcdm]+$")
+_NUMBERING = re.compile(r"^(?:\d+(?:\.\d+)*[.)]?|[a-z][.)])\s+")
+#: Identifier-like text: a symbol or a quoted name, which names itself.
+_SYMBOL = re.compile(r"`|_|\w\.\w|\(\)|[a-z][A-Z]")
+
+
+def _normalized(text: str) -> str:
+    plain = _NUMBERING.sub("", text.strip().lower())
+    return " ".join(re.sub(r"[^\w\s]", " ", plain).split())
+
+
+def _content_words(text: str) -> list[str]:
+    from pheasant.search.text_store import _STOPWORDS
+
+    return [w for w in _normalized(text).split() if w not in _STOPWORDS]
+
+
+def is_symbol(text: str) -> bool:
+    """Whether ``text`` reads as a code identifier rather than prose."""
+
+    return bool(_SYMBOL.search(text))
+
+
+def askable(subject: str, *, entity: bool = False) -> bool:
+    """Whether a question about ``subject`` would be worth offering.
+
+    Generic section names, ordinals and bare numbers never are. A lone word
+    is only a subject when it is a code symbol or a graph entity.
+    """
+
+    norm = _normalized(subject)
+    if not norm or norm in GENERIC_HEADINGS:
+        return False
+    words = norm.split()
+    if all(w in _NUMBER_WORDS or w.isdigit() or _ROMAN.match(w) for w in words):
+        return False
+    if is_symbol(subject):
+        return True
+    if entity:
+        return not all(w in GENERIC_HEADINGS for w in words)
+    return len(_content_words(subject)) >= 2
+
+
+_PROCESS_SUFFIXES = ("ing", "tion", "sion", "ment", "back", "flow")
+_PROCESS_LEADS = frozenset(
+    "install upgrade configure deploy set migrate create run build monitor manage".split()
+)
+
+
+def phrase(subject: str) -> str:
+    """A question about ``subject``: how it works for a symbol or a process."""
+
+    words = _normalized(subject).split()
+    if not is_symbol(subject) and words and words[0] in _PROCESS_LEADS:
+        # An imperative heading ("Upgrade from the old image") is a task.
+        return f"How do I {subject[:1].lower()}{subject[1:]}?"
+    process = is_symbol(subject) or (bool(words) and words[-1].endswith(_PROCESS_SUFFIXES))
+    return f"How does {subject} work?" if process else f"What is {subject}?"
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -79,7 +193,7 @@ def _generation(context: ServiceContext, source_name: str) -> str:
     )
     count, newest = (row[0]["n"], row[0]["newest"]) if row else (0, None)
     digest = hashlib.sha256(f"{count}|{newest or ''}".encode()).hexdigest()[:16]
-    return f"{RULES_REVISION}:{digest}"
+    return f"{_GENERATION_PREFIX}{digest}"
 
 
 def _admitted(
@@ -111,6 +225,8 @@ def _heading_of(raw: str) -> str | None:
 
     heading = raw.strip().strip("#").strip()
     if not 2 < len(heading) <= 80 or heading.lower() in _FURNITURE:
+        return None
+    if _normalized(heading) in GENERIC_HEADINGS:
         return None
     if heading.endswith("?") or is_furniture_entity(heading):
         return None
@@ -196,7 +312,7 @@ def _questions(
     context: ServiceContext,
     kb_id: str,
     source_name: str,
-    candidates: list[str],
+    candidates: list[tuple[str, bool]],
     principal: str | None,
     groups: list[str] | None,
 ) -> list[str]:
@@ -205,9 +321,8 @@ def _questions(
     from pheasant.services import retrieval
 
     kept: list[str] = []
-    for subject in candidates[:MAX_CANDIDATES]:
-        # A pooled source is `<kb>~<name>`; its knowledge base reads `<name>`.
-        question = f"What does {local_name(source_name)} say about {subject}?"
+    for subject, _entity in [c for c in candidates if askable(c[0], entity=c[1])][:MAX_CANDIDATES]:
+        question = phrase(subject)
         try:
             found = retrieval.search(
                 context,
@@ -222,11 +337,44 @@ def _questions(
             )
         except Exception:  # noqa: BLE001 - a guide never fails the page asking for it
             continue
-        if found.get("results"):
+        if found.get("results") and question not in kept:
             kept.append(question)
         if len(kept) >= MAX_QUESTIONS:
             break
     return kept
+
+
+def _companion_questions(
+    context: ServiceContext, source_name: str, admitted: set[str] | None
+) -> list[str]:
+    """Verified Question Companion questions of the source's documents, if any.
+
+    ``ready`` is the companion's verified state: each question carries a quote
+    from the document that answers it. Stale companions read as pending.
+    """
+
+    from pheasant.persistence import question_companions
+
+    try:
+        rows = context.state.rows(
+            "SELECT id FROM artifacts WHERE source_id = ? ORDER BY id LIMIT ?",
+            (source_name, MAX_CHUNKS_READ),
+        )
+        ids = [str(r["id"]) for r in rows if admitted is None or str(r["id"]) in admitted]
+        current = question_companions.list_current(context.state, ids) if ids else {}
+    except Exception:  # noqa: BLE001 - a guide never fails the page asking for it
+        logger.debug("could not read question companions", exc_info=True)
+        return []
+    found: list[str] = []
+    for artifact in ids:
+        entry = current.get(artifact) or {}
+        if entry.get("status") != "ready":
+            continue
+        for item in entry.get("questions") or []:
+            text = str((item or {}).get("question") or "").strip()
+            if text.endswith("?") and text not in found:
+                found.append(text)
+    return found
 
 
 def _build(
@@ -241,14 +389,18 @@ def _build(
     headings = _headings(context, source_name, admitted)
     entities = _entities(context, kb_id, source_name, admitted)
     # Alternate so neither kind crowds the other out of five questions.
-    subjects: list[str] = []
-    for pair in zip(
-        [h["heading"] for h in headings], [e["entity"] for e in entities], strict=False
-    ):
+    heading_subjects = [(h["heading"], False) for h in headings]
+    entity_subjects = [(e["entity"], True) for e in entities]
+    subjects: list[tuple[str, bool]] = []
+    for pair in zip(heading_subjects, entity_subjects, strict=False):
         subjects.extend(pair)
-    longer = headings if len(headings) > len(entities) else entities
-    key = "heading" if longer is headings else "entity"
-    subjects.extend(item[key] for item in longer[min(len(headings), len(entities)) :])
+    shorter = min(len(heading_subjects), len(entity_subjects))
+    subjects.extend(
+        (heading_subjects if len(headings) > len(entities) else entity_subjects)[shorter:]
+    )
+    # A verified Question Companion question is better than a template: it was
+    # written from the source's text and each answer was quoted back to it.
+    verified = _companion_questions(context, source_name, admitted)
     documents = len(admitted) if admitted is not None else _document_count(context, source_name)
     return {
         "source": source_name,
@@ -260,7 +412,9 @@ def _build(
         "model_written": False,
         "headings": headings[:MAX_HEADINGS],
         "entities": entities[:MAX_ENTITIES],
-        "questions": _questions(context, kb_id, source_name, subjects, principal, groups),
+        "questions": (
+            verified + _questions(context, kb_id, source_name, subjects, principal, groups)
+        )[:MAX_QUESTIONS],
     }
 
 
@@ -278,7 +432,7 @@ def _stored(context: ServiceContext, kb_id: str, source_name: str) -> dict[str, 
     )
     # Follow-up questions read the cache directly and must also reject old
     # rules without counting documents or starting a rebuild on the Ask path.
-    if not rows or not str(rows[0]["generation"]).startswith(f"{RULES_REVISION}:"):
+    if not rows or not str(rows[0]["generation"]).startswith(_GENERATION_PREFIX):
         return None
     try:
         return json.loads(rows[0]["guide_json"])
@@ -445,7 +599,9 @@ def _cited_questions(
     # A one-word heading ("Build", "Usage") is a document's furniture more
     # often than its subject: within each document, named sections go first.
     for artifact, headings in by_document.items():
-        by_document[artifact] = sorted(headings, key=lambda pair: " " not in pair[1])
+        by_document[artifact] = sorted(
+            (pair for pair in headings if askable(pair[1])), key=lambda pair: " " not in pair[1]
+        )
     picked: list[dict[str, str]] = []
     depth = 0
     while len(picked) < limit and any(depth < len(h) for h in by_document.values()):
@@ -453,7 +609,7 @@ def _cited_questions(
             if depth >= len(headings) or len(picked) >= limit:
                 continue
             source, heading = headings[depth]
-            text = f"What does {local_name(source)} say about {heading}?"
+            text = phrase(heading)
             if (
                 heading.lower() not in asked
                 and text.strip().lower() != asked
