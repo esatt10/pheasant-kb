@@ -98,7 +98,12 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
 
     @app.get(
         "/artifacts",
-        description="Transport adapter. The operation is `services.artifacts.list_artifacts`.",
+        description=(
+            "Transport adapter. The operation is `services.artifacts.list_artifacts`. "
+            "q matches title, kind, channel, owner, file paths and summary, "
+            "case-insensitively; * is any run, ? one character, and a q with no "
+            "wildcard is a substring match."
+        ),
     )
     def list_artifacts(
         limit: int = 50,
@@ -107,6 +112,7 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         kind: str | None = None,
         archived: bool = False,
         principal: str | None = None,
+        q: str | None = None,
     ) -> dict:
         return artifact_service.list_artifacts(
             services,
@@ -116,6 +122,7 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
             conversation_id=conversation_id,
             kind=kind,
             archived=archived,
+            q=q,
         )
 
     @app.post(

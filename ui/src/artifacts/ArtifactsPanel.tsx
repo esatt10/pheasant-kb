@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { ArtifactSummary } from "../api/types";
 import { trackWrite } from "../state/receipts";
 import { useSession } from "../state/session";
 import { artifactFolder } from "./folders";
-import { Button, Checkbox, NumberInput } from "../components/form";
+import { Button, Checkbox, Field, NumberInput, TextInput, serviceErrorMessage } from "../components/form";
 
 export const ARTIFACTS_SOURCE = "artifacts";
+export const SEARCH_DEBOUNCE_MS = 250;
+export const SEARCH_HINT = "Use * for any run of characters and ? for one character.";
 
 export function ArtifactsPanel({
   selectedId,
@@ -107,10 +109,18 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
   const [archived, setArchived] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const handle = window.setTimeout(() => setQuery(search.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [search]);
   const list = useQuery({
-    queryKey: ["artifacts", archived],
-    queryFn: () => api.artifacts({ archived }),
+    queryKey: ["artifacts", archived, query],
+    queryFn: () => api.artifacts({ archived, q: query || undefined }),
     staleTime: 10_000,
+    placeholderData: keepPreviousData,
+    retry: false,
   });
   const { dispatch } = useSession();
   const bulk = useMutation({
@@ -155,6 +165,15 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
           Browse all
         </Button>
       </div>
+      <Field label="Search artifacts" hideLabel hint={SEARCH_HINT}>
+        <TextInput
+          type="search"
+          value={search}
+          maxLength={200}
+          placeholder="Search title, files, kind, channel, owner, summary"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </Field>
       {chosen.size ? (
         <div className="artifacts__bulk">
           <span className="small">{chosen.size} selected</span>
@@ -183,10 +202,12 @@ function ArtifactList({ onSelect }: { onSelect: (id: string) => void }) {
         </div>
       ) : null}
       {list.isLoading ? <div className="artifacts__empty"><span className="spinner" /></div> : null}
-      {list.isError ? <p className="error small artifacts__empty">{(list.error as Error).message}</p> : null}
-      {!list.isLoading && items.length === 0 ? (
+      {list.isError ? <p className="error small artifacts__empty">{serviceErrorMessage(list.error)}</p> : null}
+      {!list.isLoading && !list.isError && items.length === 0 ? (
         <div className="artifacts__empty muted small">
-          {archived ? (
+          {query ? (
+            <p>No {archived ? "archived " : ""}artifacts match “{query}”.</p>
+          ) : archived ? (
             <p>Nothing archived.</p>
           ) : (
             <>

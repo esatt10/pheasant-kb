@@ -595,3 +595,75 @@ def test_a_file_kept_with_no_extension_is_renamed_once_and_keeps_its_evidence(
         )
     finally:
         engine.close()
+
+
+def _keep(
+    context: ServiceContext, title: str, principal: str = "ada@example.com", **kw: Any
+) -> dict:
+    return artifacts.save(
+        context, artifacts.SaveRequest(title=title, markdown="text", principal=principal, **kw)
+    )
+
+
+def _titles(context: ServiceContext, q: str | None, **kw: Any) -> list[str]:
+    return sorted(i["title"] for i in artifacts.list_artifacts(context, q=q, **kw)["artifacts"])
+
+
+def test_artifact_search_matches_wildcards_and_substrings_case_insensitively(
+    loaded_config,
+) -> None:
+    context = _context(create_app(config=loaded_config))
+    _keep(context, "Quarterly Roadmap")
+    _keep(context, "Vault_rotation 100% notes")
+    _keep(context, "Vaultxrotation plain")
+
+    assert _titles(context, None) == _titles(context, "")
+    assert _titles(context, "ROADMAP") == ["Quarterly Roadmap"]
+    assert _titles(context, "quar*map") == ["Quarterly Roadmap"]
+    assert _titles(context, "r?admap") == ["Quarterly Roadmap"]
+    assert _titles(context, "r??dmap") == ["Quarterly Roadmap"]
+    assert _titles(context, "r?dmap") == []
+    assert _titles(context, "nothing-like-it") == []
+
+
+def test_artifact_search_treats_percent_and_underscore_as_literals(loaded_config) -> None:
+    context = _context(create_app(config=loaded_config))
+    _keep(context, "Vault_rotation 100% notes")
+    _keep(context, "Vaultxrotation plain")
+
+    assert _titles(context, "vault_rot") == ["Vault_rotation 100% notes"]
+    assert _titles(context, "100%") == ["Vault_rotation 100% notes"]
+    assert _titles(context, "%") == ["Vault_rotation 100% notes"]
+    assert _titles(context, "_") == ["Vault_rotation 100% notes"]
+    assert _titles(context, "[a-z]") == []
+
+
+def test_artifact_search_reads_every_field(loaded_config) -> None:
+    context = _context(create_app(config=loaded_config))
+    _keep(context, "Alpha", principal="zoe@example.com", summary="mentions flamingos")
+    _keep(context, "Beta", principal="ada@example.com", channel="slack")
+    _keep(context, "Gamma", principal="ada@example.com")
+
+    assert _titles(context, "flamingo") == ["Alpha"]
+    assert _titles(context, "zoe@") == ["Alpha"]
+    assert _titles(context, "slack") == ["Beta"]
+    assert _titles(context, "report") == ["Alpha", "Beta", "Gamma"]
+    [gamma] = artifacts.list_artifacts(context, q="gamma")["artifacts"]
+    assert _titles(context, gamma["folder"]) == ["Gamma"]
+
+
+def test_artifact_search_composes_with_the_other_filters_and_refuses_overlong_queries(
+    loaded_config,
+) -> None:
+    from pheasant.services.errors import InvalidRequest
+
+    context = _context(create_app(config=loaded_config))
+    _keep(context, "Shared plan", principal="ada@example.com")
+    _keep(context, "Shared plan two", principal="grace@example.com")
+
+    assert _titles(context, "shared", owner_name="grace@example.com") == ["Shared plan two"]
+    assert _titles(context, "shared", kind="thread") == []
+    assert artifacts.list_artifacts(context, q="shared")["q"] == "shared"
+    with pytest.raises(InvalidRequest, match="200"):
+        artifacts.list_artifacts(context, q="x" * 201)
+    assert _titles(context, "x" * 200) == []

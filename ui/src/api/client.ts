@@ -14,11 +14,6 @@ import type {
   WatchNotice,
   ModelRoutingPolicy,
   ModelRoutingSettings,
-  MemoryConsolidateResponse,
-  MemoryCandidateEvidence,
-  MemoryCandidateListResponse,
-  MemoryListResponse,
-  MemoryWriteResponse,
   AssistantStatus,
   CancelSyncResult,
   VoiceSession,
@@ -1069,8 +1064,9 @@ export const api = {
     if (!response.ok) throw new ApiError(`${response.status} ${response.statusText}`, response.status);
     return URL.createObjectURL(await response.blob());
   },
-  artifacts: (params: { archived?: boolean; conversation_id?: string } = {}) => {
+  artifacts: (params: { archived?: boolean; conversation_id?: string; q?: string } = {}) => {
     const query = new URLSearchParams();
+    if (params.q?.trim()) query.set("q", params.q.trim());
     if (params.archived) query.set("archived", "true");
     if (params.conversation_id) query.set("conversation_id", params.conversation_id);
     const suffix = query.toString();
@@ -1584,43 +1580,6 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-
-  artifactRecords: (params: { scope?: string; current_only?: boolean } = {}) =>
-    request<MemoryListResponse>(`/artifacts/records${qs(params)}`),
-  recordArtifact: (body: {
-    text: string;
-    scope?: string;
-    subject?: string | null;
-    supersedes?: string | null;
-    tags?: string[];
-    kind?: string;
-    principal?: string | null;
-    sync?: boolean;
-  }) => request<MemoryWriteResponse>("/artifacts/records", { method: "POST", body: JSON.stringify(body) }),
-  consolidateArtifacts: () =>
-    request<MemoryConsolidateResponse>("/artifacts/consolidate", { method: "POST" }),
-  enableArtifactRecords: () =>
-    request<{ status: string; source: SourceRecord }>("/artifacts/records/enable", {
-      method: "POST",
-      body: JSON.stringify({}),
-    }),
-
-  artifactCandidates: (params: { status?: string; rule_id?: string } = {}) =>
-    request<MemoryCandidateListResponse>(`/artifacts/candidates${qs(params)}`),
-  artifactCandidateEvidence: (id: string) =>
-    request<MemoryCandidateEvidence>(
-      `/artifacts/candidates/${encodeURIComponent(id)}/evidence`,
-    ),
-  promoteArtifactCandidate: (id: string) =>
-    request<{ candidate_id: string; record_id: string }>(
-      `/artifacts/candidates/${encodeURIComponent(id)}/promote`,
-      { method: "POST" },
-    ),
-  rejectArtifactCandidate: (id: string) =>
-    request<{ candidate_id: string; rejected: boolean }>(
-      `/artifacts/candidates/${encodeURIComponent(id)}/reject`,
-      { method: "POST" },
-    ),
 
   graphDiagnostics: (top = 20) =>
     request<GraphDiagnostics>(`/graph/diagnostics${qs({ top })}`),

@@ -538,6 +538,7 @@ def list_artifacts(
     conversation_id: str | None = None,
     kind: str | None = None,
     archived: bool = False,
+    q: str | None = None,
 ) -> dict[str, Any]:
     from pheasant.services.artifact_inventory import list_artifacts as listing
 
@@ -549,6 +550,7 @@ def list_artifacts(
         conversation_id=conversation_id,
         kind=kind,
         archived=archived,
+        q=q,
     )
 
 
