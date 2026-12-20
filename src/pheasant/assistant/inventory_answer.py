@@ -1,18 +1,3 @@
-"""Answering a question about the knowledge base itself: look it up, write it out.
-
-``assistant.inventory`` decides whether a question is one. This module answers
-it from ``services.inventory``, the operation behind the ``describe_knowledge_base``
-and ``list_documents`` tools, and writes the result as Markdown. Every number
-and path in the text comes from that result. No model is called, so the answer
-is as fast and as repeatable as the tool call. It also carries a footer naming
-the tool and the ``@pheasant`` keyword, so a reader always knows how it was
-produced and how to ask for it explicitly.
-
-:func:`answer` is what ``assistant.answering`` calls around every workflow. It
-returns a ``WorkflowResult``, so the payload, the trace and the route take the
-same shape as any other answer.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -38,13 +23,6 @@ def answer(
     max_items: int,
     report: Any,
 ) -> tuple[Any, dict | None]:
-    """``(WorkflowResult, data)``, or ``(None, None)`` when the lookup failed.
-
-    On failure the caller answers by retrieval. A listing that cannot be
-    produced should cost the reader a slower answer, not no answer. ``report``
-    publishes each step as it completes.
-    """
-
     from pheasant.assistant.workflows import WorkflowResult, WorkflowStep
     from pheasant.services import ServiceContext
 
@@ -135,9 +113,6 @@ def lookup(
     principal_groups: list[str] | None = None,
     max_items: int = 50,
 ) -> dict[str, Any]:
-    """Run the operation ``asked`` names. Returns ``{"tool", "result"}``, and
-    ``page`` for a listing: where it is, and how to ask for the next one."""
-
     from pheasant.services import inventory, inventory_detail
     from pheasant.services.errors import ServiceError
 
@@ -191,7 +166,6 @@ def lookup(
         except ServiceError as refused:
             if asked.trigger != "keyword" or not asked.path:
                 raise
-            # A document the reader named that is absent or ambiguous is said.
             return {
                 "tool": "describe_document",
                 "result": {"error": str(refused), "code": refused.code, "query": asked.path},
@@ -227,7 +201,6 @@ def lookup(
             )
         except ServiceError as refused:
             if asked.trigger != "keyword":
-                # The rules guessed at a path; a miss is answered by searching.
                 raise
             result = {"error": str(refused), "code": refused.code, "query": asked.path}
         return {"tool": "describe_document", "result": result}
@@ -252,7 +225,7 @@ def lookup(
 
         try:
             result = {**result, "queue": queue_status(context, None, limit=20)}
-        except Exception as exc:  # the listing still answers without it
+        except Exception as exc:
             result = {**result, "queue": {"error": str(exc).splitlines()[0][:200]}}
     return {"tool": "describe_knowledge_base", "result": result}
 
@@ -265,14 +238,6 @@ def _page(
     endpoint: str,
     params: dict[str, Any],
 ) -> dict[str, Any]:
-    """Where a listing is, and how to move: as a question and as an HTTP call.
-
-    The question is for any client, an agent over MCP included: asking it
-    returns the next page, with or without the conversation's history. The
-    endpoint and parameters are for a client that pages in place (the web UI
-    scrolls a long listing without asking a new question).
-    """
-
     total = int(result.get("total") or 0)
     pages = max(1, -(-total // size))
     command = f"{KEYWORD} {asked.text}".strip() if asked.text else f"{KEYWORD} {asked.action}"
@@ -289,8 +254,6 @@ def _page(
 
 
 def _focus_ids(result: dict[str, Any]) -> list[str]:
-    """The graph nodes an answer is about, for the canvas to light up."""
-
     ids: list[str] = []
     for doc in [
         *(result.get("documents") or []),
@@ -310,8 +273,6 @@ def _focus_ids(result: dict[str, Any]) -> list[str]:
 
 
 def render(asked: InventoryQuestion, found: dict[str, Any], *, max_items: int = 50) -> str:
-    """The answer text: Markdown, written from the operation's result alone."""
-
     result = found["result"]
     body = {
         "help": _render_help,
@@ -608,7 +569,6 @@ def _render_document(asked: InventoryQuestion, result: dict[str, Any], max_items
 
 def _render_links(asked: InventoryQuestion, result: dict[str, Any], max_items: int) -> str:
     if result.get("error"):
-        # The document the links were asked for is absent or ambiguous.
         return _render_document(asked, result, max_items)
     scope = ""
     if asked.path:
@@ -762,8 +722,5 @@ def _when(value: Any) -> str:
 
 
 def _cell(value: Any) -> str:
-    """Text safe inside a Markdown table cell, without citation-looking markers."""
-
     text = str(value).replace("|", "\\|").replace("\n", " ")
-    # `[3]` in a path would render as a citation chip of this answer.
     return re.sub(r"\[(\d{1,2}|fig:\d{1,2})\]", r"(\1)", text)

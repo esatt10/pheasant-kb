@@ -19,7 +19,6 @@ def test_split_tracks_current_documents_and_access():
     allowed = {"kb"}
     fluid = Fluid(state, lambda actor, kb: kb in allowed, lambda actor, kb: docs)
     leaf = {"type": "leaf", "kb": "kb"}
-    # A repeated route to the same origin is deduplicated by identity.
     original = {"type": "union", "items": [leaf, leaf]}
     first = fluid.plan("alice", {"main": original}, {"main": 0}, "create")
     preview = fluid.preview("alice", first)
@@ -109,7 +108,6 @@ def test_http_composition_round_trip(loaded_config):
             ).status_code
             == 200
         )
-        # A request bound to a different KB cannot claim the unbound workspace's plan.
         response = client.get(
             "/scopes/main/explain",
             headers={"x-pheasant-knowledge-base": loaded_config.knowledge_base_id},
@@ -199,7 +197,7 @@ def test_exact_file_selection_rechecks_access_and_preserves_joined_paths():
         ],
     }
     assert len(resolve({"type": "union", "items": [selection, other]})[0]["permitted_paths"]) == 2
-    docs.pop(0)  # Lost access, even if another path to this ID remains.
+    docs.pop(0)
     assert resolve(selection) == []
     allowed.clear()
     with pytest.raises(ValueError, match="origin unavailable"):

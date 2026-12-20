@@ -1,5 +1,3 @@
-"""Loopback-only browser endpoints for the opt-in local account."""
-
 from __future__ import annotations
 
 import ipaddress
@@ -21,7 +19,6 @@ _lock = threading.Lock()
 
 
 def local_request(request: Request, *, origin: bool = False) -> bool:
-    """Trust the socket peer, never forwarded headers; reject DNS rebinding."""
     try:
         if any(
             key in request.headers

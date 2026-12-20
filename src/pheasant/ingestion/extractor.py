@@ -1,78 +1,3 @@
-"""Document text extraction for PDF/DOCX/PPTX/XLSX/DOC/RTF/EPUB/HTML ingestion.
-
-This module owns PDF, DOCX and HTML and the provider/config surface for all
-formats; :mod:`pheasant.ingestion.office` adds PPTX, XLSX, EPUB and RTF, and
-:mod:`pheasant.ingestion.msdoc` the legacy binary DOC. ``extract_builtin`` is
-the one place formats map to readers.
-
-A ``.pdf`` or ``.docx`` file carries plenty of indexable text, but none of it
-is reachable with :meth:`pathlib.Path.read_text`. Before this module the
-ingestion pipeline **accepted** both extensions (``parse_file`` /
-``parse_connector_payload`` admit them, ``content_types.artifact_type``
-labels them ``"document"``) and then threw the content away:
-``read_text`` / ``read_text_bytes`` hard-returned ``""`` for both, so a PDF
-was discovered, hashed, given an artifact row and a graph node — and produced
-**zero chunks**. It was findable by path and invisible by content. The two
-dependencies needed to fix it (a PDF engine, ``python-docx``) were already
-declared as *core* requirements in ``pyproject.toml`` and imported nowhere.
-The PDF engine is PDFium (``pypdfium2``, BSD-3-Clause/Apache-2.0); it was
-MuPDF until MuPDF's AGPL terms were removed from the dependency tree.
-
-This module closes that gap the same way Synapse 25.4 closed it for images
-(:mod:`pheasant.ingestion.captioner`) and audio
-(:mod:`pheasant.ingestion.transcriber`): a bytes -> indexable-text provider
-with a deterministic offline default, selected by config, built only when a
-source actually admits the extension. The shared sidecar/fingerprint helpers
-in :mod:`pheasant.ingestion._modal` are reused rather than reimplemented.
-
-Where it deliberately differs from 25.4
----------------------------------------
-Captioning and transcription need a *model* to invent text that isn't in the
-bytes, so their real providers make network calls. Document extraction needs
-no model and no network: the text is already in the file, and pulling it out
-is pure computation. That makes this the **stronger** guarantee — every
-provider here is fully offline and deterministic, so rule 1 ("never put an
-LLM call in the indexing path") holds by construction rather than by
-convention. There is no network path to gate.
-
-Providers
----------
-- :class:`BuiltinExtractor` — **pure standard library, zero third-party
-  dependencies.** PDF: locate content streams, ``zlib``-inflate the
-  FlateDecode ones, and scan the PostScript-like operator stream for
-  text-showing operators. DOCX: it is a ZIP, so ``zipfile`` +
-  ``xml.etree`` over ``word/document.xml``. HTML: BeautifulSoup when
-  present (already a core dep), else a regex strip. This exists because
-  a text extractor that dies when an optional import is missing would
-  take the whole sync down with it.
-- :class:`NativeExtractor` — PDFium (:mod:`pheasant.ingestion.pdf_pages`)
-  for PDF and ``python-docx`` for DOCX (both core deps), with higher
-  fidelity than the builtin on hard PDFs: CID/Type0 fonts, custom
-  encodings, complex layouts. Falls back to the builtin per-format when its
-  import is unavailable or it fails on a file. EPUB is the builtin reader
-  under every provider.
-- :class:`SandboxedExtractor` — the builtin PDF *tokenizer* run inside the
-  Phase-34 WASM sandbox under a fuel + linear-memory cap with **zero host
-  capabilities**. See :mod:`pheasant.ingestion.extractor_sandbox`; the
-  threat model is documented there.
-- :class:`AutoExtractor` — the default. Native when importable, builtin
-  otherwise, and ``""`` if both somehow fail. Never raises into the sync.
-
-Priority order for every format, mirroring 25.4 exactly: an authored
-``<file>.extract.txt`` sidecar wins over any provider, so a fixture or an
-air-gapped deployment can supply exact text with no extractor at all.
-
-Idempotency note
-----------------
-Extraction happens inside :func:`pheasant.ingestion.pipeline.parse_file` and
-``parse_connector_payload``, but the sync engine's pre-read skip
-(``_can_skip_before_read``) compares the file's content sha256 *before*
-reading bytes, so an unchanged PDF in an incremental sync is skipped and
-**never re-extracted** — the same zero-work guarantee the embedder (21.4),
-captioner (25.4A) and transcriber (25.4B) get. Extraction is a pure function
-of the bytes, so a re-sync of unchanged content reproduces identical chunks.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -113,12 +38,6 @@ RTF_EXTENSIONS = {".rtf"}
 EPUB_EXTENSIONS = {".epub"}
 HTML_EXTENSIONS = {".html", ".htm", ".xhtml"}
 
-# Every extension this module can turn into text, HTML aside (HTML is opt-in;
-# see `extractable_extensions`). Kept as one set so `source_includes_documents`
-# and `content_types.DOCUMENT_EXTENSIONS` cannot drift apart: if a format is
-# accepted by the pipeline but missing from here, no extractor gets built for a
-# source that only carries that format, and the file indexes with zero
-# chunks — exactly the failure this module exists to remove.
 EXTRACTED_EXTENSIONS = (
     PDF_EXTENSIONS
     | DOCX_EXTENSIONS
@@ -129,10 +48,6 @@ EXTRACTED_EXTENSIONS = (
     | EPUB_EXTENSIONS
 )
 
-# Guard against a pathological input exhausting host memory. A single
-# inflated content stream is capped, and so is the total extracted text: a
-# "zip bomb" PDF whose streams inflate to gigabytes is bounded here rather
-# than in the OOM killer. Both are generous for real documents.
 MAX_STREAM_INFLATED_BYTES = 32 * 1024 * 1024
 MAX_TOTAL_TEXT_CHARS = 8 * 1024 * 1024
 
@@ -141,72 +56,26 @@ _DOCX_MAIN_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 @runtime_checkable
 class DocumentExtractor(Protocol):
-    """Document-bytes -> indexable-text provider. ``calls`` counts extractions."""
-
     model: str
     calls: int
 
     def extract(self, content: bytes, relative_path: str) -> str: ...
 
 
-# ---------------------------------------------------------------------------
-# PDF: pure-stdlib content-stream text extraction
-# ---------------------------------------------------------------------------
-#
-# A PDF's visible text lives in *content streams* — PostScript-like operator
-# programs — which are usually compressed with FlateDecode (i.e. zlib, which
-# is in the standard library). Extraction is therefore two independent steps,
-# kept as separate functions so each is testable in isolation and so the
-# tokenizer can be ported verbatim to the WASM guest:
-#
-#   1. `iter_pdf_content_streams` — carve the streams out of the file and
-#      inflate them.
-#   2. `scan_pdf_content_stream`  — walk one inflated operator program and
-#      pull out the text-showing operators' string operands.
-#
-# Fidelity limits, stated honestly: this handles uncompressed and
-# FlateDecode streams with simple (single-byte) font encodings, which covers
-# the overwhelming majority of real-world text PDFs. It does NOT decrypt
-# encrypted PDFs, decode LZW/CCITT/JBIG2 streams, or resolve Type0/CID font
-# CMaps (whose multi-byte codes need the font's embedded mapping table). For
-# those, `NativeExtractor` (PDFium) is materially better — which is exactly
-# why `AutoExtractor` prefers it and why this is the fallback, not the
-# default. A PDF this cannot read yields less text, never a crash.
-
 _STREAM_KEYWORD = re.compile(rb"(?<![A-Za-z])stream[\r\n]")
 _LENGTH_RE = re.compile(rb"/Length\s+(\d+)")
 
 
 def _inflate(data: bytes) -> bytes | None:
-    """zlib-inflate ``data``, tolerating trailing garbage.
-
-    Content-stream slicing is approximate (see ``iter_pdf_content_streams``),
-    so the buffer handed here often runs past the deflate stream's true end.
-    ``decompressobj`` stops cleanly at that boundary and parks the remainder
-    in ``unused_data`` instead of raising, which is what makes the cheap
-    slicing safe. Output is capped to bound a decompression bomb.
-    """
     try:
         obj = zlib.decompressobj()
         out = obj.decompress(data, MAX_STREAM_INFLATED_BYTES)
         return out or None
     except zlib.error:
-        # Not a deflate stream (raw/LZW/DCT image data, or a mis-sliced
-        # buffer). Not an error worth surfacing — most streams in a PDF are
-        # images and fonts, and skipping them is correct.
         return None
 
 
 def iter_pdf_content_streams(content: bytes) -> list[bytes]:
-    """Carve out and inflate every plausibly-textual stream in a PDF.
-
-    Streams are located by the ``stream``/``endstream`` keyword pair rather
-    than by following the cross-reference table, so a damaged or
-    incrementally-updated xref (common in real files, and the usual reason a
-    strict parser gives up entirely) does not prevent extraction. Over-long
-    slices are harmless: ``_inflate`` ignores trailing bytes, and an
-    uncompressed stream's true end is taken from its ``/Length``.
-    """
     streams: list[bytes] = []
     for match in _STREAM_KEYWORD.finditer(content):
         start = match.end()
@@ -220,12 +89,9 @@ def iter_pdf_content_streams(content: bytes) -> list[bytes]:
         if inflated is not None:
             streams.append(inflated)
             continue
-        # Uncompressed stream: trust /Length from the object dict that
-        # precedes the `stream` keyword, falling back to the carved slice.
         header = content[max(0, match.start() - 512) : match.start()]
         declared_lengths = _LENGTH_RE.findall(header)
         if declared_lengths:
-            # The last /Length before this `stream` keyword is this object's.
             declared = int(declared_lengths[-1])
             if 0 < declared <= len(raw):
                 raw = raw[:declared]
@@ -235,11 +101,6 @@ def iter_pdf_content_streams(content: bytes) -> list[bytes]:
 
 
 def _decode_pdf_literal(raw: bytes) -> bytes:
-    r"""Resolve escape sequences inside a PDF ``(...)`` literal string.
-
-    Handles ``\n \r \t \b \f \( \) \\``, three-digit octal codes, and a
-    backslash-newline line continuation (which yields nothing).
-    """
     out = bytearray()
     i = 0
     simple = {
@@ -254,7 +115,7 @@ def _decode_pdf_literal(raw: bytes) -> bytes:
     }
     while i < len(raw):
         byte = raw[i]
-        if byte != 0x5C:  # not a backslash
+        if byte != 0x5C:
             out.append(byte)
             i += 1
             continue
@@ -265,13 +126,13 @@ def _decode_pdf_literal(raw: bytes) -> bytes:
         if nxt in simple:
             out.append(simple[nxt])
             i += 1
-        elif 0x30 <= nxt <= 0x37:  # octal escape, 1-3 digits
+        elif 0x30 <= nxt <= 0x37:
             digits = bytearray()
             while i < len(raw) and len(digits) < 3 and 0x30 <= raw[i] <= 0x37:
                 digits.append(raw[i])
                 i += 1
             out.append(int(digits.decode("ascii"), 8) & 0xFF)
-        elif nxt in (10, 13):  # line continuation: emits nothing
+        elif nxt in (10, 13):
             i += 1
             if nxt == 13 and i < len(raw) and raw[i] == 10:
                 i += 1
@@ -282,31 +143,14 @@ def _decode_pdf_literal(raw: bytes) -> bytes:
 
 
 def _decode_pdf_text_bytes(raw: bytes) -> str:
-    """Decode show-operator string bytes to text.
-
-    A leading UTF-16 BOM marks a wide string (PDF allows either). Otherwise
-    the bytes are single-byte codes; ``cp1252`` matches WinAnsiEncoding, the
-    default for the standard fonts, and degrades gracefully elsewhere.
-    """
     if raw.startswith((b"\xfe\xff", b"\xff\xfe")):
         return raw.decode("utf-16", errors="ignore")
     return raw.decode("cp1252", errors="replace")
 
 
 def scan_pdf_content_stream(stream: bytes) -> str:
-    """Extract shown text from one inflated PDF content stream.
-
-    Walks the operator program tracking only what text extraction needs: the
-    most recent string operands, and the operators that show them (``Tj``,
-    ``TJ``, ``'``, ``"``) or move the text cursor (``Td``, ``TD``, ``T*``,
-    ``ET``) and therefore imply a line break. Everything else — graphics
-    state, paths, colour, images — is skipped.
-
-    This is the function the WASM guest mirrors; see
-    :mod:`pheasant.ingestion.extractor_sandbox` for the parity guarantee.
-    """
     out: list[str] = []
-    pending: list[str] = []  # strings collected since the last operator
+    pending: list[str] = []
     i = 0
     n = len(stream)
 
@@ -319,12 +163,12 @@ def scan_pdf_content_stream(stream: bytes) -> str:
 
     while i < n:
         byte = stream[i]
-        if byte == 0x28:  # '(' literal string
+        if byte == 0x28:
             depth = 1
             i += 1
             start = i
             while i < n and depth:
-                if stream[i] == 0x5C:  # backslash escapes the next byte
+                if stream[i] == 0x5C:
                     i += 2
                     continue
                 if stream[i] == 0x28:
@@ -337,7 +181,7 @@ def scan_pdf_content_stream(stream: bytes) -> str:
             literal = stream[start:i]
             i += 1
             pending.append(_decode_pdf_text_bytes(_decode_pdf_literal(literal)))
-        elif byte == 0x3C and i + 1 < n and stream[i + 1] != 0x3C:  # '<' hex string
+        elif byte == 0x3C and i + 1 < n and stream[i + 1] != 0x3C:
             end = stream.find(b">", i + 1)
             if end == -1:
                 break
@@ -349,7 +193,7 @@ def scan_pdf_content_stream(stream: bytes) -> str:
             except ValueError:
                 pass
             i = end + 1
-        elif byte == 0x25:  # '%' comment to end of line
+        elif byte == 0x25:
             while i < n and stream[i] not in (10, 13):
                 i += 1
         elif chr(byte).isalpha() or byte == 0x27 or byte == 0x22:
@@ -380,12 +224,6 @@ def scan_pdf_content_stream(stream: bytes) -> str:
 
 
 def extract_pdf_text_builtin(content: bytes, math: bool = False) -> str:
-    """Pure-stdlib PDF text extraction (no third-party dependency).
-
-    ``math`` rebuilds the pages that hold equations from their glyphs
-    (:func:`pheasant.ingestion.pdf_glyphs.math_text`); a document with none
-    reads exactly as it does without it.
-    """
     if math:
         try:
             from pheasant.ingestion.pdf_glyphs import math_text
@@ -410,27 +248,10 @@ def extract_pdf_text_builtin(content: bytes, math: bool = False) -> str:
     return _tidy("\n".join(parts))
 
 
-# ---------------------------------------------------------------------------
-# DOCX: pure-stdlib (a .docx is a ZIP of XML)
-# ---------------------------------------------------------------------------
-
-
 def extract_docx_text_builtin(content: bytes, math: bool = False) -> str:
-    """Pure-stdlib DOCX text extraction (:mod:`pheasant.ingestion.docx_text`)."""
-
     from pheasant.ingestion.docx_text import extract_docx_text
 
     return extract_docx_text(content, math=math)
-
-
-# ---------------------------------------------------------------------------
-# HTML: read by `pheasant.ingestion.html_text`, re-exported here
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Providers
-# ---------------------------------------------------------------------------
 
 
 _FORMAT_BY_EXTENSION: dict[str, str] = {
@@ -450,15 +271,6 @@ def _format_for(relative_path: str) -> str | None:
 
 
 def extract_builtin(kind: str | None, content: bytes, math: bool = False) -> str:
-    """Standard-library-only extraction for one already-resolved format.
-
-    The single place formats map to readers, so a new format cannot be wired
-    into one provider and silently forgotten in another. PPTX/XLSX/EPUB/RTF
-    live in :mod:`pheasant.ingestion.office` and legacy DOC in
-    :mod:`pheasant.ingestion.msdoc`; imports are local so a text-only region
-    never loads any of them. ``math`` writes equations as LaTeX
-    (``ingestion.extractor.math``).
-    """
     if kind == "pdf":
         return extract_pdf_text_builtin(content, math=math)
     if kind == "docx":
@@ -489,8 +301,6 @@ def extract_builtin(kind: str | None, content: bytes, math: bool = False) -> str
 
 
 class BuiltinExtractor:
-    """Standard-library-only extractor. No third-party imports, ever."""
-
     def __init__(self, model: str = "builtin", math: bool = False):
         self.model = model
         self.calls = 0
@@ -505,14 +315,6 @@ class BuiltinExtractor:
 
 
 class NativeExtractor:
-    """PDFium + ``python-docx`` extractor (both core deps).
-
-    Higher fidelity than the builtin on PDFs with CID/Type0 fonts, custom
-    encodings, or complex layout. Each format's import is deferred to call
-    time and falls back to the builtin, so a missing optional wheel degrades
-    that one format instead of failing the sync.
-    """
-
     def __init__(
         self, model: str = "native", pdf_pages: PdfPages | None = None, math: bool = False
     ):
@@ -534,12 +336,6 @@ class NativeExtractor:
             return self._extract_docx(content, relative_path)
         if kind == "epub":
             return self._extract_epub(content, relative_path)
-        # PPTX, XLSX, RTF and legacy DOC have no third-party reader in this
-        # project's dependency tree (`python-docx` is OOXML-word-only,
-        # PDFium reads only PDF), and the builtin readers are complete
-        # for them — the OOXML/EPUB text *is* the XML, and RTF is a text
-        # format. So "native" is honestly the same code path here rather than
-        # a pretend upgrade.
         return extract_builtin(kind, content, math=self.math)
 
     def _extract_pdf(self, content: bytes, relative_path: str) -> str:
@@ -553,24 +349,12 @@ class NativeExtractor:
                 pages = self.pdf_pages(content, relative_path)
             return paged_text(list(pages))
         except cancel_scope.Stopped:
-            # Stopped, not unreadable: the builtin fallback would read the
-            # whole PDF again for a sync nobody is waiting on any more.
             raise
         except Exception as exc:
-            # A corrupt/encrypted PDF must not abort a sync: fall back to the
-            # builtin, which may still recover the uncompressed streams.
             logger.warning("PDFium failed on %s (%s); using builtin", relative_path, exc)
             return extract_pdf_text_builtin(content)
 
     def _extract_epub(self, content: bytes, relative_path: str) -> str:
-        """EPUB through the builtin reader (:mod:`pheasant.ingestion.office`).
-
-        This was MuPDF, which laid the book out; it went with MuPDF's terms.
-        The builtin reader walks the package's spine in order and falls back
-        to every XHTML document in the archive when the manifest or spine is
-        missing or broken, so a malformed book still yields its chapters.
-        """
-
         try:
             return extract_builtin("epub", content)
         except Exception as exc:  # noqa: BLE001 - never abort a sync on one book
@@ -597,9 +381,6 @@ class NativeExtractor:
             return extract_docx_text_builtin(content, math=self.math)
 
     def _paragraph(self, paragraph: Any) -> str:
-        """``paragraph.text``, or with ``math`` and an equation, the walk that
-        writes it as LaTeX (python-docx's text omits Office Math entirely)."""
-
         if self.math:
             from pheasant.ingestion.omml import contains_math
 
@@ -616,15 +397,6 @@ class NativeExtractor:
 
 
 class AutoExtractor:
-    """Default provider: native when it yields text, builtin otherwise.
-
-    "Yields text" rather than "imports successfully" is deliberate — a PDF
-    whose fonts PDFium reads as empty may still have readable
-    uncompressed streams, and vice versa. Trying both and keeping the longer
-    result costs one extra pass on the rare empty case and is the difference
-    between indexing a document and silently dropping it.
-    """
-
     def __init__(self, model: str = "auto", pdf_pages: PdfPages | None = None, math: bool = False):
         self.model = model
         self.calls = 0
@@ -688,20 +460,10 @@ def _build_provider(settings: ExtractorSettings) -> DocumentExtractor:
 
 
 def math_enabled(settings: Any) -> bool:
-    """Whether ``ingestion.extractor.math`` asks for equations as LaTeX."""
-
     return str(getattr(settings, "math", "off") or "off").strip().lower() == "latex"
 
 
 def extractable_extensions(settings: ExtractorSettings | None = None) -> set[str]:
-    """Extensions this extractor handles for a given config.
-
-    HTML is opt-in: ``.html``/``.xml`` are long-standing members of
-    ``TEXT_EXTENSIONS`` and already index as raw markup, so turning stripping
-    on changes the indexed text (and therefore chunk boundaries) of existing
-    deployments. Gating it behind ``html_text`` keeps the default byte-identical
-    and makes the improvement an explicit operator choice.
-    """
     extensions = set(EXTRACTED_EXTENSIONS)
     if settings is not None and getattr(settings, "html_text", False):
         extensions |= set(HTML_EXTENSIONS)
@@ -709,34 +471,15 @@ def extractable_extensions(settings: ExtractorSettings | None = None) -> set[str
 
 
 def source_includes_documents(source: Any) -> bool:
-    """True when a source's ``include`` globs admit any extractable document.
-
-    Document extraction is opt-in exactly like images/audio: the default
-    ``include`` list is code/markdown/config only, so a region grows document
-    capability only when an operator adds e.g. ``**/*.pdf`` or ``**/*.pptx``.
-
-    This must cover **every** extension in ``EXTRACTED_EXTENSIONS``. A format
-    the pipeline accepts but this predicate misses would build no extractor for
-    a source carrying only that format, so its files would index with zero
-    chunks — the original bug, reintroduced one format at a time. A test
-    asserts the two sets agree.
-    """
     includes = list(getattr(source, "include", None) or [])
     from pheasant.ingestion.content_types import source_includes_zip
 
     if source_includes_zip(source):
         return True
-    # A OneDrive or SharePoint library is mostly Office files and PDFs, and
-    # its connector admits every format the pipeline reads unless an include
-    # is chosen, so the extractor is wanted whatever the globs say.
     if str(getattr(getattr(source, "type", None), "value", getattr(source, "type", ""))) == (
         "sharepoint"
     ):
         return True
-    # ``**/*`` is the explicit "this folder may contain anything" form used
-    # by setup/up and uploads.  Treating it as admitting documents keeps the
-    # handler-build gate aligned with the filesystem walk instead of silently
-    # indexing broad document sources with zero chunks.
     broad = {"*", "**", "**/*", "*.*", "**/*.*"}
     admitted = tuple(EXTRACTED_EXTENSIONS)
     if any(
@@ -745,8 +488,6 @@ def source_includes_documents(source: Any) -> bool:
         for pattern in includes
     ):
         return True
-    # A web collection names its documents by URL rather than by glob: a
-    # listed report.pdf is as much a document source as ``**/*.pdf`` is.
     return any(
         urlparse(str(url)).path.lower().endswith(admitted)
         for url in getattr(source, "urls", None) or []
@@ -758,16 +499,6 @@ def config_has_document_source(config: Any) -> bool:
 
 
 def extractor_from_config(config: Any, *, source: Any = None) -> DocumentExtractor | None:
-    """Build the document extractor, or ``None`` when no document source exists.
-
-    Returning ``None`` keeps a text-only region byte-identical to its
-    pre-extraction behavior: no extractor is constructed and
-    ``read_text``/``read_text_bytes`` behave exactly as before.
-
-    Pass ``source`` to ask about one source rather than the whole config. That
-    is what a source registered *after* the engine was built needs — the config
-    the engine was constructed from never mentioned it.
-    """
     settings = getattr(getattr(config, "ingestion", None), "extractor", None)
     if settings is None:
         return None

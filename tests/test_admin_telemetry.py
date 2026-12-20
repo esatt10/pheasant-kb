@@ -1,26 +1,3 @@
-"""The Admin page's Telemetry tab, and the extensions' telemetry behind it.
-
-Acceptance:
-
-1. Every destination says whether it is connected, and Application Insights
-   counts as connected in both deployments that reach it: a connection string
-   on the container, and Container Apps' managed OpenTelemetry agent, which
-   holds the connection string on the environment and injects only
-   ``OTEL_EXPORTER_OTLP_*`` (the shape ``deploy/terraform/azure-observability``
-   documents, which used to read as "not configured").
-2. Reading is an Admin's; the collector addresses and the test are an operator
-   admin's, and an Admin a customer granted sees whether each path is
-   connected, never where it points.
-3. A test reaches a real local collector through the SDK and comes back with
-   the KQL that finds it; a missing collector is said, never raised.
-4. Each installed extension contributes a summary, and one that fails is shown
-   on its own row without failing the tab.
-5. HTTP and MCP return the same thing.
-6. GTM research reports itself: a step is a span with metrics, its model calls
-   count under the ``gtm`` usage channel, a connector refresh likewise, and the
-   overview counts runs, issues and catalog companies from the tables.
-"""
-
 from __future__ import annotations
 
 import json
@@ -60,9 +37,6 @@ def _rows(settings: Any) -> dict[str, dict]:
     return {row["id"]: row for row in destinations.describe(settings)}
 
 
-# -- 1. destinations -----------------------------------------------------------------
-
-
 def test_without_a_collector_only_the_always_on_paths_are_connected():
     rows = _rows(ObservabilitySettings())
     assert rows["prometheus"]["configured"] and rows["stdout"]["configured"]
@@ -72,8 +46,6 @@ def test_without_a_collector_only_the_always_on_paths_are_connected():
 
 
 def test_container_apps_managed_agent_is_application_insights(monkeypatch):
-    # What ACA injects into a replica once the observability module is applied:
-    # the agent's endpoint, never the connection string.
     monkeypatch.setenv("CONTAINER_APP_NAME", "pheasant-api")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
@@ -113,9 +85,6 @@ def test_redaction_hides_addresses_and_keeps_states(monkeypatch):
     assert hidden["otlp"]["where"] == "hidden" and hidden["otlp"]["headers"] == "hidden"
     assert hidden["otlp"]["configured"] is True
     assert "secret" not in json.dumps(rows), "a header's value is never listed, only its name"
-
-
-# -- 2-4. the service ----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -166,7 +135,6 @@ def test_a_failing_extension_is_shown_not_raised(region, operator, monkeypatch):
     row = rows[0]
     assert row["id"] == "broken" and row["label"] == "broken"
     assert row["error"] == "RuntimeError: collector table missing"
-    # Its cost is the region's figure, not the extension's, so it is still shown.
     assert row["cost"]["channel"] == "broken" and row["cost"]["metered"] is True
 
 
@@ -250,9 +218,6 @@ def test_the_managed_agent_receives_a_test_span_with_the_query_to_find_it(
     assert f'OperationId == "{result["trace_id"]}"' in result["query"]
 
 
-# -- 5. both surfaces ----------------------------------------------------------------
-
-
 @pytest.fixture
 def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from pheasant.api.app import create_app
@@ -304,9 +269,6 @@ def test_both_surfaces_read_the_same_telemetry(served):
     assert json.loads(over_mcp["result"]["content"][0]["text"])["outcome"] == "not_configured"
     assert served.get("/telemetry", headers=READER).status_code == 403
     assert "permission required" in json.dumps(_mcp(served, READER, "get_telemetry_status", {}))
-
-
-# -- 6. GTM --------------------------------------------------------------------------
 
 
 def _channel() -> str:
@@ -422,7 +384,6 @@ def test_a_gtm_describe_span_names_its_company():
 
     connector = type("Connector", (), {"source": type("Source", (), {"name": "catalog"})()})()
     company = "pheasant.gtm.company_id"
-    # Research is handed the catalog row; describing, only the company id.
     assert gtm_telemetry.refresh_attributes(connector, {"row": {"company_id": "a"}})[company] == "a"
     assert gtm_telemetry.refresh_attributes(connector, {"company_id": "b"})[company] == "b"
     assert gtm_telemetry.refresh_attributes(connector, {})[company] is None
@@ -455,7 +416,6 @@ def test_gtm_telemetry_is_an_admins_and_counts_catalog_companies(loaded_config, 
         catalog = next(c for c in seen.json()["catalogs"] if c["source"] == "companies")
         assert catalog["companies"] == 2 and catalog["due"] == 2 and catalog["published"] == 0
         assert client.get("/gtm/telemetry", params={"window_hours": -1}).status_code == 422
-        # What each company's research and descriptions cost, added per pass.
         from datetime import UTC, datetime
 
         from pheasant_gtm import catalog_store
@@ -482,13 +442,8 @@ def test_gtm_telemetry_is_an_admins_and_counts_catalog_companies(loaded_config, 
     app.state.engine.close()
 
 
-# -- 7. cost: the Usage tab's arithmetic, per extension ------------------------------
-
-
 @pytest.fixture
 def metered(tmp_path: Path):
-    """A region whose meter prices calls at the catalog's stated prices
-    (gpt-6-luna: 1.0 in / 4.0 out per million)."""
     from pheasant.sync.engine import SyncEngine
     from pheasant.telemetry.usage import METER
 
@@ -506,9 +461,9 @@ def test_a_tally_prices_calls_exactly_as_the_usage_tab_does(metered, operator):
 
     with channel("gtm"), tally() as run:
         with tally() as step:
-            METER.model_call("chat", "gpt-6-luna", 1_000_000, 250_000)  # 1.00 + 1.00
+            METER.model_call("chat", "gpt-6-luna", 1_000_000, 250_000)
         METER.model_call("chat", "no-price-model", 10, 10)
-    METER.model_call("chat", "gpt-6-luna", 1_000_000, 0)  # chat's, not the extension's
+    METER.model_call("chat", "gpt-6-luna", 1_000_000, 0)
     assert step.calls == 1 and step.micros == 2_000_000
     assert run.calls == 2 and run.priced_calls == 1 and run.micros == 2_000_000
     assert run.unpriced == {"no-price-model"}, "an unpriced call is named, never costed at zero"
@@ -563,7 +518,7 @@ def test_the_telemetry_tab_shows_each_extensions_cost_from_its_channel(metered, 
     from pheasant.telemetry.usage import METER, channel
 
     with channel("gtm"):
-        METER.model_call("chat", "gpt-6-luna", 0, 250_000)  # 1.00
+        METER.model_call("chat", "gpt-6-luna", 0, 250_000)
     rows = {row["id"]: row for row in telemetry_status.describe(metered, 24)["extensions"]}
     if "gtm" in rows:
         assert rows["gtm"]["cost"]["totals"]["cost"] == 1.0
@@ -579,7 +534,7 @@ def test_a_gtm_run_keeps_its_own_cost_and_the_overview_shows_it(metered, operato
     from pheasant.telemetry.usage import METER
 
     def advance(_store, run, _config):
-        METER.model_call("chat", "gpt-6-luna", 500_000, 0)  # 0.50, inside the step
+        METER.model_call("chat", "gpt-6-luna", 500_000, 0)
         run["tasks"][0]["attempts"] = 1
 
     monkeypatch.setattr(gtm, "_advance", advance)

@@ -1,11 +1,3 @@
-"""`/mcp/agent` and `/mcp/<extension>`: fixed subsets of one MCP server.
-
-`/mcp` is public API and must not change (rule 8), so every assertion about a
-profile is made beside the same assertion about `/mcp`. The HTTP tests go
-through the mounted app with a real token guard and the SDK's own transport,
-because a profile is chosen by the URL and nothing else.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,9 +31,6 @@ def nominated() -> set[str]:
         for extension in extensions.installed_extensions()
         for name in extension.mcp_profiles.get(profiles.AGENT, ())
     }
-
-
-# -- what each URL lists --------------------------------------------------------
 
 
 def test_the_agent_url_is_the_core_list_plus_what_extensions_nominate(monkeypatch):
@@ -95,9 +84,6 @@ def test_a_tool_outside_the_profile_is_refused_with_where_it_is(monkeypatch):
             asyncio.run(extension_call())
 
 
-# -- refusals at startup ----------------------------------------------------------
-
-
 def test_a_profile_naming_an_unregistered_tool_refuses_startup(monkeypatch):
     monkeypatch.setattr(profiles, "AGENT_CORE_TOOLS", (*profiles.AGENT_CORE_TOOLS, "no_such"))
     with pytest.raises(RuntimeError, match=r"not registered: \['no_such'\]"):
@@ -143,9 +129,6 @@ def test_skill_names_are_checked(monkeypatch):
         _discover(monkeypatch, Extension("example", 1, skills=(Skill("Bad Name", "x", "y"),)))
 
 
-# -- skills -------------------------------------------------------------------------
-
-
 def test_every_repository_skill_is_served_byte_for_byte(monkeypatch):
     mcp = build(monkeypatch)
 
@@ -186,9 +169,6 @@ def test_each_installed_extension_serves_its_skill(monkeypatch):
 
 def test_skills_are_readable_by_a_reader():
     assert MCP_PERMISSIONS["skill_resource"] in ROLE_PERMISSIONS["Reader"]
-
-
-# -- over HTTP: the URL picks the profile ------------------------------------------
 
 
 def _config(tmp_path: Path) -> PheasantConfig:
@@ -281,12 +261,6 @@ def test_calling_outside_the_profile_over_http_says_where_the_tool_is(region):
 
 
 def test_tools_list_is_marked_private_to_the_caller(region):
-    """Freshness hints are 2026-07-28 vocabulary, so the request speaks that revision.
-
-    The list depends on who asks (role filtering), so a shared cache must not
-    hand one caller's list to another: the scope is ``private``.
-    """
-
     version = "2026-07-28"
     response = region.post(
         "/mcp/agent",
@@ -348,12 +322,7 @@ def test_mcp_info_lists_the_profile_urls(region):
     assert info["streamable_http_url"].endswith("/mcp"), "the full URL is still the one advertised"
 
 
-# -- one knowledge base, a selection, or the workspace -------------------------------
-
-
 class _Recorder:
-    """A facade that remembers each call and the knowledge base it ran in."""
-
     def __init__(self) -> None:
         self.calls: list[tuple] = []
 
@@ -480,9 +449,6 @@ def test_mcp_info_lists_the_knowledge_base_urls(region):
     assert info["stdio_scopes"]["this_knowledge_base"] == ["--knowledge-base", "kb"]
 
 
-# -- client config ------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("mode", ["local", "docker-exec", "docker-run"])
 def test_client_config_can_pin_a_profile(mode):
     plain = agent_mcp_config(mode)["mcpServers"]["pheasant"]["args"]
@@ -537,7 +503,6 @@ def test_a_stdio_server_can_serve_a_knowledge_base_or_the_workspace(tmp_path, mo
     with pytest.raises(SystemExit):
         cli.main([*base, "--knowledge-base", "a", "--workspace"])
 
-    # What the pin means to every call the server then answers.
     with kb_endpoints.pinned(("team-a",)):
         assert kb_endpoints.current() == kb_endpoints.Endpoint("kb", ("team-a",))
     with kb_endpoints.pinned(()):
@@ -545,7 +510,6 @@ def test_a_stdio_server_can_serve_a_knowledge_base_or_the_workspace(tmp_path, mo
     with kb_endpoints.pinned(None):
         assert kb_endpoints.current() is None
 
-    # And the client config says it the same way.
     plain = agent_mcp_config("local")["mcpServers"]["pheasant"]["args"]
     one = agent_mcp_config("local", profile="agent", knowledge_base="team-a")
     assert one["mcpServers"]["pheasant"]["args"] == [

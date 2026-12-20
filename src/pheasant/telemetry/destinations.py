@@ -1,34 +1,3 @@
-"""Where this process's telemetry goes, and one test that proves a path.
-
-Every place a Pheasant process sends telemetry, described the same way for the
-region's own Telemetry tab (``services/telemetry_status.py``) and for any
-extension that lists its destinations:
-
-* ``prometheus`` -- ``GET /metrics``, always on.
-* ``stdout`` -- one ``otel.span`` JSON line per sync/run span, always on;
-  Container Apps and Kubernetes ship stdout to Log Analytics.
-* ``otlp`` -- an OpenTelemetry collector, for traces and (bounded) logs, when
-  ``observability.otlp_endpoint`` or the standard ``OTEL_EXPORTER_OTLP_*``
-  variables name one (`telemetry/tracing.destination`).
-* ``azure_monitor`` -- Application Insights. Pheasant never talks to it
-  directly: it is reached *through* the OTLP collector. Two deployments reach
-  it, and both count as configured:
-
-  - a connection string on this container (``APPLICATIONINSIGHTS_CONNECTION_STRING``),
-    the shape a self-run collector uses; or
-  - the Container Apps **managed OpenTelemetry agent**
-    (``deploy/terraform/azure-observability``), where the connection string
-    lives on the *environment* and a replica only sees the agent's injected
-    ``OTEL_EXPORTER_OTLP_*`` variables. Reading only the connection string
-    reported every such region as "not configured" while Application Insights
-    was receiving its traces -- the deployment this repository documents.
-    From inside the container the agent's destination list cannot be read, so
-    the row says so and names the query that confirms ingestion.
-
-What a row says is true of *the process that answered*: a fleet's tiers each
-carry their own environment, and the row names the role and instance.
-"""
-
 from __future__ import annotations
 
 import json
@@ -43,9 +12,7 @@ from typing import Any
 PROMETHEUS, STDOUT, OTLP, AZURE_MONITOR = "prometheus", "stdout", "otlp", "azure_monitor"
 DESTINATIONS = (PROMETHEUS, STDOUT, OTLP, AZURE_MONITOR)
 CONNECTION_STRING_ENV = "APPLICATIONINSIGHTS_CONNECTION_STRING"
-#: Set by Container Apps on every replica (the app's name).
 CONTAINER_APP_ENV = "CONTAINER_APP_NAME"
-#: Prefix of the endpoint variables the managed OpenTelemetry agent injects.
 AGENT_ENV_PREFIX = "CONTAINERAPP_OTEL_"
 
 
@@ -58,7 +25,6 @@ def sdk_installed() -> bool:
 
 
 def exporting() -> bool:
-    """Whether this process's OTLP exporter is attached (spans reach a collector)."""
     try:
         from pheasant.telemetry.interactions import TRACING
 
@@ -77,7 +43,6 @@ def log_export_attached() -> bool:
 
 
 def process() -> dict[str, Any]:
-    """Who is answering: telemetry settings are per container, not per region."""
     return {
         "service_name": os.environ.get("OTEL_SERVICE_NAME"),
         "role": os.environ.get("PHEASANT_ROLE"),
@@ -106,7 +71,6 @@ def _resolved(settings: Any, signal: str) -> tuple[str, str, dict[str, str], str
 
 
 def _managed_agent(settings: Any) -> bool:
-    """Whether the OTLP endpoint is the Container Apps managed agent's."""
     if any(key.startswith(AGENT_ENV_PREFIX) for key in os.environ):
         return True
     explicit = getattr(settings, "otlp_endpoint", None)
@@ -117,7 +81,6 @@ def _managed_agent(settings: Any) -> bool:
 
 
 def azure_monitor(settings: Any) -> dict[str, Any]:
-    """Whether Application Insights is reached, and how."""
     connection = os.environ.get(CONNECTION_STRING_ENV, "")
     endpoint, _, _, _ = _resolved(settings, "traces")
     if connection:
@@ -153,7 +116,6 @@ def azure_monitor(settings: Any) -> dict[str, Any]:
 
 
 def describe(settings: Any) -> list[dict[str, Any]]:
-    """Every destination, whether it is configured, and what reaches it."""
     endpoint, protocol, headers, problem = _resolved(settings, "traces")
     logs_endpoint, _, _, _ = _resolved(settings, "logs")
     sdk = sdk_installed()
@@ -226,7 +188,6 @@ def describe(settings: Any) -> list[dict[str, Any]]:
 
 
 def redact(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The rows without the deployment's addresses (for an Admin a customer granted)."""
     hidden = {"where", "logs_where", "headers"}
     return [
         {
@@ -238,16 +199,12 @@ def redact(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def trace_query(trace_id: str) -> str:
-    """KQL (Log Analytics workspace tables) that finds one trace in Application Insights."""
     return (
         "union AppRequests, AppDependencies, AppTraces\n"
         f'| where OperationId == "{trace_id}"\n'
         "| project TimeGenerated, Type, AppRoleName, Name, Success, DurationMs, Properties\n"
         "| order by TimeGenerated asc"
     )
-
-
-# -- a test span ---------------------------------------------------------------------
 
 
 def _iso(epoch: float) -> str:
@@ -261,7 +218,6 @@ def new_trace_id(salt: str) -> str:
 
 
 def test_span(settings: Any, trace_id: str, name: str, attributes: dict[str, Any]) -> dict:
-    """One finished span in the ``otel.span`` shape ``sync_trace.emit`` writes."""
     import hashlib
 
     from pheasant.telemetry.sync_trace import SPAN_TYPE
@@ -290,7 +246,6 @@ def test_span(settings: Any, trace_id: str, name: str, attributes: dict[str, Any
 
 
 def _readable(span: dict) -> Any:
-    """One span dict as the SDK's ``ReadableSpan``, for a synchronous export."""
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import ReadableSpan
     from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode, TraceFlags
@@ -367,7 +322,6 @@ def otlp_json(span: dict, scope: str = "pheasant") -> bytes:
 
 
 def send_otlp(settings: Any, span: dict, scope: str = "pheasant") -> dict:
-    """Export ``span`` synchronously to the configured collector and say what happened."""
     from pheasant.telemetry.tracing import exporter
 
     endpoint, protocol, headers, problem = _resolved(settings, "traces")
@@ -444,8 +398,6 @@ def send_otlp(settings: Any, span: dict, scope: str = "pheasant") -> dict:
 def send_test(
     settings: Any, destination_id: str, span: dict, *, metric_prefix: str = "pheasant_"
 ) -> dict:
-    """Send ``span`` (or count series, for Prometheus) to one destination; never raises
-    for a delivery failure, only for an unknown destination."""
     if destination_id == PROMETHEUS:
         from pheasant.telemetry.metrics import REGISTRY
 

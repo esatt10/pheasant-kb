@@ -1,26 +1,4 @@
 # ruff: noqa: E501
-"""Build pheasant_gtm/technology_catalog_extended.json from O*NET 31.0 software skills.
-
-Usage (from the repository root, after downloading O*NET 31.0's
-software_skills.csv into ONET_DIR):
-
-    python -I extensions/gtm/scripts/build_extended_catalog.py ONET_DIR CORE OUT
-
-where CORE is extensions/gtm/src/pheasant_gtm/technology_catalog.json and OUT
-is technology_catalog_extended.json beside it. Rebuild after changing the core
-catalog: a name the core tier gains leaves the extended tier.
-
-O*NET 31.0 is published by USDOL/ETA under CC BY 4.0
-(https://www.onetcenter.org/database.html); the output carries the required
-attribution and the list of changes.
-
-O*NET lists ~8,750 software "workplace examples" across 133 categories. Some are
-named products ("Autodesk Inventor"), some are generic descriptions ("Contract
-tracking software"). This keeps named products, derives their spellings, maps
-each O*NET category to a Pheasant family, and skips anything the curated core
-catalog already names. Deterministic: the same inputs build the same file.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -31,7 +9,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 FAMILY = {
-    # Existing families.
     "Analytical or scientific software": "Scientific & statistical computing",
     "Eye tracking software": "Scientific & statistical computing",
     "Data base user interface and query software": "Data & analytics",
@@ -91,7 +68,6 @@ FAMILY = {
     "Gateway software": "Integration platforms (iPaaS)",
     "Financial analysis software": "Finance & planning (EPM)",
     "Risk management data and analysis software": "Finance & planning (EPM)",
-    # New families.
     "Accounting software": "Accounting & finance software",
     "Tax preparation software": "Accounting & finance software",
     "Billing and invoicing software": "Accounting & finance software",
@@ -168,8 +144,6 @@ FAMILY = {
     "Flight control software": "Aviation systems",
     "Aviation ground support software": "Aviation systems",
 }
-# Vendor names O*NET puts before a product. "Autodesk Revit" is also written
-# "Revit"; the vendor-less spelling is kept when it is not an ordinary word.
 VENDORS = {
     "Microsoft",
     "Oracle",
@@ -249,8 +223,6 @@ VENDORS = {
     "The",
     "Solutions",
 }
-# Social networks are where a company markets, not what it runs: every page
-# footer links them.
 SOCIAL = {
     "Facebook",
     "Instagram",
@@ -270,7 +242,6 @@ SOCIAL = {
     "Vimeo",
     "Yelp",
 }
-# Industry acronyms that name a kind of system, a standard or a measure, never one product.
 TECH_ACRONYMS = {
     "SCADA",
     "RFID",
@@ -352,10 +323,6 @@ TECH_ACRONYMS = {
     "UNIX",
     "LINUX",
 }
-# One-word names that are a word for a kind of software or a subject, never one
-# product, which the corpus word list is too small to know ("Stormwater
-# software", "Debuggers"). A name ending in a suffix English uses for such
-# words ("Algorithmic", "Diagramming", "Toxicology") is treated the same way.
 GENERIC_ONE_WORD = {
     "Aquifer",
     "Barcode",
@@ -431,12 +398,6 @@ ACRONYM = re.compile(r"^[A-Z][A-Z0-9&+\-]{1,}$")
 
 
 def wordlist(path: Path) -> set[str]:
-    """Ordinary lowercase English words, one per line (``ordinary_words.txt``).
-
-    Derived once from O*NET's task statements and the lowercase prose of
-    crawled company pages (URLs removed, two or more occurrences). A product
-    name made only of such words ("Contract tracking") is a description.
-    """
     return set(path.read_text(encoding="utf-8").split())
 
 
@@ -448,7 +409,6 @@ def ordinary(token: str, words: set[str]) -> bool:
     parts = [part for part in re.split(r"[-/]", token.lower()) if part]
 
     def known(part: str) -> bool:
-        # "reservation" is read as "reservations"; "docs" as "doc".
         return part in words or f"{part}s" in words or (part.endswith("s") and part[:-1] in words)
 
     return bool(parts) and all(known(part) for part in parts)
@@ -476,35 +436,33 @@ def derive(
         and len(tokens) > 1
         and not ordinary(last, words)
     ):
-        aliases.append(last)  # "Mixed integer optimizer MINTO", "Substance Flow Analysis STAN"
+        aliases.append(last)
     if not prefix:
         return (example, aliases) if aliases else None
     first, rest = prefix[0], prefix[1:]
     sentence_case = not any(proper(t) and not ACRONYM.match(t) and not t.isdigit() for t in rest)
     if ordinary(first, words) and sentence_case:
-        # "Contract tracking software", "Two-dimensional 2D computer aided design CAD software".
         return (example, aliases) if aliases else None
     if len(prefix) == 1 and ACRONYM.match(first) and len(first) <= 4:
-        return None  # "HVAC tools software", "KCD cabinet design software": too ambiguous
+        return None
     name = " ".join(prefix)
     name = TAIL.sub("", name) or name
     if not (name[-1].isalnum() or name[-1] in "+#)"):
-        return None  # "Safety, Health and Environment software": a clipped description
+        return None
     if all(
         ordinary(t, words) or ACRONYM.match(t) or any(c.isdigit() for c in t) or t in CONNECTORS
         for t in name.split()
     ):
-        return None  # "3D Printing", "Reservation", "GIS Pro": a kind of software, not one
+        return None
     if name in GENERIC_ONE_WORD or (
         re.fullmatch(r"[A-Z][a-z]+", name) and GENERIC_SUFFIX.search(name)
     ):
         return None
     if name in VENDORS or name in SOCIAL:
-        return None  # "Siemens software" says nothing about which product
+        return None
     spellings = [name]
     if example != name:
         spellings.append(example)
-    # "Autodesk Revit" -> "Revit"; "Microsoft Project" stays whole ("Project" is a word).
     vendor_free = prefix[:]
     while vendor_free and vendor_free[0] in VENDORS:
         vendor_free = vendor_free[1:]
@@ -532,7 +490,6 @@ def main() -> None:
     missing = {c for counts in category.values() for c in counts} - set(FAMILY)
     if missing:
         raise SystemExit(f"unmapped O*NET categories: {sorted(missing)}")
-    # Acronyms O*NET uses for categories ("CAD", "CRM", "EMR") are not products.
     generic_acronyms = set(re.findall(r"\b[A-Z][A-Z0-9]{1,}\b", " ".join(FAMILY)))
     for example in category:
         tokens = example.split()
@@ -561,8 +518,6 @@ def main() -> None:
         if name.casefold() in taken:
             collided += 1
             continue
-        # "Microsoft Power BI" is the core tier's "Power BI": any shared spelling
-        # means one product, and the curated entry keeps it.
         tokens = name.split()
         while len(tokens) > 1 and tokens[0] in VENDORS:
             tokens = tokens[1:]

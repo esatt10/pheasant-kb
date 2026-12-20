@@ -1,19 +1,3 @@
-"""Making an arbitrary host directory reachable from inside a container.
-
-Acceptance:
-
-1. The container's mount table is parsed correctly, including the octal
-   escaping the kernel applies to paths with spaces.
-2. A host path that IS mounted resolves to the container path it landed on,
-   with the longest matching mount winning.
-3. A host path that is NOT mounted returns a remedy — a compose volume, a
-   ``docker run`` flag, and the allow-list entry it also needs — rather than a
-   bare "does not exist".
-4. ``pheasant mount`` merges into an existing override file instead of
-   replacing it, and is idempotent.
-5. Outside a container, none of this gets in the way.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -50,9 +34,6 @@ def mountinfo(tmp_path: Path) -> Path:
     return path
 
 
-# ------------------------------------------------------------------ parsing
-
-
 def test_mount_table_is_parsed(mountinfo: Path) -> None:
     mounts = read_mount_table(mountinfo)
     points = {mount.mount_point: mount for mount in mounts}
@@ -63,7 +44,6 @@ def test_mount_table_is_parsed(mountinfo: Path) -> None:
 
 
 def test_octal_escapes_in_paths_are_decoded(mountinfo: Path) -> None:
-    """The kernel escapes space/tab/newline/backslash; a raw compare fails."""
     mounts = read_mount_table(mountinfo)
     docs = next(m for m in mounts if m.mount_point == "/mnt/docs")
     assert docs.source == "/srv/my docs"
@@ -73,9 +53,6 @@ def test_a_missing_mount_table_is_not_fatal(tmp_path: Path) -> None:
     assert read_mount_table(tmp_path / "nope") == []
 
 
-# ------------------------------------------------------------------ mapping
-
-
 def test_a_mounted_host_path_resolves_to_its_container_path(mountinfo: Path) -> None:
     mounts = read_mount_table(mountinfo)
     assert host_to_container("/Users/me/notes", mounts) == "/workspace"
@@ -83,11 +60,6 @@ def test_a_mounted_host_path_resolves_to_its_container_path(mountinfo: Path) -> 
 
 
 def test_the_longest_matching_mount_wins(mountinfo: Path) -> None:
-    """/Users/me is mounted at /data and /Users/me/notes at /workspace.
-
-    A path under notes must resolve through /workspace, not through the
-    shallower mount that also technically contains it.
-    """
     mounts = read_mount_table(mountinfo)
     assert host_to_container("/Users/me/notes/x.md", mounts) == "/workspace/x.md"
     assert host_to_container("/Users/me/other/y.md", mounts) == "/data/other/y.md"
@@ -96,7 +68,6 @@ def test_the_longest_matching_mount_wins(mountinfo: Path) -> None:
 def test_the_containers_own_root_filesystem_is_not_treated_as_the_hosts(
     mountinfo: Path,
 ) -> None:
-    """`/` here is an overlay — the container's root, not the host's."""
     mounts = read_mount_table(mountinfo)
     assert host_to_container("/etc/passwd", mounts) is None
 
@@ -110,9 +81,6 @@ def test_an_unmounted_host_path_has_no_container_path(mountinfo: Path) -> None:
 @pytest.mark.parametrize(
     "vm_source",
     [
-        # Docker Desktop has surfaced a Windows drive under all of these,
-        # depending on version — and under the drive-less POSIX form when the
-        # bind is declared that way.
         "/c/work/docs",
         "/host_mnt/c/work/docs",
         "/run/desktop/mnt/host/c/work/docs",
@@ -122,11 +90,6 @@ def test_an_unmounted_host_path_has_no_container_path(mountinfo: Path) -> None:
 def test_a_windows_path_matches_however_docker_exposed_the_drive(
     vm_source: str, separator: str
 ) -> None:
-    """Picking one VM prefix works on some machines and fails on the rest.
-
-    Failing here means telling a Windows user that their mounted directory is
-    not mounted, so every plausible form is tried.
-    """
     typed = f"C:{separator}work{separator}docs"
     mounts = [Mount(mount_point="/data/docs", source=vm_source, fstype="ext4", read_only=True)]
     assert host_to_container(typed, mounts) == "/data/docs"
@@ -137,16 +100,11 @@ def test_a_windows_subpath_keeps_its_tail(mountinfo: Path) -> None:
     assert host_to_container("C:\\work\\docs\\spec.md", mounts) == "/data/docs/spec.md"
 
 
-# ------------------------------------------------------------------ remedies
-
-
 def test_a_remedy_names_the_mount_and_the_allowlist_entry() -> None:
     remedy = mount_suggestion("/Volumes/backup/archive")
     assert remedy["container_path"] == "/data/archive"
     assert remedy["compose_volume"] == "/Volumes/backup/archive:/data/archive:ro"
     assert "-v" in remedy["docker_run_flag"]
-    # A mount alone is a half-fix: the path becomes visible and the API still
-    # refuses to register a source under it.
     assert remedy["config_patch"]["security"]["allow_workspace_roots"] == ["/data/archive"]
     assert remedy["cli"].startswith("pheasant mount ")
 
@@ -187,8 +145,6 @@ def test_resolve_reports_not_mounted_with_a_remedy(
 def test_an_unreadable_mount_table_reports_unknown_not_not_mounted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Claiming "not mounted" when we cannot tell sends the user to fix
-    something that may not be broken."""
     monkeypatch.setenv("PHEASANT_IN_CONTAINER", "1")
     report = resolve_host_path("/Users/me/notes", [])
     assert report["status"] == "unknown"
@@ -199,9 +155,6 @@ def test_in_container_honours_the_explicit_override(monkeypatch: pytest.MonkeyPa
     assert in_container() is True
     monkeypatch.setenv("PHEASANT_IN_CONTAINER", "no")
     assert in_container() is False
-
-
-# ------------------------------------------------------- compose override
 
 
 def test_override_is_generated_for_a_new_file() -> None:
@@ -225,7 +178,6 @@ def test_override_merges_into_an_existing_file_and_keeps_other_edits() -> None:
     data = yaml.safe_load(text)
     entry = data["services"]["pheasant"]
     assert entry["volumes"] == ["/a:/data/a:ro", "/b:/data/b:ro"]
-    # An override file is where people keep their own edits.
     assert entry["environment"] == {"KEEP": "me"}
 
 
@@ -239,9 +191,6 @@ def test_mounting_the_same_target_twice_updates_rather_than_appends() -> None:
 def test_a_malformed_override_is_rejected_rather_than_silently_replaced() -> None:
     with pytest.raises(ValueError):
         render_compose_override({"/a": "/data/a"}, existing="services: not-a-mapping\n")
-
-
-# ------------------------------------------------------------------ the CLI
 
 
 def test_host_path_route_reports_a_native_path(loaded_config, monkeypatch, tmp_path) -> None:

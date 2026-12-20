@@ -38,8 +38,6 @@ def _compose_host_path(value: str) -> str:
 
 
 def load_compose_environment(config_path: str | Path) -> dict[str, str]:
-    """Load Docker Compose interpolation variables from a pheasant YAML file."""
-
     selected_config = Path(config_path)
     data = yaml.safe_load(selected_config.read_text(encoding="utf-8")) or {}
     if not isinstance(data, Mapping):
@@ -62,8 +60,6 @@ def load_compose_environment(config_path: str | Path) -> dict[str, str]:
         "PHEASANT_WORKSPACE_PATH": _compose_host_path(
             _string(compose.get("workspace_path"), "./workspace")
         ),
-        # Extra read-only bind mount for local files that live OUTSIDE the
-        # workspace, surfaced in the container at /data (an allowed source root).
         "PHEASANT_DATA_PATH": _compose_host_path(_string(compose.get("data_path"), "./data")),
     }
 
@@ -76,8 +72,6 @@ def _quote_env_value(value: str) -> str:
 
 
 def render_env_file(values: Mapping[str, str]) -> str:
-    """Render values in Docker Compose env-file format."""
-
     lines = []
     for key in ENV_ORDER:
         if key in values:

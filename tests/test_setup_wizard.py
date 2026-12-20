@@ -1,20 +1,3 @@
-"""``pheasant setup`` — the interactive configuration wizard.
-
-Acceptance:
-
-1. Pressing Enter through the whole interview produces a config the loader
-   accepts — every default is a working answer.
-2. Answers are written where they say they are: dotted keys land in the right
-   nested config block, and sources resolve through the same target detection
-   ``pheasant up`` uses.
-3. Secrets never reach the YAML. They go to a ``.env`` with mode 0600, an
-   existing ``.env`` is merged rather than clobbered, and the file is
-   gitignored.
-4. Defaults are read off the live schema, not copied — the property that
-   replaced the CI freshness test on the old prose wizard.
-5. An interrupted run is resumable and does not checkpoint secrets.
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,23 +31,18 @@ from pheasant.setup_wizard import (
 SAMPLE_WORKSPACE = Path(__file__).resolve().parent / "fixtures" / "sample_workspace"
 
 
-# ------------------------------------------------------------------ defaults
-
-
 def test_defaults_are_read_off_the_live_schema() -> None:
     assert schema_default("server.port") == PheasantConfig().server.port
     assert schema_default("search.embeddings.model") == PheasantConfig().search.embeddings.model
-    # Paths come back as strings so they render into YAML as scalars.
     assert schema_default("pheasant.state_path") == str(PheasantConfig().pheasant.state_path)
 
 
 def test_every_question_points_at_a_real_schema_field() -> None:
-    """A typo in a dotted key is caught here, not by a user mid-interview."""
     for section in build_sections():
         for question in section.questions:
             if question.key.startswith("__"):
                 continue
-            schema_default(question.key)  # raises AttributeError on a bad path
+            schema_default(question.key)
 
 
 def test_pressing_enter_through_everything_yields_a_loadable_config(tmp_path: Path) -> None:
@@ -76,9 +54,6 @@ def test_pressing_enter_through_everything_yields_a_loadable_config(tmp_path: Pa
     config = load_config(path)
     assert config.pheasant.name == PheasantConfig().pheasant.name
     assert config.server.port == PheasantConfig().server.port
-
-
-# ------------------------------------------------------------------ answers
 
 
 def test_answers_land_in_the_right_config_block() -> None:
@@ -196,8 +171,6 @@ def test_embedding_env_question_rejects_a_pasted_secret() -> None:
 def test_bool_questions_accept_yes_and_no_and_reject_prose() -> None:
     prompter = ScriptedPrompter(["maybe", "no"])
     wizard = Wizard(prompter=prompter)
-    # Any plain (non-advanced) bool question will do — an advanced one would
-    # short-circuit to its default without ever consulting the prompter.
     question = next(
         q
         for section in build_sections()
@@ -213,13 +186,11 @@ def test_sources_resolve_through_the_same_detection_as_pheasant_up() -> None:
     wizard._ask_sources()
     assert len(wizard.sources) == 1
     assert wizard.sources[0]["path"] == str(SAMPLE_WORKSPACE)
-    # Round-trips through the loader as a real source, not just a dict.
     config = PheasantConfig.model_validate({"sources": wizard.sources})
     assert config.sources[0].name == wizard.sources[0]["name"]
 
 
 def test_detected_document_folder_admits_documents() -> None:
-    """The setup-generated source must not fall back to code-only includes."""
     wizard = Wizard(prompter=ScriptedPrompter([str(SAMPLE_WORKSPACE / "documents"), ""]))
     wizard._ask_sources()
     assert wizard.sources[0]["type"] == "document_folder"
@@ -237,11 +208,7 @@ def test_a_bad_target_is_reported_and_reasked_rather_than_fatal(tmp_path: Path) 
 def test_advanced_questions_are_skipped_but_still_take_their_default() -> None:
     plain = Wizard(prompter=ScriptedPrompter([]), advanced=False)
     plain.run()
-    # `sync.limits.max_files` is advanced-only; it must still be in the config.
     assert plain.answers["sync.limits.max_files"] == schema_default("sync.limits.max_files")
-
-
-# ------------------------------------------------------------------ secrets
 
 
 def test_a_secret_never_reaches_the_config_and_lands_in_env(
@@ -263,7 +230,7 @@ def test_a_secret_never_reaches_the_config_and_lands_in_env(
     assert wizard.env_values() == {"OPENAI_API_KEY": "sk-secret-value"}
     rendered = render_config_yaml(wizard.config_dict())
     assert "sk-secret-value" not in rendered
-    assert "OPENAI_API_KEY" in rendered  # the NAME is config; the value is not
+    assert "OPENAI_API_KEY" in rendered
 
 
 def test_secret_prompt_is_skipped_when_the_variable_is_already_set(
@@ -319,7 +286,6 @@ def test_env_is_added_to_gitignore_inside_a_git_worktree(tmp_path: Path) -> None
     note = ensure_gitignored(env_path, repo_root=tmp_path)
     assert note is not None
     assert ".env" in (tmp_path / ".gitignore").read_text(encoding="utf-8")
-    # Idempotent: a second call changes nothing.
     assert ensure_gitignored(env_path, repo_root=tmp_path) is None
 
 
@@ -328,9 +294,6 @@ def test_gitignore_is_untouched_outside_a_git_worktree(tmp_path: Path) -> None:
     env_path.write_text("K=v\n", encoding="utf-8")
     assert ensure_gitignored(env_path, repo_root=tmp_path) is None
     assert not (tmp_path / ".gitignore").exists()
-
-
-# ------------------------------------------------------------------ resume
 
 
 def test_progress_round_trips_and_omits_secrets(tmp_path: Path) -> None:
@@ -350,9 +313,6 @@ def test_a_corrupt_progress_file_is_ignored_rather_than_fatal(tmp_path: Path) ->
     path = tmp_path / PROGRESS_FILENAME
     path.write_text("{not json", encoding="utf-8")
     assert load_progress(path) == ({}, [])
-
-
-# ------------------------------------------------------------------ the CLI
 
 
 def test_cli_setup_accept_defaults_writes_a_loadable_config(tmp_path: Path) -> None:
@@ -414,7 +374,6 @@ def test_startup_commands_cover_every_deployment_target(tmp_path: Path) -> None:
 
 
 def test_generated_yaml_round_trips(tmp_path: Path) -> None:
-    """A wizard-written config must reload with its lists intact."""
     wizard = Wizard(accept_defaults=True)
     wizard.run()
     wizard.sources = [
@@ -440,7 +399,6 @@ def test_setup_does_not_write_an_env_file_when_no_secrets_were_given(tmp_path: P
 
 
 def test_env_helper_never_leaves_a_world_readable_window(tmp_path: Path) -> None:
-    """The mode is set on creation, not after the secret is written."""
     env_path = tmp_path / "nested" / ".env"
     write_env_file(env_path, {"K": "v"})
     assert stat.S_IMODE(env_path.stat().st_mode) == 0o600

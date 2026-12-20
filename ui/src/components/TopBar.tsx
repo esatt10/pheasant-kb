@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,16 +23,6 @@ import { askShell, onShell, SHELL_EVENTS } from "../shell/events";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/**
- * The bar across the top of every page: which knowledge base this is, the
- * command bar, health and one account menu.
- *
- * It no longer navigates (`shell/AppNav.tsx` does, at every width), so it is
- * the same on a phone and a desktop and needs no folding menu. It owns the
- * two connection dialogs and the theme, and anything else in the app (the
- * command bar, a button inside a page, an extension command) opens them with
- * `askShell`, so there is one copy of each.
- */
 export function TopBar() {
   const central = ["/builder", "/boards"].includes(useLocation().pathname);
   const [theme, toggleTheme] = useTheme();
@@ -74,7 +65,6 @@ export function TopBar() {
     };
   }, [menuOpen]);
 
-  // Who the tab's credential names, for the account button.
   useEffect(() => {
     let active = true;
     if (!apiToken) {
@@ -95,8 +85,6 @@ export function TopBar() {
     return () => window.removeEventListener("pheasant:local-auth-changed", changed);
   }, [queryClient]);
 
-  // The name only. Activity refreshes it when a sync starts or ends, so it
-  // needs no timer of its own.
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
 
   const account = identity?.person
@@ -118,7 +106,7 @@ export function TopBar() {
         {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
       </div>
 
-      <button
+      <Button variant="plain"
         type="button"
         className="topbar__search"
         onClick={() => askShell(SHELL_EVENTS.openCommands)}
@@ -127,15 +115,14 @@ export function TopBar() {
         <Icon name="search" size={16} />
         <span className="topbar__search-label">Search or jump to…</span>
         <kbd className="topbar__search-key">{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
-      </button>
+      </Button>
 
       <div className="topbar__right">
         <HealthBadge />
         <LocalAccount />
         <div className="topbar__account" ref={menuRef}>
-          <button
-            type="button"
-            className="btn btn--small topbar__account-btn"
+          <Button size="small"
+            type="button" className="topbar__account-btn"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls="topbar-account"
@@ -143,18 +130,18 @@ export function TopBar() {
           >
             <Icon name="key" size={16} />
             <span className="topbar__account-label">{account}</span>
-          </button>
+          </Button>
           {menuOpen ? (
             <div id="topbar-account" className="menu" role="menu">
-              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowApiAuth(true))}>
+              <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowApiAuth(true))}>
                 <Icon name="key" size={16} /> {apiToken ? "API connection" : "Connect API"}
-              </button>
-              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowMcp(true))}>
+              </Button>
+              <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(() => setShowMcp(true))}>
                 <Icon name="plug" size={16} /> Connect agent
-              </button>
-              <button type="button" role="menuitem" className="menu__item" onClick={() => choose(toggleTheme)}>
+              </Button>
+              <Button variant="plain" type="button" role="menuitem" className="menu__item" onClick={() => choose(toggleTheme)}>
                 <Icon name="theme" size={16} /> {theme === "dark" ? "Light theme" : "Dark theme"}
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>

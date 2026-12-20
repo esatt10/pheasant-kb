@@ -1,10 +1,8 @@
 import yaml from "js-yaml";
 import { useMemo, useState } from "react";
 import { locatePassage, normalizeForMatch } from "../passage";
+import { Button } from "../../components/form";
 
-/* ------------------------------------------------------------- JSON / YAML */
-
-/** Parse JSON (comments and trailing commas tolerated, for `.jsonc`) or YAML. */
 export function parseStructured(
   text: string,
   kind: "json" | "yaml",
@@ -27,10 +25,6 @@ export function parseStructured(
   }
 }
 
-/**
- * A collapsible tree of a parsed document. Opens two levels deep; "Expand
- * all" and "Collapse all" re-key the tree so every node takes the new default.
- */
 export function StructuredTree({ value, find }: { value: unknown; find?: string }) {
   const [depth, setDepth] = useState(2);
   const [generation, setGeneration] = useState(0);
@@ -38,26 +32,22 @@ export function StructuredTree({ value, find }: { value: unknown; find?: string 
   return (
     <div className="tree-view">
       <div className="tree-view__bar">
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
+        <Button variant="ghost" size="small"
           onClick={() => {
             setDepth(Infinity);
             setGeneration((g) => g + 1);
           }}
         >
           Expand all
-        </button>
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
+        </Button>
+        <Button variant="ghost" size="small"
           onClick={() => {
             setDepth(1);
             setGeneration((g) => g + 1);
           }}
         >
           Collapse all
-        </button>
+        </Button>
       </div>
       <TreeNode key={generation} label={null} value={value} level={0} openDepth={depth} needle={needle} />
     </div>
@@ -110,8 +100,7 @@ function TreeNode({
   const summary = isArray ? `[${entries.length}]` : `{${entries.length}}`;
   return (
     <div className="tree-branch">
-      <button
-        type="button"
+      <Button variant="plain"
         className="tree-row tree-row--toggle"
         style={{ paddingLeft: level * 14 }}
         onClick={() => setOpen((v) => !v)}
@@ -121,7 +110,7 @@ function TreeNode({
         {key}
         {key ? <span className="tree-colon">: </span> : null}
         <span className="tree-summary">{summary}</span>
-      </button>
+      </Button>
       {open
         ? entries.slice(0, 2000).map(([childKey, child]) => (
             <TreeNode
@@ -152,9 +141,6 @@ function scalar(value: unknown): { kind: string; text: string } {
   return { kind: "string", text: String(value) };
 }
 
-/* ------------------------------------------------------------------ tables */
-
-/** RFC 4180 CSV (quoted fields, doubled quotes, newlines inside quotes). */
 export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -192,13 +178,8 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
 
 const ROW_WINDOW = 1000;
 
-/**
- * A table with a sticky header, click-to-sort columns (numbers sort as
- * numbers), and a row filter. The first row is the header.
- */
 export function DataTable({ rows, find, passage }: { rows: string[][]; find?: string; passage?: string | null }) {
   const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
-  // A cited passage further down than the first window opens with its row drawn.
   const [limit, setLimit] = useState(() => {
     const row = passageRow(rows, passage ?? null);
     return row === null ? ROW_WINDOW : Math.max(ROW_WINDOW, row + 50);
@@ -235,8 +216,7 @@ export function DataTable({ rows, find, passage }: { rows: string[][]; find?: st
               <th className="grid-table__index" data-passage-skip>#</th>
               {Array.from({ length: width }, (_, column) => (
                 <th key={column}>
-                  <button
-                    type="button"
+                  <Button variant="plain"
                     onClick={() =>
                       setSort((current) =>
                         current?.column === column
@@ -252,7 +232,7 @@ export function DataTable({ rows, find, passage }: { rows: string[][]; find?: st
                     <span className="grid-table__sort">
                       {sort?.column === column ? (sort.descending ? "▾" : "▴") : ""}
                     </span>
-                  </button>
+                  </Button>
                 </th>
               ))}
             </tr>
@@ -272,15 +252,14 @@ export function DataTable({ rows, find, passage }: { rows: string[][]; find?: st
         </table>
       </div>
       {body.length > limit ? (
-        <button type="button" className="btn btn--small" onClick={() => setLimit((l) => l + ROW_WINDOW * 5)}>
+        <Button size="small" onClick={() => setLimit((l) => l + ROW_WINDOW * 5)}>
           Show more rows ({(body.length - limit).toLocaleString()} left)
-        </button>
+        </Button>
       ) : null}
     </div>
   );
 }
 
-/** The row a cited passage starts in, or null when it is not in this table. */
 function passageRow(rows: string[][], passage: string | null): number | null {
   if (!passage) return null;
   const starts: number[] = [];
@@ -300,10 +279,6 @@ function isNumber(value: string): boolean {
   return value.trim() !== "" && /^-?[\d,]*\.?\d+(e[+-]?\d+)?%?$/i.test(value.trim()) && !/^0\d/.test(value.trim());
 }
 
-/**
- * A workbook from its extracted text: sheets are blocks separated by a blank
- * line, each led by its name, rows tab-separated (`ingestion.office`).
- */
 export function parseSheets(text: string): { name: string; rows: string[][] }[] {
   return text
     .split(/\n\s*\n/)
@@ -323,12 +298,6 @@ export function parseSheets(text: string): { name: string; rows: string[][] }[] 
     .filter((sheet) => sheet.rows.length);
 }
 
-/**
- * Rows whose cells were joined by single spaces (the indexed text of a
- * workbook whose original is not readable here). Split on whitespace only when
- * nearly every row has the header's width; otherwise a cell holding a space
- * would shift every column after it, so the rows stay whole.
- */
 function splitOnSpaces(lines: string[]): string[][] {
   const split = lines.map((line) => line.trim().split(/\s+/));
   const width = split[0]?.length ?? 0;
@@ -338,7 +307,6 @@ function splitOnSpaces(lines: string[]): string[][] {
 
 export function SpreadsheetView({ text, find, passage }: { text: string; find?: string; passage?: string | null }) {
   const sheets = useMemo(() => parseSheets(text), [text]);
-  // Open on the sheet the cited passage is in.
   const [active, setActive] = useState(() => {
     if (!passage) return 0;
     const needle = normalizeForMatch(passage);
@@ -354,8 +322,7 @@ export function SpreadsheetView({ text, find, passage }: { text: string; find?: 
       {sheets.length > 1 ? (
         <div className="sheet-view__tabs" role="tablist" data-passage-skip>
           {sheets.map((candidate, index) => (
-            <button
-              type="button"
+            <Button variant="plain"
               role="tab"
               aria-selected={index === active}
               key={`${candidate.name}-${index}`}
@@ -363,7 +330,7 @@ export function SpreadsheetView({ text, find, passage }: { text: string; find?: 
               onClick={() => setActive(index)}
             >
               {candidate.name}
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}

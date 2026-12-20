@@ -14,28 +14,20 @@ import { RemoveButton } from "./RemoveButton";
 import { ScopeToggle } from "./ScopeToggle";
 import { FileViewer } from "./FileViewer";
 import { fileIcon, formatBytes } from "./fileIcons";
+import { Button, TextInput } from "../components/form";
 
 const PAGE_SIZE = 200;
 
-/**
- * The taxonomy view: a source as a file collection, beside the chat.
- *
- * The left column is one folder at a time — sub-folders with how many
- * documents each holds, then files — walked down by opening a folder and back
- * up by the breadcrumbs, the ↑ button, or ←/Backspace. The top level is the
- * sources themselves. Opening a file shows it on the right, rendered for its
- * format (`FileViewer`). Everything listed is what the index holds
- * (`GET /documents/tree`), so it reads the same on a replica with no mount.
- *
- * It is one of the Notebook's tiles: folded, the tile shows a header strip
- * that keeps the place, and the tile can be dragged to another column.
- */
 export function SourceBrowser({
   onAsk,
   onShowInGraph,
+  fullScreen = false,
+  onToggleFullScreen,
 }: {
   onAsk: (text: string) => void;
   onShowInGraph: (nodeId: string) => void;
+  fullScreen?: boolean;
+  onToggleFullScreen?: () => void;
 }) {
   const { state, dispatch } = useSession();
   const { browser, browserCollapsed, browserTreeWidth } = state;
@@ -61,7 +53,6 @@ export function SourceBrowser({
   });
 
   const first = listing.data?.pages[0];
-  // A failed import may be registered without any indexed files to remove.
   const emptySourceRoot = browser.source && !browser.path
     && (first?.totals.documents === 0 || listing.isError);
   const folders = first?.directories ?? [];
@@ -70,14 +61,8 @@ export function SourceBrowser({
   const shownFolders = needle ? folders.filter((f) => f.name.toLowerCase().includes(needle)) : folders;
   const shownFiles = needle ? files.filter((f) => f.name.toLowerCase().includes(needle)) : files;
 
-  // A filter is typed for one folder. Arriving anywhere else -- by a link
-  // from an artifact, a citation, a source or the graph, or by walking --
-  // clears it, or the row a link named could be filtered out of sight.
   useEffect(() => setFilter(""), [browser.source, browser.path, browser.reveal]);
 
-  // A link into the view scrolls it, and the row it named, into sight once
-  // the folder is listed: in a stacked layout the view can be off screen,
-  // and in a long folder the file can be far down the list.
   const sectionRef = useRef<HTMLElement>(null);
   const revealed = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -103,7 +88,6 @@ export function SourceBrowser({
     dispatch({ type: "open-file", file: { source: browser.source, path: file.path }, within: true });
   };
 
-  /** Whether questions are currently answered from exactly this folder or file. */
   const scopes = (source: string | null | undefined, path: string) =>
     path
       ? state.pathScope?.source === source && state.pathScope?.path === path
@@ -133,15 +117,15 @@ export function SourceBrowser({
         <TileGrip />
         <span className="pane__title">Taxonomy</span>
         <nav className="browser__crumbs" aria-label="Folder">
-          <button type="button" className="link-button" onClick={() => go(null, "")}>
+          <Button variant="plain" className="link-button" onClick={() => go(null, "")}>
             All sources
-          </button>
+          </Button>
           {(first?.breadcrumbs ?? []).map((crumb) => (
             <span key={`${crumb.source}:${crumb.path}`}>
               <span className="viewer__sep">›</span>
-              <button type="button" className="link-button" onClick={() => go(crumb.source, crumb.path)}>
+              <Button variant="plain" className="link-button" onClick={() => go(crumb.source, crumb.path)}>
                 {crumb.name}
-              </button>
+              </Button>
             </span>
           ))}
         </nav>
@@ -169,15 +153,22 @@ export function SourceBrowser({
               onRemoved={() => go(browser.source, first.path.split("/").slice(0, -1).join("/"))}
             />
           ) : null}
-          <button
-            type="button"
-            className="btn btn--small btn--icon btn--ghost"
+          <Button variant="ghost" size="small"
             onClick={() => dispatch({ type: "close-browser" })}
             aria-label="Close the source browser"
             title="Close"
           >
             ✕
-          </button>
+          </Button>
+          {onToggleFullScreen ? (
+            <Button variant="ghost" size="small"
+              onClick={onToggleFullScreen}
+              aria-pressed={fullScreen}
+              title={fullScreen ? "Return to the Ask layout" : "Give the taxonomy the whole window"}
+            >
+              {fullScreen ? "Restore" : "Full Screen"}
+            </Button>
+          ) : null}
           <TileDock />
           <TileFold />
         </div>
@@ -189,17 +180,15 @@ export function SourceBrowser({
       >
         <div className="browser__list">
           <div className="browser__tools">
-            <button
-              type="button"
-              className="btn btn--small btn--icon"
+            <Button variant="icon" size="small"
               onClick={up}
               disabled={!browser.source}
               aria-label="Up one folder"
               title="Up one folder (← or Backspace)"
             >
               ↑
-            </button>
-            <input
+            </Button>
+            <TextInput
               className="text-input browser__filter"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
@@ -214,15 +203,14 @@ export function SourceBrowser({
           ) : listing.isError ? (
             <div className="browser__state">
               <p className="error small">{(listing.error as Error).message}</p>
-              <button type="button" className="btn btn--small" onClick={() => go(browser.source, "")}>
+              <Button size="small" onClick={() => go(browser.source, "")}>
                 {browser.source ? `Back to the root of ${browser.source}` : "Retry"}
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="browser__rows" role="listbox" aria-label="Folders and files" onKeyDown={onListKeyDown}>
               {shownFolders.map((folder) => (
-                <button
-                  type="button"
+                <Button variant="plain"
                   role="option"
                   aria-selected={false}
                   key={`d:${folder.source ?? ""}:${folder.path}`}
@@ -247,13 +235,12 @@ export function SourceBrowser({
                   <span className="browser-row__chevron" aria-hidden>
                     ›
                   </span>
-                </button>
+                </Button>
               ))}
               {shownFiles.map((file) => {
                 const active = browser.file?.source === browser.source && browser.file?.path === file.path;
                 return (
-                  <button
-                    type="button"
+                  <Button variant="plain"
                     role="option"
                     aria-selected={active}
                     key={`f:${file.id ?? file.path}`}
@@ -280,7 +267,7 @@ export function SourceBrowser({
                       </span>
                     ) : null}
                     <span className="browser-row__size">{formatBytes(file.size_bytes)}</span>
-                  </button>
+                  </Button>
                 );
               })}
               {!shownFolders.length && !shownFiles.length ? (
@@ -290,16 +277,15 @@ export function SourceBrowser({
               ) : null}
               {browser.source ? <ArchivedList source={browser.source} path={browser.path} /> : null}
               {listing.hasNextPage ? (
-                <button
-                  type="button"
-                  className="btn btn--small browser__more"
+                <Button size="small"
+                  className="browser__more"
                   disabled={listing.isFetchingNextPage}
                   onClick={() => listing.fetchNextPage()}
                 >
                   {listing.isFetchingNextPage
                     ? "Loading…"
                     : `Load more files (${((first?.totals.files ?? 0) - files.length).toLocaleString()} left)`}
-                </button>
+                </Button>
               ) : null}
             </div>
           )}
@@ -345,7 +331,6 @@ export function SourceBrowser({
   );
 }
 
-/** What the right pane says before a file is opened: what this folder holds. */
 function FolderSummary({ listing }: { listing?: BrowseResponse }) {
   if (!listing) return null;
   const { totals } = listing;
@@ -390,7 +375,6 @@ function FolderSummary({ listing }: { listing?: BrowseResponse }) {
   );
 }
 
-/** A file's state: nothing when ok, a mark naming its flags otherwise. */
 function QualityMark({ quality }: { quality?: FileQuality }) {
   if (!quality || quality.status === "ok") return null;
   return (

@@ -1,3 +1,4 @@
+import { Button, TextInput } from "../components/form";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -10,18 +11,6 @@ interface ModelDialogProps {
   onClose: () => void;
 }
 
-/**
- * Connect a chat model.
- *
- * Two routes, and the difference matters enough to spell out in the UI:
- *
- * - **Server environment** — the operator sets `ANTHROPIC_API_KEY` (or the
- *   OpenAI/Gemini equivalent) on the container. Nothing to do here; the
- *   provider card just shows as available.
- * - **This session** — the user pastes a key. It is sent once, held in the
- *   server's memory behind an opaque session id, never written to config,
- *   state or logs, and dropped on expiry, revoke, or restart.
- */
 export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDialogProps) {
   const providers = status?.providers ?? [];
   const [provider, setProvider] = useState<string>(
@@ -59,9 +48,9 @@ export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDial
       <div className="modal" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
           <h2>Connect a chat model</h2>
-          <button className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
+          <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
 
         <p className="muted small" style={{ marginTop: 0 }}>
@@ -75,7 +64,7 @@ export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDial
             <span>Provider</span>
             <div className="radio-cards">
               {providers.map((entry) => (
-                <button
+                <Button variant="plain"
                   key={entry.id}
                   className={`radio-card${provider === entry.id ? " active" : ""}`}
                   onClick={() => setProvider(entry.id)}
@@ -84,7 +73,7 @@ export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDial
                   <span className="radio-card__sub">
                     {entry.env_key_present ? "key set on server" : entry.default_model}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -108,8 +97,8 @@ export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDial
             <>
               <label className="field">
                 <span>API key (this browser session only)</span>
-                <input
-                  className="text-input"
+                <TextInput
+                 
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
@@ -120,8 +109,8 @@ export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDial
               </label>
               <label className="field">
                 <span>Model (optional)</span>
-                <input
-                  className="text-input"
+                <TextInput
+                 
                   placeholder={selected?.default_model ?? ""}
                   value={model}
                   onChange={(event) => setModel(event.target.value)}
@@ -140,24 +129,22 @@ export function ModelDialog({ status, sessionId, onSession, onClose }: ModelDial
 
         <div className="modal__footer">
           {sessionId ? (
-            <button data-permission="security.manage"
-              className="btn btn--danger"
+            <Button variant="danger" data-permission="security.manage"
               onClick={() => revoke.mutate()}
               disabled={revoke.isPending}
             >
               Disconnect
-            </button>
+            </Button>
           ) : null}
-          <button className="btn" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
-          </button>
-          <button data-permission="security.manage"
-            className="btn btn--primary"
+          </Button>
+          <Button variant="primary" data-permission="security.manage"
             onClick={() => save.mutate()}
             disabled={!apiKey.trim() || save.isPending || status?.allow_session_keys === false}
           >
             {save.isPending ? "Connecting…" : "Connect"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

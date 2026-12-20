@@ -1,5 +1,3 @@
-"""Bounded, version-checked CSV/TSV table calculations for the local pilot."""
-
 from __future__ import annotations
 
 import csv
@@ -123,8 +121,6 @@ def _delimited(text: str, suffix: str) -> tuple[list[str], list[dict]]:
     )
     try:
         header = next(reader)
-        # scikit-learn's bundled Iris CSV starts with dataset metadata, not
-        # column names. Preserve source row numbers and name its five fields.
         if suffix == ".csv" and header == ["150", "4", "setosa", "versicolor", "virginica"]:
             header = ["sepal length", "sepal width", "petal length", "petal width", "target"]
         rows = []
@@ -270,7 +266,6 @@ def parse_query(columns: list[str], *, sql: str | None, question: str | None) ->
             raise ValueError("unsupported SQL; use one count, sum or avg over data")
         expression = match.group(1)
         op, _, _ = expression.lower().partition("(")
-        # Retain the caller's original column spelling.
         column = expression[expression.find("(") + 1 : -1]
     else:
         match = re.fullmatch(

@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# pheasant's PostgreSQL entrypoint: the official one, behind one refusal.
-#
-# This image keeps its data in a new volume. A stack upgrading from the
-# TimescaleDB image still has its database in the previous one, and the
-# official entrypoint, finding its own data directory empty, would initialize
-# a new, empty cluster -- the stack would come up with nothing in it and say
-# nothing. So when the previous data directory is mounted (compose.yaml mounts
-# the old volume read-only at $PHEASANT_PREVIOUS_PGDATA) and holds a cluster,
-# while this one is empty, it refuses and says how to move the data:
-# deploy/postgres/README.md#upgrading-an-existing-stack.
-#
-# Set PHEASANT_POSTGRES_ALLOW_FRESH=1 to initialize anyway -- the step of that
-# procedure that creates the new cluster a backup is then restored into.
 set -euo pipefail
 
 previous="${PHEASANT_PREVIOUS_PGDATA:-/var/lib/pheasant-previous-postgres}"

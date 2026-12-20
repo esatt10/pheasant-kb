@@ -1,29 +1,3 @@
-"""Reading a question about one source, one document, or the links between them.
-
-``assistant.inventory`` reads questions about the knowledge base as a whole:
-the sources, the documents, how many. This module reads the narrower ones that
-come next, and hands back an action for ``inventory_answer`` to look up:
-
-* **source** — "tell me about the notes source", ``@pheasant source notes``,
-  ``@pheasant notes``. A name is read as a source only if a source has it.
-* **document** — "what links to deploy.md", "what does sync.py import",
-  ``@pheasant document runbooks/rotation.md``, ``@pheasant deploy.md``.
-* **links** — "links between notes and code", "how are the notes and code
-  sources related", "cross-source links", ``@pheasant links in notes``,
-  ``@pheasant imports in code``, and one document's links a page at a time:
-  ``@pheasant links to deploy.md`` (its backlinks), ``links from sync.py``.
-* **more** — ``@pheasant more`` / ``next``: the next page of the listing the
-  conversation last asked for (``assistant.inventory.continue_from``).
-
-The same posture as the module it extends. Without ``@pheasant``, a pattern has
-to match the whole question, and every name in it has to resolve: a source
-name to a registered source, and a document to something that looks like a
-file (``deploy.md``, not "it"). A document the rules named but the index does
-not hold is answered by retrieval, never by "not found". With ``@pheasant`` the
-reading is looser and a miss is said out loud, because the reader asked for
-the index explicitly.
-"""
-
 from __future__ import annotations
 
 import re
@@ -32,7 +6,6 @@ from typing import Any
 
 FindSource = Callable[[str], str | None]
 
-#: Words naming an edge type a reader can ask for ("@pheasant imports in code").
 EDGE_WORDS = {
     "import": "imports",
     "imports": "imports",
@@ -48,9 +21,7 @@ _NAME = r"(?P<name>[\w.\-]+)"
 _A = r"(?:the )?(?P<a>[\w.\-]+)(?: (?:source|repo|repository|collection|folder)s?)?"
 _B = r"(?:the )?(?P<b>[\w.\-]+)(?: (?:source|repo|repository|collection|folder)s?)?"
 _SRC_NOUN = r"(?:source|repo|repository|collection)"
-#: Something that looks like a file: a token ending in an extension.
 _FILE = r"`?(?P<path>[^\s`'\"]*[\w\-]\.[a-z0-9]{1,8})`?"
-#: Anything a keyword question offers as a path: one token.
 _ANY_PATH = r"`?(?P<path>[^\s`'\"]+)`?"
 _DOC_NOUN = r"(?:(?:other )?(?:files|documents|docs|pages|notes) )"
 _ABOUT = (
@@ -59,7 +30,6 @@ _ABOUT = (
 )
 _LINK_NOUN = r"(?:links|relations(?:hips)?|connections|references|dependencies|edges)"
 _RELATE = r"(?:relate|related|linked|connected|link|connect|tied together)"
-#: Verbs for "X points at Y", and the direction a question with them looks.
 _POINTS_AT = (
     r"(?:links? to|refers? to|references|reference|imports?|embeds?|includes?|uses?|"
     r"depends? on|points? to)"
@@ -156,12 +126,6 @@ _MORE = _rx(
 def read_focus(
     text: str, *, keyword: bool, find_source: FindSource, reserved: Any = ()
 ) -> tuple[str, str, dict[str, Any]] | None:
-    """``(action, why, filters)`` for a source, document or links question, or ``None``.
-
-    ``reserved`` are words that are commands on their own (``@pheasant sync``),
-    so a source that happens to share one is not read in its place.
-    """
-
     if keyword and _MORE.match(text):
         return "more", "asks for the next page", {}
     links = _read_links(text, keyword=keyword, find_source=find_source)

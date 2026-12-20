@@ -79,9 +79,6 @@ def test_full_sync_creates_enriched_graph_nodes_and_edges(
     node_types = {node["type"] for node in graph.to_node_link()["nodes"]}
     edge_types = {edge["type"] for edge in graph.to_node_link()["links"]}
 
-    # `concept` is deliberately absent: concept extraction was retired after it
-    # measured as 87% of the graph while contributing nothing to retrieval,
-    # graph facts or similarity (graph.enrichment._add_concept).
     assert {"directory", "symbol", "entity", "external_reference"} <= node_types
     assert "concept" not in node_types
     assert any(
@@ -96,12 +93,6 @@ def test_full_sync_creates_enriched_graph_nodes_and_edges(
         "mentions",
     }
     assert expected_edges <= edge_types
-    # `similar_to` went with concept extraction: the similarity pass scored
-    # artifacts by shared `concept_terms`, and with no concepts there is
-    # nothing for it to compare. This is not a silent loss — it never worked.
-    # The live 2,132-file graph contained ZERO similar_to edges before the
-    # removal, so the pass was already producing nothing while costing a
-    # pairwise scan of every artifact against every other on each sync.
     assert "similar_to" not in edge_types
 
 
@@ -119,25 +110,12 @@ def test_graph_neighbors_honor_depth_and_edge_filters(
         edge_types=["mentions", "derived_from"],
     )
 
-    # A file reaches its symbols and entities in one hop, and those are the
-    # connectivity that replaced concept extraction (graph.enrichment
-    # ._add_concept) — narrower, and worth traversing.
     bridges = {
         neighbor["node"].get("type") for neighbor in result["neighbors"] if neighbor["depth"] == 1
     }
     assert bridges == {"symbol", "entity"}, bridges
     assert not any(neighbor["node"].get("type") == "concept" for neighbor in result["neighbors"])
 
-    # This used to assert `any(depth == 2)`, described as "two hops still
-    # bridge documents". It never did: every `derived_from` edge out of those
-    # symbols and entities points back at the file that defines them, so the
-    # depth-2 sighting was the walk returning to its own starting node. It
-    # passed only because the traversal appended a node once per edge into it
-    # rather than once per node, so the root was re-listed as a "neighbour" of
-    # itself. Deduplicating the walk removed the illusion.
-    #
-    # What the traversal must guarantee is asserted instead: a node appears at
-    # most once, and never the node you started from.
     seen = [neighbor["node_id"] for neighbor in result["neighbors"]]
     assert len(seen) == len(set(seen)), "the walk listed a node more than once"
     assert node_id not in seen, "the walk returned its own starting node as a neighbour"
@@ -158,22 +136,6 @@ def test_graph_terms_improve_cross_file_search(
 
 
 def test_similarity_index_matches_all_pairs_exactly() -> None:
-    """The term index is an optimization, so it must emit the same edges.
-
-    Two artifacts sharing no concept term score zero and are dropped by the
-    threshold, so restricting candidates to "shares at least one term" cannot
-    change the outcome — only the cost. This asserts that against a literal
-    all-pairs implementation.
-
-    **This class is unreachable from a sync.** It keys off ``concept_terms``,
-    and concept extraction was retired, so nothing has fed it since — the
-    terms below are hand-written by the test.
-    ``GraphBuilder.add_similarity_edges`` is a no-op for that reason
-    (`tests/test_graph_working_set.py`). These tests are kept because the
-    class is the seam a real similarity pass would reuse, and this is what it
-    would owe; they are not evidence that similarity edges are being emitted.
-    """
-
     import random
 
     from pheasant.graph.enrichment import SemanticSimilarityPass
@@ -211,8 +173,6 @@ def test_similarity_index_matches_all_pairs_exactly() -> None:
 
 
 def test_similarity_can_be_limited_to_what_changed() -> None:
-    """An incremental sync only needs pairs touching a rewritten artifact."""
-
     from pheasant.graph.enrichment import SemanticSimilarityPass
 
     artifacts = [

@@ -1,11 +1,3 @@
-"""Remote graph-query boundary for fleet API replicas.
-
-The persisted graph is still the authoritative, atomically replaced snapshot.
-This module changes who keeps that snapshot resident: a ``graph`` process owns
-it, while API/MCP replicas hold only this small proxy.  The default URL is
-``None``, so standalone installations retain the in-process behavior.
-"""
-
 from __future__ import annotations
 
 import http.client
@@ -42,19 +34,14 @@ def _timed_graph_query(fn):
     return wrapped
 
 
-class GraphQueryError(RuntimeError):
-    """The configured graph-query service could not answer a request."""
+class GraphQueryError(RuntimeError): ...
 
 
 def _service_deadline(timeout: float) -> float:
-    """The seconds the graph service gets for a request this side waits ``timeout`` for."""
-
     return max(0.05, timeout - min(0.5, timeout * 0.1))
 
 
 class GraphQueryClient:
-    """Small authenticated JSON client with bounded transport retries."""
-
     def __init__(
         self,
         base_url: str,
@@ -65,8 +52,6 @@ class GraphQueryClient:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.token_env = token_env
-        #: `security.service_identity`: a managed identity stands in for an
-        #: unset token (`security/service_auth.py`).
         self.identity = identity
         self.timeout = max(0.1, float(timeout_seconds))
         self.retries = max(0, int(retries))
@@ -74,32 +59,12 @@ class GraphQueryClient:
         self._replica_ordinal = 0
         self._replica_addresses: list[str] = []
         self._replica_resolved_at = 0.0
-        # Kept-alive connections, one set per thread (http.client connections
-        # are not thread-safe), keyed by the resolved replica. Not urllib:
-        # it sends `Connection: close` on every request and cannot be told
-        # otherwise, and the server then closes the socket straight after its
-        # answer. Over a real network hop (Azure Container Apps) that close
-        # cut every answer larger than the send buffer short, 65 KB of a
-        # 363 KB node_link, while a kept-alive connection read all of it.
-        # http.client also ignores ambient HTTP_PROXY, as this internal hop
-        # must, and lets us address a resolved replica IP with the service
-        # name in Host.
         self._local = threading.local()
 
-    # A dependency span: a request's wait for the graph service (cold, or
-    # waking from zero) was otherwise a gap between the api's own spans.
     @instrument("http.graph_service", attributes={"server.service": "graph"}, require_parent=True)
     def _post(
         self, target: str, body: bytes, headers: dict[str, str], timeout: float
     ) -> tuple[int, str, bytes]:
-        """POST over a kept-alive connection to ``target``'s replica.
-
-        A pooled connection the server has since closed (uvicorn drops an
-        idle one after a few seconds) fails before any answer arrives; that
-        is reopened once here rather than spent as one of the caller's
-        retries, because nothing was lost but a stale socket.
-        """
-
         parsed = urlsplit(target)
         key = (parsed.scheme, parsed.hostname, parsed.port)
         connections: dict[tuple[Any, ...], http.client.HTTPConnection]
@@ -120,8 +85,6 @@ class GraphQueryClient:
                 connection.request("POST", path, body=body, headers=headers)
                 response = connection.getresponse()
                 data = response.read()
-            # RemoteDisconnected, a broken pipe or a reset: how a dead socket
-            # shows depends on the platform, and all are ConnectionErrors.
             except ConnectionError:
                 connection.close()
                 connections.pop(key, None)
@@ -139,8 +102,6 @@ class GraphQueryClient:
         raise AssertionError("unreachable")  # pragma: no cover
 
     def _target(self) -> tuple[str, str | None]:
-        """Resolve every current HTTP service replica and choose round-robin."""
-
         parsed = urlsplit(self.base_url)
         host = parsed.hostname
         if parsed.scheme != "http" or not host:
@@ -214,21 +175,10 @@ class GraphQueryClient:
                 "Content-Type": "application/json",
                 "Accept": "application/json",
             }
-            # Always, not only inside an answer's budget: the service turns it
-            # into every read's statement timeout, and without one a walk this
-            # side had stopped waiting for ran on in Postgres to the end (an
-            # hour, once, on a hub-heavy corpus). A little under this side's
-            # own timeout, so the service's 504 arrives before it gives up.
             headers["X-Pheasant-Remaining-Ms"] = str(max(1, int(_service_deadline(timeout) * 1000)))
             if host_header:
                 headers["Host"] = host_header
-            # Carry the caller's trace across the hop. Without it a trace stops
-            # dead at this boundary: an operator sees "search took four
-            # seconds" and cannot see that most of it was this one call. A
-            # no-op outside a traced request, which is every sync.
             inject_traceparent(headers)
-            # The tier that answers records no row of its own for an ordinary
-            # hop (`internal_hops: summarize`); this side keeps the summary.
             headers["X-Pheasant-Modality"] = "internal"
             ticked = time.perf_counter()
             status = None
@@ -239,8 +189,6 @@ class GraphQueryClient:
                         detail = json.loads(data.decode("utf-8")).get("detail")
                     except Exception:  # pragma: no cover - malformed upstream response
                         detail = None
-                    # Authentication and caller errors are deterministic;
-                    # retrying would only delay the useful error.
                     if 400 <= status < 500:
                         raise GraphQueryError(
                             f"graph service rejected {operation!r}: {detail or reason}"
@@ -251,9 +199,6 @@ class GraphQueryClient:
                     if not isinstance(payload, dict) or "result" not in payload:
                         raise GraphQueryError("graph service returned an invalid response")
                     return payload["result"]
-            # `http.client.HTTPException` is not an OSError: a truncated body
-            # (IncompleteRead) used to escape this loop unretried, as a raw
-            # exception and a 500 from whichever surface had asked.
             except (OSError, TimeoutError, http.client.HTTPException, json.JSONDecodeError) as exc:
                 remaining = remaining_seconds()
                 if remaining is not None and remaining <= 0:
@@ -279,8 +224,6 @@ class GraphQueryClient:
 
 
 class RemoteNodeView:
-    """The bounded subset of NetworkX's node view used by serving code."""
-
     def __init__(self, graph: RemoteGraph) -> None:
         self.graph = graph
 
@@ -298,23 +241,12 @@ class RemoteNodeView:
         return self.graph.get_node(key) is not None
 
 
-#: Node ids one ``edges_batch`` request may name.
 MAX_EDGE_BATCH = 500
 
 
 def edges_batch(
     graph: Any, direction: str, node_ids: list[str], exclude_types: set[str]
 ) -> dict[str, list[list[Any]]]:
-    """``{node_id: [[source, target, [types]], ...]}``: one batch's in- or out-edges.
-
-    The graph service's half of :meth:`RemoteGraph.remote_edges_batch`. An
-    endpoint pair and its link types, nothing else, and no pair whose every
-    type is excluded: `services.inventory_detail` asked for the in-links of
-    one document by reading the *out*-edges of every document in the region,
-    16 at a time with every neighbour attached, and at 18,000 documents the
-    api replica ran out of memory holding them.
-    """
-
     if direction not in {"in", "out"}:
         raise ValueError("direction must be 'in' or 'out'")
     if len(node_ids) > MAX_EDGE_BATCH:
@@ -334,8 +266,6 @@ def edges_batch(
 
 
 class RemoteGraph:
-    """Query-shaped proxy that never materializes the full graph locally."""
-
     is_remote_graph = True
 
     def __init__(self, client: GraphQueryClient, *, stats_ttl_seconds: float = 2.0) -> None:
@@ -347,8 +277,6 @@ class RemoteGraph:
         self._stats_lock = threading.Lock()
 
     def reading(self):
-        # A remote operation is internally pinned by the service. Cross-call
-        # transactions are intentionally not promised by this proxy.
         return nullcontext()
 
     def stats(self, *, fresh: bool = False) -> dict[str, Any]:
@@ -366,14 +294,6 @@ class RemoteGraph:
             return dict(value)
 
     def ping(self) -> dict[str, Any]:
-        """Is the service answering? One ``SELECT 1`` on its side, within readiness's 2 s.
-
-        It used to be a fresh ``stats``, whose type counts are a ``GROUP BY``
-        over every graph node: past 2 s on a cold store while a sync wrote, so
-        `/ready` called a working graph service unreachable during every large
-        sync. An older service without ``ping`` still gets ``stats``.
-        """
-
         try:
             return dict(self.client.query("ping", timeout_seconds=2.0, retries=0) or {})
         except GraphQueryError as exc:
@@ -414,13 +334,6 @@ class RemoteGraph:
         timeout_seconds: float | None = None,
         retries: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Expand several answer hits through one graph-service request.
-
-        ``max_nodes`` bounds each walk (`traversal.neighbors`). A graph
-        service older than the parameter ignores it and walks unbounded, as
-        it did before. ``timeout_seconds``/``retries`` override the client's
-        for a caller to whom the answer is optional, as for facts.
-        """
         answers: list[dict[str, Any]] = []
         bound = {"max_nodes": max_nodes} if max_nodes else {}
         for offset in range(0, len(node_ids), 16):
@@ -435,8 +348,6 @@ class RemoteGraph:
                     **bound,
                 )
             except GraphQueryError as exc:
-                # During a rolling deployment an older graph service can still
-                # answer the existing single-node operation.
                 if "unknown graph operation: neighbors_many" not in str(exc):
                     raise
                 result = [
@@ -460,12 +371,6 @@ class RemoteGraph:
     def remote_edges_batch(
         self, direction: str, node_ids: list[str], exclude_types: set[str] | frozenset[str]
     ) -> dict[str, list[list[Any]]] | None:
-        """In- or out-edges of ``node_ids`` as endpoint pairs and types (:func:`edges_batch`).
-
-        ``None`` from a graph service older than the operation, so a caller
-        keeps its previous path through a rolling deployment.
-        """
-
         answer: dict[str, list[list[Any]]] = {}
         for offset in range(0, len(node_ids), MAX_EDGE_BATCH):
             batch = node_ids[offset : offset + MAX_EDGE_BATCH]
@@ -507,8 +412,6 @@ class RemoteGraph:
         return dict(self.client.query("taxonomy", source=source, path=path, max_nodes=max_nodes))
 
     def remote_facts(self, node_ids: list[str], limit: int = 12) -> list[dict[str, Any]]:
-        # Facts decorate an answer but do not ground it. Keep a congested graph
-        # service from holding synthesis for its full query deadline or retry.
         return list(
             self.client.query(
                 "facts",
@@ -521,8 +424,6 @@ class RemoteGraph:
         )
 
     def remote_figures(self, node_ids: list[str], limit: int = 8) -> list[dict[str, Any]]:
-        # Figures decorate an answer; keep a congested graph from holding the
-        # answer for the full query deadline or retry window.
         return list(
             self.client.query(
                 "figures",
@@ -535,8 +436,6 @@ class RemoteGraph:
         )
 
     def remote_okf_index(self, artifact_ids: list[str]) -> dict[str, Any]:
-        # What each hit's nearest OKF index says decorates a search; like
-        # figures, a congested graph must not hold the search for it.
         return dict(
             self.client.query(
                 "okf_index",
@@ -555,8 +454,6 @@ class RemoteGraph:
 
 
 class LiveLocalGraph:
-    """Delegate to the engine's current generation after atomic reloads."""
-
     def __init__(self, getter: Any) -> None:
         self._getter = getter
 
@@ -575,8 +472,6 @@ class LiveLocalGraph:
 
 
 def graph_for_config(config: Any, local_graph: Any, *, force_local: bool = False) -> Any:
-    """Return the serving graph selected by config without changing defaults."""
-
     settings = getattr(config, "graph", None)
     url = str(getattr(settings, "query_service_url", "") or "").strip()
     if force_local or not url:

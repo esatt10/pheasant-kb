@@ -3,15 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TaxonomyIssue, TaxonomyNode } from "../api/types";
 
-/**
- * The extracted outline of a source's documents, and any numbering defects
- * found in them.
- *
- * Read from `GET /taxonomy`, which reads the emitted `heading` nodes rather
- * than re-parsing the files — so what shows here is exactly what the index and
- * the chunks' `heading_path` agree on. If they ever disagree with the document,
- * this panel is where you see it.
- */
 export function TaxonomyOutline({ sourceName }: { sourceName: string }) {
   const outline = useQuery({
     queryKey: ["taxonomy", sourceName],
@@ -65,11 +56,6 @@ function NodeList({ nodes }: { nodes: TaxonomyNode[] }) {
   );
 }
 
-/**
- * Gaps, duplicates and backwards numbering. For a contract or a procedure "is
- * anything missing?" is the question people actually ask of the document, so it
- * is surfaced next to the outline rather than buried in the API response.
- */
 function IssueList({ issues }: { issues: TaxonomyIssue[] }) {
   return (
     <ul className="taxonomy-issues">

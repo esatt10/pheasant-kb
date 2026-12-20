@@ -1,32 +1,3 @@
-"""The default agentic workflow, built as a LangGraph state graph.
-
-Plan, retrieve, expand, then grade. Retry only for a new query or a
-new retrieval arm within the budget. Synthesize and verify the answer.
-
-Why a graph and not a chain: the `grade → plan` edge is conditional. A
-question whose first search comes back thin gets a *different* query — one
-informed by what did come back — rather than the same query with a bigger
-`k`. That loop is the whole reason to reach for an agent framework here.
-
-**Every node fully exercises pheasant's retrieval surface**, which a generic
-RAG chain does not:
-
-* `retrieve` fans out across `hybrid`, `vector` and `graph` modes, not one.
-* `expand` walks the knowledge graph out of the best hits, reaching
-  documents that share *no vocabulary* with the question but are connected
-  through a concept, import or call edge.
-* `plan` is told what the region can actually do (`RetrievalCapabilities`),
-  so it never plans a semantic search against a region with no vector index.
-
-**Everything is customizable.** Each node is a plain module-level function
-taking and returning the state dict, `build_graph()` returns the compiled
-LangGraph, and every knob is an `assistant.workflow_options` key. Swap a
-node, re-wire the edges, or register your own workflow entirely — see
-:mod:`pheasant.assistant.workflows`.
-
-Requires ``pip install 'pheasant-kb[agent]'``.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -80,79 +51,31 @@ from pheasant.assistant.workflows.evidence import gather as gather_evidence
 logger = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, Any] = {
-    # Which answer shape to plan and write toward: "auto" reads it off the
-    # question (chat.classify_intent), or pin "knowledge" / "procedural".
     "intent": "auto",
-    # How long the answer should be: "auto" reads it off the question
-    # (assistant.routing.classify_depth), or pin "short" / "medium" / "long".
-    # "short" is the answer this workflow has always written.
     "depth": "auto",
-    # How many plan→retrieve→grade rounds before answering with what we have.
     "max_rounds": 3,
     "combine_grade_and_answer": False,
-    # First ask whether lexical/vector evidence suffices; run the graph arm
-    # and expansion only for a missing-evidence round. Opt-in because other
-    # corpora may depend on graph neighbors in the first answer packet.
     "defer_graph_until_insufficient": False,
-    # When hybrid is selected, run it directly before planning. If hybrid is
-    # unavailable, stage graph/vector before searching the remaining arms.
-    # Existing deployments opt in explicitly.
     "staged_retrieval": False,
-    # Search modes to fan out over. "vector" is dropped automatically when no
-    # vector index is built, so leaving it on is safe.
-    #
-    # Deliberately NOT "hybrid" here. Hybrid = text + vector + a linear scan of
-    # every graph node, and this loop issues one search per query per mode
-    # across up to `max_rounds` rounds — on a 500k-node graph that scan
-    # dominated everything else the agent did (measured: 10.3s per hybrid
-    # search vs 0.03s text, 1.6s vector, 0.6s for a model call). The graph is
-    # not lost by leaving it out: `expand_graph` below walks the graph out of
-    # the best hits, which is the structural signal this loop actually wants.
-    # Set `retrieval_modes: ["hybrid"]` per request to trade the latency back
-    # for graph-scored candidates.
     "retrieval_modes": ["text", "vector"],
-    # Walk the knowledge graph out of the best hits for related material.
     "expand_graph": True,
     "expand_depth": 2,
     "expand_per_node": 4,
-    # Passages fetched per query per mode.
     "per_query_results": 8,
-    # Total passages offered to the synthesis step.
     "max_context_passages": 12,
-    "synthesis_passages": None,  # of those, how many it is written from (drafting.py)
-    # Ask the model to grade its own evidence before answering.
+    "synthesis_passages": None,
     "grade_evidence": True,
     "grader_model": None,
-    # Drop [n] markers that do not resolve to a real citation.
     "verify_citations": True,
     "max_facts": 12,
-    # How many queries the planner may add to the question itself, and how
-    # many of a grader's follow-ups one round searches.
     "planned_queries": 3,
     "followup_queries": 2,
-    # At most this many of the passages an answer is written from may come
-    # from one document. None keeps the plain top-N by score. Every citation
-    # of a file hydrates the same whole file, so the third chunk of one
-    # document buys nothing a passage from another document would not.
     "passages_per_document": None,
-    # Overrides for compose questions only, over COMPOSE_DEFAULTS.
     "compose_options": {},
-    # Overrides for deep research only (a pinned "long"), over DEEP_DEFAULTS.
     "deep_options": {},
-    # Read whole files behind the hits, not 500-char chunk previews.
     **CONTENT_DEFAULTS,
 }
 
-#: The retrieval half of the knowledge/procedural split. The two intents want
-#: measurably different *evidence*, not just different wording:
-#:
-#: * a knowledge summary is answered by **breadth** — more documents, less of
-#:   each, because the answer is how the parts relate;
-#: * a procedural answer is answered by **depth** — fewer documents read
-#:   further, because a usage example that stops halfway is not an example.
-#:
-#: Anything the caller set explicitly in ``workflow_options`` still wins; a
-#: profile only overrides values that were still at their default.
 INTENT_PROFILES: dict[str, dict[str, Any]] = {
     "knowledge": {
         "per_query_results": 6,
@@ -165,8 +88,6 @@ INTENT_PROFILES: dict[str, dict[str, Any]] = {
         "per_query_results": 8,
         "max_context_passages": 8,
         "expand_graph": True,
-        # Tighter: a procedural answer drifts if the graph walk wanders into
-        # material that merely shares a concept with the tool being used.
         "expand_per_node": 2,
         "passage_chars": 9000,
     },
@@ -174,16 +95,11 @@ INTENT_PROFILES: dict[str, dict[str, Any]] = {
 
 
 class AgentState(decision_gates.DecisionState, total=False):
-    """The state LangGraph threads through the nodes."""
-
     question: str
     options: dict
-    #: Option keys the caller set explicitly. An intent profile may override
-    #: a default, but never something the user asked for by name.
     explicit_options: list[str]
     intent: str
     depth: str
-    #: ``{"depth": why}`` and ``{"depth": rule|planner|pinned}``.
     depth_why: str
     depth_by: str
     history: list
@@ -196,7 +112,7 @@ class AgentState(decision_gates.DecisionState, total=False):
     retrieval_rounds: int
     round_start_evidence_ids: list[str]
     no_new_evidence: bool
-    research_stop: str  # why deep research stopped early (workflows/deep.py)
+    research_stop: str
     round: int
     fallback_done: bool
     graph_fallback_done: bool
@@ -216,24 +132,14 @@ class AgentState(decision_gates.DecisionState, total=False):
 
 
 def resolve_options(state: AgentState) -> dict:
-    """The options in force for this question, with the intent profile applied.
-
-    Layered lowest-to-highest: ``DEFAULTS`` → the profile for the classified
-    intent → whatever the caller passed in ``workflow_options`` or the request
-    body. The middle layer is why a "how do I…" question reads fewer files
-    further in without anyone configuring it, and why pinning
-    ``passage_chars`` by hand still wins.
-    """
     options = dict(state.get("options") or {})
     profile = INTENT_PROFILES.get(str(state.get("intent") or ""), {})
     explicit = set(state.get("explicit_options") or ())
     for key, value in profile.items():
         if key not in explicit:
             options[key] = value
-    # Depth layers over intent: a long procedural answer still reads files
-    # deeply, it just reads more of them into more sections.
     options = routing.depth_options(str(state.get("depth") or "short"), options, explicit)
-    options = deep.apply(options) if deep.active(state) else options  # compose excluded
+    options = deep.apply(options) if deep.active(state) else options
     if state.get("intent") == "compose":
         options.update(COMPOSE_DEFAULTS)
         options.update(options.get("compose_options") or {})
@@ -243,7 +149,6 @@ def resolve_options(state: AgentState) -> dict:
 
 
 def _defer_graph_for_request(state: AgentState, ctx: dict, options: dict) -> bool:
-    """Keep graph available as round two only for the validated short path."""
     return bool(
         options.get("defer_graph_until_insufficient")
         and options.get("staged_retrieval")
@@ -258,13 +163,6 @@ def _defer_graph_for_request(state: AgentState, ctx: dict, options: dict) -> boo
     )
 
 
-# --------------------------------------------------------------------- nodes
-# Each node is a plain function of (state, ctx) -> partial state. `ctx` carries
-# the retriever and llm. Override any of them by name via
-# assistant.workflow_options["nodes"], or import and reuse them in your own
-# graph.
-
-
 INTENT_LABELS = {
     "knowledge": "knowledge summary",
     "procedural": "procedural steps and examples",
@@ -273,18 +171,6 @@ INTENT_LABELS = {
 
 
 def classify_node(state: AgentState, ctx: dict) -> dict:
-    """Read the question as a knowledge-summary or a procedural one.
-
-    Deterministic and model-free — the classification is a property of the
-    question, so it costs nothing, cannot fail, and reads the same offline as
-    it does with a provider attached. The planner may still overturn it with
-    better judgement (see :func:`plan_node`); it is never *asked* to.
-
-    Its own step exists because the reader should be able to see which way the
-    agent took the question before the answer arrives. A summary served to
-    someone who asked "how do I…" is the failure mode this whole split exists
-    to prevent, and it is much easier to correct if the trace says so.
-    """
     configured = str((state.get("options") or {}).get("intent") or "auto").strip().lower()
     if configured in INTENTS:
         pinned_by = (state.get("options") or {}).get("intent_pinned_by")
@@ -308,7 +194,6 @@ def classify_node(state: AgentState, ctx: dict) -> dict:
 
 
 def plan_node(state: AgentState, ctx: dict) -> dict:
-    """Decide what to search for, and in which modes."""
     retriever, llm = ctx["retriever"], ctx.get("planner_llm", ctx["llm"])
     options = resolve_options(state)
     capabilities = state.get("capabilities") or retriever.capabilities()
@@ -320,12 +205,8 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
     if not available:
         available = ["hybrid"]
     if options.get("staged_retrieval") and state.get("fallback_done") and "hybrid" in available:
-        # Once a broad hybrid pass has run, a grader-suggested query uses one
-        # targeted hybrid pass instead of separate calls to its component arms.
         available = ["hybrid"]
 
-    # A follow-up round already knows what was missing — use the grader's
-    # suggestion rather than re-planning from scratch.
     previous = state.get("grade") or {}
     followups = previous.get("next_queries") or (
         [previous["next_query"]] if previous.get("next_query") else []
@@ -338,8 +219,6 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
     ):
         searched = {_query_key(query) for query in state.get("searched_queries", [])}
         novel = [str(query) for query in followups if _query_key(str(query)) not in searched]
-        # The original question is worth a second search because hybrid adds
-        # the graph arm that the first round deliberately omitted.
         queries = _dedupe(novel)[:2] or [state.get("search_question") or question]
         return {
             "queries": queries,
@@ -403,14 +282,11 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
             f"First reading of the question: {intent}, {depth} answer\n"
             f"Question: {question}"
             + (f"\nStandalone form: {searched}" if searched != question else ""),
-            # ~40 tokens a query plus the reasoning line; 400 was sized for 3.
             max_output_tokens=max(400, 60 * planned_queries + 160),
             json_mode=True,
         )
         parsed = _parse_json(raw)
         if parsed is None:
-            # Say so: a planner that quietly never runs looks exactly like one
-            # that ran and chose the literal question.
             notes = f"planner unavailable ({_why_not(llm, raw)}); {notes}"
         if parsed:
             candidates = parsed.get("queries")
@@ -420,8 +296,6 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
                 else []
             )
             if planned:
-                # Always keep the original question: a planner that drifts
-                # should not be able to lose the user's actual words.
                 queries = _dedupe([searched, *planned])[: planned_queries + 1]
                 notes = "planned by the model — " + (
                     "original question plus distinct targeted searches"
@@ -438,11 +312,8 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
                 if isinstance(modes, list)
                 else []
             )
-            # In the standard flow an explicit retrieval_modes list pins the
-            # fan-out. Staged mode searches only arms not already covered.
             if planned_modes and "retrieval_modes" not in state.get("explicit_options", []):
                 available = planned_modes
-            # Only auto intent can change.
             planned_intent = str(parsed.get("intent") or "").strip().lower()
             pinned = str(options.get("intent") or "auto").lower() in INTENTS
             if planned_intent in INTENTS and planned_intent != intent and not pinned:
@@ -453,7 +324,6 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
                     )
                 )
                 intent = planned_intent
-            # The same rule for depth: overturn only an unpinned reading.
             planned_depth = str(parsed.get("depth") or "").strip().lower()
             if (
                 planned_depth in routing.DEPTHS
@@ -490,7 +360,6 @@ def plan_node(state: AgentState, ctx: dict) -> dict:
 
 
 def retrieve_node(state: AgentState, ctx: dict) -> dict:
-    """Run the fast first pass, or the modes selected by a later plan."""
     retriever = ctx["retriever"]
     request: WorkflowRequest = ctx["request"]
     options = resolve_options(state)
@@ -509,8 +378,6 @@ def retrieve_node(state: AgentState, ctx: dict) -> dict:
         if not first_pass_modes:
             first_pass_modes = ["hybrid"]
     elif staged_retrieval and "hybrid" in configured_modes:
-        # Hybrid already runs text, vector, and graph together. Keep this a
-        # single call so the fast-path setup does not repeat its own arms.
         first_pass_modes = ["hybrid"]
     else:
         first_pass_modes = (
@@ -530,9 +397,6 @@ def retrieve_node(state: AgentState, ctx: dict) -> dict:
         on_fanout=fanout_timings.append,
     )
     merged = _merge_passages(state.get("passages", []), found)
-    # A follow-up keeps the previous question's evidence in play, on the first
-    # round only: it is searched again under the same ACL and criteria as
-    # everything else, and ranks below the follow-up's own hits.
     carried = conversation.carried_question(state.get("history") or [])
     searched_queries = [*state.get("searched_queries", []), *queries]
     if carried and state.get("search_question") and not state.get("round"):
@@ -576,7 +440,6 @@ def retrieve_node(state: AgentState, ctx: dict) -> dict:
 
 
 def broaden_node(state: AgentState, ctx: dict) -> dict:
-    """Search the remaining hybrid arms without repeating completed work."""
     retriever = ctx["retriever"]
     request: WorkflowRequest = ctx["request"]
     options = resolve_options(state)
@@ -634,12 +497,6 @@ def broaden_node(state: AgentState, ctx: dict) -> dict:
 
 
 def expand_node(state: AgentState, ctx: dict) -> dict:
-    """Walk the knowledge graph out of the best hits.
-
-    This is the step a lexical or vector-only pipeline cannot do: a document
-    that shares no words with the question is still reachable through the
-    concepts, imports and calls pheasant recorded at index time.
-    """
     retriever = ctx["retriever"]
     options = resolve_options(state)
     passages = state.get("passages", [])
@@ -689,13 +546,12 @@ def _expansion_result(
 
 
 def grade_node(state: AgentState, ctx: dict) -> dict:
-    """Decide whether the evidence answers the question: judged, else model-graded."""
     options = resolve_options(state)
     gated = decision_gates.grade(state, ctx, options)
     update = gated.update or decision_gates.after_classic(
         gated, state, ctx, _grade_classic(state, ctx)
     )
-    return deep.after_grade(state, update, ctx, options)  # deep research's own stops
+    return deep.after_grade(state, update, ctx, options)
 
 
 def _grade_classic(state: AgentState, ctx: dict) -> dict:
@@ -737,8 +593,6 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
     fallback_grade = bool(state.get("broadening_grade_pending"))
     round_index = state.get("round", 0) + (0 if fallback_grade else 1)
 
-    # Deterministic floor: nothing found is definitively insufficient, and
-    # with no model there is nobody to ask, so take what we have.
     if not passages:
         return {
             "round": round_index,
@@ -766,7 +620,6 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
             ],
         }
 
-    # Grade snippets with file metadata so a documentation hit is distinguishable from code.
     shapes = ctx["retriever"].metadata([p.node_id for p in passages[:8] if p.node_id])
     evidence = "\n\n".join(
         f"[{i + 1}] {p.title}{_describe(shapes.get(p.node_id or ''))}\n{p.snippet[:500]}"
@@ -819,7 +672,6 @@ def _grade_classic(state: AgentState, ctx: dict) -> dict:
 
 
 def combined_grade_and_answer_node(state: AgentState, ctx: dict) -> dict:
-    """Check evidence and produce a short, cited answer in one model call."""
     started = time.perf_counter()
     llm = ctx.get("llm")
     options = resolve_options(state)
@@ -991,14 +843,6 @@ def combined_grade_and_answer_node(state: AgentState, ctx: dict) -> dict:
 
 
 def synthesize_node(state: AgentState, ctx: dict) -> dict:
-    """Write the grounded answer over the accumulated evidence.
-
-    This is where retrieval stops being a list of the right files and starts
-    being an answer about them: the cited chunks are joined back up into the
-    files they came from (:func:`~pheasant.assistant.chat.hydrate_citations`)
-    and the answering prompt is the one for the classified intent and depth.
-    A ``long`` answer is written section by section (``assistant.longform``).
-    """
     retriever, llm = ctx["retriever"], ctx["llm"]
     options = resolve_options(state)
     intent = str(state.get("intent") or "knowledge")
@@ -1035,9 +879,6 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
         )
     history_text = conversation.history_block(state.get("history") or [])
     evidence = {"citations": citations, "facts": facts, "figures": figures}
-    # A composed artifact is written in one call at any depth: sections
-    # written apart cannot reference each other's names, and the length is
-    # the artifact's, not a word budget's.
     whole = intent == "compose"
     try:
         if depth == "long" and not whole:
@@ -1063,8 +904,6 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
                 history_text=history_text,
                 figures=figures,
             )
-            # A revision edits the artifact it revises: the draft follows the
-            # passages, and the review below edits against this answer, not it.
             earlier = revision_draft(options) if whole else ""
             answer = llm.complete(
                 system + (REVISE_RULE if earlier else ""),
@@ -1097,7 +936,6 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
             ),
             "answer_mode": "extractive",
             "error": str(exc),
-            # A gap held for the judge belongs to the draft that failed here.
             "pending_gap": "",
             "steps": [
                 *steps,
@@ -1112,12 +950,6 @@ def synthesize_node(state: AgentState, ctx: dict) -> dict:
 
 
 def verify_node(state: AgentState, ctx: dict) -> dict:
-    """Strip citation markers that do not resolve to a real passage.
-
-    A model asked to cite `[n]` will occasionally invent an `n` beyond the
-    passages it was given. Emitting that unchecked would put a link in the UI
-    that goes nowhere, which is worse than no citation at all.
-    """
     options = resolve_options(state)
     answer = state.get("answer", "")
     citations = state.get("citations", [])
@@ -1145,7 +977,6 @@ def verify_node(state: AgentState, ctx: dict) -> dict:
         dangling.add(index)
         return ""
 
-    # Prose only: inside code ``[0]`` is an index, not a marker.
     cleaned = outside_code(
         answer,
         lambda prose: re.sub(r" +([.,;:])", r"\1", re.sub(r"\[(\d{1,2})\]", replace, prose)),
@@ -1174,10 +1005,9 @@ def _novel_query(grade: dict, state: AgentState) -> bool:
 
 
 def should_retry(state: AgentState, ctx: dict) -> str:
-    """Choose broadening, a replan, or synthesis from the current grade."""
     options = resolve_options(state)
     if state.get("research_stop"):
-        return "synthesize"  # deep research decided it has what it can get
+        return "synthesize"
     if decided := decision_gates.route_after_grade(state, ctx, options):
         return decided
     grade = state.get("grade") or {}
@@ -1206,7 +1036,6 @@ def should_retry(state: AgentState, ctx: dict) -> str:
 
 
 def route_after_classify(state: AgentState, ctx: dict) -> str:
-    """Use the direct fast pass only when staged retrieval is enabled."""
     return "retrieve" if resolve_options(state).get("staged_retrieval") else "plan"
 
 
@@ -1223,25 +1052,10 @@ NODES = {
 }
 
 
-#: The compiled default graph, built once per process.
-#:
-#: The topology below is fixed — it does not branch on ``options`` — and a
-#: compiled LangGraph holds no per-invocation state (state and ctx both arrive
-#: through ``invoke``), so there is nothing to rebuild per request. Compiling
-#: is cheap (~10ms); the expensive part is importing langgraph at all, which
-#: measured **4 seconds** and used to land on whoever asked the first question
-#: after a restart.
 _DEFAULT_GRAPH: Any = None
 
 
 def warm() -> bool:
-    """Pay the langgraph import + compile now, off the request path.
-
-    Called at server startup in the background. Returns False when the
-    ``[agent]`` extra is not installed, which is not an error: the assistant
-    falls back to the simple workflow.
-    """
-
     try:
         build_graph(DEFAULTS)
     except ImportError:
@@ -1253,17 +1067,6 @@ def warm() -> bool:
 
 
 def build_graph(options: dict[str, Any], nodes: dict[str, Any] | None = None):
-    """Compile the LangGraph state graph.
-
-    Import this to inspect or modify the default topology::
-
-        from pheasant.assistant.workflows.agentic import build_graph, NODES
-        graph = build_graph(options, nodes={**NODES, "grade": my_grader})
-
-    The default topology is compiled once and reused; pass ``nodes`` to get a
-    freshly compiled graph with your own node functions.
-    """
-
     global _DEFAULT_GRAPH
     if nodes is None and _DEFAULT_GRAPH is not None:
         return _DEFAULT_GRAPH
@@ -1284,15 +1087,11 @@ def build_graph(options: dict[str, Any], nodes: dict[str, Any] | None = None):
         "verify",
         "accept",
     ):
-        # LangGraph calls node(state, config); ctx rides on the config so the
-        # nodes stay plain, testable functions of (state, ctx).
         builder.add_node(
             name,
             _bind(nodes.get(name, NODES[name])),
         )
     builder.add_edge(START, "classify")
-    # classify runs once. Most configured flows plan next; staged retrieval
-    # starts with a direct graph/vector pass and plans only after escalation.
     builder.add_conditional_edges(
         "classify",
         _bind_router(route_after_classify),
@@ -1328,11 +1127,6 @@ def _bind(fn):
         with collect_token_usage() as usage:
             result = fn(state, ctx)
         elapsed = time.perf_counter() - started
-        # Publish whatever this node appended, the moment it appended it. The
-        # loop can take a minute over a large index, and "planning… retrieving
-        # 35 passages… grading" is the difference between waiting and
-        # wondering whether it hung. Nodes return the whole steps list, so
-        # anything past the incoming length is new.
         request = ctx.get("request")
         if isinstance(result, dict):
             new_steps = (result.get("steps") or [])[before:]
@@ -1371,11 +1165,7 @@ def _bind_router(fn):
 
 
 class AgenticWorkflow:
-    """Classify → plan → retrieve → expand → grade → (loop) → synthesize → verify."""
-
     name = "agentic"
-    #: Subclasses pin one of :data:`~pheasant.assistant.chat.INTENTS`; ``None``
-    #: means classify per question.
     intent: str | None = None
 
     def __init__(self, nodes: dict[str, Any] | None = None) -> None:
@@ -1385,23 +1175,17 @@ class AgenticWorkflow:
         requested = dict(request.options or {})
         options = {**DEFAULTS, **requested}
         if self.intent:
-            # Choosing this workflow *is* choosing the intent; an explicit
-            # per-request `intent` still wins so the pin stays overridable.
             options["intent"] = requested.get("intent") or self.intent
-        # A caller asking for N results must not get fewer because an intent
-        # profile prefers a smaller context.
         options["min_context_passages"] = int(request.max_results)
         options["max_context_passages"] = max(
             int(options["max_context_passages"]), int(request.max_results)
         )
-        # None means "the stock topology", which is the compiled-once path.
-        # Only a caller that actually swapped a node pays for a fresh compile.
         overrides = options.get("nodes") or {}
         nodes = self._nodes or ({**NODES, **overrides} if overrides else None)
 
         try:
             graph = build_graph(options, nodes)
-        except ImportError as exc:  # extra not installed after all
+        except ImportError as exc:
             logger.warning("langgraph unavailable (%s); falling back to the simple workflow", exc)
             from pheasant.assistant.workflows.simple import SimpleWorkflow
 
@@ -1437,8 +1221,6 @@ class AgenticWorkflow:
             "history": list(request.history or []),
             "search_question": request.search_question or "",
         }
-        # `recursion_limit` is LangGraph's own runaway guard; size it to the
-        # configured rounds so a pathological grader cannot spin forever.
         final = graph.invoke(
             initial,
             config={
@@ -1480,8 +1262,6 @@ class AgenticWorkflow:
                 "passages": len(final.get("passages", [])),
                 "citations": len(citations),
                 "insufficient_evidence": (final.get("grade") or {}).get("sufficient") is False,
-                # How the question was read. Surfaced so a caller can tell a
-                # summary from a how-to without re-parsing the answer.
                 "intent": final.get("intent", "knowledge"),
                 "depth": depth,
             },
@@ -1494,25 +1274,11 @@ class AgenticWorkflow:
 
 
 class KnowledgeSummaryWorkflow(AgenticWorkflow):
-    """The agentic graph, pinned to the knowledge-summary reading.
-
-    Same topology and the same nodes — only the intent is fixed, which fixes
-    the retrieval profile (breadth over depth), the sufficiency bar and the
-    answering prompt with it. Worth its own registration because "explain this
-    corpus to me" is a standing mode of use, not a per-question accident: a
-    reader browsing an unfamiliar knowledge base wants orientation even when
-    a particular question happens to contain the word "use".
-    """
-
     name = "knowledge-summary"
     intent = "knowledge"
 
 
-# ------------------------------------------------------------------ helpers
-
-
 def _describe(meta: dict | None) -> str:
-    """One inline clause of file metadata, for the grader's evidence list."""
     if not meta:
         return ""
     bits = [str(meta["type"])] if meta.get("type") else []
@@ -1539,18 +1305,10 @@ def _dedupe(values: list[str]) -> list[str]:
 
 
 def _query_key(value: str) -> str:
-    """Normalize whitespace and case for follow-up query deduplication."""
     return " ".join(str(value).split()).casefold()
 
 
 def _authorship_front_matter_first(question: str, passages: list) -> list:
-    """Put an already-retrieved title page first within its own document.
-
-    Whole-document hydration is attached to the first citation of a file.
-    For an authorship question, that made a later matching chunk the model's
-    preferred citation even when the actual byline was in a retrieved title
-    page. This only reorders evidence already selected from the same file.
-    """
     if not re.search(r"\b(author|authors|authored|wrote|written)\b", question, re.I):
         return passages
     ordered = list(passages)
@@ -1575,7 +1333,6 @@ def _authorship_front_matter_first(question: str, passages: list) -> list:
 
 
 def _merge_passages(existing: list, incoming: list) -> list:
-    """Union by passage key, keeping the strongest score; stable order."""
     merged = {p.key(): p for p in existing}
     for passage in incoming:
         current = merged.get(passage.key())
@@ -1585,12 +1342,10 @@ def _merge_passages(existing: list, incoming: list) -> list:
 
 
 def _parse_json(raw: str | None) -> dict | None:
-    """Parse a JSON object out of a model reply (``assistant.replies``)."""
     return json_object(raw)
 
 
 def _why_not(llm: Any, raw: str | None) -> str:
-    """Why an optional model call produced nothing usable, in a few words."""
     failure = getattr(llm, "last_failure", None)
     if failure:
         return short_reason(str(failure))

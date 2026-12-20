@@ -1,31 +1,3 @@
-"""What the answering step is actually given to answer from.
-
-Retrieval was already finding the right files; the answers were thin because
-of what happened *after* the search. Three things are under test here:
-
-1. **File-level content.** Search scores chunks, and the SQL layer caps a
-   chunk preview at 500 characters. Answering "what does this repository do"
-   from 500-character windows is how you get an answer that names exactly the
-   right files and says nothing about them. Chunks are now joined back up
-   into the files they came from, with the line spans, headings and artifact
-   metadata the index already recorded.
-
-2. **A budget that knows what a file is.** Code and config are read whole —
-   an excerpt of a Python module with its imports cut off is not a smaller
-   answer, it is the thing that makes a model invent an import. Large prose
-   is excerpted to the matched neighbourhood instead of being allowed to
-   swallow the batch budget.
-
-3. **Two answer shapes.** "What does this repository do" and "how do I use
-   this tool" need different evidence and different output. The intent is
-   classified deterministically, drives retrieval breadth-vs-depth, the
-   sufficiency bar, and the answering prompt — and is visible in the trace.
-
-Plus the structural grounding the planner now gets: a planner told only
-"2,132 indexed files" writes generic queries; one told the layout, the
-languages and the corpus's own vocabulary writes queries that hit.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,8 +18,6 @@ from pheasant.assistant.workflows.simple import SimpleWorkflow
 from pheasant.persistence.state_store import StateStore
 from tests.conftest import seed_source
 
-# --------------------------------------------------------------- a real index
-
 
 def _store(tmp_path):
     store = StateStore()
@@ -67,7 +37,6 @@ def _add_file(
     symbols: list[str] = (),
     artifact_type: str = "file",
 ):
-    """Insert one artifact and its chunks the way the sync engine would."""
     store.conn.execute(
         "INSERT INTO artifacts (id, source_id, type, path, relative_path, size_bytes, "
         "git_branch, status) VALUES (?,?,?,?,?,?,?,?)",
@@ -100,8 +69,6 @@ def _add_file(
                 f"h{index}",
             ),
         )
-        # The FTS row too — it is what backs `chunks_vocab`, which is now the
-        # source of the corpus's vocabulary.
         store.conn.execute(
             "INSERT INTO chunks_fts (chunk_id, source_id, artifact_id, title, path, "
             "heading_path, text) VALUES (?,?,?,?,?,?,?)",
@@ -157,9 +124,6 @@ def _citation(index: int, node_id: str, title: str, chunk_id: str | None = None)
     }
 
 
-# ------------------------------------------------- chunks → files, with metadata
-
-
 def test_a_file_is_reassembled_from_its_chunks_in_order(tmp_path) -> None:
     store = _store(tmp_path)
     _add_file(
@@ -176,7 +140,6 @@ def test_a_file_is_reassembled_from_its_chunks_in_order(tmp_path) -> None:
     documents = _retriever(store).documents(["file:demo:docs/guide.md"])
     document = documents["file:demo:docs/guide.md"]
 
-    # Every chunk, in order, not just the one search matched.
     assert "First section" in document.text
     assert "Second section" in document.text
     assert "Third section" in document.text
@@ -186,14 +149,12 @@ def test_a_file_is_reassembled_from_its_chunks_in_order(tmp_path) -> None:
     assert document.chunk_count == 3
     assert document.included_chunks == 3
     assert document.truncated is False
-    # Chunk provenance survives the join-back, so the model can cite lines.
     assert "Guide > Detail" in document.text
     assert "lines" in document.text
     assert document.line_span is not None and document.line_span[0] == 1
 
 
 def test_reassembly_carries_the_artifact_metadata(tmp_path) -> None:
-    """The "aggregated back to file level *with metadata*" half."""
     store = _store(tmp_path)
     _add_file(
         store,
@@ -215,7 +176,6 @@ def test_reassembly_carries_the_artifact_metadata(tmp_path) -> None:
 
 
 def test_one_batched_read_regardless_of_how_many_documents(tmp_path) -> None:
-    """A per-node loop over content() was two queries each."""
     store = _store(tmp_path)
     for index in range(6):
         _add_file(store, f"file:demo:d{index}.md", f"d{index}.md", [("", f"body {index}")])
@@ -257,11 +217,7 @@ def test_large_document_hydration_transfers_only_selected_chunk_bodies(tmp_path)
     assert document.chunk_count == len(chunks)
 
 
-# ------------------------------------------------------ what counts as "large"
-
-
 def test_code_files_are_never_treated_as_large(tmp_path) -> None:
-    """A module read halfway is not a smaller answer — it is a wrong one."""
     store = _store(tmp_path)
     body = "\n".join(f"def function_{i}():\n    return {i}" for i in range(400))
     chunks = [("", body[i : i + 1500]) for i in range(0, len(body), 1500)]
@@ -270,7 +226,7 @@ def test_code_files_are_never_treated_as_large(tmp_path) -> None:
         "file:demo:app/big.py",
         "app/big.py",
         chunks,
-        size_bytes=LARGE_FILE_BYTES * 3,  # far past the prose threshold
+        size_bytes=LARGE_FILE_BYTES * 3,
         language="python",
     )
 
@@ -299,19 +255,15 @@ def test_a_large_prose_file_is_cut_to_the_matched_neighbourhood(tmp_path) -> Non
     ]
 
     assert document.truncated is True
-    # The match and its immediate neighbours, plus chunk 0 for orientation.
     assert "Paragraph 10." in document.text
     assert "Paragraph 9." in document.text and "Paragraph 11." in document.text
     assert "Paragraph 0." in document.text
-    # ...and nothing from the far side of the document.
     assert "Paragraph 5." not in document.text
     assert "Paragraph 18." not in document.text
-    # The excerpting is stated, so the model does not claim it saw the file.
     assert "chunk(s) omitted" in document.text
 
 
 def test_a_small_prose_file_is_still_read_whole(tmp_path) -> None:
-    """The large-file policy keys off the original size, not the text length."""
     store = _store(tmp_path)
     chunks = [(f"S{i}", f"Paragraph {i}.") for i in range(8)]
     node_id = "file:demo:docs/small.md"
@@ -332,7 +284,6 @@ def test_a_small_prose_file_is_still_read_whole(tmp_path) -> None:
         ("Dockerfile", None, True),
         ("docs/handbook.md", None, False),
         ("notes/meeting.txt", None, False),
-        # Symbols extracted at index time settle it regardless of extension.
         ("scripts/tool", "python", True),
     ],
 )
@@ -355,12 +306,8 @@ def test_the_batch_budget_funds_documents_in_citation_order(tmp_path) -> None:
         [f"file:demo:doc{i}.md" for i in range(4)], budget_chars=2000
     )
 
-    # The best-scoring hit is never the one that gets starved.
     assert "file:demo:doc0.md" in documents
     assert len(documents) < 4
-
-
-# ------------------------------------------------------ hydration → the prompt
 
 
 def test_hydration_replaces_the_preview_with_the_file(tmp_path) -> None:
@@ -378,13 +325,10 @@ def test_hydration_replaces_the_preview_with_the_file(tmp_path) -> None:
 
     assert 1 in documents
     assert "The whole point of the guide, in full." in prompt
-    # The citation record itself is untouched: `snippet` is the UI's preview
-    # card, and blowing it up to a whole file would change the API contract.
     assert citations[0]["snippet"] == "a 500-character preview"
 
 
 def test_two_chunks_of_one_file_hydrate_once(tmp_path) -> None:
-    """Both matched chunks anchor the same reassembly; repeating it is waste."""
     store = _store(tmp_path)
     node_id = "file:demo:docs/guide.md"
     _add_file(store, node_id, "docs/guide.md", [("A", "first part"), ("B", "second part")])
@@ -401,7 +345,6 @@ def test_two_chunks_of_one_file_hydrate_once(tmp_path) -> None:
 
 
 def test_hydration_degrades_to_snippets_rather_than_failing(tmp_path) -> None:
-    """No state store is a normal deployment, not an error branch."""
     citations = [_citation(1, "file:demo:x.md", "x.md")]
     retriever = PheasantRetriever(search=_FakeSearch(), knowledge_base="kb", state=None)
 
@@ -415,9 +358,6 @@ def test_content_can_be_switched_off(tmp_path) -> None:
     citations = [_citation(1, "file:demo:a.md", "a.md")]
 
     assert hydrate_citations(_retriever(store), citations, {"include_full_content": False}) == {}
-
-
-# ------------------------------------------------------------------- intent
 
 
 @pytest.mark.parametrize(
@@ -437,8 +377,6 @@ def test_content_can_be_switched_off(tmp_path) -> None:
         ("generate the Kubernetes manifests for the api and worker tiers", "compose"),
         ("Can you build me a GitHub Actions pipeline that runs the tests?", "compose"),
         ("scaffold a connector plugin module", "compose"),
-        # A build verb without an artifact, or an artifact without the verb
-        # leading, is not a request to compose one.
         ("create a source for my notes folder", "procedural"),
         ("Write a report on the sync engine", "knowledge"),
         ("how do I write a config file for a connector", "procedural"),
@@ -464,14 +402,9 @@ def test_each_intent_has_its_own_answering_prompt() -> None:
     assert knowledge != procedural
     assert "KNOWLEDGE SUMMARY" in knowledge
     assert "PROCEDURAL" in procedural
-    # The rule that keeps a procedural answer honest.
     assert "never invent an API" in procedural
-    # Both keep the shared grounding rules.
     for prompt in (knowledge, procedural):
         assert "Use ONLY the numbered passages" in prompt
-
-
-# ------------------------------------------------------------------ workflows
 
 
 def test_the_three_workflow_options(tmp_path) -> None:
@@ -488,8 +421,6 @@ def test_the_three_workflow_options(tmp_path) -> None:
 
 
 class _RecordingLLM(LLM):
-    """Captures which system prompt each call arrived with."""
-
     def __init__(self, script):
         super().__init__(provider="openai", api_key="k", model="test-model")
         self.script = script
@@ -565,12 +496,9 @@ def test_a_procedural_question_is_classified_planned_and_answered_as_one(tmp_pat
     assert result.counts["intent"] == "procedural"
     names = [step.name for step in result.steps]
     assert names[0] == "classify", names
-    # The reader can see how the question was read, before the answer lands.
     classify = next(step for step in result.steps if step.name == "classify")
     assert "procedural" in classify.detail
-    # The answering call used the procedural prompt, not the generic one.
     assert any("PROCEDURAL" in system for system in llm.systems)
-    # ...over the whole file, not the 500-character preview.
     assert "from pheasant import Client" in llm.prompt
     assert "read" in names
 
@@ -594,7 +522,6 @@ def test_a_knowledge_question_gets_the_summary_prompt(tmp_path) -> None:
 
 
 def test_the_knowledge_summary_workflow_pins_the_intent(tmp_path) -> None:
-    """Picking it *is* choosing the reading, even for a "how do I" question."""
     pytest.importorskip("langgraph")
     from pheasant.assistant.workflows.agentic import KnowledgeSummaryWorkflow
 
@@ -623,7 +550,6 @@ def test_intent_profiles_yield_to_an_explicit_option(tmp_path) -> None:
     assert tuned["passage_chars"] == INTENT_PROFILES["procedural"]["passage_chars"]
     assert tuned["max_context_passages"] == INTENT_PROFILES["procedural"]["max_context_passages"]
 
-    # A caller who named the key keeps it.
     pinned = resolve_options(
         {
             "options": {**base, "passage_chars": 123},
@@ -633,7 +559,6 @@ def test_intent_profiles_yield_to_an_explicit_option(tmp_path) -> None:
     )
     assert pinned["passage_chars"] == 123
 
-    # ...and a requested result count is never reduced by a profile.
     floored = resolve_options(
         {"options": {**base, "min_context_passages": 20}, "intent": "procedural"}
     )
@@ -647,13 +572,11 @@ def test_the_two_intents_actually_retrieve_differently() -> None:
     knowledge = INTENT_PROFILES["knowledge"]
     procedural = INTENT_PROFILES["procedural"]
 
-    # Breadth vs depth: a summary reads more files, a how-to reads further.
     assert knowledge["max_context_passages"] > procedural["max_context_passages"]
     assert procedural["passage_chars"] > knowledge["passage_chars"]
 
 
 def test_the_single_pass_workflow_reads_files_too(tmp_path) -> None:
-    """Fewer model calls is the trade; a starved prompt is not."""
     store = _store(tmp_path)
     _add_file(
         store,
@@ -671,9 +594,6 @@ def test_the_single_pass_workflow_reads_files_too(tmp_path) -> None:
     assert "the full body of the guide" in llm.prompt
     assert any("PROCEDURAL" in system for system in llm.systems)
     assert "read" in [step.name for step in result.steps]
-
-
-# ------------------------------------------------ metadata for the retrieval loop
 
 
 def test_metadata_describes_files_without_reading_them(tmp_path) -> None:
@@ -700,12 +620,10 @@ def test_metadata_describes_files_without_reading_them(tmp_path) -> None:
     assert meta["lines"]
     assert len(seen) == 4, "metadata includes a memory-policy read and three indexed queries"
     assert all("SELECT text" not in sql for sql in seen)
-    # The point of it being the cheap half: no chunk text is fetched.
     assert not any("text" in sql.split("FROM")[0].lower() for sql in seen)
 
 
 def test_the_grader_is_shown_what_kind_of_files_came_back(tmp_path) -> None:
-    """ "All docs, no source" is a miss no snippet reveals."""
     pytest.importorskip("langgraph")
     from pheasant.assistant.workflows.agentic import AgenticWorkflow
 
@@ -741,16 +659,11 @@ def test_the_grader_is_shown_what_kind_of_files_came_back(tmp_path) -> None:
     assert "markdown_note" in graded["prompt"], graded["prompt"]
     assert "chunk(s)" in graded["prompt"]
     assert "Result set:" in graded["prompt"]
-    # ...and it was told to use it, under the procedural bar.
     assert "shape" in graded["system"]
     assert "NOT sufficient" in graded["system"], "procedural grading criteria missing"
 
 
-# ---------------------------------------------------------- structural context
-
-
 def test_the_planner_is_told_what_the_corpus_actually_is(tmp_path) -> None:
-    """The planner's context is structure, not just a row count."""
     store = _store(tmp_path)
     _add_file(
         store,
@@ -764,9 +677,6 @@ def test_the_planner_is_told_what_the_corpus_actually_is(tmp_path) -> None:
         store,
         "file:demo:docs/overview.md",
         "docs/overview.md",
-        # The corpus's vocabulary now comes from the FTS index itself
-        # (chunks_vocab), not from a separate concept layer — so the words a
-        # planner is shown are literally the words in the documents.
         [("", "checkpointing checkpointing durable resumable workflows")],
         artifact_type="markdown_note",
     )
@@ -774,11 +684,11 @@ def test_the_planner_is_told_what_the_corpus_actually_is(tmp_path) -> None:
 
     context = _retriever(store).capabilities().as_prompt_context()
 
-    assert "python/ (1)" in context and "docs/ (1)" in context  # layout
-    assert "markdown_note" in context  # file types
+    assert "python/ (1)" in context and "docs/ (1)" in context
+    assert "markdown_note" in context
     assert "Code languages: python" in context
-    assert "checkpointing" in context  # the corpus's own vocabulary
-    assert "Runner" in context or "run" in context  # symbols it defines
+    assert "checkpointing" in context
+    assert "Runner" in context or "run" in context
     assert "Indexed files: 2" in context
 
 
@@ -791,15 +701,11 @@ def test_structure_is_cached_against_the_index_signature(tmp_path) -> None:
     second = retriever.structure(1, 1)
     assert first is second, "re-derived a fact that only a sync can change"
 
-    # A sync moves the signature, and the shape is derived again.
     _add_file(store, "file:demo:b.md", "b.md", [("", "body")])
     assert retriever.structure(2, 2) is not first
 
 
 def test_a_question_does_not_rescan_the_corpus_vocabulary(tmp_path, monkeypatch) -> None:
-    """The vocabulary was a 5.6 s `ts_stat` on the lab, cached against the
-    chunk count -- so every question during a sync re-ran it. It is held per
-    database now: a new signature re-derives the cheap aggregates, not it."""
     from pheasant.search import corpus_shape, text_store
 
     corpus_shape.forget()
@@ -817,7 +723,7 @@ def test_a_question_does_not_rescan_the_corpus_vocabulary(tmp_path, monkeypatch)
 
     first = _retriever(store).capabilities()
     assert "checkpointing" in first.structure.concepts
-    _add_file(store, "file:demo:b.md", "b.md", [("", "body")])  # a sync moved the counts
+    _add_file(store, "file:demo:b.md", "b.md", [("", "body")])
     store.conn.commit()
     second = _retriever(store).capabilities()
 
@@ -838,7 +744,7 @@ def test_a_stale_vocabulary_is_served_while_one_thread_refreshes_it(tmp_path, mo
 
     def slow(state, limit=64):
         calls.append(limit)
-        if len(calls) > 1:  # the refresh: hold it open while questions read
+        if len(calls) > 1:
             started.set()
             release.wait(5)
             return [("fresh", 1)]
@@ -848,7 +754,7 @@ def test_a_stale_vocabulary_is_served_while_one_thread_refreshes_it(tmp_path, mo
     assert corpus_shape.vocabulary(store, 24) == [("held", 1)]
     monkeypatch.setattr(corpus_shape, "VOCABULARY_SECONDS", 0.0)
 
-    assert corpus_shape.vocabulary(store, 24) == [("held", 1)]  # not waited on
+    assert corpus_shape.vocabulary(store, 24) == [("held", 1)]
     assert started.wait(5)
     assert corpus_shape.vocabulary(store, 24) == [("held", 1)]
     assert len(calls) == 2, "a second refresh started while one was running"
@@ -862,7 +768,6 @@ def test_a_stale_vocabulary_is_served_while_one_thread_refreshes_it(tmp_path, mo
 
 
 def test_the_vector_count_comes_from_the_resident_copy(tmp_path) -> None:
-    """A LanceDB count was 2.9 s per question; the resident copy knows it."""
     from pheasant.search import corpus_shape
 
     corpus_shape.forget()
@@ -898,7 +803,7 @@ def test_a_count_is_reused_but_never_across_objects() -> None:
     assert corpus_shape.counted(a, "n", a.count) == 1 and a.calls == 1
     assert corpus_shape.counted(b, "n", b.count) == 2
     del a
-    c = Owner(3)  # may reuse a's address; must not inherit its figure
+    c = Owner(3)
     assert corpus_shape.counted(c, "n", c.count) == 3
 
 

@@ -1,29 +1,3 @@
-"""Who can open each knowledge base, read and set in one place.
-
-A region can hold several knowledge bases (its own and pooled ones), and who
-can open each was spread over three places: a pooled one's ``visibility``
-(`knowledge_bases.update`), its members (`kb_members`), and its owner, which
-nothing could change. Answering "who can see kb-shared?" meant reading all
-three, and a space set to *members only* with no members, or owned by the
-shared API token (which nobody signs in as), looked fine while only Admins
-could open it.
-
-:func:`access_map` reads the whole picture at once: every knowledge base the
-caller can see, who can open it in words, its owner and members, and a
-warning where the setting does not do what it looks like it does; for an
-Admin also each person the region knows and which knowledge bases they can
-open. :func:`set_access` changes visibility, owner and members in one call,
-checking everything before it writes anything. Both are what the Admin
-page's Access view, ``GET /knowledge-bases/access``, ``PUT
-/knowledge-bases/{kb}/access`` and MCP ``list_knowledge_bases(access=True)``
-/ ``manage_knowledge_base(action="set_access")`` call.
-
-Nothing here is a new rule: who may open a knowledge base is still
-`kb_scope.visible`, and what a person may do inside one is still their region
-role. The region's own (configured) knowledge base is opened by everyone the
-region admits, so its access is the region's (`services/access.py`).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -44,18 +18,13 @@ VISIBILITY_WORDS = {
 
 @dataclass(frozen=True)
 class AccessChange:
-    """One knowledge base's access, changed together. ``None`` leaves a part as it is."""
-
     visibility: str | None = None
-    #: A sign-in name or email to hand the knowledge base to.
     owner: str | None = None
     add_members: list[str] = field(default_factory=list)
     remove_members: list[str] = field(default_factory=list)
 
 
 def _can_change(row: dict[str, Any]) -> bool:
-    """`knowledge_bases._require_manager`, as a yes or no rather than a refusal."""
-
     if not allowed("sources.manage"):
         return False
     identity = current_identity()
@@ -65,8 +34,6 @@ def _can_change(row: dict[str, Any]) -> bool:
 
 
 def _warnings(visibility: str, owner: str | None, members: list[dict[str, Any]]) -> list[str]:
-    """Where a setting does not do what it reads as doing."""
-
     out: list[str] = []
     owned_by_token = (owner or "").lower() == SHARED_TOKEN_PRINCIPAL
     others = members
@@ -108,7 +75,6 @@ def _entry(context: ServiceContext, kb: dict[str, Any], configured: bool) -> dic
     row = kb_scope.lifecycle_row(context.state, kb["id"]) or {}
     visibility = str(row.get("visibility") or kb.get("visibility") or "everyone")
     owner = row.get("owner")
-    # The owner is its own field; members are everyone else let in.
     members = [
         member
         for member in kb_members.list_members(context, kb["id"])["members"]
@@ -133,13 +99,6 @@ def _entry(context: ServiceContext, kb: dict[str, Any], configured: bool) -> dic
 
 
 def _people(context: ServiceContext, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each person the region knows, and the knowledge bases they can open.
-
-    A person is anyone granted a region role, and anyone named as an owner or
-    a member. A group member (``group:<name>``) is listed as the group, since
-    who is in it is the identity provider's answer at sign-in time.
-    """
-
     configured = context.config.knowledge_base_id
     roles: dict[str, str] = {}
     for row in access_grants.rows(context.state, configured):
@@ -177,8 +136,6 @@ def _people(context: ServiceContext, entries: list[dict[str, Any]]) -> list[dict
                 "kind": "group" if name.startswith("group:") else "person",
                 "region_role": role,
                 "knowledge_bases": opens,
-                # Named as an owner or member but holding no region role:
-                # they cannot sign in to open anything until they get one.
                 "needs_region_access": not role and not name.startswith("group:"),
             }
         )
@@ -186,9 +143,6 @@ def _people(context: ServiceContext, entries: list[dict[str, Any]]) -> list[dict
 
 
 def access_map(context: ServiceContext) -> dict[str, Any]:
-    """Every knowledge base the caller can see, who can open it, and (for an
-    Admin) which knowledge bases each person can open."""
-
     from pheasant.services import knowledge_bases
 
     configured = context.config.knowledge_base_id
@@ -209,8 +163,6 @@ def access_map(context: ServiceContext) -> dict[str, Any]:
 
 
 def access_of(context: ServiceContext, kb_id: str) -> dict[str, Any]:
-    """One knowledge base's entry of :func:`access_map`."""
-
     from pheasant.services.errors import UnknownKnowledgeBase
 
     for entry in access_map(context)["knowledge_bases"]:
@@ -227,13 +179,6 @@ def _owner_key(owner: str) -> str:
 
 
 def set_access(context: ServiceContext, kb_id: str, change: AccessChange) -> dict[str, Any]:
-    """Change a pooled knowledge base's visibility, owner and members together.
-
-    Its owner or an Admin. Every part is checked before anything is written,
-    so a mistyped member leaves the knowledge base as it was. Repeating a
-    change changes nothing more (members are keyed, the rest are values).
-    """
-
     from pheasant.services import knowledge_bases
 
     row = knowledge_bases._require_pooled(context, kb_id)
@@ -287,5 +232,4 @@ def set_access(context: ServiceContext, kb_id: str, change: AccessChange) -> dic
     for entry in access_map(context)["knowledge_bases"]:
         if entry["id"] == kb_id:
             return entry
-    # The change hid it from the caller (they handed it away and are not an Admin).
     return {"id": kb_id, "hidden_from_you": True}

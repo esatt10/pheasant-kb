@@ -1,10 +1,3 @@
-"""Recoverable Graph drive-delta acquisition, kept separate from publication.
-
-This collector is not wired to source sync or notifications. A caller must
-durably store each stage and only publish the returned snapshot/cursor after
-the corresponding index and permission changes are committed.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -23,12 +16,6 @@ def collect(
     stage: dict[str, Any] | None,
     save_stage: Callable[[dict[str, Any] | None], None],
 ) -> dict[str, Any]:
-    """Collect a drive's pages without changing its committed cursor or snapshot.
-
-    ``save_stage`` persists the complete candidate after each page. The caller
-    atomically promotes the result only after applying its content and ACLs.
-    Exceptions leave the committed value untouched and never imply deletion.
-    """
     if not drive_id:
         raise ValueError("drive id required")
     initial = f"{graph.GRAPH}/drives/{quote(drive_id, safe='')}/root/delta"
@@ -88,8 +75,6 @@ def collect(
             if "deleted" in item:
                 current["items"].pop(item_id, None)
             else:
-                # Keep the whole item: a permission-only event must be visible
-                # to the consumer even if the content version did not change.
                 current["items"][item_id] = {**old, **item}
         current["next"] = continuation
         current["checked_at"] = datetime.now(UTC).isoformat()

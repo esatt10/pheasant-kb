@@ -1,13 +1,3 @@
-"""A long PDF opens by range, and the agent dialog names the deployed region.
-
-Both were found on the Azure deployment, from a phone. A book inside an
-uploaded ZIP had to download whole (58 MB) before pdf.js drew anything,
-because a member answered no ``Range`` request; a plain file did answer
-them, but re-hashed itself on every one. And "Connect a coding agent"
-offered ``http://0.0.0.0:8765/mcp`` and a stdio command naming a config
-file inside the container.
-"""
-
 from __future__ import annotations
 
 import json
@@ -31,11 +21,6 @@ def _fresh_caches() -> None:
     raw_bytes.clear()
 
 
-# ---------------------------------------------------------------------------
-# Ranges
-# ---------------------------------------------------------------------------
-
-
 def _ranged(content: bytes, spec: str | None, if_range: str | None = None) -> Any:
     return ranged_bytes(
         content,
@@ -56,7 +41,6 @@ def test_one_range_is_a_206_of_exactly_those_bytes() -> None:
 
     assert _ranged(body, "bytes=-16").body == body[-16:]
     assert _ranged(body, "bytes=1000-").body == body[1000:]
-    # An end past the file is the end of the file, as RFC 9110 says.
     assert _ranged(body, "bytes=1020-5000").body == body[1020:]
 
 
@@ -65,7 +49,6 @@ def test_what_a_range_cannot_be_answered_with() -> None:
     beyond = _ranged(body, "bytes=100-120")
     assert beyond.status_code == 416
     assert beyond.headers["content-range"] == "bytes */100"
-    # Several ranges, a malformed one, or a stale If-Range: the whole body.
     for spec, if_range in (("bytes=0-1,5-6", None), ("bytes=a-b", None), ("bytes=0-9", '"old"')):
         whole = _ranged(body, spec, if_range)
         assert whole.status_code == 200 and whole.body == body, spec
@@ -138,14 +121,8 @@ def test_the_member_cache_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyP
     for member in ("one", "two", "three"):
         assert raw_bytes.member_bytes(archive, member, "s", lambda: b"12345") == b"12345"
     assert raw_bytes._member_bytes <= 10
-    # Larger than the whole cache: served, never kept.
     assert raw_bytes.member_bytes(archive, "big", "s", lambda: b"x" * 11) == b"x" * 11
     assert all(key[3] != "big" for key in raw_bytes._members)
-
-
-# ---------------------------------------------------------------------------
-# Connect a coding agent
-# ---------------------------------------------------------------------------
 
 
 class _Config:
@@ -159,9 +136,7 @@ def test_the_url_is_where_the_region_is_reached_never_its_bind_address() -> None
     origin = request_origin(headers, "http", "10.0.0.4:8765")
     assert origin == "https://kb.example.com"
     assert base_url(_Config, "", origin) == "https://kb.example.com"
-    # A configured public URL wins over whatever the request says.
     assert base_url(_Config, "https://public.example.com/", origin) == "https://public.example.com"
-    # Asked from nowhere usable, the bind address 0.0.0.0 is never offered.
     assert base_url(_Config, "", "http://0.0.0.0:8765") == "http://127.0.0.1:8765"
 
 
@@ -174,7 +149,6 @@ def test_remote_configs_carry_a_header_only_without_oauth() -> None:
 
     token = remote_configs("kb", url, oauth=False, token=True)
     claude = json.loads(token["claude-code"])["mcpServers"]["kb"]
-    # Read from the environment, so no key is written into a committed file.
     assert claude["headers"] == {"Authorization": "Bearer ${PHEASANT_API_TOKEN}"}
     vscode = json.loads(token["vscode"])
     assert vscode["servers"]["kb"]["headers"]["Authorization"] == "Bearer ${input:pheasant-token}"

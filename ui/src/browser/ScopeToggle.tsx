@@ -1,14 +1,6 @@
 import { useSession } from "../state/session";
+import { Button } from "../components/form";
 
-/**
- * "Search only here": answer questions from this folder or file alone.
- *
- * The taxonomy view's version of selecting a source in the rail, one level
- * finer. At a source's root it *is* the source toggle (the same
- * `sourceFilter`), so the two controls can never disagree; in a folder or on
- * a file it sets `pathScope`, which also selects the source. Click again to
- * search the whole source; the composer shows the scope and clears it too.
- */
 export function ScopeToggle({
   source,
   path,
@@ -43,8 +35,7 @@ export function ScopeToggle({
   };
 
   return (
-    <button
-      type="button"
+    <Button variant="plain"
       className={`scope-toggle${active ? " scope-toggle--active" : ""}`}
       aria-pressed={active}
       onClick={toggle}
@@ -60,6 +51,6 @@ export function ScopeToggle({
         ⌖
       </span>
       {label}
-    </button>
+    </Button>
   );
 }

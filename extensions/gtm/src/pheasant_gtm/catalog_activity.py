@@ -1,29 +1,3 @@
-"""What a GTM catalog's research is doing now, and a way to stop it.
-
-A catalog researches its companies inside a sync (or, with the research
-service, beside the writer), one company at a time per worker, and a company
-can take minutes: pages are read with pauses a host asks for, searches are
-made, fields are extracted and descriptions are written. All a person saw was
-the sync's one progress line, gone as soon as the sync ended, and nothing at
-all while the research service worked. So "is GTM running, and how far along
-is it?" had no answer (prod, 2026-12-13).
-
-Each company's latest research is a row in ``gtm_catalog_activity``, written
-when it starts, after every workflow step (the step's stage, what it read and
-searched, how many pages it tried) and when it ends. A *pass* is the run those
-companies belong to (``gtm_catalog_passes``): it opens with the first company
-and closes when nothing is running and nothing is waiting, so "4 of 17 done"
-means this run, not every company ever. :func:`activity` reads it all back in
-one shape for the GTM page, HTTP and MCP.
-
-A stop (:func:`stop`) marks the pass stopped and skips every company still
-waiting (each is marked checked, as a finished one is, so the next scheduled
-or requested refresh picks it up). A company already running ends at its next
-step (:class:`ResearchStopped`) and keeps its checkpoint, so asking for it
-again resumes where it stopped. Bookkeeping is best effort: a failed write here
-never fails research.
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,7 +9,6 @@ from pheasant_gtm import catalog_store as gtm_catalog
 
 logger = logging.getLogger(__name__)
 
-#: What each workflow phase is doing, in words every surface shows.
 STAGES = {
     "starting": "Starting",
     "identity": "Confirming the company's website",
@@ -48,17 +21,12 @@ STAGES = {
     "describe": "Writing grounded descriptions",
 }
 OUTCOMES = ("published", "unchanged", "failed", "stopped", "interrupted")
-#: A company whose activity has not moved for this long, past any wait it
-#: announced, is not running: the process researching it ended without saying.
 STALE_SECONDS = 15 * 60
-#: An open pass with nothing running is over after this long.
 PASS_IDLE_SECONDS = 30 * 60
-#: How many running, finished and waiting companies a reading lists by name.
 LISTED = 25
 
 
-class ResearchStopped(Exception):
-    """Someone stopped this catalog's research while this company was running."""
+class ResearchStopped(Exception): ...
 
 
 def _loads(text: Any) -> Any:
@@ -107,8 +75,6 @@ def _stopped(record: dict | None) -> bool:
 def _open_pass(
     state: Any, source: str, now: float, runner: str, planned: list[str] | tuple = ()
 ) -> None:
-    """Continue the open pass, or start a new one, and add ``planned`` to it."""
-
     record = _pass(state, source)
     continuing = bool(
         record
@@ -129,8 +95,6 @@ def _open_pass(
 
 
 def plan(state: Any, source: str, companies: list[str], runner: str = "sync") -> None:
-    """Say which companies a pass is about to research, so it can count them."""
-
     if not companies:
         return
     try:
@@ -140,9 +104,6 @@ def plan(state: Any, source: str, companies: list[str], runner: str = "sync") ->
 
 
 def begin(state: Any, source: str, row: dict, runner: str = "sync") -> bool:
-    """Record that ``row``'s research starts. False when the company is no
-    longer due as it was listed (a stop skipped it), so it must not start."""
-
     company = row["company_id"]
     now = time.time()
     try:
@@ -172,9 +133,6 @@ def begin(state: Any, source: str, row: dict, runner: str = "sync") -> bool:
 
 
 def step(state: Any, source: str, company: str, activity: dict) -> None:
-    """Record one workflow step. Raises :class:`ResearchStopped` when a stop
-    was asked for after this company started."""
-
     try:
         rows = state.execute_returning(
             "UPDATE gtm_catalog_activity a SET updated_at=?,activity_json=? "
@@ -191,8 +149,6 @@ def step(state: Any, source: str, company: str, activity: dict) -> None:
 
 
 def stopping(state: Any, source: str, company: str) -> bool:
-    """Whether a stop was asked for after ``company`` started."""
-
     try:
         return bool(
             state.rows(
@@ -207,8 +163,6 @@ def stopping(state: Any, source: str, company: str) -> bool:
 
 
 def stage(state: Any, source: str, company: str, name: str, detail: str = "") -> None:
-    """Move a company to a stage outside the workflow's steps (describing)."""
-
     try:
         rows = state.rows(
             "SELECT activity_json FROM gtm_catalog_activity WHERE source_id=? AND company_id=? "
@@ -225,8 +179,6 @@ def stage(state: Any, source: str, company: str, name: str, detail: str = "") ->
 
 
 def end(state: Any, source: str, company: str, outcome: str, error: str | None = None) -> None:
-    """Record how a company's research ended, and close the pass when nothing is left."""
-
     now = time.time()
     try:
         state.execute(
@@ -258,8 +210,6 @@ def _unplan(state: Any, source: str, company: str, now: float) -> None:
 
 
 def _settle(state: Any, source: str, now: float) -> None:
-    """Close the open pass once nothing is running and nothing is waiting."""
-
     reading = activity(state, source, now=now)
     if reading["running"] or reading["counts"]["waiting"]:
         state.execute(
@@ -275,8 +225,6 @@ def _settle(state: Any, source: str, now: float) -> None:
 
 
 def stop(state: Any, source: str, by: str | None = None) -> dict:
-    """Stop ``source``'s research: skip what waits, end what runs at its next step."""
-
     now = time.time()
     running = [row["company_id"] for row in _running(state, source, now)]
     exclude = ""
@@ -337,8 +285,6 @@ def _summary(row: dict, now: float) -> dict:
 
 
 def _last_activity(entries: list[dict]) -> dict | None:
-    """The most recent thing any company did, as one sentence."""
-
     events = []
     for entry in entries:
         searches = entry.get("web_searches") or {}
@@ -363,8 +309,6 @@ def _last_activity(entries: list[dict]) -> dict | None:
 
 
 def activity(state: Any, source: str, *, now: float | None = None) -> dict:
-    """What ``source``'s research is doing now: the shape every surface returns."""
-
     now = time.time() if now is None else now
     record = _pass(state, source)
     since = record["started_at"] if record else now

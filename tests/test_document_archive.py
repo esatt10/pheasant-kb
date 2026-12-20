@@ -1,13 +1,3 @@
-"""Removing one document from the index, and keeping it removed.
-
-The properties: an archived document leaves every store (state rows, full-text
-rows, vectors, graph nodes), stays out through incremental *and* full syncs,
-is never read while archived, and comes back with everything rebuilt when
-reinstated. An upload is deleted outright and cannot be reinstated. A fleet's
-api replica only writes the row and publishes a sync; the indexer's sync does
-the removal.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -73,8 +63,6 @@ def _paths(engine: SyncEngine, source: str) -> set[str]:
 
 
 def _held_text(engine: SyncEngine, source: str, path: str) -> dict[str, int]:
-    """Where a document's content can still be found, store by store."""
-
     artifact = f"file:{source}:{path}:"
     graph = engine.graph_builder.graph
     return {
@@ -86,7 +74,6 @@ def _held_text(engine: SyncEngine, source: str, path: str) -> dict[str, int]:
         ),
         "fts": len(engine.state.rows("SELECT 1 FROM chunks_fts WHERE text LIKE ?", ("%gateway%",))),
         "graph": sum(1 for node_id in graph.nodes if str(node_id).startswith(artifact)),
-        # What a serving replica reads: the committed rows, not the working set.
         "graph_rows": len(
             engine.state.rows(
                 "SELECT 1 FROM graph_nodes WHERE source_id=? AND relative_path=?", (source, path)
@@ -118,7 +105,6 @@ def test_an_archived_document_leaves_the_index_and_stays_out_of_every_sync(
             "graph_rows": 0,
         }
         assert "guides/rotation.md" not in engine.manifests.load("notes")["artifacts"]
-        # The file itself is untouched: an archived document is reinstatable.
         assert (tmp_path / "corpus" / "guides" / "rotation.md").is_file()
 
         for mode in ("incremental", "full", "incremental"):
@@ -172,7 +158,6 @@ def test_reinstating_rebuilds_the_content_with_an_incremental_sync(tmp_path: Pat
         assert result["sources"]["notes"]["indexed"] == 1
         assert _held_text(engine, "notes", "guides/rotation.md") == before
         assert archive_rows.for_source(engine.state, "notes") == []
-        # An unchanged re-sync after reinstatement does no work (pillar 2).
         assert engine.sync_source("notes", "incremental").indexed_artifacts == 0
     finally:
         engine.close()
@@ -207,7 +192,6 @@ def test_an_upload_is_deleted_and_cannot_be_reinstated(tmp_path: Path) -> None:
         assert result["documents"][0]["disposition"] == "removed"
         assert result["documents"][0]["reinstatable"] is False
         assert not uploaded.exists()
-        # The bytes are gone, so the row has nothing left to hold out.
         assert archive_rows.for_source(engine.state, "uploads") == []
         engine.sync_source("uploads", "full")
         assert "guides/rotation.md" not in _paths(engine, "uploads")
@@ -235,14 +219,12 @@ def test_an_api_replica_writes_the_row_and_the_indexers_sync_removes_it(tmp_path
         assert result["status"] == "queued"
         assert result["sources"]["uploads"]["status"] == "removal_queued"
         assert published == ["uploads"]
-        # Nothing removed yet, and the upload cannot be reinstated meanwhile.
         assert "guides/rotation.md" in _paths(engine, "uploads")
         with pytest.raises(NotReinstatable):
             service.reinstate_documents(
                 replica, service.ArchiveRequest(documents=["guides/rotation.md"])
             )
 
-        # The indexer claims the published task: an ordinary incremental sync.
         engine.sync_source("uploads", "incremental")
         assert "guides/rotation.md" not in _paths(engine, "uploads")
         assert not (tmp_path / "state" / "uploads" / "uploads" / "guides" / "rotation.md").exists()
@@ -262,7 +244,6 @@ def test_a_name_must_name_exactly_one_document(tmp_path: Path) -> None:
             service.archive_documents(context, service.ArchiveRequest(documents=["missing.md"]))
         with pytest.raises(DocumentNotFound):
             service.reinstate_documents(context, service.ArchiveRequest(documents=["deploy.md"]))
-        # Nothing was archived by the refusals.
         assert archive_rows.for_source(engine.state, "notes") == []
         assert len(_paths(engine, "notes")) == 3
     finally:
@@ -282,7 +263,6 @@ def test_both_surfaces_archive_list_and_refuse_identically(tmp_path: Path) -> No
     client = TestClient(create_app(config, config_path=str(tmp_path / "pheasant.yaml")))
     kb = config.knowledge_base_id
     try:
-        # One refusal, one text, on both surfaces.
         for route, body, call, status in (
             ("/documents/archive", ["deploy.md"], tools.archive_documents, 409),
             ("/documents/archive", ["missing.md"], tools.archive_documents, 404),
@@ -335,7 +315,6 @@ def test_at_remove_in_the_chat_archives_what_it_names(tmp_path: Path) -> None:
         assert "archive" not in ambiguous
 
         assert "Name the documents to remove" in ask("@remove")["answer"]
-        # Nothing open: `@current @remove` removes nothing rather than guessing.
         assert "Name the documents to remove" in ask("@current @remove")["answer"]
         current = ask("@current @remove", current_document="notes/other/deploy.md")
         assert [d["path"] for d in current["archive"]["documents"]] == ["other/deploy.md"]

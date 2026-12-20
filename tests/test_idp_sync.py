@@ -1,11 +1,3 @@
-"""Product Step 32.4 — external-IdP group sync with a staleness SLA.
-
-The load-bearing rule: IdP-derived group grants apply only while the
-synced mapping honors the SLA; a mapping older than
-``security.idp.staleness_max_minutes`` grants NOTHING (fail closed),
-while config-mapped groups and explicit caller groups keep working.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -111,7 +103,7 @@ def test_scim_fetch_paginated_deterministic(monkeypatch: pytest.MonkeyPatch) -> 
     calls = _fake_scim(monkeypatch)
     mapping = fetch_scim_groups("https://idp.test/scim/v2", "tok")
     assert mapping == {"alice": ["eng"], "bob": ["finance"], "erin": ["eng"]}
-    assert len(calls) == 2  # paginated: 2 resources, then the final page
+    assert len(calls) == 2
 
 
 def test_sync_is_idempotent_but_heartbeat_bumps(
@@ -123,14 +115,14 @@ def test_sync_is_idempotent_but_heartbeat_bumps(
 
     state = StateStore()
     state.migrate()
-    state.migrate()  # idempotent second migrate
+    state.migrate()
     try:
         first = run_idp_sync(config, state, now=NOW)
         assert first["changed"] is True and first["principals"] == 3
         later = NOW + timedelta(minutes=5)
         second = run_idp_sync(config, state, now=later)
-        assert second["changed"] is False  # unchanged directory = row-stable
-        assert state.idp_synced_at() == later.isoformat()  # heartbeat still bumps
+        assert second["changed"] is False
+        assert state.idp_synced_at() == later.isoformat()
         assert state.idp_groups_for({"alice"}) == {"eng"}
     finally:
         state.close()
@@ -138,18 +130,15 @@ def test_sync_is_idempotent_but_heartbeat_bumps(
 
 def test_idp_grant_works_fresh_and_fails_closed_when_stale(synced_tools: PheasantTools) -> None:
     state = synced_tools.engine.state
-    # Fresh mapping: alice is in eng per the IdP -> she sees the eng runbook.
     state.replace_idp_groups({"alice": ["eng"]}, datetime.now(UTC).isoformat())
     seen = _titles(synced_tools, principal="user:alice")
     assert "eng-runbook.txt" in seen and "bob-notes.txt" not in seen
 
-    # Stale mapping (older than the 60-minute SLA): the SAME grant is dropped.
     stale_at = (datetime.now(UTC) - timedelta(minutes=120)).isoformat()
     state.replace_idp_groups({"alice": ["eng"]}, stale_at)
     seen = _titles(synced_tools, principal="user:alice")
     assert "eng-runbook.txt" not in seen and "alice-notes.txt" in seen
 
-    # Config-mapped groups are the deterministic core and survive staleness.
     seen = _titles(synced_tools, principal="user:carol")
     assert "eng-runbook.txt" in seen
 
@@ -163,7 +152,6 @@ def test_fresh_idp_groups_disabled_or_never_synced_grants_nothing(tmp_path: Path
     try:
         assert fresh_idp_groups(state, "user:alice", config.security.idp) == set()
         enabled = _config(tmp_path, idp_enabled=True)
-        # Enabled but never synced: stale by definition -> nothing granted.
         assert fresh_idp_groups(state, "user:alice", enabled.security.idp) == set()
         with pytest.raises(ValueError, match="disabled"):
             run_idp_sync(config, state)
@@ -184,11 +172,8 @@ def test_maintenance_due_logic_and_error_resilience(
     try:
         report = run_idp_maintenance(config, state, now=NOW)
         assert report is not None and report["principals"] == 3
-        # Within sync_interval_minutes: not due, no fetch.
         assert run_idp_maintenance(config, state, now=NOW + timedelta(minutes=5)) is None
 
-        # Due again, but the IdP is down: reported, never raised; the
-        # heartbeat does NOT move, so the mapping ages toward the SLA.
         def boom(url: str, token: str | None) -> dict[str, Any]:
             raise OSError("idp unreachable")
 

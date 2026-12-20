@@ -1,3 +1,4 @@
+import { Button, Checkbox, TextInput } from "./form";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -14,29 +15,14 @@ const EXAMPLES = [
   { label: "Every subfolder", value: "/workspace/clients/*" },
 ];
 
-/**
- * One field, anything in it.
- *
- * This is the UI half of `pheasant up <target>`: the server does the same
- * detection (folder vs vault vs repo vs URL vs bucket vs connector), clones
- * what needs cloning, registers the source and syncs it. The user picks
- * nothing — no type dropdown, no include globs, no wizard steps.
- *
- * Registration waits for the response; the first sync does not
- * (`wait: false`) — a repo the size of, say, mlflow can take minutes to
- * clone and index, comfortably longer than a browser or reverse proxy is
- * willing to hold a request open (that showed up as a 504 even though the
- * sync went on to succeed server-side). So this form closes the moment the
- * source is registered; indexing continues in the background and its
- * progress shows up on the Sources page/rail (`SourceRecord.syncing`),
- * which now polls while anything is syncing.
- */
 export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => void; onAdded: () => void; inline?: boolean }) {
   const [target, setTarget] = useState("");
   const [name, setName] = useState("");
   const [split, setSplit] = useState(false);
-  // The connected account a private repository or Drive is read with.
   const [connection, setConnection] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(
+    () => typeof window === "undefined" || !window.matchMedia("(max-width: 859px)").matches,
+  );
 
   const add = useMutation({
     mutationFn: () =>
@@ -60,10 +46,6 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
     },
   });
 
-  // Check a filesystem-looking target against the container's mount table
-  // *before* the user submits it. The failure this prevents is the single most
-  // common first-run one: a real host path that simply is not mounted, which
-  // otherwise surfaces as "path does not exist" — true, and useless.
   const looksLikePath = /^([a-zA-Z]:[\\/]|[\\/~])/.test(target.trim());
   const hostPath = useQuery({
     queryKey: ["host-path", target.trim()],
@@ -77,19 +59,22 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
 
   return (
     <div className={inline ? "quick-add-inline" : "modal-scrim"} onClick={inline ? undefined : onClose}>
-      <div className={inline ? "quick-add-inline__content" : "modal"} onClick={(event) => event.stopPropagation()}>
+      <div className={inline ? `quick-add-inline__content${expanded ? "" : " quick-add-inline__content--collapsed"}` : "modal"} onClick={(event) => event.stopPropagation()}>
         <header className={inline ? "quick-add-inline__header" : "modal__header"}>
           <h2>Add a source</h2>
-          {!inline && <button className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
+          {inline && <Button variant="ghost" className="quick-add-inline__toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Hide" : "Show"}
+          </Button>}
+          {!inline && <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
-          </button>}
+          </Button>}
         </header>
 
         <div className="form-grid">
           <label className="field">
             <span>Paste a path, URL, glob or connector</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               autoFocus={!inline}
               spellCheck={false}
               placeholder="/workspace/notes  ·  https://github.com/owner/repo  ·  gdrive:"
@@ -107,7 +92,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
           {preview && !split && (
             <label className="field">
               <span>Source name <span className="muted small">· optional · likely {preview.type}</span></span>
-              <input className="text-input" placeholder={preview.name} value={name}
+              <TextInput placeholder={preview.name} value={name}
                 onChange={(event) => setName(event.target.value)} />
             </label>
           )}
@@ -123,7 +108,7 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
             <summary>More options and examples</summary>
           <div className="sources-strip">
             {EXAMPLES.map((example) => (
-              <button
+              <Button variant="plain"
                 key={example.value}
                 className="source-chip"
                 onClick={() => setTarget(example.value)}
@@ -131,13 +116,12 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
                 <span className="source-chip__label">
                   {example.label}: {example.value}
                 </span>
-              </button>
+              </Button>
             ))}
           </div>
 
           <label className="checkbox">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={split}
               onChange={(event) => setSplit(event.target.checked)}
             />
@@ -206,24 +190,22 @@ export function QuickAdd({ onClose, onAdded, inline = false }: { onClose: () => 
         </div>
 
         <div className="modal__footer">
-          {!inline && <button className="btn" onClick={onClose}>
+          {!inline && <Button onClick={onClose}>
             Cancel
-          </button>}
-          <button
-            className="btn btn--primary"
+          </Button>}
+          <Button variant="primary"
             data-permission="sources.manage"
             onClick={() => add.mutate()}
             disabled={!target.trim() || add.isPending}
           >
             {add.isPending ? "Registering…" : "Add and index"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
   );
 }
 
-/** A hint only; the server owns source detection and naming. */
 function inferTarget(value: string): { type: string; name: string } | null {
   const target = value.trim();
   if (!target) return null;

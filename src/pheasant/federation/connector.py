@@ -1,12 +1,3 @@
-"""``type: live``: the connector that indexes what was kept from a live source.
-
-A live source's own content stays where it is and is searched live; only the
-items someone kept are listed here, each as one Markdown document. The listing
-is complete (a forgotten item is removed by the next incremental sync). In
-``sync_selected`` mode a sync fetches each kept item again before listing it,
-so the indexed copy follows the original.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -28,8 +19,6 @@ def document(row: dict) -> str:
 class LiveConnector(SourceConnector):
     connector_type = "live"
     complete_listing = True
-    #: The listing is rows in the state store, not a mount that can vanish, so
-    #: forgetting the last kept item empties the source (``sync/vanished.py``).
     empty_listing_is_true = True
 
     def _refresh(self, rows: list[dict]) -> list[dict]:
@@ -47,7 +36,7 @@ class LiveConnector(SourceConnector):
                     self.state, kb_id, self.source.name, item, row.get("kept_by"), refresh=True
                 )
                 row = {**row, **item}
-            except Exception as exc:  # keep the copy it has; the next sync tries again
+            except Exception as exc:
                 logger.warning(
                     "live source %s: could not refresh %s: %s",
                     self.source.name,

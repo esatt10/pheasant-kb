@@ -1,25 +1,3 @@
-"""Point-in-time page evidence: every admitted page version, kept after it changes or goes.
-
-A refresh replaces a company's snapshot, and the snapshot is what the catalog
-lists, so a job posting the publisher deleted (or a page it rewrote) used to
-leave the index on the next sync. What a page said when it was read is still
-a fact about that moment, so each admitted version is a row keyed by URL and
-content sha256, with when it was first and last seen.
-
-A recheck is cheap because the sha is the identity: the same bytes only move
-``last_seen``. A version leaves ``live`` for one of three stated reasons, and
-none of them is inferred from absence alone:
-
-- ``superseded``: the URL was read again and its content changed;
-- ``gone``: the URL was requested and answered 404/410;
-- ``unconfirmed``: this refresh did not request the URL (budget, sitemap no
-  longer lists it). The version stays as it was last seen.
-
-Versions that are not the current snapshot's page are listed under
-``<company>/history/`` with their dates, so the indexer keeps them searchable
-instead of pruning them.
-"""
-
 from __future__ import annotations
 
 import datetime as _dt
@@ -54,7 +32,6 @@ def record(
     tasks: list[dict],
     now: float,
 ) -> dict:
-    """Fold one completed refresh into the ledger. Idempotent for the same inputs."""
     meta = {row["url"]: row for row in report.get("source_outcomes", [])}
     seen: dict[str, str] = {}
     for page in pages.values():
@@ -110,7 +87,6 @@ def record(
 
 
 def history(state, source: str) -> dict[str, list[dict]]:
-    """Every version that is not its company's current page, by company."""
     rows = state.rows(
         "SELECT o.company_id,o.url,o.content_sha256,o.kind,o.title,o.published,o.expires,"
         "o.job_id,o.first_seen,o.last_seen,o.status,o.ended_at,o.end_reason "
@@ -170,8 +146,6 @@ def items(rows: list[dict], source: str, company: str | None) -> list[ConnectorI
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", urlsplit(url).path.strip("/")).strip("-")
         slug = slug[:50].lower() or "home"
         ref = sha256(f"{url}\n{digest}".encode()).hexdigest()[:24]
-        # The listed sha covers the status line, so a version re-indexes only
-        # when what the reader is told about it changes.
         marker = sha256(
             "|".join(
                 str(row.get(key)) for key in ("status", "last_seen", "ended_at", "end_reason")
@@ -204,7 +178,6 @@ def read(state, source: str, company: str, url: str, digest: str) -> str:
 
 
 def summary(state, source: str, company: str) -> list[dict]:
-    """The ledger for an evidence download, without page text."""
     return [
         dict(row)
         for row in state.rows(

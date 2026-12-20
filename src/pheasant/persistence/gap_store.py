@@ -1,25 +1,3 @@
-"""Rows behind the knowledge gaps queue (`artifacts/gaps.py`).
-
-Free functions over a state store, like `receipts.py`: one bounded context,
-kept out of `state_store.py`, which the module ratchet wants split rather than
-grown. The DDL lives here and joins ``CORE_SCHEMA`` in `schema.py`.
-
-Four tables, each one fact:
-
-* ``knowledge_gaps`` -- one row per question the region could not answer, its
-  state, cause, owner and how it was resolved.
-* ``knowledge_gap_asks`` -- one row per time somebody asked it, keyed by the
-  observation that recorded the ask, so grouping the same ledger twice counts
-  each ask once. Demand is counted from these, over a window, when read.
-* ``knowledge_gap_events`` -- the history: every change of state, cause or
-  owner, every re-ask and its outcome. Never rewritten.
-* ``answer_feedback`` -- a person's "Not answered" mark on an answer.
-
-Gaps are rows, not records. A gap written as an indexed record would be a
-document the region could retrieve, and the re-ask that decides whether a gap
-is closed could then find the gap itself.
-"""
-
 from __future__ import annotations
 
 import json
@@ -90,8 +68,6 @@ CREATE INDEX IF NOT EXISTS idx_answer_feedback_kb
   ON answer_feedback(kb_id, created_at);
 """
 
-#: Tables -> newest column, merged into `_migrate_postgres`'s ``required`` map
-#: so an upgraded region creates them (CLAUDE.md §6, the first trap).
 REQUIRED_COLUMNS = {
     "knowledge_gaps": "updated_at",
     "knowledge_gap_asks": "asked_at",
@@ -132,8 +108,6 @@ def get(state: Any, kb_id: str, gap_id: str) -> dict[str, Any] | None:
 
 
 def live(state: Any, kb_id: str) -> list[dict[str, Any]]:
-    """Every gap a new ask can join: all but closed ones, which a new ask reopens."""
-
     return [
         _gap(row)
         for row in state.rows(
@@ -178,7 +152,6 @@ def insert(state: Any, gap: dict[str, Any]) -> None:
     )
 
 
-#: Columns `update` may set, and how each is stored.
 _UPDATABLE = {
     "question": None,
     "status": None,
@@ -216,8 +189,6 @@ def update(state: Any, kb_id: str, gap_id: str, **fields: Any) -> None:
 
 
 def add_ask(state: Any, gap_id: str, ask: dict[str, Any]) -> None:
-    """Record one ask. A repeat of the same observation is a no-op."""
-
     state.execute(
         """INSERT INTO knowledge_gap_asks(
                gap_id, ask_id, kb_id, signal, question, principal, session_id,
@@ -239,8 +210,6 @@ def add_ask(state: Any, gap_id: str, ask: dict[str, Any]) -> None:
 
 
 def asked(state: Any, kb_id: str, ask_ids: list[str]) -> set[str]:
-    """Which of these observations already joined a gap."""
-
     found: set[str] = set()
     for start in range(0, len(ask_ids), 500):
         batch = ask_ids[start : start + 500]
@@ -265,12 +234,6 @@ def asks(state: Any, gap_id: str, limit: int = 200) -> list[dict[str, Any]]:
 
 
 def demand(state: Any, kb_id: str, since: str | None) -> dict[str, dict[str, Any]]:
-    """Per gap: asks, distinct askers, surfaces and signals, over a window.
-
-    One pass over the window's asks rather than a query per gap: the list is
-    every gap, and the window bounds the rows.
-    """
-
     sql = (
         "SELECT gap_id, signal, principal, session_id, modality, asked_at, ask_id "
         "FROM knowledge_gap_asks WHERE kb_id=?"
@@ -369,13 +332,6 @@ def feedback_since(state: Any, kb_id: str, since: str, limit: int) -> list[dict[
 
 
 def observations_since(state: Any, kb_id: str, since: str, limit: int) -> list[dict[str, Any]]:
-    """Ledger rows that may say a question went unanswered.
-
-    A search that returned nothing, or an answer (its row carries an
-    ``answer`` annotation). Read oldest first so a capped pass resumes where it
-    stopped.
-    """
-
     return [
         dict(row)
         for row in state.rows(

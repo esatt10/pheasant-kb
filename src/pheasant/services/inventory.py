@@ -1,37 +1,3 @@
-"""What this knowledge base holds: its sources, its documents, their counts.
-
-Every other read operation answers a question *about the content*. These
-answer a question about the knowledge base itself, such as "which sources
-are there", "list the PDFs" or "how many documents are indexed". Search
-cannot answer those. A listing is not a ranking, and asking a retriever
-"list all documents" returns the eight passages that best match the words
-"list", "all" and "documents".
-
-Two operations, both read-only and both cheap enough for a request path:
-
-* :func:`overview` — identity, per-source counts and the extensions in play;
-* :func:`documents` — the indexed documents, filtered and paged.
-
-Both surfaces expose them (MCP ``describe_knowledge_base`` / ``list_documents``,
-HTTP ``GET /knowledge-base/overview`` / ``GET /documents``), and so does the
-assistant: a question it reads as being about the knowledge base itself is
-answered from these functions rather than from a search
-(``assistant.inventory``). One implementation, three callers.
-
-What a listing leaves out, and why:
-
-* **Memory records.** They are source content, but a record is an assertion
-  rather than a document, and a user- or session-scoped record is readable only
-  by its writer. ``memory_list`` is where records are listed, under the memory
-  policy.
-* **Internal sources** (a ``__`` prefix, such as the readiness probe's scratch
-  source) and **removed sources**. The first is plumbing and the second is
-  gone.
-* **What the principal may not read**, when ``security.acl_enforced`` is on. A
-  count includes only what the caller could open. Otherwise the totals would
-  leak what the listing withholds.
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -43,10 +9,7 @@ from pheasant.ingestion.content_types import MEMORY_ARTIFACT_TYPE
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 
-#: Documents one call may return. A listing past this is a scroll nobody reads
-#: and a payload an agent pays for. Page with ``offset`` instead.
 MAX_DOCUMENTS = 500
-#: Extensions an overview names before it folds the rest into "other".
 MAX_EXTENSIONS = 12
 ORDERS = ("path", "recent")
 
@@ -60,29 +23,20 @@ ARTIFACT_SCOPE = (
 
 @dataclass(frozen=True)
 class DocumentsRequest:
-    """Which documents to list, in the vocabulary both surfaces speak."""
-
     knowledge_base: str | None = None
     source_name: str | None = None
-    #: File extensions to keep, with or without the dot (``pdf`` or ``.pdf``).
     extensions: list[str] = field(default_factory=list)
-    #: A case-insensitive substring of the relative path.
     path_contains: str | None = None
-    #: ``path`` (by source, then path) or ``recent`` (last indexed first).
     order: str = "path"
     limit: int = 50
     offset: int = 0
     principal: str | None = None
     principal_groups: list[str] | None = None
-    #: One folder or file of ``source_name`` (exact, as `browse_source` lists
-    #: it), and documents to leave out by name, path or id (`services.scope`).
     path_prefix: str | None = None
     exclude_documents: list[str] | None = None
 
 
 def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, Any]:
-    """The indexed documents matching ``request``, with the total they page over."""
-
     from pheasant.services import fluid_cut
 
     cut = fluid_cut.cut_for(context, request.knowledge_base)
@@ -108,8 +62,6 @@ def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, A
         where.append("a.source_id = ?")
         params.append(request.source_name)
     if extensions:
-        # The patterns go in as parameters, which keeps a user's text out of
-        # the statement whatever the driver does with it.
         where.append("(" + " OR ".join("LOWER(a.relative_path) LIKE ?" for _ in extensions) + ")")
         params.extend(f"%{extension}" for extension in extensions)
     scope = None
@@ -153,9 +105,6 @@ def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, A
             (*params, limit, offset),
         )
     else:
-        # Enforcement is per artifact and is decided in Python, so the page is
-        # cut after the filter. Cutting it before would hand back short pages
-        # and a total counting documents the caller cannot open.
         readable = admit(
             context.state.rows(
                 f"SELECT {columns}, a.acl FROM artifacts a WHERE {clause} ORDER BY {order}",
@@ -192,15 +141,6 @@ def overview(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Identity, sources with their document counts, and the extensions in play.
-
-    One narrow scan of ``artifacts`` (four short columns) rather than a set of
-    ``GROUP BY`` statements. Extensions are not a column, and grouping in SQL
-    cannot apply a per-artifact ACL. A listing question is rare enough that
-    O(documents) on the request is the right cost, and it never runs on a
-    commit path.
-    """
-
     from pheasant.services import fluid_cut
 
     cut = fluid_cut.cut_for(context, knowledge_base)
@@ -259,8 +199,6 @@ def overview(
                 "size_bytes": bytes_per_source.get(name, 0),
             }
         )
-    # Ties broken by name, not by `most_common`'s insertion order: that is the
-    # scan order, which differs between backends and between two replicas.
     common = sorted(extensions.items(), key=lambda item: (-item[1], item[0]))[:MAX_EXTENSIONS]
     folded = sum(extensions.values()) - sum(count for _, count in common)
     by_extension = [{"extension": ext, "documents": count} for ext, count in common]
@@ -283,13 +221,6 @@ def overview(
 
 
 def _identity(context: ServiceContext, kb_id: str) -> tuple[str, str | None]:
-    """The name and description of the knowledge base being described.
-
-    A pooled knowledge base keeps its own in ``knowledge_bases``; reading the
-    configured one's from the config for every scope described kb-dev as
-    kb-personal.
-    """
-
     if kb_id != context.config.knowledge_base_id:
         rows = context.state.rows(
             "SELECT name, description FROM knowledge_bases WHERE id=?", (kb_id,)
@@ -300,8 +231,6 @@ def _identity(context: ServiceContext, kb_id: str) -> tuple[str, str | None]:
 
 
 def normalize_extensions(raw: Any) -> list[str]:
-    """``["PDF", ".md"]`` → ``[".pdf", ".md"]``, deduplicated and in order."""
-
     if raw is None:
         return []
     if isinstance(raw, str):
@@ -341,13 +270,6 @@ def _escape_like(text: str) -> str:
 
 
 def reader(context: ServiceContext, principal: str | None, groups: list[str] | None) -> Any:
-    """A filter keeping the rows ``principal`` may read, or ``None`` if ACLs are off.
-
-    The rule ``services.graph.require_readable`` applies to one artifact,
-    applied to a list. A row carries its own ``acl`` column, so this needs no
-    second lookup.
-    """
-
     security = context.config.security
     if not security.acl_enforced:
         return None

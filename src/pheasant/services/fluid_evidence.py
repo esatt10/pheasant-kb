@@ -1,10 +1,3 @@
-"""Private receipts and bounded retained indexed passages.
-
-Current-cut reads require the original indexed version. Historical reads
-require retained passages and current authorization for every referenced path.
-They do not fetch sources or reproduce a historical search index.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -38,13 +31,11 @@ def _occurrence(row):
 
 
 def purge_expired(state):
-    """Purge expired snapshots and tombstone expired tasks using the existing scheduler."""
     store.initialize(state)
     now = datetime.now(UTC).isoformat()
     with state.backend.conn as conn:
         metadata_store.lock(conn)
         if conn.execute("SELECT to_regclass('fluid_tasks')").fetchone()[0]:
-            # Older pilot tables predate multi-input task metadata.
             conn.execute("ALTER TABLE fluid_tasks ADD COLUMN IF NOT EXISTS spec_json TEXT")
             rows = conn.execute(
                 "SELECT owner,id,generation FROM fluid_tasks "
@@ -71,7 +62,6 @@ def purge_expired(state):
 
 
 def _retention_allowed(fluid, actor, occurrences, passages):
-    """Every source and its current content policy must explicitly permit retention."""
     authorize = getattr(fluid, "authorize_retention", None)
     if not occurrences or not callable(authorize) or len(occurrences) != len(passages):
         return False
@@ -90,7 +80,7 @@ def _retention_allowed(fluid, actor, occurrences, passages):
                 ):
                     return False
         return True
-    except Exception:  # inability to establish permission is a refusal
+    except Exception:
         return False
 
 
@@ -107,7 +97,6 @@ def record(
     idempotency_key=None,
     origins=None,
 ):
-    """Record a run, folding retries only when both request and evidence agree."""
     if kind not in {"search", "ask"}:
         raise ValueError("unsupported evidence kind")
     key = uuid.uuid4().hex if idempotency_key is None else idempotency_key
@@ -209,7 +198,6 @@ def record(
 
 
 def mark_retained_ready(fluid, actor, run_id):
-    """Publish only if the current retention policy still permits every passage."""
     rows = fluid.state.rows(
         "SELECT r.receipt_json,v.snapshot_json,v.expires_at FROM fluid_evidence_receipts r "
         "JOIN fluid_evidence_versions v ON v.run_id=r.run_id AND v.owner=r.owner "
@@ -327,7 +315,6 @@ def reverse(fluid, actor, origin, document_id):
 
 
 def _historical_access(fluid, actor, receipt):
-    """Require the current composition to authorize every historical path."""
     deadline = receipt.get("expires_at")
     if deadline and datetime.fromisoformat(deadline) <= datetime.now(UTC):
         raise ValueError("historical evidence expired")
@@ -349,7 +336,6 @@ def _historical_access(fluid, actor, receipt):
 
 
 def history(fluid, actor, run_id):
-    """Read retained indexed passages, never re-fetching a source or an old index."""
     purge_expired(fluid.state)
     rows = fluid.state.rows(
         "SELECT r.receipt_json,v.snapshot_json,v.created_at,v.expires_at "
@@ -398,7 +384,6 @@ def history(fluid, actor, run_id):
 
 
 def replay(fluid, actor, run_id):
-    """Reconstruct the retained extractive output, without executing a search."""
     result = history(fluid, actor, run_id)
     cited = [o for o in result["occurrences"] if "cited" in o["stages"]]
     answer = (
@@ -418,7 +403,6 @@ def replay(fluid, actor, run_id):
 
 
 def compare(fluid, actor, left_run_id, right_run_id):
-    """Compare two authorized retained runs by stable occurrence identity."""
     left = history(fluid, actor, left_run_id)
     right = history(fluid, actor, right_run_id)
 
@@ -434,7 +418,6 @@ def compare(fluid, actor, left_run_id, right_run_id):
         if (before[k]["sha256"], before[k]["chunk_sha256"])
         != (after[k]["sha256"], after[k]["chunk_sha256"])
     ]
-    # Reauthorize both after comparison, before exposing either side.
     _historical_access(fluid, actor, left)
     _historical_access(fluid, actor, right)
     return {
@@ -451,7 +434,6 @@ def compare(fluid, actor, left_run_id, right_run_id):
 
 
 def list_history(fluid, actor, limit=25):
-    """List at most 50 currently authorized retained runs from a bounded scan."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError("limit must be between 1 and 50")
     purge_expired(fluid.state)
@@ -474,7 +456,6 @@ def list_history(fluid, actor, limit=25):
         )
         if len(items) == limit:
             break
-    # Reauthorize the selected runs again just before returning summaries.
     verified = []
     for item in items:
         try:

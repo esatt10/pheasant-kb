@@ -1,5 +1,3 @@
-"""Opt-in evidence delivery. Approvals are operator-owned, never supplied by the caller."""
-
 from __future__ import annotations
 
 import hashlib
@@ -88,7 +86,6 @@ def records(doc, grant, purpose, scanner):
         if digest(e["excerpt"].encode()) != e["span_digest"].removeprefix("sha256:"):
             continue
         if purpose == "evaluation":
-            # Rewording, a revised answer or a new binding requires a fresh judgment.
             judgment = {
                 key: q[key]
                 for key in ("id", "label_revision", "answer_revision", "evidence_revision")
@@ -246,7 +243,6 @@ def bundle(documents, config, purpose, policies=None):
 
 
 def verify_okf(data: bytes, authorized: bytes):
-    """Preserve bounded extra metadata, but authenticate all published evidence."""
     scanner = Scanner(Policy(), salt="companion-import")
 
     class UniqueLoader(yaml.SafeLoader):

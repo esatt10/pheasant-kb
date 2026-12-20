@@ -1,25 +1,3 @@
-"""A content stream as positioned glyphs and rules, for the builtin readers.
-
-The native reader gets glyph positions from PDFium (and each glyph's advance
-from here, `pdf_pages._BuiltinAdvances`). The builtin and sandboxed
-readers get them here, by interpreting a page's content stream the way a
-viewer does — enough of it to place every glyph: the graphics state
-(``q``/``Q``/``cm``), the text state (``Tf``, ``Tc``, ``Tw``, ``Tz``, ``TL``,
-``Ts``), the text matrices (``BT``, ``Tm``, ``Td``, ``TD``, ``T*``), the show
-operators with each glyph's real advance from the font's widths, thin filled
-or stroked lines (fraction bars), and form XObjects (``Do``). The result is
-the same :class:`~pheasant.ingestion.pdf_math.Glyph` and
-:class:`~pheasant.ingestion.math_layout.Rule` lists the native reader
-produces, so one equation reader serves every provider.
-
-It walks tokens, never bytes (:mod:`pheasant.ingestion.pdf_objects`), so the
-sandboxed provider hands it tokens its guest produced.
-
-``Glyph.line`` follows the builtin scanner's own line breaks — a new line at
-every show operator and text move — so a page with an equation reads like the
-builtin's text everywhere but the equation.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -200,9 +178,6 @@ class _Interpreter:
                 if code == 32 and not font.two_byte:
                     advance += state.word_spacing
                 advance *= state.scale
-                # The glyph runs from its origin to the advance, both in text
-                # space, raised by the rise; the size is the font size scaled
-                # by the matrices' vertical factor.
                 device = multiply(tm, ctm)
                 x0, y0 = apply(device, 0, state.rise)
                 x1, _ = apply(device, advance, state.rise)
@@ -291,29 +266,15 @@ def _copy(state: _TextState) -> _TextState:
 
 
 def page_glyphs(document: PdfDocument, page: Any, cache: dict) -> tuple[list[Glyph], list[Rule]]:
-    """One page of :func:`pheasant.ingestion.pdf_objects.pages` as glyphs and rules."""
-
     interpreter = _Interpreter(document, page.height, cache)
     tokens: list[Token] = []
     for data in page.contents:
-        # A page's content streams are one program split across objects.
         tokens.extend(document.lexer(data + b"\n"))
     interpreter.run(tokens, page.resources, IDENTITY)
     return _visual_lines(interpreter.glyphs), interpreter.rules
 
 
 def _visual_lines(glyphs: list[Glyph]) -> list[Glyph]:
-    """Lines as a reader sees them, with the spaces a PDF leaves implicit.
-
-    A content stream's operators say little about lines: matplotlib shows
-    each glyph with its own move, and TeX writes a word space as a kerning
-    number inside ``TJ``. In reading order, a glyph starts a new line when it
-    steps back to the left, or moves up or down without carrying on to the
-    right; a gap of a fifth of its size between two glyphs on a line is a
-    space — the rule MuPDF used for the same job, and the native PDFium
-    reader's lines come from here too. Only a page holding an equation is
-    rebuilt this way; any other page keeps the scanner's text.
-    """
     out: list[Glyph] = []
     line = 0
     previous: Glyph | None = None
@@ -322,9 +283,6 @@ def _visual_lines(glyphs: list[Glyph]) -> list[Glyph]:
         if previous is not None:
             moved = abs(glyph.baseline - previous.baseline) > 0.5 * max(glyph.size, previous.size)
             gap = glyph.x0 - previous.x1
-            # Moving up or down while carrying on to the right is a script, a
-            # radical or a numerator on the same line; a new line starts back
-            # to the left or well clear of where the last one ended.
             continuing = -0.5 * glyph.size <= gap <= 2 * glyph.size
             if glyph.x0 < previous.x0 - 2 * glyph.size or moved and not continuing:
                 line += 1
@@ -348,14 +306,6 @@ def _visual_lines(glyphs: list[Glyph]) -> list[Glyph]:
 
 
 def math_text(content: bytes, lexer: Any = None, scan: Any = None) -> str | None:
-    """A PDF's text with equations as LaTeX, or ``None`` when it has none.
-
-    ``None`` sends the caller back to the text it always produced, so a
-    document with no equation in it is byte-identical with math on. A page
-    with none is its streams' scanned text, as before; a page with one is
-    rewritten from its glyphs. ``lexer`` and ``scan`` are the sandboxed
-    provider's guest-backed twins when it calls this.
-    """
     from pheasant.ingestion.extractor import scan_pdf_content_stream
     from pheasant.ingestion.pdf_math import page_may_hold_math, rewrite_page
     from pheasant.ingestion.pdf_objects import lex_pdf, pages, read_document

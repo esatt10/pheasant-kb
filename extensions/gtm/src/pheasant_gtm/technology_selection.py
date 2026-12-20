@@ -1,16 +1,3 @@
-"""Choosing which catalogued technologies a run looks for, and listing the catalog.
-
-The catalog is large on purpose: a curated core tier with per-name case and
-context rules, and an extended tier built from the O*NET software catalog. A
-request narrows it with a ``TechnologySelection`` (families, then single names),
-which resolves here to a ``Scope``: the selected names and the aliases the
-matcher may try. A technology outside the scope is neither matched nor allowed
-to hide a shorter selected spelling, and coverage reports its category as
-``not_selected`` rather than as a search that found nothing.
-
-Both the HTTP and the MCP listing call ``listing``; a run calls ``resolve``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +32,6 @@ _DEFAULT = {
 
 
 def _tier(name: str) -> str:
-    # Website markup fingerprints are curated with the core tier.
     return TECHNOLOGY_TIER.get(name, "core")
 
 
@@ -106,14 +92,12 @@ def _scope(key: str) -> Scope:
 
 
 def resolve(selection: TechnologySelection | None) -> Scope:
-    """The scope a request's selection names; refuses unknown names and families."""
     if selection is None:
         return ALL
     return _scope(json.dumps(_normalized(selection), sort_keys=True))
 
 
 def summary(selection: TechnologySelection | None) -> dict:
-    """What a run recorded about its selection: the digest and what it named."""
     if selection is None:
         return {
             "digest": ALL.digest,
@@ -148,11 +132,6 @@ def listing(
     limit: int = 100,
     offset: int = 0,
 ) -> dict:
-    """The catalog's families with counts, or one family's technologies a page at a time.
-
-    ``query`` filters names and spellings by substring, across every family
-    when no family is given.
-    """
     if tier is not None and tier not in TIERS:
         raise ValueError(f"tier must be one of {', '.join(TIERS)}")
     if kind is not None and kind not in {"product", "practice"}:

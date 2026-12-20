@@ -7,17 +7,8 @@ import {
   type KnowledgeBaseAccessEntry,
   type Visibility,
 } from "../api/knowledgeBases";
+import { Button, Select, TextInput } from "../components/form";
 
-/**
- * Who can open what, on one screen (`GET /knowledge-bases/access`, MCP
- * `list_knowledge_bases(access=true)`). Each knowledge base says in words who
- * can open it and warns when a setting locks out more people than intended
- * (members-only with no members, owner-only owned by the shared token). Its
- * visibility, owner and members change in one call (`PUT
- * /knowledge-bases/{kb}/access`, MCP `manage_knowledge_base(set_access)`),
- * applied whole or not at all. An Admin also sees each person and group and
- * what they can open, so "can Dana see kb-shared?" is one look.
- */
 export function KnowledgeBaseAccessPanel() {
   const access = useQuery({ queryKey: ["knowledge-bases", "access"], queryFn: knowledgeBases.access, retry: false });
   if (access.isLoading) return <p className="muted small">Loading…</p>;
@@ -80,8 +71,7 @@ function AccessCard({
         <div className="team-members">
           <label className="team-members__row">
             <span className="muted small">Who can open it</span>
-            <select
-              className="text-input text-input--small"
+            <Select compact
               value={kb.visibility}
               disabled={busy}
               aria-label={`Who can open ${kb.name}`}
@@ -92,7 +82,7 @@ function AccessCard({
                   {option.who_can_open}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <form
             className="team-members__row"
@@ -102,16 +92,15 @@ function AccessCard({
             }}
           >
             <span className="muted small">Owner: {kb.owner ?? "none"}</span>
-            <input
-              className="text-input text-input--small"
+            <TextInput compact
               placeholder="name@company.com"
               aria-label={`New owner of ${kb.name}`}
               value={owner}
               onChange={(event) => setOwner(event.target.value)}
             />
-            <button className="btn btn--small" type="submit" disabled={busy || !owner.trim()}>
+            <Button size="small" type="submit" disabled={busy || !owner.trim()}>
               Hand over
-            </button>
+            </Button>
           </form>
           <div className="team-members__row">
             <span className="muted small">Members</span>
@@ -120,15 +109,14 @@ function AccessCard({
               <span key={m.member} className="pill kb-access__member">
                 {m.display_name}
                 {m.kind === "group" ? " (group)" : ""}
-                <button
-                  className="btn btn--small btn--ghost"
-                  type="button"
+                <Button
+                  variant="ghost" size="small"
                   disabled={busy}
                   aria-label={`Remove ${m.display_name} from ${kb.name}`}
                   onClick={() => change.mutate({ remove_members: [m.member] })}
                 >
                   ×
-                </button>
+                </Button>
               </span>
             ))}
           </div>
@@ -136,21 +124,19 @@ function AccessCard({
             className="team-members__row"
             onSubmit={(event) => {
               event.preventDefault();
-              // Several at once: commas or spaces between them.
               const added = member.split(/[\s,;]+/).filter(Boolean);
               if (added.length) change.mutate({ add_members: added }, { onSuccess: () => setMember("") });
             }}
           >
-            <input
-              className="text-input text-input--small"
+            <TextInput compact
               placeholder="name@company.com, group:Sales"
               aria-label={`Add members to ${kb.name}`}
               value={member}
               onChange={(event) => setMember(event.target.value)}
             />
-            <button className="btn btn--small" type="submit" disabled={busy || !member.trim()}>
+            <Button size="small" type="submit" disabled={busy || !member.trim()}>
               Add
-            </button>
+            </Button>
           </form>
         </div>
       )}

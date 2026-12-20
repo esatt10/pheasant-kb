@@ -1,21 +1,3 @@
-"""Browsing a source as folders and reading one file (`services.source_browser`).
-
-Four things are held here:
-
-1. **The tree is the index's.** One level at a time, folders with the number
-   of documents beneath them, files directly in the folder, breadcrumbs back
-   up — read from the artifact rows, so a folder the index does not hold is
-   refused and a case-blind path comes back spelled as indexed.
-2. **A read is what the index holds.** The indexed file when it is still the
-   one indexed, otherwise the chunks reassembled without the overlap between
-   them — so editing or deleting the file after indexing never shows text no
-   chunk or citation describes.
-3. **Both surfaces, one implementation**, refusal text included; the raw bytes
-   are HTTP only, and say so.
-4. **`@taxonomy`** is answered from the index with no model, honours the
-   chat's source scope, and says when a folder it was asked for is missing.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -35,7 +17,6 @@ from pheasant.services.errors import DocumentNotFound, InvalidRequest, ServiceEr
 
 pytestmark = pytest.mark.module_database
 
-#: A 1x1 PNG, so the media and raw paths have real image bytes to serve.
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 )
@@ -45,8 +26,6 @@ LONG = "\n".join(
 
 CORPUS: dict[str, str | bytes] = {
     "README.md": "# Readme\n\nWelcome.\n",
-    # A sibling whose name starts with a folder's: a path scope of `guide`
-    # must not reach it.
     "guidebook.txt": "Restart the vault after rotation, says the guidebook.\n",
     "guide/deploy.md": "# Deploy\n\nIntro.\n\n## Steps\n\nRestart the vault.\n",
     "guide/Setup/install.md": "# Install\n\nRun the installer.\n",
@@ -89,7 +68,6 @@ def _region(
                 "type": "document_folder",
                 "path": str(workspace),
                 "include": ["**/*"],
-                # Small, overlapping chunks, so reassembly has overlap to remove.
                 "chunking": {"max_chars": 400, "overlap_chars": 120},
             }
         ],
@@ -119,11 +97,6 @@ def _http(region: dict[str, Any], route: str, params: dict[str, Any]) -> Any:
     response = region["client"].get(route, params=params)
     assert response.status_code == 200, f"{route} -> {response.status_code}: {response.text}"
     return response.json()
-
-
-# ---------------------------------------------------------------------------
-# 1. The tree
-# ---------------------------------------------------------------------------
 
 
 def test_the_top_level_is_the_sources(region: dict[str, Any]) -> None:
@@ -191,13 +164,7 @@ def test_what_the_tree_refuses(region: dict[str, Any]) -> None:
         tools.browse_source(kb, "docs", "nope")
     with pytest.raises(InvalidRequest, match="needs a source_name"):
         tools.browse_source(kb, None, "guide")
-    # `..` cannot climb out of a source: it is dropped, not followed.
     assert source_browser.clean_directory("../../etc/") == "etc"
-
-
-# ---------------------------------------------------------------------------
-# 2. One document
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -239,7 +206,6 @@ def test_a_cited_passage_names_the_lines_it_spans(region: dict[str, Any]) -> Non
 
     assert read["focus"]["start_line"] == chunk["start_line"]
     assert read["focus"]["end_line"] == chunk["end_line"]
-    # A chunk of another document focuses nothing here.
     other = state.rows(
         "SELECT id FROM chunks WHERE artifact_id=?", ("file:docs:README.md:branch=none",)
     )[0]["id"]
@@ -250,10 +216,6 @@ def test_a_cited_passage_names_the_lines_it_spans(region: dict[str, Any]) -> Non
 
 
 def test_an_edited_file_reads_as_its_chunks_without_their_overlap(tmp_path: Path) -> None:
-    """The file changed after indexing, so its bytes are not what the index
-    holds. The read falls back to the chunks — which overlap — and must give
-    back exactly the indexed text, each line once."""
-
     mine = _region(tmp_path)
     chunks = mine["tools"].engine.state.rows(
         "SELECT start_line, end_line FROM chunks WHERE artifact_id=? ORDER BY chunk_index",
@@ -295,7 +257,6 @@ def test_raw_bytes_are_only_for_binary_formats_and_only_as_indexed(tmp_path: Pat
 
 
 PDF = (Path(__file__).parent / "fixtures/sample_workspace/documents/handbook.pdf").read_bytes()
-#: Spaces and a folder, because a member's artifact path is a URI that quotes them.
 ARCHIVE = {
     "papers/Graph Algorithms.pdf": PDF,
     "papers/figure one.png": PNG,
@@ -304,10 +265,6 @@ ARCHIVE = {
 
 
 def test_a_zip_member_serves_its_bytes_like_a_file(tmp_path: Path) -> None:
-    """A document indexed from inside a ZIP has no file of its own: its path is
-    ``file:///…/bundle.zip#member``. The viewer still gets its original bytes,
-    and a text member reads as itself rather than as reassembled chunks."""
-
     mine = _region(tmp_path, archive=ARCHIVE)
     tools, kb = mine["tools"], mine["kb"]
     for member, mime in (
@@ -360,11 +317,6 @@ def test_an_acl_enforcing_region_lists_and_reads_only_what_the_caller_may(
     assert tools.browse_source(kb)["directories"] == []
     with pytest.raises(DocumentNotFound):
         tools.read_document(kb, "README.md", "docs")
-
-
-# ---------------------------------------------------------------------------
-# 3. Both surfaces
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -420,11 +372,6 @@ def test_both_surfaces_refuse_with_one_text(
     assert response.json()["detail"] == str(refused.value)
 
 
-# ---------------------------------------------------------------------------
-# 4. @taxonomy
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("typed", "source", "path"),
     [
@@ -448,8 +395,6 @@ def test_taxonomy_reads_a_source_and_a_folder(
 
 
 def test_tree_is_still_the_hierarchy_diagram() -> None:
-    """`@tree` was a diagram shape before `@taxonomy` existed and stays one."""
-
     assert keywords.read("@tree the sync pipeline").visual == "hierarchy"
 
 
@@ -488,11 +433,6 @@ def test_a_missing_folder_is_said_and_the_root_shown(region: dict[str, Any]) -> 
 
     assert answer["inventory"]["result"]["path"] == ""
     assert "No folder 'nope' in source 'docs'" in answer["answer"]
-
-
-# ---------------------------------------------------------------------------
-# 5. Search only here: a file or folder as the retrieval scope
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -545,10 +485,6 @@ def test_a_scoped_search_stays_inside_its_file_or_folder(
 def test_the_sibling_a_folder_scope_must_not_reach_is_found_without_one(
     region: dict[str, Any],
 ) -> None:
-    """`guidebook.txt` shares `guide`'s first five letters. Unscoped, the query
-    finds it; scoped to `guide`, it must be gone — the trap a `LIKE 'guide%'`
-    walks into."""
-
     tools, kb = region["tools"], region["kb"]
     unscoped = tools.search_context(kb, "guidebook", source_name="docs")
     scoped = tools.search_context(kb, "guidebook", source_name="docs", path_prefix="guide")

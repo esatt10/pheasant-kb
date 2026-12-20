@@ -1,5 +1,3 @@
-"""Per-KB entity overlay and reviewed operation history."""
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pilot_entity_revisions (
  kb_id TEXT PRIMARY KEY, revision INTEGER NOT NULL

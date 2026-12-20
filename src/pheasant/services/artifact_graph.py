@@ -1,5 +1,3 @@
-"""Describe typed artifact links with work proportional to their own edges."""
-
 from __future__ import annotations
 
 from typing import Any

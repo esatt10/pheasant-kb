@@ -1,9 +1,3 @@
-"""Scoped entity detail and reviewed, reversible mention overlays.
-
-The overlay changes this pilot detail view only. Native indexed mention IDs,
-canonical graph nodes, ingestion and search remain unchanged.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -59,7 +53,6 @@ class Entities:
         storage.initialize(self.state)
 
     def _catalog(self, conn):
-        """Map all KB mentions to their docs; only readable details leave here."""
         if self.context.graph is None:
             raise ValueError("entity graph unavailable")
         self.context.knowledge_base(self.kb)

@@ -1,3 +1,4 @@
+import { Button, Checkbox, Select, TextArea } from "../components/form";
 import { trackWrite } from "../state/receipts";
 import { recordUI } from "../telemetry";
 import { sourceLabel } from "../util/sourceLabel";
@@ -26,7 +27,8 @@ import {
   keywordMatches,
   useKeywordReference,
 } from "./KeywordReference";
-import { ArtifactCard, showArtifacts } from "../artifacts/ArtifactsPanel";
+import { ArtifactCard } from "../artifacts/ArtifactsPanel";
+import { artifactToast } from "../components/Toast";
 import { McpAppFrame } from "./McpAppFrame";
 import { forgetPending, newAnswerId, pendingAnswer, rememberPending } from "./pendingAnswer";
 import { MicButton, useDictation } from "./MicButton";
@@ -39,15 +41,15 @@ import {
   useStarterQuestions,
   type PendingAttachment,
 } from "./AskAsYouAdd";
-import { ConflictCard, ReceiptPopover, ResearchPlanCard, ReuseNote } from "./AnswerExtras";
+import { ConflictCard, ResearchPlanCard, ReuseNote, TraceCard } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
-import { ModelRoutingSettings, routingSummary } from "./ModelRoutingSettings";
+import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
-import { settingsLabel } from "./trustModel";
+import { settingsLabel, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useLiveSources } from "../sources/LiveSources";
 
 export type { ChatTurn } from "../state/session";
@@ -56,13 +58,11 @@ interface ChatPanelProps {
   status?: AssistantStatus;
   sessionId: string | null;
   hasContent: boolean;
-  /** False until the knowledge base has answered once (it may be waking). */
   contentKnown?: boolean;
   onCitationClick: (nodeId: string | undefined) => void;
   onConnectModel: () => void;
 }
 
-/** Workflow step names, said the way a person would say them. */
 const STEP_LABELS: Record<string, string> = {
   plan: "Planning the search…",
   retrieve: "Searching your sources…",
@@ -99,7 +99,6 @@ const SUGGESTIONS = [
   "What is this knowledge base about?",
   "Summarize the main themes across my sources.",
   "What decisions are recorded here, and why?",
-  // Questions about the knowledge base itself are answered from the index.
   "@pheasant what's in this knowledge base?",
   "@pheasant how are my sources linked?",
 ];
@@ -112,21 +111,13 @@ export function ChatPanel({
   onCitationClick,
   onConnectModel,
 }: ChatPanelProps) {
-  // The conversation, the draft and the retrieval scope live in the session
-  // store, so leaving for Sources or Settings and coming back finds the thread
-  // exactly where it was — including a half-typed question.
   const { state, dispatch } = useSession();
   const { turns, draft, sourceFilter, sourceTypeFilter, workflow, answerDepth, pathScope, browser } = state;
-  // Several sources selected in the rail: answered from all of them. A folder
-  // scope is always inside one source, so it never travels with a list.
   const scopedSources =
     !pathScope && sourceFilter && state.alsoSources.length ? [sourceFilter, ...state.alsoSources] : null;
   const omitted = excludedInScope(state.excluded, pathScope?.source ?? sourceFilter, pathScope);
-  // The earlier turns a question is sent with. The region keeps no chat
-  // state, so this is what makes "and what about the second one?" answerable.
   const history = historyFor(state);
   const queryClient = useQueryClient();
-  // The answered turns of this topic: what Save thread keeps, as one artifact.
   const topicTurns = state.turns.slice(state.contextFrom).filter((turn) => turn.answer);
   const saveThread = useMutation({
     mutationFn: () =>
@@ -137,23 +128,17 @@ export function ChatPanel({
           question: turn.question,
           answer: turn.answer,
           answer_id: turn.answerId,
-          // A diagram drawn or redrawn for the turn is the one kept.
           visual: turn.drawn?.visual?.status === "ok" ? turn.drawn.visual : undefined,
         })),
       }),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      showArtifacts();
+      artifactToast(saved.id, "Thread saved");
     },
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
-  // The composer's "+": files are read for the next question at once, before
-  // they are indexed (`POST /assistant/attachments`), and shown as chips until
-  // it is sent. A file over the read-now limit goes to `uploads` in the
-  // background, as the Sources page's drop zone sends it, and is searchable
-  // once indexed (progress in the jobs tray).
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [attached, setAttached] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
@@ -201,39 +186,16 @@ export function ChatPanel({
       setAttaching(false);
     }
   };
-  // The @-keyword quick reference: a floating card beside the chat column.
   const reference = useKeywordReference();
   const keywords = status?.keywords ?? [];
-  // Keyed by turn id rather than a single ref: the effect below always needs
-  // *the newest turn's* element, and turns re-render with new array
-  // identities (new question appended, then the same turn updated in place
-  // with its answer) rather than staying at a fixed index.
   const turnRefs = useRef(new Map<string, HTMLDivElement>());
-  // Live workflow steps for the in-flight question. Local, not session state:
-  // they describe one request and are meaningless once it resolves.
   const [progress, setProgress] = useState<WorkflowStep[]>([]);
   const [answerPreview, setAnswerPreview] = useState("");
-  // Whether this region's remembered assertions may inform the answer. The
-  // same `memory` field MCP and the router send, so the three surfaces cannot
-  // disagree about what "off" means.
-  // Off by default: an answer is grounded in the sources unless somebody asks
-  // for remembered assertions too.
-  // Whether saved artifacts (composed answers and reports) may be evidence;
-  // the `artifacts` field search and answers take on every surface.
   const [useArtifacts, setUseArtifacts] = useState(true);
-  // Whether live sources (other systems asked now, like Linear) may answer;
-  // the `live` field every surface takes. Shown only once one is registered.
   const [useLive, setUseLive] = useState(true);
   const liveSources = useLiveSources();
   const hasLive = Boolean(liveSources.data?.enabled && liveSources.data.sources.length);
-  // Web research for the next answers: `auto` follows the region's default
-  // (Admin → Web research, `@web on|off`); the rest is the `web` field MCP and
-  // HTTP take, so the three surfaces mean the same thing.
-  const [webMode, setWebMode] = useState<"auto" | "fallback" | "always" | "agentic" | "off">("auto");
-  // On a phone the controls under the composer were three rows of a 740px
-  // screen; they fold behind one button there, closed until asked for. CSS
-  // decides when (`.notebook--tabs`); on a wide pane the wrapper is `display:
-  // contents` and the button is hidden, so this state does nothing.
+  const [webMode, setWebMode] = useState<WebMode>("default");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const settingsAnchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -253,8 +215,6 @@ export function ChatPanel({
       document.removeEventListener("pointerdown", onPointer);
     };
   }, [optionsOpen]);
-  // The judgement model is session-local; answering-model routing lives in
-  // session state so switching Notebook views preserves the current policy.
   const [decisionModel, setDecisionModel] = useState<string | null>(null);
   const catalog = useQuery({ queryKey: ["models"], queryFn: api.models, staleTime: 60_000 });
   const pickable = catalog.data?.selectable ? catalog.data : undefined;
@@ -262,24 +222,14 @@ export function ChatPanel({
   const routingReady = !routingPolicy || (routingPolicy.criteria.trim().length > 0 && (
     routingPolicy.mode !== "custom" || routingPolicy.models.length > 0
   ));
-  // The one chip under the composer: what the next answer will be, defaults
-  // included, so nobody has to open it to know.
   const settingsText = settingsLabel({
     depth: answerDepth ?? null,
     sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
     path: pathScope?.path ?? null,
     web: webMode,
-    // The same words as the model picker, the region's policy included.
-    model: routingPolicy && pickable ? routingSummary(routingPolicy, pickable) : null,
   });
-  // `@remove` changed the index: the taxonomy view's listings are stale.
   const refreshArchive = useArchiveRefresh();
 
-  // Dictation: transcript text is written wherever the caret is, as it
-  // arrives. `draftRef` is the text as of the last write (several deltas can
-  // land before React renders), and `caretRef` the caret that write left,
-  // restored after the render that moves a controlled textarea's caret to
-  // its end.
   const voice = useQuery({
     queryKey: ["assistant-voice", sessionId],
     queryFn: () => api.voiceStatus(sessionId),
@@ -343,9 +293,7 @@ export function ChatPanel({
       id: string;
       question: string;
       answerId: string;
-      /** Collect an answer a previous page load asked for, rather than ask. */
       resume?: boolean;
-      /** Receipt ids of files added for this question. */
       attachments?: string[];
     }) => {
       askAbortRef.current?.abort();
@@ -354,8 +302,6 @@ export function ChatPanel({
       const epoch = ++askEpochRef.current;
       setProgress([]);
       setAnswerPreview("");
-      // The text lands as soon as it exists; a visual follows and replaces
-      // the pending placeholder in the same turn.
       const onAnswer = (answer: ChatAnswer) => {
         if (askEpochRef.current !== epoch) return;
         setProgress([]);
@@ -370,20 +316,15 @@ export function ChatPanel({
       return api.chatStream(
         {
           question,
-          // The region keeps the answer under this, so a dropped stream (a
-          // phone that slept) collects it instead of failing.
           answer_id: answerId,
           session_id: sessionId,
           attachments: attachments?.length ? attachments : null,
-          // A folder or file scope names its own source.
           source_name: scopedSources ? null : (pathScope?.source ?? sourceFilter),
-          // Several sources at once (the rail's "+ scope").
           source_names: unionKbs.length ? null : scopedSources,
           knowledge_bases: unionKbs.length ? [...unionKbs] : null,
           composition_v1: unionKbs.length > 0 ? true : undefined,
           path_prefix: pathScope?.path ?? null,
           exclude_documents: omitted.length ? omitted : null,
-          // What `@current` and `@dir` mean: whatever the taxonomy view shows.
           current_document: browser.open && browser.file ? `${browser.file.source}/${browser.file.path}` : null,
           current_directory:
             browser.open && browser.source ? (browser.path ? `${browser.source}/${browser.path}` : browser.source) : null,
@@ -393,7 +334,7 @@ export function ChatPanel({
           conversation_id: state.conversationId,
           artifacts: useArtifacts ? null : "exclude",
           live: hasLive && !useLive ? "exclude" : null,
-          web: webMode === "auto" ? null : webMode,
+          web: webRequest(webMode),
           history,
           depth: answerDepth,
           model_routing: state.modelRouting,
@@ -426,9 +367,6 @@ export function ChatPanel({
     },
   });
 
-  // A question the previous page load was still waiting on -- a phone
-  // browser reloads a tab it discarded in the background -- is shown again
-  // and its answer collected from the region, which went on writing it.
   const resumed = useRef(false);
   useEffect(() => {
     if (resumed.current) return;
@@ -437,16 +375,8 @@ export function ChatPanel({
     if (!pending || turns.some((turn) => turn.id === pending.id)) return;
     dispatch({ type: "ask", id: pending.id, question: pending.question, answerId: pending.answerId });
     ask.mutate({ ...pending, resume: true });
-    // Once, on mount: `turns` and `ask` are read as they are then.
   }, []);
 
-  // Keep the newest turn's *question* pinned near the top of the viewport —
-  // both when it's first asked and again once its answer lands. Scrolling to
-  // the container's absolute bottom instead (the previous behavior) put the
-  // viewport at the end of whatever answer just arrived, which for anything
-  // longer than a screenful meant the question — and the start of the
-  // answer — scrolled out of view above, forcing a manual scroll back up to
-  // resume reading from where the turn began.
   useEffect(() => {
     const latest = turns[turns.length - 1];
     if (!latest) return;
@@ -457,12 +387,9 @@ export function ChatPanel({
     const question = text.trim();
     if (!question || ask.isPending || !routingReady) return;
     recordUI("ask", window.location.pathname);
-    // `@taxonomy` on its own opens the browser at once, on the source the chat
-    // is scoped to; the answer (from the index, no model) confirms where.
     if (/^@(taxonomy|browse|folders)$/i.test(question)) {
       dispatch({ type: "open-browser", source: sourceFilter, path: "" });
     }
-    // A sent question ends a dictation; its last words must not start the next one.
     dictation.cancel();
     const id = `${Date.now()}-${turns.length}`;
     const answerId = newAnswerId();
@@ -475,7 +402,6 @@ export function ChatPanel({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Tab completes a keyword being typed as the first word.
     if (event.key === "/" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       reference.toggle();
@@ -494,7 +420,6 @@ export function ChatPanel({
   };
 
   const extractive = status ? !status.ready : false;
-  // Opening questions each source's guide can answer, else the fixed ones.
   const starters = useStarterQuestions(Boolean(hasContent) && turns.length === 0, SUGGESTIONS);
 
   return (
@@ -513,13 +438,13 @@ export function ChatPanel({
             {hasContent ? (
               <div className="suggestions">
                 {starters.map((suggestion) => (
-                  <button
+                  <Button variant="plain"
                     key={suggestion}
                     className="suggestion"
                     onClick={() => submit(suggestion)}
                   >
                     {suggestion}
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : null}
@@ -620,7 +545,7 @@ export function ChatPanel({
             permission="sources.manage"
             busy={uploading}
           />
-          <textarea
+          <TextArea plain
             ref={textareaRef}
             rows={1}
             value={draft}
@@ -648,7 +573,7 @@ export function ChatPanel({
             <MicButton control={dictation} unavailable={dictation.state === "off" ? micUnavailable : null} />
           ) : null}
           {ask.isPending ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="composer__send composer__stop"
               onClick={stopAsk}
@@ -656,9 +581,9 @@ export function ChatPanel({
               title="Stop answering"
             >
               ■
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button variant="plain"
               className="composer__send"
               onClick={() => submit(draft)}
               disabled={!draft.trim() || !routingReady}
@@ -666,7 +591,7 @@ export function ChatPanel({
               title="Send (Enter)"
             >
               ↑
-            </button>
+            </Button>
           )}
         </div>
         <div className="composer__hint">
@@ -688,7 +613,7 @@ export function ChatPanel({
               title={`Answered across union: ${unionKbs.join(", ")}`}
             >
               <span className="scope-pill__label">union: {unionKbs.join(" + ")}</span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => setUnionKbs([])}
@@ -696,19 +621,19 @@ export function ChatPanel({
                 title="Return to active knowledge base"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {kbList.data && kbList.data.knowledge_bases.filter((k) => k.lifecycle !== "purged").length > 1 ? (
             <span style={{ position: "relative", display: "inline-flex", gap: 4, alignItems: "center" }}>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="pill"
                 aria-expanded={unionOpen}
                 onClick={() => setUnionOpen((open) => !open)}
               >
                 Union KBs…
-              </button>
+              </Button>
               {unionKbs.length ? (
                 <Link className="pill" to={`/builder?union=${encodeURIComponent(unionKbs.join(","))}`}>
                   Save union in Builder
@@ -750,8 +675,7 @@ export function ChatPanel({
                           className="small"
                           style={{ display: "flex", gap: 6, alignItems: "center", padding: "3px 0", cursor: "pointer" }}
                         >
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={checked}
                             onChange={() =>
                               setUnionKbs((prev) =>
@@ -782,7 +706,7 @@ export function ChatPanel({
               <span className="scope-pill__label">
                 only {pathScope.kind === "file" ? "from" : "in"} {sourceLabel(pathScope.source)}/{pathScope.path}
               </span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "set-path-scope", scope: null })}
@@ -790,7 +714,7 @@ export function ChatPanel({
                 title={`Search all of ${pathScope.source} again`}
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : scopedSources ? (
             <span
@@ -800,7 +724,7 @@ export function ChatPanel({
               <span className="scope-pill__label">
                 scoped to {scopedSources.length} sources: {scopedSources.map((name) => sourceLabel(name)).join(", ")}
               </span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "filter-source", source: null })}
@@ -808,12 +732,12 @@ export function ChatPanel({
                 title="Search every source again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : sourceFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceFilter}`}>
               <span className="scope-pill__label">scoped to {sourceLabel(sourceFilter)}</span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "filter-source", source: null })}
@@ -821,13 +745,13 @@ export function ChatPanel({
                 title="Search every source again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {sourceTypeFilter ? (
             <span className="pill pill--accent scope-pill" title={`Answered only from ${sourceTypeFilter} sources`}>
               <span className="scope-pill__label">only {sourceTypeFilter}</span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "filter-source-type", sourceType: null })}
@@ -835,7 +759,7 @@ export function ChatPanel({
                 title="Search every kind of source again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {omitted.length ? (
@@ -843,7 +767,7 @@ export function ChatPanel({
               <span className="scope-pill__label">
                 omitting {omitted.length === 1 ? omitted[0].split("/").pop() : `${omitted.length} documents`}
               </span>
-              <button
+              <Button variant="plain"
                 type="button"
                 className="scope-pill__clear"
                 onClick={() => dispatch({ type: "clear-excluded", source: pathScope?.source ?? sourceFilter })}
@@ -851,24 +775,23 @@ export function ChatPanel({
                 title="Search the omitted documents again"
               >
                 ✕
-              </button>
+              </Button>
             </span>
           ) : null}
           {history.length > 0 ? (
             <span className="composer__context" title="Earlier turns sent with your next question">
               continuing from {history.length} earlier turn{history.length === 1 ? "" : "s"}
-              <button
+              <Button size="small"
                 type="button"
-                className="btn btn--small"
                 onClick={() => dispatch({ type: "new-topic" })}
                 title="Answer the next question on its own; the thread stays visible"
               >
                 New topic
-              </button>
+              </Button>
             </span>
           ) : null}
           <span className="settings-anchor" ref={settingsAnchor}>
-          <button
+          <Button variant="plain"
             type="button"
             className="settings-chip"
             aria-expanded={optionsOpen}
@@ -879,9 +802,9 @@ export function ChatPanel({
           >
             <span className="settings-chip__label">{settingsText}</span>
             <span aria-hidden="true">{optionsOpen ? "▴" : "▾"}</span>
-          </button>
+          </Button>
           {optionsOpen ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="answer-settings__scrim"
               aria-label="Close answer settings"
@@ -896,17 +819,16 @@ export function ChatPanel({
           >
             <div className="answer-settings__head">
               <strong>Answer settings</strong>
-              <button
+              <Button variant="ghost" size="small"
                 type="button"
-                className="btn btn--small btn--ghost"
                 onClick={() => setOptionsOpen(false)}
                 aria-label="Close answer settings"
               >
                 Done
-              </button>
+              </Button>
             </div>
             {keywords.length > 0 ? (
-              <button
+              <Button variant="plain"
                 type="button"
                 className={`btn btn--small${reference.open ? " btn--active" : ""}`}
                 aria-pressed={reference.open}
@@ -914,9 +836,9 @@ export function ChatPanel({
                 title="Keyword quick reference (Ctrl+/)"
               >
                 @ keywords
-              </button>
+              </Button>
             ) : null}
-            <select
+            <Select plain
               className="composer__depth"
               value={answerDepth ?? "auto"}
               title={DEPTHS.find((d) => d.value === (answerDepth ?? "auto"))?.title}
@@ -933,31 +855,20 @@ export function ChatPanel({
                   {depth.label}
                 </option>
               ))}
-            </select>
-            {pickable && pickable.chat.some((model) => model.id !== "configured") ? (
-              <ModelRoutingSettings
-                catalog={pickable}
-                value={state.modelRouting}
-                onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
-                decisionModel={decisionModel}
-                onDecisionModel={setDecisionModel}
-              />
-            ) : null}
+            </Select>
             {topicTurns.length > 0 ? (
-              <button data-permission="artifacts.manage"
+              <Button size="small" data-permission="artifacts.manage"
                 type="button"
-                className="btn btn--small"
                 onClick={() => saveThread.mutate()}
                 disabled={saveThread.isPending}
                 title="Keep this conversation -- every question, answer, source and trace -- as one artifact"
               >
                 {saveThread.isPending ? "Saving…" : saveThread.isSuccess ? "Thread saved" : "Save thread"}
-              </button>
+              </Button>
             ) : null}
             {saveThread.isError ? <span className="error small">{(saveThread.error as Error).message}</span> : null}
             <label className="composer__memory" title="Let knowledge records, saved reports and composed work inform the answer">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={useArtifacts}
                 onChange={(event) => setUseArtifacts(event.target.checked)}
               />
@@ -965,38 +876,31 @@ export function ChatPanel({
             </label>
             {hasLive ? (
               <label className="composer__memory live-toggle" title="Ask the live sources too (start a question with @name to ask one)">
-                <input type="checkbox" checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
+                <Checkbox checked={useLive} onChange={(event) => setUseLive(event.target.checked)} />
                 use live sources
               </label>
             ) : null}
             <label
               className="composer__memory"
-              title="Search the web when the sources fall short: the region's default, only when the knowledge base is thin, every answer, inside every search of the answer, or never"
+              title="Search the web when the sources fall short"
             >
               web
-              <select
+              <Select plain className="composer__depth"
                 aria-label="Web research for this answer"
-                value={webMode}
-                onChange={(event) => setWebMode(event.target.value as typeof webMode)}
+                value={webChoice(webMode).value}
+                onChange={(event) => setWebMode(event.target.value as WebMode)}
               >
-                <option value="auto">default</option>
-                <option value="fallback">if needed</option>
-                <option value="always">always</option>
-                <option value="agentic">while researching</option>
-                <option value="off">off</option>
-              </select>
+                {webMode === "default" ? <option value="default">Region default</option> : null}
+                {WEB_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </Select>
             </label>
+            <span className="composer__note">{webHint(webMode)}</span>
             {extractive ? (
-              <>
-                <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
-                <button
-                  className="btn btn--small"
-                  onClick={onConnectModel}
-                  title="No model connected — answers are extracted passages, not synthesis."
-                >
-                  Connect a model
-                </button>
-              </>
+              <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
             ) : status?.credential_source === "session" ? (
               <span>
                 Using {status.session?.provider} · key held for this session only
@@ -1006,86 +910,30 @@ export function ChatPanel({
             ) : null}
           </div>
           </span>
+          {extractive ? (
+            <Button variant="plain"
+              type="button"
+              className="settings-chip"
+              onClick={onConnectModel}
+              title="No model connected — answers are extracted passages, not synthesis."
+            >
+              Connect a model
+            </Button>
+          ) : pickable && pickable.chat.some((model) => model.id !== "configured") ? (
+            <ModelRoutingSettings
+              catalog={pickable}
+              value={state.modelRouting}
+              onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
+              decisionModel={decisionModel}
+              onDecisionModel={setDecisionModel}
+            />
+          ) : null}
         </div>
       </div>
     </div>
   );
 }
 
-/**
- * What the agent actually did.
- *
- * Collapsed by default — the answer is the product — but one click away,
- * because "it searched three times and walked the graph" is the difference
- * between trusting a slow answer and assuming it hung.
- */
-function AgentTrace({ steps }: { steps: NonNullable<ChatAnswer["steps"]> }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="trace">
-      <button className="trace__toggle" onClick={() => setOpen((v) => !v)}>
-        {open ? "\u25be" : "\u25b8"} {steps.length} steps
-      </button>
-      {open ? (
-        <ol className="trace__list">
-          {steps.map((step, index) => (
-            <li key={`${step.name}-${index}`}>
-              <span className="trace__name">{step.name}</span>
-              <div className="trace__detail">
-                <div>
-                  {step.detail}
-                  {step.model ? (
-                    <span className="trace__model" title="Model this step used">
-                      {step.model}
-                    </span>
-                  ) : null}
-                </div>
-                <FanoutBreakdown timings={step.fanout_timings} />
-              </div>
-              <span className="trace__metrics">
-                {step.passages > 0 ? (
-                  <span>{step.passages} {step.name === "read" ? "files" : "passages"}</span>
-                ) : null}
-                <span>in {step.input_tokens == null ? "—" : step.input_tokens} tokens</span>
-                <span>out {step.output_tokens == null ? "—" : step.output_tokens} tokens</span>
-                <span>
-                  {step.duration_seconds == null ? "—" : `${step.duration_seconds.toFixed(3)}s`}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </div>
-  );
-}
-
-function FanoutBreakdown({ timings }: { timings?: WorkflowStep["fanout_timings"] }) {
-  if (!timings?.length) return null;
-  return (
-    <div className="trace__fanouts">
-      {timings.map((timing, index) => {
-        const evidence = timing.phase === "facts" || timing.phase === "figures";
-        const label =
-          timing.phase === "embedding"
-            ? `${timing.mode} embeddings · ${timing.query_count ?? 0} queries`
-            : evidence
-              ? `${timing.mode} · ${timing.phase}`
-              : `${timing.mode} · ${timing.query_label ?? `query ${(timing.query_index ?? 0) + 1}`}`;
-        return (
-          <span className="trace__fanout" key={`${timing.mode}-${timing.phase}-${index}`}>
-            <span>{label}</span>
-            {timing.passages == null ? null : <span>{timing.passages} passages</span>}
-            {evidence && timing.items != null ? <span>{timing.items} found</span> : null}
-            <span className="trace__fanout-time">{timing.duration_seconds.toFixed(3)}s</span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The routing pill's tooltip: what was chosen, from what, for which answer. */
 function routingTitle(routing: NonNullable<ChatAnswer["model_routing"]>): string {
   const shape = routing.answer_shape;
   const answer = shape ? `; a ${shape.depth} ${shape.intent} answer (${shape.depth_why})` : "";
@@ -1106,51 +954,35 @@ function AnswerTurn({
   asked,
 }: {
   answer: ChatAnswer;
-  /** The answer the index gave once the files it read before indexing were indexed. */
   onUpdated: (answer: ChatAnswer) => void;
-  /** The visual drawn or redrawn for this turn, held in the session. */
   drawn: VisualResponse | null;
   onDrawn: (drawn: VisualResponse) => void;
   onCitationClick: (nodeId: string | undefined) => void;
   onAsk: (text: string) => void;
   sessionId: string | null;
   sourceName: string | null;
-  /** What the region keeps this answer under, so it can be saved as a report. */
   answerId: string | null;
-  /** The question as the person typed it, for an answer that came back without one. */
   asked?: string;
 }) {
   const byIndex = new Map(answer.citations.map((c) => [c.index, c]));
   const queryClient = useQueryClient();
   const composed = answer.route?.intent === "compose";
-  // The question the actions below act on. An answer collected after a
-  // dropped stream (a phone that slept) or served from an earlier answer can
-  // arrive without it; the turn still has what the person typed.
   const question = answer.question || asked || "";
-  // A written answer, by the model or from extracted passages, can be watched
-  // and kept. A listing from the index, bare search hits and a removal cannot.
-  // This used to require `mode === "llm"` alone, so an answer that fell back
-  // to its passages had no way to be kept or watched.
   const written = answer.mode === "llm" || answer.mode === "extractive";
-  // An answer worth keeping becomes a report the region holds until deleted,
-  // saved from the copy it kept of this very answer (`answer_resume`).
   const saveReport = useMutation({
     mutationFn: () =>
       api.saveArtifact({
         answer_id: answerId ?? undefined,
         conversation_id: state.conversationId,
-        // Redrawn after the answer: keep the diagram as it is shown now.
         ...(drawn?.visual?.status === "ok" ? { visual: drawn.visual, citations: drawn.citations } : {}),
       }),
     onSuccess: (saved) => {
       if (saved.visibility) trackWrite({ label: "Report", source: saved.visibility.source_id, token: saved.visibility });
       queryClient.invalidateQueries({ queryKey: ["artifacts"] });
       dispatch({ type: "open-artifact", id: saved.id });
-      showArtifacts();
+      artifactToast(saved.id, composed ? "Files saved" : "Report saved");
     },
   });
-  // "This did not answer my question": the turn's question joins (or opens)
-  // its knowledge gap at once, the same mark an agent leaves over MCP.
   const notAnswered = useMutation({
     mutationFn: () =>
       api.markUnanswered(answerId ?? "", {
@@ -1159,8 +991,6 @@ function AnswerTurn({
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gaps"] }),
   });
-  // Watching asks this question again after a sync when the documents behind
-  // the answer move; the answer shown here is kept as its first version.
   const watchedAlready = Boolean(answer.watch && "id" in answer.watch);
   const watch = useMutation({
     mutationFn: () =>
@@ -1171,10 +1001,6 @@ function AnswerTurn({
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["watches"] }),
   });
-  // A visual asked for after the fact — of the whole answer, or of one
-  // passage — or redrawn in the view. Held on the turn in the session rather
-  // than here, so it outlives this component: a re-render, a new question or
-  // a remount must not bring the original picture back.
   const draw = useMutation({
     mutationFn: (citations: Citation[]) =>
       api.visualize({
@@ -1190,40 +1016,25 @@ function AnswerTurn({
     onSuccess: onDrawn,
   });
   const cited = answer.citations.filter((citation) => citation.used);
-  // The entities the answer names: chips that open their card in place.
   const [entityId, setEntityId] = useState<string | null>(null);
   const chosen = drawn?.visual ?? answer.visual ?? null;
-  // An image gallery repeats nothing the answer already shows inline: the
-  // figures the text names are drawn in place, so only the rest belong here.
   const visual =
     chosen?.type === "images" && (chosen.figures ?? []).every((figure) => figure.shown)
       ? null
       : chosen;
   const visualCitations = drawn ? drawn.citations : answer.citations;
-  // One object per change, not per render: the frame re-sends its result to
-  // the view whenever this identity changes, and a fresh literal every render
-  // sent the original visual back over a redraw on any re-render at all.
   const figures = answer.figures;
   const frameResult = useMemo(
     () => ({ visual, citations: visualCitations, figures: figures ?? [] }),
     [visual, visualCitations, figures],
   );
-  // A paged listing with rows is drawn as a table that grows in place; an
-  // empty one is just its sentence.
   const { state, dispatch } = useSession();
   const browsed = browsedFrom(answer);
-  // A folder listing is its own view (the browser beside the chat), so it is
-  // never drawn as the paged documents table.
   const listing =
     answer.inventory?.page && answer.inventory.page.total > 0 && !browsed
       ? listingText(answer.answer)
       : null;
   const openFile = (file: OpenFile) => dispatch({ type: "open-file", file });
-  /**
-   * Selecting a citation aims the graph at it and, while the source browser
-   * is open, opens the cited document there at the passage — which the
-   * viewer highlights in whichever rendering is showing.
-   */
   const selectCitation = (citation: Citation | undefined) => {
     onCitationClick(citation?.node_id);
     if (citation && state.browser.open && openable(citation)) {
@@ -1283,7 +1094,7 @@ function AnswerTurn({
             onSaved={(id) => {
               queryClient.invalidateQueries({ queryKey: ["artifacts"] });
               dispatch({ type: "open-artifact", id });
-              showArtifacts();
+              artifactToast(id, "Diagram saved");
             }}
             title={visual.diagram?.title ?? "Visual"}
           />
@@ -1312,14 +1123,13 @@ function AnswerTurn({
       <ReuseNote answer={answer} onAsk={onAsk} />
       {browsed ? (
         <p className="msg__hint">
-          <button
+          <Button size="small"
             type="button"
-            className="btn btn--small"
             onClick={() => dispatch({ type: "open-browser", source: browsed.source, path: browsed.path })}
             title="Show this folder in the source browser beside the chat"
           >
             Open in the taxonomy view
-          </button>
+          </Button>
         </p>
       ) : null}
       {answer.scope ? <AnswerScope scope={answer.scope} /> : null}
@@ -1337,25 +1147,21 @@ function AnswerTurn({
         </p>
       ) : null}
       {answer.error ? <p className="error small">{answer.error}</p> : null}
-      {/* One row for everything a reader can do with this answer: Watch, Save
-          as report, Draw a diagram, Report unanswered. It wraps on a phone. */}
       {question || canDraw ? (
         <div className="msg__actions" role="group" aria-label="This answer">
           {question && answer.route?.intent !== "unwatch" && (written || watchedAlready) ? (
-            <button
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               onClick={() => watch.mutate()}
               disabled={watchedAlready || watch.isPending || watch.isSuccess}
               title="Ask this question again after a sync when the documents behind the answer change, and tell me what changed"
             >
               {watchedAlready || watch.isSuccess ? "Watching" : watch.isPending ? "Watching…" : "Watch"}
-            </button>
+            </Button>
           ) : null}
           {question && !answer.artifact && written && answerId ? (
-            <button data-permission="artifacts.manage"
+            <Button size="small" data-permission="artifacts.manage"
               type="button"
-              className="btn btn--small"
               onClick={() => saveReport.mutate()}
               disabled={saveReport.isPending || saveReport.isSuccess}
               title={
@@ -1365,29 +1171,27 @@ function AnswerTurn({
               }
             >
               {saveReport.isSuccess ? "Saved" : saveReport.isPending ? "Saving…" : composed ? "Save files" : "Save as report"}
-            </button>
+            </Button>
           ) : null}
           {canDraw ? (
-            <button
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               disabled={draw.isPending}
               onClick={() => draw.mutate(cited.length ? cited : answer.citations)}
               title="A diagram whose every element cites one of these passages"
             >
               {draw.isPending ? "Drawing…" : "Draw a diagram"}
-            </button>
+            </Button>
           ) : null}
           {question && answerId ? (
-            <button
+            <Button variant="ghost" size="small"
               type="button"
-              className="btn btn--small btn--ghost"
               onClick={() => notAnswered.mutate()}
               disabled={notAnswered.isPending || notAnswered.isSuccess}
               title="Report that this did not answer the question, so it shows up in Knowledge gaps"
             >
               {notAnswered.isSuccess ? "Reported unanswered" : notAnswered.isPending ? "Reporting…" : "Report unanswered"}
-            </button>
+            </Button>
           ) : null}
           {watch.isError ? <span className="error small">{(watch.error as Error).message}</span> : null}
           {saveReport.isError ? <span className="error small">{(saveReport.error as Error).message}</span> : null}
@@ -1434,9 +1238,8 @@ function AnswerTurn({
             </>
           ) : null}
         </div>
-        {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
+        <TraceCard answer={answer} />
         <ResearchPlanCard plan={answer.research_plan} />
-        <ReceiptPopover receipt={answer.receipt} />
       </HowAnswered>
     </div>
   );

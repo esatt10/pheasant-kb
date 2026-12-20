@@ -1,9 +1,3 @@
-"""SEC EDGAR refuses an undeclared client: the region's contact goes to sec.gov only.
-
-A web source of one EDGAR filing failed every 15-minute beat for a day on prod
-(HTTP 403) while GTM's own EDGAR reads, which declare the contact, worked.
-"""
-
 from __future__ import annotations
 
 from typing import Any

@@ -1,21 +1,3 @@
-"""Whether the region is awake: what is still starting after a wake, and for how long.
-
-A region that scales to zero wakes on its first request, and the parts wake
-together but not equally fast: the api answers first (behind
-`deployment/wake_gate.py` while the database starts), the database accepts
-connections and then reloads its cache in the background (pg_prewarm), and
-the graph service joins when it has started. Until now each of those was a
-generic failure -- "graph query service unreachable", a bare timeout -- that
-read like an outage to a person and gave an agent nothing to wait for.
-
-One operation behind ``GET /region/status``, MCP ``get_region_status`` and
-the web UI's banner. It reports each part as ``ready``, ``waking`` (not
-answering yet, soon after this process started), ``warming`` (answering, but
-cold: first answers may be slower) or ``unavailable`` (not answering long
-after a wake should have finished), and the region's ``status`` is the worst
-of them. Ready means there is nothing to show.
-"""
-
 from __future__ import annotations
 
 import time
@@ -24,28 +6,18 @@ from typing import Any
 from pheasant.persistence.prewarm import MARKER as PREWARM_MARKER
 from pheasant.services import ServiceContext
 
-#: A part that does not answer this soon after the process started is waking,
-#: because the whole region scales up together; later it is unavailable.
 WAKE_WINDOW_SECONDS = 300.0
 
-#: How long a wake from zero usually takes, end to end. Measured on the Azure
-#: fleet: ~80 s from the first request to the UI, the database's image pull
-#: the tail of it. Said as "usually", never as a promise.
 TYPICAL_WAKE_SECONDS = 90
 
-#: Each check gets this long; the status itself must answer while parts sleep.
 CHECK_SECONDS = 2.0
 
-#: When this process started, as near as a module can tell: it is imported
-#: when the app is built.
 PROCESS_STARTED = time.monotonic()
 
 _ORDER = {"ready": 0, "warming": 1, "waking": 2, "unavailable": 3}
 
 
 def region_status(context: ServiceContext) -> dict[str, Any]:
-    """Every part's state, the region's, and one sentence saying what to expect."""
-
     elapsed = time.monotonic() - PROCESS_STARTED
     components = [_database(context, elapsed)]
     graph = context.graph

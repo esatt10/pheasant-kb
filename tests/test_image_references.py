@@ -1,20 +1,3 @@
-"""Images a document references: linked at index time, stored, served, cited.
-
-The chain this module drives end to end, on a real sync over a real corpus:
-
-1. ``![Deploy pipeline](../images/diagram.png)`` in a Markdown document is
-   recorded as an ``image_link`` and resolved to the ``image`` artifact as an
-   ``embeds`` edge — relative to the document first, by path suffix otherwise.
-2. The indexer stores the image's bytes, content-addressed, in the media store,
-   so a serving process can show it without the source mounted.
-3. ``GET /media`` and the MCP ``get_image`` tool return the same bytes, under
-   the same refusal when the node is not an image.
-4. An answer citing the document carries the image as a numbered figure, and
-   a ``[fig:n]`` marker that names no figure is dropped.
-
-Offline: the stub captioner and an authored ``.caption.txt`` sidecar.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -54,7 +37,6 @@ def _build(root: Path) -> dict[str, Any]:
         "![Deploy pipeline](../images/diagram.png)\n\nRollbacks restore the previous release.\n",
         encoding="utf-8",
     )
-    # A bare file name from another directory: resolves by path suffix.
     (workspace / "notes" / "summary.md").write_text(
         "# Summary\n\nSee the router diagram: ![](diagram.png)\n", encoding="utf-8"
     )
@@ -99,11 +81,6 @@ def _embeds(graph: Any, source: str) -> list[tuple[str, dict]]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# Extraction
-# ---------------------------------------------------------------------------
-
-
 def test_every_image_syntax_is_found_and_remote_images_are_not() -> None:
     links, rest = image_links(
         '![Arch](img/arch.png "t") ![](./img/empty.png) ![[flow.png|300]] '
@@ -115,11 +92,10 @@ def test_every_image_syntax_is_found_and_remote_images_are_not() -> None:
     assert links == [
         ("img/arch.png", "Arch"),
         ("./img/empty.png", ""),
-        ("flow.png", ""),  # |300 is Obsidian's width, not alt text
+        ("flow.png", ""),
         ("chart.png", "Quarterly chart"),
         ("../a/deploy.jpg", "Deploy"),
     ]
-    # Remote and data: images stay in the text for the ordinary link pass.
     assert "https://example.com/x.png" in rest
     assert "img/arch.png" not in rest
 
@@ -127,11 +103,6 @@ def test_every_image_syntax_is_found_and_remote_images_are_not() -> None:
 def test_a_repeated_image_is_one_link() -> None:
     links, _ = image_links("![a](x.png) and again ![b](x.png)")
     assert links == [("x.png", "a")]
-
-
-# ---------------------------------------------------------------------------
-# Resolution and storage
-# ---------------------------------------------------------------------------
 
 
 def test_a_relative_image_link_resolves_to_the_image_artifact(gallery: dict[str, Any]) -> None:
@@ -164,7 +135,7 @@ def test_the_indexer_stores_image_bytes_by_content(gallery: dict[str, Any]) -> N
     rows = gallery["tools"].state.rows("SELECT sha256 FROM artifacts WHERE id=?", (DIAGRAM,))
 
     assert store.get(rows[0]["sha256"], ".png") == FIXTURE_IMAGE.read_bytes()
-    assert store.usage()["files"] == 2  # both images, documents never
+    assert store.usage()["files"] == 2
 
 
 def test_the_store_refuses_what_it_cannot_serve(tmp_path: Path) -> None:
@@ -173,11 +144,6 @@ def test_the_store_refuses_what_it_cannot_serve(tmp_path: Path) -> None:
     assert store.put("a" * 64, ".svg", b"<svg/>") is None, "SVG can carry script"
     first = store.put("b" * 64, ".png", b"png")
     assert first is not None and store.put("b" * 64, ".png", b"png") == first
-
-
-# ---------------------------------------------------------------------------
-# Serving, on both surfaces
-# ---------------------------------------------------------------------------
 
 
 def test_media_is_served_identically_on_both_surfaces(gallery: dict[str, Any]) -> None:
@@ -205,11 +171,6 @@ def test_a_node_that_is_not_a_stored_image_is_refused_with_one_text(
     assert response.status_code == 404
     assert response.json()["code"] == refused.value.code == "UNKNOWN_MEDIA"
     assert response.json()["detail"] == str(refused.value)
-
-
-# ---------------------------------------------------------------------------
-# Figures in answers
-# ---------------------------------------------------------------------------
 
 
 def test_an_answer_citing_the_document_carries_its_figure(gallery: dict[str, Any]) -> None:

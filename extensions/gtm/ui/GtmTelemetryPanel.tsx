@@ -5,14 +5,7 @@ import { CostSummary, costText } from "@pheasant/ui/admin/CostSummary";
 import { gtmApi } from "./api";
 import { gtmLocation } from "./GtmCatalog";
 import type { GtmTelemetry } from "./types";
-
-/**
- * The Admin page's GTM tab: research runs by phase, the issues they recorded by
- * stage, the pages and model tokens they used, each catalog's companies by
- * state, and the latest runs -- from the GTM tables, so every replica shows the
- * same thing. Where the spans and metrics go is the Telemetry tab's; model cost
- * is the Usage tab's, under the gtm channel. Adapter over `GET /gtm/telemetry`.
- */
+import { Button, Select } from "@pheasant/ui/components/form";
 
 const WINDOWS = [
   [24, "Last 24 hours"],
@@ -64,7 +57,7 @@ export function GtmTelemetryPanel() {
   if (data.isError && !data.data) return (
     <div className="banner banner--error" role="alert">
       <p>{data.error.message}</p>
-      <button className="btn btn--small" onClick={() => void data.refetch()}>Retry</button>
+      <Button size="small" onClick={() => void data.refetch()}>Retry</Button>
     </div>
   );
   const t = data.data!;
@@ -74,10 +67,10 @@ export function GtmTelemetryPanel() {
   return (
     <div className="gtm-telemetry">
       <div className="admin-toolbar">
-        <select className="text-input text-input--small admin-toolbar__select" value={hours} aria-label="Period"
+        <Select compact className="admin-toolbar__select" value={hours} aria-label="Period"
           onChange={(event) => setHours(Number(event.target.value))}>
           {WINDOWS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </select>
+        </Select>
         <span className="muted small">Updated {stamp(t.generated_at)} · refreshes every 15 s</span>
       </div>
       {data.isRefetchError ? (
@@ -115,7 +108,7 @@ export function GtmTelemetryPanel() {
               costText(row.cost, t.cost?.currency),
             ])} />
           {t.company_costs.length > companyLimit ? (
-            <button className="btn btn--small" onClick={() => setCompanyLimit((limit) => limit + 25)}>Show more companies</button>
+            <Button size="small" onClick={() => setCompanyLimit((limit) => limit + 25)}>Show more companies</Button>
           ) : null}
         </section>
       ) : null}

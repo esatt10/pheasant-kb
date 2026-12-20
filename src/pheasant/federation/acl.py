@@ -1,5 +1,3 @@
-"""Delegated per-user live ACL filtering and fast-profile deadline constants (§6)."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -9,7 +7,6 @@ FAST_LIVE_SECONDS = 0.9
 
 
 def caller_cache_scope() -> str:
-    """Include caller principal & groups in live cache keys so users never share cached hits."""
     from pheasant.security.identity import current_identity
 
     identity = current_identity()
@@ -20,7 +17,6 @@ def caller_cache_scope() -> str:
 
 
 def filter_live_hits(hits: list[dict[str, Any]], *, acl_check: bool = True) -> list[dict[str, Any]]:
-    """Filter live hits carrying ACL/permission metadata against the calling Identity."""
     if not acl_check or not hits:
         return hits
     if not any(
@@ -58,11 +54,6 @@ def filter_live_hits(hits: list[dict[str, Any]], *, acl_check: bool = True) -> l
 
 
 def resolve_delegated_headers(source: Any) -> dict[str, str]:
-    """Resolve the calling user's own credential for ``auth_mode='delegated'`` sources.
-
-    Never falls back to a shared/admin credential when a caller has not connected
-    their own account; raises ``LiveCallFailed(outcome='auth_required')`` instead.
-    """
     from pheasant.federation import client
     from pheasant.security.identity import current_identity
 
@@ -74,7 +65,6 @@ def resolve_delegated_headers(source: Any) -> dict[str, str]:
         raise client.LiveCallFailed(
             "delegated live source requires a signed-in person", outcome="auth_required"
         )
-    # Look up a connection scoped to this caller's principal when present.
     from pheasant import connections
 
     name = connections.source_connection(source)

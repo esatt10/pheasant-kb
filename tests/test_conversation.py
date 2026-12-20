@@ -1,17 +1,3 @@
-"""Chat continuity: what earlier turns may do, and the one thing they may not.
-
-* A question with **no history is answered exactly as before** — the prompt
-  is byte-identical. Continuity is additive or it is a regression.
-* A follow-up is **searched in context** (rewritten by a model when one is
-  connected, joined to the previous question when not) and keeps the previous
-  question's evidence at a lower weight.
-* Earlier answers reach the model **with their ``[n]`` markers stripped**:
-  those numbers index a citation list that no longer exists.
-* Carried evidence is **re-searched, never fetched by id** — ids come from the
-  caller — and re-searching must not corrupt the retriever's memo.
-* Malformed history is refused with the **same text on both surfaces**.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -191,8 +177,6 @@ def test_malformed_history_is_refused_with_one_text_on_both_surfaces(
         tools.ask_knowledge_base(config.knowledge_base_id, "q", history=history)
 
     if isinstance(history, str):
-        # A string is not even a list: the HTTP model refuses it before the
-        # service sees it. The service still refuses it for MCP.
         assert response.status_code == 422
     else:
         assert response.status_code == 422
@@ -201,13 +185,6 @@ def test_malformed_history_is_refused_with_one_text_on_both_surfaces(
 
 
 def test_a_caller_may_word_the_first_search_apart_from_the_question(tmp_path: Path) -> None:
-    """``options.search_question`` is searched; the question is what is answered.
-
-    GTM asks one company-agnostic search per field, scoped by path to one
-    company, so every company's search reuses one query embedding. With no
-    option the question is searched as before, and history still wins.
-    """
-
     from pheasant.assistant.answering import answer_question
 
     config = PheasantConfig.model_validate(
@@ -240,4 +217,4 @@ def test_a_caller_may_word_the_first_search_apart_from_the_question(tmp_path: Pa
     followed, search = ask(
         "and what about the vault?", history=history, options={"search_question": worded}
     )
-    assert search.queries[0] != worded  # the conversation's own rewrite wins
+    assert search.queries[0] != worded

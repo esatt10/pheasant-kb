@@ -1,26 +1,3 @@
-"""Regression gate for the security scan of 2026-07-31.
-
-Every test here pins a vulnerability that was reachable on `main` and is
-now closed. They are written adversarially — each one fails if the guard is
-removed — and paired with a "still works" assertion so a future tightening
-does not quietly amputate the feature it protects.
-
-The findings, in the order they appear below:
-
-1. ``config_path`` on the promote surfaces was written verbatim, turning
-   source management into an arbitrary file write (HTTP + MCP).
-2. The web/API connectors handed any URL to ``urlopen``, so a
-   ``file://`` "web collection" read and indexed the host filesystem.
-3. CORS was ``*`` on an unauthenticated API: any page in the user's
-   browser could drive every route.
-4. ``/relevant-files`` and the raw-content endpoints skipped the Step-32
-   ACL filter that ``/search`` applies.
-5. Clone URLs reached ``git clone`` argv unvalidated (option injection,
-   transport helpers).
-6. Backup extraction trusted symlink members.
-7. ``max_results`` was unbounded.
-"""
-
 from __future__ import annotations
 
 import io
@@ -79,14 +56,7 @@ def _register_notes(client: TestClient, workspace: Path, name: str = "n1") -> No
     assert response.status_code == 200, response.text
 
 
-# ---------------------------------------------------------------------------
-# 1. Arbitrary file write via promote
-# ---------------------------------------------------------------------------
-
-
 def test_promote_refuses_to_write_outside_allowed_roots(workspace: Path) -> None:
-    """``config_path`` must not be able to drop a file anywhere on disk."""
-
     _config, client = _build(workspace)
     _register_notes(client, workspace)
     victim = workspace / "pwned.yaml"
@@ -101,13 +71,6 @@ def test_promote_refuses_to_write_outside_allowed_roots(workspace: Path) -> None
 
 
 def test_promote_write_target_ignores_the_source_path_escape_hatch(workspace: Path) -> None:
-    """``allow_user_selected_source_paths`` widens *indexing*, not config writes.
-
-    It defaults to true and widens the source-path allowlist to ``/``. If the
-    promote guard consulted the same list, the guard would be a no-op on a
-    default install — which is exactly how the original bug survived.
-    """
-
     _config, client = _build(workspace, allow_user_selected_source_paths=True)
     _register_notes(client, workspace)
     victim = workspace / "pwned-despite-open-source-paths.yaml"
@@ -122,8 +85,6 @@ def test_promote_write_target_ignores_the_source_path_escape_hatch(workspace: Pa
 
 
 def test_promote_still_writes_the_servers_own_config(workspace: Path) -> None:
-    """The feature itself is intact: no ``config_path`` promotes in place."""
-
     _config, client = _build(workspace)
     _register_notes(client, workspace)
 
@@ -161,8 +122,6 @@ def test_resolve_config_write_target_defaults_to_the_server_config(tmp_path: Pat
 def test_mcp_promote_refuses_a_path_outside_allowed_roots(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The MCP facade carries the same guard as HTTP — agents are callers too."""
-
     from pheasant.mcp_server.tools import PheasantTools
 
     monkeypatch.setenv("PHEASANT_CONFIG", str(workspace / "pheasant.yaml"))
@@ -181,11 +140,6 @@ def test_mcp_promote_refuses_a_path_outside_allowed_roots(
             config.knowledge_base_id, "n1", config_path=str(victim), write=True
         )
     assert not victim.exists()
-
-
-# ---------------------------------------------------------------------------
-# 2. file:// local-file read through the web connector
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -210,8 +164,6 @@ def test_connectors_still_fetch_http(url: str) -> None:
 
 
 def test_file_url_web_collection_indexes_nothing(workspace: Path) -> None:
-    """End to end: a file:// URL must never reach the index or search."""
-
     secret = workspace / "secret.txt"
     secret.write_text("TOP-SECRET-API-KEY-abc123", encoding="utf-8")
     _config, client = _build(workspace)
@@ -229,17 +181,11 @@ def test_file_url_web_collection_indexes_nothing(workspace: Path) -> None:
         },
     )
 
-    # The bad URL is skipped, not fatal: the rest of a collection still syncs.
     assert response.status_code == 200, response.text
     assert response.json()["sync_result"]["indexed_artifacts"] == 0
 
     hits = client.post("/search", json={"query": "TOP-SECRET-API-KEY-abc123"}).json()["results"]
     assert not any("TOP-SECRET" in str(hit) for hit in hits)
-
-
-# ---------------------------------------------------------------------------
-# 3. CORS on an unauthenticated API
-# ---------------------------------------------------------------------------
 
 
 def test_cors_does_not_admit_arbitrary_origins(workspace: Path) -> None:
@@ -259,8 +205,6 @@ def test_cors_admits_the_configured_ui_origin(workspace: Path) -> None:
 
 
 def test_cors_wildcard_remains_available_as_an_explicit_opt_in(workspace: Path) -> None:
-    """Deployments behind their own authenticating ingress can still opt in."""
-
     config = PheasantConfig.model_validate(
         {
             "pheasant": {
@@ -280,14 +224,7 @@ def test_cors_wildcard_remains_available_as_an_explicit_opt_in(workspace: Path) 
     assert response.headers.get("access-control-allow-origin") == "*"
 
 
-# ---------------------------------------------------------------------------
-# 4. ACL enforcement parity across every retrieval surface
-# ---------------------------------------------------------------------------
-
-
 def test_relevant_files_enforces_acls_like_search(workspace: Path) -> None:
-    """/relevant-files is /search with a different projection — same filter."""
-
     _config, client = _build(workspace, acl_enforced=True, default_visibility="private")
     _register_notes(client, workspace)
 
@@ -301,15 +238,6 @@ def test_relevant_files_enforces_acls_like_search(workspace: Path) -> None:
 
 
 def test_relevant_files_still_returns_files_under_a_small_limit(workspace: Path) -> None:
-    """Threading ACLs through must not change *what* this route retrieves.
-
-    /relevant-files projects results down to those carrying a path. Graph
-    nodes (concepts, symbols) carry none, so letting graph hits into the
-    merge crowds the file hits out and the route answers with an empty list
-    — which is what happened the first time ACL enforcement was wired here.
-    A workspace with wikilinks generates exactly those competing nodes.
-    """
-
     notes = workspace / "ws" / "notes"
     (notes / "index.md").write_text("# Index\n[[Runbook]] covers deploys.\n", encoding="utf-8")
     (notes / "runbook.md").write_text(
@@ -327,8 +255,6 @@ def test_relevant_files_still_returns_files_under_a_small_limit(workspace: Path)
 
 
 def test_content_endpoints_enforce_acls(workspace: Path) -> None:
-    """Filtering search while serving the same bytes elsewhere is not enforcement."""
-
     _config, client = _build(workspace, acl_enforced=True, default_visibility="private")
     _register_notes(client, workspace)
     files = client.post(
@@ -350,8 +276,6 @@ def test_content_endpoints_enforce_acls(workspace: Path) -> None:
 
 
 def test_content_endpoints_unchanged_when_enforcement_is_off(workspace: Path) -> None:
-    """Default (acl_enforced: false) stays byte-identical to pre-32 behavior."""
-
     _config, client = _build(workspace)
     _register_notes(client, workspace)
 
@@ -359,16 +283,11 @@ def test_content_endpoints_unchanged_when_enforcement_is_off(workspace: Path) ->
     assert client.post("/relevant-files", json={"query": "widget service"}).json()["files"]
 
 
-# ---------------------------------------------------------------------------
-# 5. git clone argument / transport injection
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "url",
     [
-        "ext::sh -c touch% /tmp/pwned% x.git",  # transport helper = RCE
-        "--upload-pack=touch /tmp/pwned.git",  # leading dash = git option
+        "ext::sh -c touch% /tmp/pwned% x.git",
+        "--upload-pack=touch /tmp/pwned.git",
         "-c core.pager=sh.git",
         "file:///etc/passwd.git",
         "ftp://example.com/x.git",
@@ -409,11 +328,6 @@ def test_git_env_pins_transports_and_never_prompts() -> None:
     assert pairs["protocol.https.allow"] == "always"
 
 
-# ---------------------------------------------------------------------------
-# 6. Backup archive extraction
-# ---------------------------------------------------------------------------
-
-
 def _tar_with(members: list[tarfile.TarInfo], payloads: dict[str, bytes]) -> io.BytesIO:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as tar:
@@ -432,18 +346,6 @@ def test_max_results_is_clamped(workspace: Path) -> None:
 
     assert response.status_code == 200
     assert len(response.json()["results"]) <= MAX_RESULTS_CEILING
-
-
-# ---------------------------------------------------------------------------
-# 8. An unauthenticated API with mount-anything power (Phase 35.8)
-#
-# The single-container posture — no authentication, published on loopback —
-# shipped unchanged into the fleet profile, where the API is a multi-replica
-# Service behind a port-publishing decision an operator can reasonably change.
-# Startup now refuses that combination (tests/test_process_roles.py); these
-# cover the other half, which is that a configured token is actually enforced
-# on the request path and that the exemptions are the ones intended.
-# ---------------------------------------------------------------------------
 
 
 def _authenticated(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
@@ -466,8 +368,6 @@ def _authenticated(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> TestClie
 def test_a_configured_token_is_required_on_the_whole_api(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every route that can read or change the region, not a chosen subset."""
-
     client = _authenticated(workspace, monkeypatch)
 
     for method, path, payload in (
@@ -498,24 +398,12 @@ def test_a_wrong_token_is_refused(workspace: Path, monkeypatch: pytest.MonkeyPat
 def test_a_non_ascii_token_is_a_401_not_a_500(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Starlette decodes headers as latin-1, so any caller can send one.
-
-    `hmac.compare_digest` raises TypeError on str operands with a character
-    above 127 — which would turn one byte in a header into a 500 from the
-    guard itself, on unauthenticated input.
-    """
-
     client = _authenticated(workspace, monkeypatch)
-    # Sent as bytes: the HTTP client refuses to encode a non-ASCII header
-    # value, but a raw socket has no such scruples and uvicorn hands the
-    # latin-1 decoding straight to the handler.
     response = client.get("/sources", headers={"authorization": b"Bearer s3cret-tok\xe9n"})
     assert response.status_code == 401
 
 
 def test_the_probes_and_metrics_stay_open(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A probe that needs a credential cannot tell a dead pod from an unauthorized one."""
-
     client = _authenticated(workspace, monkeypatch)
     for path in ("/health", "/ready", "/metrics"):
         assert client.get(path).status_code == 200
@@ -524,8 +412,6 @@ def test_the_probes_and_metrics_stay_open(workspace: Path, monkeypatch: pytest.M
 def test_the_ui_shell_is_public_but_its_api_routes_are_not(
     tmp_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The browser must be able to render the token-entry control first."""
-
     dist = tmp_path / "dist"
     assets = dist / "assets"
     assets.mkdir(parents=True)
@@ -544,20 +430,9 @@ def test_the_ui_shell_is_public_but_its_api_routes_are_not(
 def test_internal_routes_keep_their_own_boundary_token(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`/internal/*` is exempt structurally, and still authenticated.
-
-    Requiring the API token there too would mean handing the region's front-door
-    credential to every preparation worker — the exact trust-boundary collapse
-    this phase removed from the Compose file. Each internal route enforces the
-    token for *its* boundary instead, so the exemption widens nothing.
-    """
-
     monkeypatch.setenv("PHEASANT_INDEX_WORKER_TOKEN", "worker-token")
     client = _authenticated(workspace, monkeypatch)
 
-    # No API token on the request, and the route still answers for itself:
-    # 404 while remote preparation is off, 401 once it is on and the worker
-    # token is wrong. Neither is the middleware's refusal.
     body = {"source": {}, "item": {}, "payload": {}}
     response = client.post("/internal/indexing/prepare", json=body)
     assert response.status_code in {401, 404}
@@ -567,22 +442,12 @@ def test_internal_routes_keep_their_own_boundary_token(
 def test_no_token_configured_leaves_the_api_exactly_as_it_was(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rule 7. A laptop and every existing single container set no token."""
-
     monkeypatch.delenv("PHEASANT_API_TOKEN", raising=False)
     _config, client = _build(workspace)
     assert client.get("/sources").status_code == 200
 
 
 def test_a_process_with_the_api_off_serves_only_its_own_surface(workspace: Path) -> None:
-    """`server.api.enabled: false` was documentation; now it is enforced.
-
-    `deploy/compose/worker.yaml` has declared it since the worker tier
-    existed, and a worker went on serving the whole knowledge-base API — on
-    the tier designed to hold nothing, scale hardest, and run third-party
-    parse code.
-    """
-
     config = PheasantConfig.model_validate(
         {
             "pheasant": {
@@ -599,13 +464,8 @@ def test_a_process_with_the_api_off_serves_only_its_own_surface(workspace: Path)
 
     for path in ("/health", "/ready", "/metrics"):
         assert client.get(path).status_code == 200
-    # 404 rather than 403: on this process the route does not exist.
     assert client.get("/sources").status_code == 404
     assert client.post("/search", json={"query": "widget"}).status_code == 404
-    # The preparation endpoint is the reason such a process runs at all: the
-    # surface guard must not be what answers it. (Remote preparation is off in
-    # this config, so the route refuses for its own reason — with its own
-    # message, which is how the two refusals are told apart.)
     prepared = client.post(
         "/internal/indexing/prepare",
         json={"source": {}, "item": {}, "payload": {}},

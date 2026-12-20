@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button, Checkbox, Select, TextInput } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { CancelSyncButton } from "../components/CancelSyncButton";
@@ -12,17 +13,6 @@ import type {
   PipelineDefaults,
   PipelineSettings,
 } from "../api/types";
-
-/**
- * Syncs: every source's pipeline, made when the source was added.
- *
- * The pipelines table (what each one does and when, how it went) with an
- * inspector for one, and its document ledger as the drill-down: per document
- * when it was read, changed and is checked next, what the server said, and its
- * quality. Adding a source stays one field on Sources; this is where a pipeline
- * is adjusted in depth. All of it is `/sync/pipelines` (and the MCP
- * `*_sync_pipeline` tools), `services/sync_pipelines.py`.
- */
 
 const KINDS: { id: string; label: string; match: (row: PipelineRow) => boolean }[] = [
   { id: "all", label: "All", match: () => true },
@@ -47,10 +37,6 @@ const LEDGER_STATES: { id: string; label: string }[] = [
   { id: "little_text", label: "Little or no text" },
 ];
 
-/**
- * Inside Activity (`?view=history`) the page drops its own heading: Activity's
- * says where you are, and `/syncs` now leads there.
- */
 export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState("all");
@@ -61,8 +47,6 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
   const list = useQuery({
     queryKey: ["pipelines"],
     queryFn: api.pipelines,
-    // Activity refreshes ["pipelines"] whenever a sync starts or ends, so an
-    // idle page needs no timer; a running one still ticks its counters.
     refetchInterval: (query) => (query.state.data?.totals.running ? 3000 : false),
   });
   const rows = list.data?.pipelines ?? [];
@@ -98,9 +82,9 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
         </div>
         <div className="button-row">
           {list.data?.defaults ? <DefaultCadence defaults={list.data.defaults} /> : null}
-          <button type="button" className="btn btn--primary" onClick={() => runDue.mutate()} disabled={runDue.isPending}>
+          <Button variant="primary" onClick={() => runDue.mutate()} disabled={runDue.isPending}>
             {runDue.isPending ? "Starting…" : "Run all now"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -117,8 +101,7 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
       <div className="syncs__body">
         <section className="syncs__table content-block" aria-label="Pipelines">
           <div className="syncs__tools">
-            <input
-              className="text-input text-input--small"
+            <TextInput compact
               type="search"
               aria-label="Filter pipelines"
               placeholder="Filter pipelines"
@@ -126,15 +109,15 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
               onChange={(e) => setFilter(e.target.value)}
             />
             {KINDS.map((k) => (
-              <button
+              <Button
                 key={k.id}
-                type="button"
-                className={`btn btn--small${kind === k.id ? " btn--primary" : ""}`}
+                variant={kind === k.id ? "primary" : "secondary"}
+                size="small"
                 aria-pressed={kind === k.id}
                 onClick={() => setKind(k.id)}
               >
                 {k.label} {rows.filter(k.match).length}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="table-scroll">
@@ -158,9 +141,9 @@ export function SyncsPage({ embedded = false }: { embedded?: boolean }) {
                     onClick={() => setSelected(row.name)}
                   >
                     <td>
-                      <button type="button" className="link-button syncs__name" onClick={() => setSelected(row.name)}>
+                      <Button variant="plain" className="link-button syncs__name" onClick={() => setSelected(row.name)}>
                         {row.name}
-                      </button>
+                      </Button>
                       <div className="muted small">
                         {labelType(row.type)} · {(row.documents ?? 0).toLocaleString()} documents
                       </div>
@@ -211,10 +194,6 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
   const queryClient = useQueryClient();
   const { startSync, forgetSyncReceipt } = useActivity();
   const receipt = useSourceSyncReceipt(name);
-  // When Cancel was answered. The button stays until a poll made *after* that
-  // shows nothing left to stop: a cancel can land before this page has seen
-  // the run start, and dropping the button on the strength of that older
-  // poll remounted it, losing its "Stopping…".
   const [cancelAskedAt, setCancelAskedAt] = useState<number | null>(null);
   const detail = useQuery({
     queryKey: ["pipeline", name],
@@ -265,26 +244,19 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
         {d.description ? <p className="muted small">{d.description}</p> : null}
         <div className="button-row">
           {d.state === "deleted" ? (
-            <button data-permission="sources.manage" type="button" className="btn btn--small btn--primary" onClick={() => restore.mutate()}>
+            <Button variant="primary" size="small" data-permission="sources.manage" onClick={() => restore.mutate()}>
               Restore pipeline
-            </button>
+            </Button>
           ) : (
             <>
-              <button data-permission="sources.manage"
-                type="button"
-                className="btn btn--small btn--primary"
+              <Button variant="primary" size="small" data-permission="sources.manage"
                 onClick={() => run.mutate()}
                 data-sync-origin={name}
                 disabled={!!d.running || run.isPending || !!receipt?.pending || d.queued.length > 0}
               >
                 {d.running ? "Running…" : run.isPending ? "Starting…" : receipt?.pending || d.queued.length ? "Queued…" : "Run now"}
-              </button>
+              </Button>
               {d.running || d.queued.length > 0 || cancelAskedAt !== null ? (
-                // Keyed by the pipeline alone. It unmounts once nothing is left
-                // to cancel, which is what resets it for the next run; a key
-                // that followed the run remounted it when a queued sync
-                // started, between the click and the next poll, and lost its
-                // "Stopping…".
                 <CancelSyncButton
                   key={d.name}
                   source={d.name}
@@ -294,25 +266,25 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
                 />
               ) : null}
               {d.state === "scheduled" ? (
-                <button data-permission="sources.manage" type="button" className="btn btn--small" onClick={() => configure.mutate({ paused: true })}>
+                <Button size="small" data-permission="sources.manage" onClick={() => configure.mutate({ paused: true })}>
                   Pause
-                </button>
+                </Button>
               ) : d.state === "paused" ? (
-                <button data-permission="sources.manage" type="button" className="btn btn--small" onClick={() => configure.mutate({ paused: false })}>
+                <Button size="small" data-permission="sources.manage" onClick={() => configure.mutate({ paused: false })}>
                   Resume
-                </button>
+                </Button>
               ) : (
-                <button data-permission="sources.manage" type="button" className="btn btn--small" onClick={() => configure.mutate({ schedule: "auto" })}>
+                <Button size="small" data-permission="sources.manage" onClick={() => configure.mutate({ schedule: "auto" })}>
                   Schedule again
-                </button>
+                </Button>
               )}
             </>
           )}
-          <button type="button" className="btn btn--small" onClick={onOpenDocuments}>
+          <Button size="small" onClick={onOpenDocuments}>
             Open documents
-          </button>
+          </Button>
         </div>
-        {receipt ? <p className="small" role="status">{receipt.error ?? (receipt.item ? `Latest sync: ${receipt.item.state}` : "Waiting for this sync to appear in Activity.")} {receipt.receipt.requestId ? <Link to={receipt.href} data-sync-origin={name}>View sync in Activity</Link> : null} {receipt.error ? <button type="button" className="link-button" onClick={() => { if (window.confirm("Have you checked Activity? Forgetting this unconfirmed request may allow a duplicate sync.")) forgetSyncReceipt(name); }}>Forget unconfirmed request</button> : null}</p> : null}
+        {receipt ? <p className="small" role="status">{receipt.error ?? (receipt.item ? `Latest sync: ${receipt.item.state}` : "Waiting for this sync to appear in Activity.")} {receipt.receipt.requestId ? <Link to={receipt.href} data-sync-origin={name}>View sync in Activity</Link> : null} {receipt.error ? <Button variant="plain" className="link-button" onClick={() => { if (window.confirm("Have you checked Activity? Forgetting this unconfirmed request may allow a duplicate sync.")) forgetSyncReceipt(name); }}>Forget unconfirmed request</Button> : null}</p> : null}
         {error ? <p className="error small">{error.message}</p> : null}
       </div>
 
@@ -388,24 +360,20 @@ function Inspector({ name, onOpenDocuments }: { name: string; onOpenDocuments: (
             documents stay until you remove the source.
           </p>
           <div className="button-row">
-            <button data-permission="sources.manage"
-              type="button"
-              className="btn btn--small btn--danger"
+            <Button variant="danger" size="small" data-permission="sources.manage"
               disabled={d.state === "manual"}
               onClick={() => window.confirm(`Delete ${name}'s schedule? It will sync only when asked.`) && deleteSchedule.mutate()}
             >
               Delete schedule
-            </button>
-            <button data-permission="sources.manage"
-              type="button"
-              className="btn btn--small btn--danger"
+            </Button>
+            <Button variant="danger" size="small" data-permission="sources.manage"
               onClick={() =>
                 window.confirm(`Delete ${name}'s pipeline? Nothing will sync it; its documents stay searchable.`) &&
                 deletePipeline.mutate()
               }
             >
               Delete pipeline
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -473,7 +441,7 @@ function SettingsForm({
       <h3>Settings</h3>
       <label className="syncs__field syncs__field--wide">
         <span>Runs</span>
-        <select className="text-input text-input--small" value={cadence} onChange={(e) => setCadence(e.target.value)}>
+        <Select compact value={cadence} onChange={(e) => setCadence(e.target.value)}>
           <option value="default">
             Region default ({defaults?.default_source_interval_seconds ? `every ${cadenceLabel(defaults.default_source_interval_seconds)}` : "every scheduler beat"})
           </option>
@@ -483,7 +451,7 @@ function SettingsForm({
             </option>
           ))}
           <option value="manual">Manual — only when asked</option>
-        </select>
+        </Select>
         <span className="muted small">
           {schedule === "manual" && cadence !== "manual"
             ? "Saving turns the automatic schedule back on. "
@@ -495,23 +463,22 @@ function SettingsForm({
         </span>
       </label>
       <label className="syncs__check syncs__field--wide">
-        <input type="checkbox" checked={yieldTo} onChange={(e) => setYieldTo(e.target.checked)} /> Wait while other sources
+        <Checkbox checked={yieldTo} onChange={(e) => setYieldTo(e.target.checked)} /> Wait while other sources
         sync
       </label>
       {isWeb ? (
         <>
           <label className="syncs__field">
             <span>Shortest interval (min)</span>
-            <input className="text-input text-input--small" inputMode="numeric" value={minInterval} onChange={(e) => setMinInterval(e.target.value)} />
+            <TextInput compact inputMode="numeric" value={minInterval} onChange={(e) => setMinInterval(e.target.value)} />
           </label>
           <label className="syncs__field">
             <span>Longest interval (min)</span>
-            <input className="text-input text-input--small" inputMode="numeric" value={maxInterval} onChange={(e) => setMaxInterval(e.target.value)} />
+            <TextInput compact inputMode="numeric" value={maxInterval} onChange={(e) => setMaxInterval(e.target.value)} />
           </label>
           <label className="syncs__field">
             <span>Seconds between requests</span>
-            <input
-              className="text-input text-input--small"
+            <TextInput compact
               inputMode="decimal"
               placeholder={detail.pacing.delay_seconds ? `${detail.pacing.delay_seconds} (robots.txt)` : "from robots.txt"}
               value={pace}
@@ -520,17 +487,17 @@ function SettingsForm({
           </label>
           <label className="syncs__field">
             <span>Pages per run at most</span>
-            <input className="text-input text-input--small" inputMode="numeric" placeholder="automatic" value={budget} onChange={(e) => setBudget(e.target.value)} />
+            <TextInput compact inputMode="numeric" placeholder="automatic" value={budget} onChange={(e) => setBudget(e.target.value)} />
           </label>
           <label className="syncs__check syncs__field--wide">
-            <input type="checkbox" checked={robots} onChange={(e) => setRobots(e.target.checked)} /> Respect robots.txt crawl delay
+            <Checkbox checked={robots} onChange={(e) => setRobots(e.target.checked)} /> Respect robots.txt crawl delay
           </label>
         </>
       ) : null}
       <div className="button-row syncs__field--wide">
-        <button type="submit" className="btn btn--small btn--primary" disabled={saving}>
+        <Button variant="primary" size="small" type="submit" disabled={saving}>
           {saving ? "Saving…" : "Save settings"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -566,9 +533,9 @@ function Ledger({ source, onBack }: { source: string; onBack: () => void }) {
   return (
     <div className="page page--wide syncs">
       <nav aria-label="Breadcrumb" className="muted small">
-        <button type="button" className="link-button" onClick={onBack}>
+        <Button variant="plain" className="link-button" onClick={onBack}>
           Syncs
-        </button>{" "}
+        </Button>{" "}
         › {source} › Documents
       </nav>
       <div className="page__header syncs__header">
@@ -579,10 +546,10 @@ function Ledger({ source, onBack }: { source: string; onBack: () => void }) {
       </div>
       <div className="syncs__tools" role="group" aria-label="Show">
         {LEDGER_STATES.map((s) => (
-          <button
+          <Button
             key={s.id}
-            type="button"
-            className={`btn btn--small${state === s.id ? " btn--primary" : ""}`}
+            variant={state === s.id ? "primary" : "secondary"}
+            size="small"
             aria-pressed={state === s.id}
             onClick={() => {
               setState(s.id);
@@ -590,10 +557,9 @@ function Ledger({ source, onBack }: { source: string; onBack: () => void }) {
             }}
           >
             {s.label} {(totals[s.id] ?? 0).toLocaleString()}
-          </button>
+          </Button>
         ))}
-        <input
-          className="text-input text-input--small"
+        <TextInput compact
           type="search"
           aria-label="Filter documents"
           placeholder="Filter by path"
@@ -627,9 +593,9 @@ function Ledger({ source, onBack }: { source: string; onBack: () => void }) {
                     onClick={() => setSelected(doc)}
                   >
                     <td>
-                      <button type="button" className="link-button mono small" onClick={() => setSelected(doc)}>
+                      <Button variant="plain" className="link-button mono small" onClick={() => setSelected(doc)}>
                         {doc.path.split("/").pop()}
-                      </button>
+                      </Button>
                       <div className="muted small">{folderOf(doc.path)}</div>
                     </td>
                     <td>
@@ -648,20 +614,18 @@ function Ledger({ source, onBack }: { source: string; onBack: () => void }) {
             {!page.isLoading && !docs.length ? <p className="muted small syncs__empty">No documents match.</p> : null}
           </div>
           <div className="button-row syncs__pager">
-            <button type="button" className="btn btn--small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>
+            <Button size="small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>
               Previous
-            </button>
+            </Button>
             <span className="muted small">
               {docs.length ? `${offset + 1}–${offset + docs.length}` : 0} of {(totals.matching ?? 0).toLocaleString()}
             </span>
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button size="small"
               disabled={page.data?.pagination.next_offset == null}
               onClick={() => setOffset(page.data?.pagination.next_offset ?? offset)}
             >
               Next
-            </button>
+            </Button>
           </div>
         </section>
         {selected ? (
@@ -700,18 +664,16 @@ function Ledger({ source, onBack }: { source: string; onBack: () => void }) {
             </div>
             <div className="syncs__section">
               <div className="button-row">
-                <button data-permission="sources.manage" type="button" className="btn btn--small" onClick={() => recheck.mutate([selected.url ?? selected.path])}>
+                <Button size="small" data-permission="sources.manage" onClick={() => recheck.mutate([selected.url ?? selected.path])}>
                   {recheck.isPending ? "Starting…" : "Recheck now"}
-                </button>
-                <button data-permission="sources.manage"
-                  type="button"
-                  className="btn btn--small btn--danger"
+                </Button>
+                <Button variant="danger" size="small" data-permission="sources.manage"
                   onClick={() =>
                     window.confirm(`Remove ${selected.path.split("/").pop()} from ${source}?`) && remove.mutate(selected)
                   }
                 >
                   Remove from source
-                </button>
+                </Button>
               </div>
               <p className="muted small">
                 Removing a page takes it off the source's list and out of the health score at once.
@@ -773,8 +735,7 @@ function RunLine({ run }: { run: PipelineRun }) {
         {run.unreadable ? ` · ${run.unreadable} unreadable` : ""}
       </span>
       {run.trace_id ? (
-        <button
-          type="button"
+        <Button variant="plain"
           className="link-button mono small"
           title="Copy the trace id: its spans are in the region's logs (Log Analytics) under it"
           onClick={() => {
@@ -783,7 +744,7 @@ function RunLine({ run }: { run: PipelineRun }) {
           }}
         >
           {copied ? "copied" : `trace ${run.trace_id.slice(0, 8)}…`}
-        </button>
+        </Button>
       ) : null}
     </li>
   );
@@ -807,7 +768,6 @@ function QualityBar({ quality }: { quality: PipelineRow["quality"] }) {
 
 function QualityPill({ status, flags }: { status: string; flags: LedgerDocument["flags"] }) {
   if (status === "ok") {
-    // Governance marks (severity "info": masked, recorded) are neutral; the file is still OK.
     const marks = flags.filter((f) => f.severity === "info");
     if (marks.length === 0) return <span className="pill pill--ok">OK</span>;
     return (
@@ -879,19 +839,13 @@ function folderOf(path: string): string {
   return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
 }
 
-/** The choices if the region did not say (an older server). */
 const CADENCE_FALLBACK = [900, 1800, 3600, 7200, 21600, 43200, 86400, 604800];
 
-/** The Runs picker's value for a pipeline's settings. */
 function cadenceValue(s: Partial<PipelineSettings>): string {
   if (s.schedule === "manual") return "manual";
   return s.min_interval_seconds == null ? "default" : String(s.min_interval_seconds);
 }
 
-/**
- * How often every source runs unless it sets its own: the region's default,
- * changed here for every replica (`PUT /sync/pipelines/defaults`).
- */
 function DefaultCadence({ defaults }: { defaults: PipelineDefaults }) {
   const queryClient = useQueryClient();
   const change = useMutation({
@@ -902,8 +856,7 @@ function DefaultCadence({ defaults }: { defaults: PipelineDefaults }) {
   return (
     <label className="syncs__default" title="How often every source syncs unless it sets its own schedule">
       <span className="muted small">Default schedule</span>
-      <select data-permission="sources.manage"
-        className="text-input text-input--small"
+      <Select compact data-permission="sources.manage"
         value={value == null ? "beat" : String(value)}
         disabled={change.isPending}
         onChange={(e) => change.mutate(e.target.value === "beat" ? null : Number(e.target.value))}
@@ -916,13 +869,12 @@ function DefaultCadence({ defaults }: { defaults: PipelineDefaults }) {
               Every {cadenceLabel(choice)}
             </option>
           ))}
-      </select>
+      </Select>
       {change.isError ? <span className="error small">{(change.error as Error).message}</span> : null}
     </label>
   );
 }
 
-/** "15 minutes", "hour", "2 hours", "day", "week": a cadence as people say it. */
 function cadenceLabel(seconds: number): string {
   for (const [size, one, many] of [
     [604800, "week", "weeks"],

@@ -1,5 +1,3 @@
-"""Monotonic request deadlines shared by blocking application boundaries."""
-
 from __future__ import annotations
 
 import threading
@@ -9,8 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 
-class DeadlineExceeded(TimeoutError):
-    """The request used its end-to-end time budget."""
+class DeadlineExceeded(TimeoutError): ...
 
 
 _ACTIVE_DEADLINE: ContextVar[float | None] = ContextVar("pheasant_request_deadline", default=None)
@@ -20,8 +17,6 @@ _ACTIVE_BUDGET: ContextVar[RequestBudget | None] = ContextVar(
 
 
 class RequestBudget:
-    """A duration budget represented internally by a monotonic deadline."""
-
     def __init__(self, seconds: float | None) -> None:
         self.started = time.monotonic()
         self.deadline = self.started + max(0.0, float(seconds)) if seconds else None
@@ -37,7 +32,6 @@ class RequestBudget:
             raise DeadlineExceeded("assistant request deadline exceeded")
 
     def record_timing(self, stage: str, seconds: float, **attributes: object) -> None:
-        """Append one completed timing to this request's existing trace."""
         item: dict[str, object] = {
             "stage": stage,
             "duration_seconds": max(0.0, float(seconds)),
@@ -52,13 +46,11 @@ class RequestBudget:
 
 
 def fast_budget(seconds: float = 2.0) -> RequestBudget:
-    """Create a strict monotonic fast-profile budget (default 2.0 s)."""
     return RequestBudget(seconds)
 
 
 @contextmanager
 def activate(deadline: float | RequestBudget | None) -> Iterator[None]:
-    """Expose a request deadline to clients called in this context."""
     budget = deadline if isinstance(deadline, RequestBudget) else None
     monotonic_deadline = budget.deadline if budget is not None else deadline
     deadline_token = _ACTIVE_DEADLINE.set(monotonic_deadline)
@@ -71,7 +63,6 @@ def activate(deadline: float | RequestBudget | None) -> Iterator[None]:
 
 
 def remaining_seconds() -> float | None:
-    """Return remaining duration, never a process-local timestamp."""
     deadline = _ACTIVE_DEADLINE.get()
     return None if deadline is None else max(0.0, deadline - time.monotonic())
 
@@ -83,7 +74,6 @@ def check_active() -> None:
 
 
 def record_active_timing(stage: str, seconds: float, **attributes: object) -> None:
-    """Record a stage in the current answer budget, when one is active."""
     budget = _ACTIVE_BUDGET.get()
     if budget is not None:
         budget.record_timing(stage, seconds, **attributes)

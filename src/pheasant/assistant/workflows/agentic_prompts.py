@@ -1,9 +1,3 @@
-"""The planner's and the grader's prompts for the agentic workflow.
-
-Kept apart from the loop so the workflow module stays reviewable as a unit;
-``agentic`` re-exports every name, so existing imports keep working.
-"""
-
 PLANNER_SYSTEM = """You plan retrieval over a private knowledge base. \
 Given a question and a STRUCTURAL DESCRIPTION of the knowledge base, produce \
 the search queries most likely to surface the answer. \
@@ -55,10 +49,6 @@ below; change it only if the question clearly asks for more or less.
 - If an earlier conversation is shown, the question may refer back to it: \
 plan queries for what it refers to, by name."""
 
-#: Appended to the planner's system prompt for deep research (a pinned
-#: ``long``, ``workflows/deep.py``). One query per aspect is what took compose
-#: from 10 passages of 4 documents to 44 of 22: one search of a broad question
-#: returns the overview pages its words weigh most.
 PLANNER_DEEP_RULE = """
 
 DEEP RESEARCH: the reader asked for a thorough, sectioned answer and will \
@@ -98,9 +88,6 @@ from another package, a test instead of the implementation — that is a \
 location miss, not a content miss. Say false and make "next_query" name the \
 directory or package explicitly alongside the file kind."""
 
-#: Sufficiency means different things for the two intents, and this is where
-#: the replan loop earns its keep: "the right file, with no runnable example
-#: in it" is a *pass* for a summary and a *fail* for a how-to.
 GRADER_CRITERIA = {
     "knowledge": """
 This is a knowledge-summary question. Sufficient means the passages let you \

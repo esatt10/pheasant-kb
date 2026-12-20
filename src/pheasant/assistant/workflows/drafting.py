@@ -1,21 +1,3 @@
-"""How an answer's draft is written: from how many passages, at what effort.
-
-The knobs that trade answer time against answer quality, kept apart from the
-gates that judge the result (``decision_gates``), which is the module that
-asks for them. Each defaults to what the loop did before it existed:
-
-* ``synthesis_passages`` — how many of the ranked window the answer is
-  written from. Lowering ``max_context_passages`` would also shrink the
-  window the evidence is *judged* on, and a request's ``max_results`` floors
-  that one; this changes only the answer's prompt.
-* ``repair_efforts`` — the effort each rewrite after a rejected draft is
-  written at, entry by entry, ``full`` past the end; with ``max_repairs`` it
-  is what lets a cheap rewrite escalate only when it is rejected too.
-
-An effort is only ever *lowered*, and only on ``gpt-6-luna``, the one model
-the wire sends an effort to.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -24,13 +6,10 @@ from pheasant.assistant.decisions import Decider
 from pheasant.assistant.llm import at_effort
 from pheasant.config.assistant_decisions import REPAIR_EFFORTS
 
-#: The most rewrites one request may ask for through ``options.max_repairs``.
 MAX_REQUEST_REPAIRS = 3
 
 
 def window(passages: list, options: dict[str, Any]) -> list:
-    """The passages the answer is written from: the top ``synthesis_passages``."""
-
     cap = options.get("synthesis_passages")
     if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
         return passages[:cap]
@@ -38,8 +17,6 @@ def window(passages: list, options: dict[str, Any]) -> list:
 
 
 def for_request(decider: Decider, options: dict[str, Any]) -> Decider:
-    """Apply the per-request ``max_repairs`` / ``repair_efforts`` options."""
-
     max_repairs, efforts = decider.max_repairs, decider.repair_efforts
     requested = options.get("max_repairs")
     if isinstance(requested, int) and not isinstance(requested, bool):
@@ -47,8 +24,6 @@ def for_request(decider: Decider, options: dict[str, Any]) -> Decider:
             max_repairs = requested
     ladder = options.get("repair_efforts")
     ladder = [ladder] if isinstance(ladder, str) else ladder
-    # All or nothing: dropping one bad entry would shift every later rewrite
-    # onto the wrong effort. What ran is in the payload's ``decisions`` block.
     if isinstance(ladder, (list, tuple)) and all(e in REPAIR_EFFORTS for e in ladder):
         efforts = tuple(ladder)
     if (max_repairs, efforts) == (decider.max_repairs, decider.repair_efforts):
@@ -57,7 +32,5 @@ def for_request(decider: Decider, options: dict[str, Any]) -> Decider:
 
 
 def repair_llm(llm: Any, decider: Decider, attempt: int) -> tuple[Any, str | None]:
-    """The model rewrite number ``attempt`` (1-based) is written with, and its effort."""
-
     effort = decider.repair_effort(attempt)
     return at_effort(llm, None if effort == "full" else effort)

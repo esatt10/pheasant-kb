@@ -1,16 +1,3 @@
-"""The artifact settings a running region is using, changed for every replica at once.
-
-``config.artifacts`` holds the defaults; one ``region_settings`` row laid over
-them holds what somebody changed from the Artifacts panel, ``PUT
-/artifacts/settings`` or MCP ``configure_artifacts``. A config file edited on
-one replica reaches that replica; a row in the state store reaches all of them
-on their next read -- the same reason the tuning plane's bundle is a row.
-
-Read per use (one primary-key read), never cached: whether an answer is kept
-is decided once per answer, and a toggle that took a TTL to apply would keep
-the one answer somebody turned it off to avoid.
-"""
-
 from __future__ import annotations
 
 import json
@@ -40,16 +27,11 @@ def _overlay(
 
 
 def current(context: ServiceContext, knowledge_base: str | None = None) -> ArtifactsSettings:
-    """The settings in force: the config's defaults with the region's changes on
-    top, and the knowledge base's own (``auto_save``, ``index_on_save``) on those."""
-
     overlay, _meta = _overlay(context, knowledge_base)
     return ArtifactsSettings(**{**_defaults(context), **overlay})
 
 
 def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """The settings in force, what the config says, and who changed what."""
-
     overlay, meta = _overlay(context, knowledge_base)
     return {
         "settings": asdict(current(context, knowledge_base)),
@@ -92,12 +74,6 @@ def update(
     actor: str | None,
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
-    """Change some settings for every replica; the settings now in force.
-
-    A key set back to its config default is dropped from the overlay, so
-    "what did somebody change" stays answerable. A pooled knowledge base may
-    set ``auto_save`` and ``index_on_save`` for itself (``setting_scopes``).
-    """
     require_permission("artifacts.manage")
     from pheasant.services import setting_scopes
 

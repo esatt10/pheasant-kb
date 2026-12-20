@@ -1,4 +1,5 @@
 import "../sources/sources-page.css";
+import { Button, TextInput } from "../components/form";
 import { Fragment, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,18 +21,12 @@ import { useSession } from "../state/session";
 import { ExportPanel } from "../browser/ExportButton";
 import { TablesPanel } from "../sources/TablesPanel";
 
-/** The other ways to sync, offered in a row's ⋯ menu; Sync itself is incremental. */
 const OTHER_SYNC_MODES: { mode: string; label: string }[] = [
   { mode: "full", label: "Full re-sync" },
   { mode: "validate_only", label: "Validate only" },
   { mode: "repair", label: "Repair" },
 ];
 
-/**
- * Whether this source extracts a section taxonomy, read from the stored
- * config. Only those sources have an outline to show, so the button appears
- * only for them rather than leading everyone to an empty panel.
- */
 export function hasTaxonomy(source: SourceRecord): boolean {
   if (!source.config_json) return false;
   try {
@@ -50,10 +45,6 @@ export function SourcesPage() {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: api.sources,
-    // A running sync's progress shows in its row, so it ticks each second
-    // while one runs. Work started elsewhere (another tab, an agent, an
-    // indexer in another process) arrives through Activity, which refreshes
-    // this list when an item starts or ends, so an idle page keeps no timer.
     refetchInterval: (query) => (query.state.data?.some((s) => s.syncing) ? 1000 : false),
   });
   const monitor = useQuery({ queryKey: ["ingest-monitor"], queryFn: api.ingestMonitor });
@@ -70,9 +61,6 @@ export function SourcesPage() {
     queryClient.invalidateQueries({ queryKey: ["overview"] });
   };
 
-  // What each source is waiting for, from the one activity stream: a press
-  // shows here at once as "requested", then "waiting for an indexer", then
-  // its progress, wherever the sync was started.
   const { items: activity, noteRequested, startSync } = useActivity();
   const pendingBySource = new Map<string, ActivityItem>();
   for (const item of activity) {
@@ -87,10 +75,6 @@ export function SourcesPage() {
     source.name.toLowerCase().includes(filter.trim().toLowerCase()),
   );
 
-  // `wait: false` answers one of three words, and only `syncing` means this
-  // process started work. The other two used to be dropped, so a sync that
-  // was queued for an indexer, or folded into one already running, looked
-  // like a button that did nothing.
   const sync = useMutation({
     mutationFn: ({ name, mode }: { name: string; mode: string }) => api.syncSource(name, mode),
     onMutate: ({ name, mode }) => noteRequested(name, mode === "incremental" ? `Sync ${name}` : `Sync ${name} (${mode})`),
@@ -131,8 +115,6 @@ export function SourcesPage() {
     mutationFn: (name: string) => api.disableSource(name),
     onSuccess: invalidate,
   });
-  // A role-split api replica queues the removal for the indexer, and a
-  // failure used to vanish; both are said here, where the button was.
   const remove = useMutation({
     mutationFn: (name: string) => api.removeSource(name),
     onSuccess: (data, name) => {
@@ -160,13 +142,13 @@ export function SourcesPage() {
       <div className="page__header sources-page__header">
         <div><p className="sources-page__eyebrow">Knowledge base</p><h1>Sources</h1><p className="muted">Bring your knowledge together and keep it up to date.</p></div>
         <div className="button-row">
-          <button data-permission="sources.manage" className="btn" onClick={() => setShowWizard(true)}>
+          <Button data-permission="sources.manage" onClick={() => setShowWizard(true)}>
             Advanced…
-          </button>
+          </Button>
           {sourceExtensions.map(({ type, addLabel, Editor }) => (
-            <button key={type} data-permission="sources.manage" className="btn" onClick={() => setExtensionEditor({ Editor })}>
+            <Button key={type} data-permission="sources.manage" onClick={() => setExtensionEditor({ Editor })}>
               {addLabel}
-            </button>
+            </Button>
           ))}
 
         </div>
@@ -183,13 +165,13 @@ export function SourcesPage() {
         <div className={`banner banner--${notice.kind} sync-notice`} role="status">
           <span>{notice.text}</span>
           {notice.retry ? (
-            <button data-permission="sources.manage" className="btn btn--small" onClick={() => sync.mutate(notice.retry!)}>
+            <Button size="small" data-permission="sources.manage" onClick={() => sync.mutate(notice.retry!)}>
               Retry
-            </button>
+            </Button>
           ) : null}
-          <button className="btn btn--small btn--ghost" onClick={() => setNotice(null)}>
+          <Button variant="ghost" size="small" onClick={() => setNotice(null)}>
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
       {sources.isError && (
@@ -199,7 +181,7 @@ export function SourcesPage() {
       <div className="sources-page__layout"><section aria-labelledby="your-sources-heading">
       <div className="sources-page__section-heading">
         <h2 id="your-sources-heading">Your sources <span className="muted">{visibleSources?.length ?? ""}</span></h2>
-        <input type="search" className="text-input" aria-label="Filter sources by name"
+        <TextInput type="search" aria-label="Filter sources by name"
           placeholder="Filter by name" value={filter} onChange={(event) => {
             const next = new URLSearchParams(params);
             if (event.target.value) next.set("filter", event.target.value);
@@ -207,8 +189,6 @@ export function SourcesPage() {
             setParams(next, { replace: true });
           }} />
       </div>
-      {/* Below 860px the rows become cards (`data-table--cards`): a phone
-          cannot reach an actions column 1,000px to the right. */}
       <div className="table-scroll table-scroll--cards">
         <table className="data-table data-table--cards">
         <thead>
@@ -319,10 +299,6 @@ export function SourcesPage() {
                 {remove.isPending && remove.variables === source.name ? <span className="muted small">removing…</span> : null}
               </td>
             </tr>
-            {/* The whole point of Phase 35.1: a first index of a large source
-                takes minutes to hours, and the row above can only say that it
-                is happening. This says how fast, how far, and how long — and
-                distinguishes "slow" from "stuck". */}
             {source.progress ? (
               <tr className="row--progress">
                 <td colSpan={5}>
@@ -359,7 +335,9 @@ export function SourcesPage() {
       </div>
 
       </section>
-      <aside className="sources-page__activity" aria-labelledby="sources-activity-heading">
+      <aside className="sources-page__side" aria-label="Live sources and recent activity">
+      <LiveSourcesPanel />
+      <div className="sources-page__activity">
         <h2 id="sources-activity-heading">Recent activity</h2>
         <div className="sources-page__activity-card">
           {activity.length ? (
@@ -374,14 +352,13 @@ export function SourcesPage() {
           ) : <p className="muted small">No recent activity.</p>}
           <Link to="/activity">View all activity →</Link>
         </div>
+      </div>
       </aside>
       </div>
 
       <ConnectionsPanel />
 
       <TablesPanel />
-
-      <LiveSourcesPanel />
 
       {showWizard && <AddSourceWizard onClose={() => setShowWizard(false)} />}
       {editingSource && (
@@ -394,9 +371,9 @@ export function SourcesPage() {
           <div className="modal modal--narrow" onClick={(e) => e.stopPropagation()}>
             <header className="modal__header">
               <h2>YAML patch</h2>
-              <button className="btn btn--ghost btn--icon" onClick={() => setPatch(null)}>
+              <Button variant="plain" className="btn btn--ghost btn--icon" aria-label="Close" onClick={() => setPatch(null)}>
                 ✕
-              </button>
+              </Button>
             </header>
             <p className="muted small">
               Add this to your pheasant.yaml to make the source durable across restarts.
@@ -427,16 +404,16 @@ function SourceSyncButton({ source, syncing, queued, onSync }: { source: string;
     }
   };
   return <>
-    <button data-permission="sources.manage" data-sync-origin={source} type="button" className="btn btn--small btn--primary" disabled={pending} onClick={onSync}>
+    <Button variant="primary" size="small" data-permission="sources.manage" data-sync-origin={source} disabled={pending} onClick={onSync}>
       {syncing ? "Syncing…" : receipt?.error ? "Unconfirmed" : pending ? "Queued" : "Sync"}
-    </button>
+    </Button>
     {(syncing || queued) && (
-      <button data-permission="sources.manage" type="button" className="btn btn--small btn--danger" disabled={stopping} onClick={() => void stop()}>
+      <Button variant="danger" size="small" data-permission="sources.manage" disabled={stopping} onClick={() => void stop()}>
         {stopping ? "Stopping…" : "Stop"}
-      </button>
+      </Button>
     )}
     {stopError && <span className="error small" role="alert">{stopError}</span>}
-    {receipt && <span className="source-receipt">{receipt.error ? <span className="error" role="alert">{receipt.error} </span> : null}{receipt.receipt.requestId ? <Link data-sync-origin={source} to={receipt.href}>View sync activity</Link> : null}{!receipt.pending || receipt.error ? <button type="button" className="btn btn--small btn--ghost" onClick={() => forgetSyncReceipt(source)} aria-label={`Dismiss sync receipt for ${source}`}>Dismiss</button> : null}</span>}
+    {receipt && <span className="source-receipt">{receipt.error ? <span className="error" role="alert">{receipt.error} </span> : null}{receipt.receipt.requestId ? <Link data-sync-origin={source} to={receipt.href}>View sync activity</Link> : null}{!receipt.pending || receipt.error ? <Button variant="ghost" size="small" onClick={() => forgetSyncReceipt(source)} aria-label={`Dismiss sync receipt for ${source}`}>Dismiss</Button> : null}</span>}
   </>;
 }
 
@@ -463,11 +440,6 @@ function repositoryVerificationPending(source: SourceRecord): boolean {
   );
 }
 
-/**
- * A source row's secondary actions, in the order a person reaches for them:
- * look at it, change it, then the ones that remove things. Each one is what
- * the row's own button used to do.
- */
 function sourceActions({
   source,
   appearance,
@@ -532,23 +504,15 @@ interface SyncNotice {
   kind: "info" | "warn" | "error";
   text: string;
   retry?: { name: string; mode: string };
-  /** The source this notice waits on; it stands down once its sync is claimed. */
   awaiting?: string;
 }
 
-/**
- * A "queued for an indexer" notice is true until an indexer claims the task,
- * and then it is the stale half of the story: the row already says what is
- * happening. Hiding it then, rather than leaving it for a dismiss, is what
- * keeps the page from contradicting itself.
- */
 function superseded(notice: SyncNotice, pending: Map<string, ActivityItem>): boolean {
   if (!notice.awaiting) return false;
   const item = pending.get(notice.awaiting);
   return !item || item.state !== "waiting";
 }
 
-/** A source whose sync is requested or waiting and not yet running anywhere. */
 function PendingState({ item }: { item: ActivityItem }) {
   const tone = item.state === "claimed" ? "pill--accent" : item.lapsed ? "pill--danger" : "pill--warn";
   const word =
@@ -567,15 +531,8 @@ function PendingState({ item }: { item: ActivityItem }) {
   );
 }
 
-/** Sources whose answers follow each document's sharing in their own service. */
 const SHARING_TYPES = new Set(["gdrive", "sharepoint"]);
 
-/**
- * Who answers for a source, and for Drive or SharePoint that its answers
- * follow sharing (`PUT /sources/{name}/owner`, `POST
- * /sources/{name}/permissions/refresh`). Refreshing re-reads who each document
- * is shared with and rewrites nothing whose sharing did not change.
- */
 function SourceTeam({ source }: { source: SourceRecord }) {
   const queryClient = useQueryClient();
   const settle = { onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sources"] }) };
@@ -585,10 +542,8 @@ function SourceTeam({ source }: { source: SourceRecord }) {
   return (
     <div className="muted small source-team">
       {source.owner ? `Owner: ${source.owner}` : "No owner"}{" "}
-      <button
+      <Button variant="ghost" size="small"
         data-permission="sources.manage"
-        type="button"
-        className="btn btn--small btn--ghost"
         disabled={owner.isPending}
         onClick={() => {
           const next = window.prompt("Owner's email (leave empty to clear)", source.owner ?? "");
@@ -596,22 +551,20 @@ function SourceTeam({ source }: { source: SourceRecord }) {
         }}
       >
         Change owner
-      </button>
+      </Button>
       {sharing ? (
         <>
           {" "}
           <span className="pill" title="Each person sees only the documents shared with them there">
             follows sharing
           </span>{" "}
-          <button
+          <Button variant="ghost" size="small"
             data-permission="sources.manage"
-            type="button"
-            className="btn btn--small btn--ghost"
             disabled={refresh.isPending}
             onClick={() => refresh.mutate()}
           >
             {refresh.isSuccess ? "Refreshing sharing" : "Refresh sharing"}
-          </button>
+          </Button>
         </>
       ) : null}
       {owner.isError ? <div className="error">{(owner.error as Error).message}</div> : null}

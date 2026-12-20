@@ -1,25 +1,3 @@
-"""How fast a web collection may ask each site, and how much one run may take.
-
-A web page is somebody else's server. `WebCollectionConnector` fetches pages
-on the engine's prepare threads, several at once, and until this it fetched
-as fast as those threads went -- which a site that asks for a pause between
-requests (``Crawl-delay`` in its robots.txt: system.netsuite.com asks 20 s)
-cannot be indexed under at all. :class:`HostPacer` holds one schedule per
-host across every thread: a request waits for its host's next slot.
-
-A pause makes a run long -- 2,400 pages at 20 s is over 13 hours, longer than
-the sync timeout, and an indexer held that long syncs nothing else -- so a
-paced host also gets a **budget per run**: what fits in
-:data:`PACED_RUN_SECONDS` of its delay, or ``sources[].sync.max_items_per_run``
-when set. A page past the budget is deferred exactly as a page that is not yet
-due is: no request, the index keeps what it holds, and it is due on the next
-run. A first sync of a large paced site is therefore a series of short runs.
-
-``sources[].sync.min_request_interval_seconds`` overrides robots.txt;
-``respect_robots: false`` stops reading it. Disallow rules are not applied
-here: every URL in a collection was listed by somebody on purpose.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -33,19 +11,14 @@ from pheasant import cancel_scope
 
 logger = logging.getLogger(__name__)
 
-#: A paced host's share of one run: ~55 minutes of its delay.
 PACED_RUN_SECONDS = 3300.0
 
-#: The user agent robots.txt groups are matched against, after ``*``.
 ROBOTS_AGENT = "pheasant"
 
-#: How long a host's robots.txt answer is trusted before it is read again.
 ROBOTS_TTL_SECONDS = 86400.0
 
 
 def crawl_delay(robots_txt: str, agent: str = ROBOTS_AGENT) -> float:
-    """The ``Crawl-delay`` robots.txt asks of ``agent`` (else of ``*``), in seconds."""
-
     groups: list[tuple[set[str], float | None]] = []
     agents: set[str] = set()
     delay: float | None = None
@@ -78,8 +51,6 @@ def crawl_delay(robots_txt: str, agent: str = ROBOTS_AGENT) -> float:
 
 
 class HostPacer:
-    """One request schedule per host, shared by every fetching thread of a run."""
-
     def __init__(
         self,
         source: Any,
@@ -96,8 +67,6 @@ class HostPacer:
         self.max_items = getattr(sync, "max_items_per_run", None)
         self._fetch_robots = fetch_robots
         self._clock = clock
-        # A pacing slot can be a minute long (a robots.txt `Crawl-delay`), so
-        # it is waited out on the sync's stop signal, not on the clock.
         self._sleep = sleep if sleep is not None else cancel_scope.sleep
         self._lock = threading.Lock()
         self._delays: dict[str, float] = {}
@@ -105,9 +74,6 @@ class HostPacer:
         self._requests: dict[str, int] = {}
         self.deferred = 0
         self._wall = wall
-        #: robots.txt answers from earlier runs, `{host: {"delay", "checked_at"}}`:
-        #: read again at most once a day, so an unchanged collection's beat
-        #: still costs a site nothing.
         self._robots: dict[str, dict[str, float]] = {
             str(host): dict(entry)
             for host, entry in (known or {}).items()
@@ -115,8 +81,6 @@ class HostPacer:
         }
 
     def delay_for(self, url: str) -> float:
-        """Seconds between requests to ``url``'s host."""
-
         parsed = urlparse(url)
         host = parsed.netloc.lower()
         with self._lock:
@@ -148,14 +112,10 @@ class HostPacer:
         return isinstance(checked, int | float) and self._wall() - checked < ROBOTS_TTL_SECONDS
 
     def robots_state(self) -> dict[str, dict[str, float]]:
-        """What to remember for the next run (the cursor carries it)."""
-
         with self._lock:
             return {host: dict(entry) for host, entry in self._robots.items()}
 
     def budget(self, delay: float) -> int | None:
-        """Requests one run may make of a host with this delay (``None``: unbounded)."""
-
         if self.max_items is not None:
             return max(0, int(self.max_items))
         if delay > 0:
@@ -163,14 +123,6 @@ class HostPacer:
         return None
 
     def plan(self, urls: list[str]) -> set[str]:
-        """Which of ``urls`` (due, most in need first) this run leaves for the next.
-
-        Decided here, at listing time, rather than as requests are made: pages
-        are fetched on several threads at once, and a budget handed out
-        first-come would go to whichever thread asked first instead of to
-        the pages that have waited longest.
-        """
-
         over: set[str] = set()
         planned: dict[str, int] = {}
         for url in urls:
@@ -185,8 +137,6 @@ class HostPacer:
         return over
 
     def admit(self, url: str) -> None:
-        """Wait for ``url``'s host slot: one request per crawl delay, across threads."""
-
         delay = self.delay_for(url)
         host = urlparse(url).netloc.lower()
         with self._lock:
@@ -199,8 +149,6 @@ class HostPacer:
             self._sleep(wait)
 
     def report(self) -> dict[str, Any]:
-        """What this run asked of each site, for the checkpoint and the Syncs page."""
-
         with self._lock:
             return {
                 "crawl_delays": {h: d for h, d in self._delays.items() if d > 0},

@@ -1,21 +1,3 @@
-"""Where a search, a listing or an answer may look (`services.scope`).
-
-Four things are held here:
-
-1. **Exclusion by name.** ``exclude_documents`` leaves documents out of every
-   arm by a file name, a path, a ``source/path`` or an artifact id; a name
-   that matches nothing is refused over the API (one text on both surfaces)
-   and said in a note in a question, and one that matches only documents
-   outside the scope needs nothing doing.
-2. **The keywords.** ``@current`` / ``@dir`` / ``@exclude`` count anywhere in
-   a message and are read against what the caller has open
-   (``current_document`` / ``current_directory``). With nothing open the
-   answer says so instead of searching everything.
-3. **They narrow the index lookups too** — ``@current @doc``, ``@dir @docs``,
-   ``@pheasant how many documents @dir`` — which are answered with no search.
-4. **Both backends** resolve and apply an exclusion the same way.
-"""
-
 from __future__ import annotations
 
 import os
@@ -52,28 +34,19 @@ def _ask(region: dict[str, Any], question: str, **kwargs: Any) -> dict[str, Any]
     return region["tools"].ask_knowledge_base(region["kb"], question, **kwargs)
 
 
-# ---------------------------------------------------------------------------
-# 1. Reading the keywords
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("message", "text", "where", "exclude"),
     [
         ("@dir how do I restart", "how do I restart", "directory", ()),
         ("how do I restart @current", "how do I restart", "document", ()),
         ("@this, what is it", "what is it", "document", ()),
-        # The narrower wins.
         ("@dir @current hi", "hi", "document", ()),
         ("@exclude deploy.md restart", "restart", None, ("deploy.md",)),
         ("@exclude a.md,b.md hi", "hi", None, ("a.md", "b.md")),
         ("@omit a.md, guide/b.md hi", "hi", None, ("a.md", "guide/b.md")),
-        # After `, ` a further name must look like a file.
         ("@exclude a.md, what changed", "what changed", None, ("a.md",)),
         ('what @without "my notes.md" says', "what says", None, ("my notes.md",)),
-        # The rest is the ordinary leading-keyword reader's: `@docs` is read.
         ("@dir @exclude deploy.md @docs", "", "directory", ("deploy.md",)),
-        # Email addresses and words are text.
         ("mail ops@dir.example now", "mail ops@dir.example now", None, ()),
         ("what does exclude mean", "what does exclude mean", None, ()),
     ],
@@ -96,11 +69,6 @@ def test_the_catalog_lists_the_scope_keywords_as_anywhere() -> None:
     assert "@this" in rows["@current"]["aliases"]
 
 
-# ---------------------------------------------------------------------------
-# 2. Resolving a scope
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("names", "within", "excluded"),
     [
@@ -110,9 +78,7 @@ def test_the_catalog_lists_the_scope_keywords_as_anywhere() -> None:
         (["docs/guide/deploy.md"], None, ["docs/guide/deploy.md"]),
         (["file:docs:guide/deploy.md:branch=main"], None, None),
         (["deploy.md, table.csv"], None, ["docs/data/table.csv", "docs/guide/deploy.md"]),
-        # A name that is a folder's tail but no file's is not a document.
         (["guide"], None, []),
-        # Outside a folder scope: nothing to do, and nothing refused.
         (["table.csv"], "guide", []),
     ],
 )
@@ -121,7 +87,6 @@ def test_a_name_resolves_to_the_documents_it_names(
 ) -> None:
     context = _context(region)
     if excluded is None:
-        # An artifact id: whatever branch label the folder source used.
         ids = context.state.rows(
             "SELECT id FROM artifacts WHERE relative_path = ?", ("guide/deploy.md",)
         )
@@ -182,11 +147,6 @@ def test_an_exclusion_admits_by_id_or_by_source_and_path() -> None:
     assert rule.admits({"source_id": "docs", "relative_path": "b.md"})
     assert rule.admits({"source_id": "other", "relative_path": "a.md"})
     assert not Exclusion()
-
-
-# ---------------------------------------------------------------------------
-# 3. Search and listings over both surfaces
-# ---------------------------------------------------------------------------
 
 
 def test_an_excluded_document_leaves_every_arm(region: dict[str, Any]) -> None:
@@ -265,11 +225,6 @@ def test_a_listing_narrows_to_a_folder_less_its_exclusions(region: dict[str, Any
     assert [row["path"] for row in over_http.json()["documents"]] == paths
 
 
-# ---------------------------------------------------------------------------
-# 4. Questions
-# ---------------------------------------------------------------------------
-
-
 def test_dir_answers_from_the_open_folder(region: dict[str, Any]) -> None:
     answer = _ask(region, "@dir how do I restart the vault after rotation", **OPEN)
     over_http = region["client"].post(
@@ -308,11 +263,6 @@ def test_exclude_in_a_question_leaves_the_document_out(region: dict[str, Any]) -
 
 
 def test_an_excluded_document_is_left_out_by_every_road_to_its_passages() -> None:
-    """A chunk the graph arm reaches is its own node: no path, its file in
-    ``artifact_id``. Matched on node id and path alone it was admitted, and an
-    excluded document's passage was cited with no file beside it -- invisible
-    to the test above until citations began naming where they point."""
-
     from pheasant.search.criteria import Exclusion
 
     excluded = Exclusion(
@@ -388,9 +338,5 @@ def test_dir_search_lists_only_the_folder(region: dict[str, Any]) -> None:
 def test_an_unscoped_question_carries_no_scope(region: dict[str, Any]) -> None:
     assert "scope" not in _ask(region, "restart the vault", **OPEN)
 
-
-# ---------------------------------------------------------------------------
-# 5. Both backends
-# ---------------------------------------------------------------------------
 
 POSTGRES_DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()

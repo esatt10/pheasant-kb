@@ -1,12 +1,9 @@
-"""Sitemap parsing shared by web sync and the isolated research worker."""
-
 import re
 from collections.abc import Iterator
 from xml.etree import ElementTree
 
 
 def sitemap_locations(text: str) -> tuple[str, Iterator[str]]:
-    """Parse only the direct locations in a standard sitemap or sitemap index."""
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.I):
         raise ValueError("Unsupported XML declaration")
     try:

@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""Measure completed assistant answers over HTTP, SSE, or streamable HTTP MCP.
-
-SSE also records first provisional answer text separately from workflow
-progress and verified completion. Neither earlier event substitutes for the
-completed-answer metric.
-
-Case files are JSON arrays/objects or JSONL. A case has a stable ``id``, an
-independently assigned ``complexity`` (moderate/complex/difficult/negative), a
-``question``, and optional ``depth``, ``answerable``, ``expected_facts``,
-``acceptable_passage_ids`` and ``negative_reason`` labels. The automated
-quality values are lexical checks for triage, not a substitute for reviewing
-claim support against the labeled evidence.
-
-``--arms FILE`` runs an A/B: every case once per arm per repeat, with the
-arm's ``options`` laid over the case's, in a seeded order shuffled per case so
-that drift on the server falls on every arm alike. The summary then has one
-block per arm (p50/p90 answer time, fact coverage, how often the acceptance
-gate accepted or sent a draft to a rewrite, and the time spent writing and
-rewriting) and a comparison of each arm with the baseline arm, paired by case.
-An arms file is ``{"baseline": "name", "arms": [{"name": ..., "options":
-{...}}, ...]}``; ``benchmarks/answer-latency-arms.json`` is the one for the
-answer-time experiments. ``--cases`` may be given more than once.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -90,8 +66,6 @@ def _parse_json_or_sse(body: bytes) -> dict[str, Any]:
 
 
 class McpSession:
-    """One persistent MCP client session per benchmark worker thread."""
-
     def __init__(self, base_url: str, token: str, timeout: float):
         self.token = token
         self.timeout = timeout
@@ -153,7 +127,6 @@ class McpSession:
             with urllib.request.urlopen(request, timeout=self.timeout):
                 pass
         except urllib.error.HTTPError as exc:
-            # Some stateless transports do not need an explicit notification.
             if exc.code not in {202, 204, 400, 404, 405}:
                 raise
 
@@ -179,7 +152,6 @@ def _mcp_session(base_url: str, token: str, timeout: float) -> tuple[McpSession,
 
 
 def _answer_payload(outer: dict[str, Any]) -> dict[str, Any]:
-    """Unwrap HTTP JSON or MCP structured/text content into the answer object."""
     if isinstance(outer.get("answer"), dict):
         return outer["answer"]
     result = outer.get("result")
@@ -339,7 +311,7 @@ def _request_once(
         error = f"timeout: {exc}"
     except urllib.error.URLError as exc:
         error = f"connection error: {exc.reason}"
-    except Exception as exc:  # Each request is reported; one failure does not hide the run.
+    except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
 
     ended = time.perf_counter()
@@ -415,12 +387,6 @@ def _request_once(
 
 
 def _outside(answer: dict[str, Any]) -> dict[str, Any]:
-    """What the answer asked outside the index, and how long that took.
-
-    Read off the answer's ``research_plan`` (agentic web) or its ``web`` block
-    (a pass after the answer). ``outside_seconds`` sums the outside steps, so an
-    arm's answer time can be split into the index's part and the web's.
-    """
     plan = answer.get("research_plan") if isinstance(answer.get("research_plan"), dict) else {}
     web = answer.get("web") if isinstance(answer.get("web"), dict) else {}
     if not plan and not web:
@@ -444,12 +410,6 @@ def _outside(answer: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answer_writing(answer: dict[str, Any]) -> dict[str, Any]:
-    """What the acceptance gate did, and the time spent writing and rewriting.
-
-    The first ``synthesize`` step is the draft; any later ones are rewrites
-    after a rejection. ``repair_efforts`` / ``max_repairs`` are what *ran*, so
-    an arm whose options the server ignored shows it here.
-    """
     judged = answer.get("decisions") if isinstance(answer.get("decisions"), dict) else {}
     steps = [step for step in answer.get("steps") or [] if isinstance(step, dict)]
 
@@ -677,7 +637,6 @@ def _server_snapshot(base_url: str, token: str, timeout: float) -> dict[str, Any
 
 
 def _safe_config_snapshot(effective: Any) -> dict[str, Any] | None:
-    """Keep only known non-secret settings; never copy raw YAML or credentials."""
     if not isinstance(effective, dict):
         return None
     assistant = effective.get("assistant") if isinstance(effective.get("assistant"), dict) else {}
@@ -743,7 +702,6 @@ def _git_sha() -> str | None:
 
 
 def _container_snapshot(reference: str | None) -> dict[str, Any]:
-    """Capture only image identity and resource limits from an optional Docker inspect."""
     limits: Any = os.environ.get("PHEASANT_CONTAINER_LIMITS_JSON")
     if limits:
         try:
@@ -1034,10 +992,6 @@ def _load_arms(path: Path) -> tuple[str, list[dict[str, Any]]]:
 
 
 def _with_arm(case: dict[str, Any], arm: dict[str, Any] | None) -> dict[str, Any]:
-    """The case as this arm asks it: the arm's ``options`` laid over the
-    case's, and its ``request`` fields (``web``, ``live``, ``depth``) over the
-    case's own, so an arm can turn web research on without an option for it."""
-
     if arm is None:
         return case
     request = arm.get("request") if isinstance(arm.get("request"), dict) else {}
@@ -1051,7 +1005,6 @@ def _with_arm(case: dict[str, Any], arm: dict[str, Any] | None) -> dict[str, Any
 def _arm_jobs(
     cases: list[dict[str, Any]], arms: list[dict[str, Any]] | None, repeats: int, seed: int
 ) -> list[tuple[dict[str, Any], int, dict[str, Any] | None]]:
-    """Every (case, repeat, arm), arms in a seeded order shuffled per case."""
     rng = random.Random(seed)
     jobs: list[tuple[dict[str, Any], int, dict[str, Any] | None]] = []
     for repeat in range(repeats):
@@ -1063,7 +1016,6 @@ def _arm_jobs(
 
 
 def _writing_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Fact coverage and the acceptance gate's outcomes over one arm's rows."""
     coverage = [
         float(value)
         for row in rows
@@ -1121,13 +1073,6 @@ def _writing_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def _paired(
     rows: list[dict[str, Any]], arm: str, baseline: str, *, seed: int = 20261024
 ) -> dict[str, Any]:
-    """``arm`` against ``baseline``, case by case.
-
-    Each case contributes its median answer time and its mean fact coverage
-    under each arm; the differences are what is summarized, so a slow question
-    weighs on both arms alike. The interval resamples cases, not requests.
-    """
-
     def by_case(name: str, value_of: Any, reduce: Any) -> dict[str, float]:
         grouped: dict[str, list[float]] = {}
         for row in rows:
@@ -1180,7 +1125,32 @@ def _arms_summary(rows: list[dict[str, Any]], baseline: str, names: list[str]) -
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure completed assistant answers over HTTP, SSE, or streamable HTTP MCP.\n"
+            "\n"
+            "SSE also records first provisional answer text separately from workflow\n"
+            "progress and verified completion. Neither earlier event substitutes for the\n"
+            "completed-answer metric.\n"
+            "\n"
+            "Case files are JSON arrays/objects or JSONL. A case has a stable ``id``, an\n"
+            "independently assigned ``complexity`` (moderate/complex/difficult/negative), a\n"
+            "``question``, and optional ``depth``, ``answerable``, ``expected_facts``,\n"
+            "``acceptable_passage_ids`` and ``negative_reason`` labels. The automated\n"
+            "quality values are lexical checks for triage, not a substitute for reviewing\n"
+            "claim support against the labeled evidence.\n"
+            "\n"
+            "``--arms FILE`` runs an A/B: every case once per arm per repeat, with the\n"
+            "arm's ``options`` laid over the case's, in a seeded order shuffled per case so\n"
+            "that drift on the server falls on every arm alike. The summary then has one\n"
+            "block per arm (p50/p90 answer time, fact coverage, how often the acceptance\n"
+            "gate accepted or sent a draft to a rewrite, and the time spent writing and\n"
+            "rewriting) and a comparison of each arm with the baseline arm, paired by case.\n"
+            'An arms file is ``{"baseline": "name", "arms": [{"name": ..., "options":\n'
+            "{...}}, ...]}``; ``benchmarks/answer-latency-arms.json`` is the one for the\n"
+            "answer-time experiments. ``--cases`` may be given more than once.\n"
+        )
+    )
     parser.add_argument("--base-url", required=True)
     parser.add_argument(
         "--token-env", required=True, help="environment variable containing the API token"

@@ -13,6 +13,7 @@ import { GtmResearchFields } from "./GtmResearchFields";
 import { ManualEntry } from "./GtmManualValues";
 import { defaultEnrichment, GtmEnrichmentControls } from "./GtmEnrichmentControls";
 import { GtmResearchLimits, MAX_RESEARCH_LIMIT, validLimit } from "./GtmResearchLimits";
+import { Button, Field, NumberInput, Select, TextInput } from "@pheasant/ui/components/form";
 
 const PAGE_SIZE = 25;
 const STATUSES = ["observed", "derived", "inferred", "estimated", "manual", "proposed", "conflict", "missing", "blocked", "not_applicable"];
@@ -36,15 +37,14 @@ function ResearchSettings({ profile, pending, refresh, offerings }: {
       }
     }}>
       <GtmResearchLimits value={limits} onChange={setLimits} deep />
-      <button className="btn btn--small" disabled={pending || !valid || (!limits.page && !limits.excerpt)}>Apply limits and refresh</button>
+      <Button type="submit" size="small" disabled={pending || !valid || (!limits.page && !limits.excerpt)}>Apply limits and refresh</Button>
     </form>
-    <label className="field">
-      <span>Targeted offering page attempts</span>
-      <input className="text-input" type="number" min={1} max={MAX_RESEARCH_LIMIT} value={product}
+    <Field className="field" label="Targeted offering page attempts">
+      <NumberInput min={1} max={MAX_RESEARCH_LIMIT} value={product}
         onChange={(event) => setProduct(event.target.value)} aria-invalid={!validLimit(product, 1)} />
-    </label>
-    <button className="btn btn--small" disabled={pending || !product || !validLimit(product, 1)}
-      onClick={() => offerings(Number(product))}>Run offering scan</button>
+    </Field>
+    <Button size="small" disabled={pending || !product || !validLimit(product, 1)}
+      onClick={() => offerings(Number(product))}>Run offering scan</Button>
   </details>;
 }
 
@@ -60,7 +60,7 @@ function DescriptionSettings({ profile, pending, update }: {
       ? <span className="muted small"> · {result.fields.length} fields enriched with {result.model}</span>
       : result?.status === "model_unavailable" ? <span className="muted small"> · Extracted profile in use</span> : null}</summary>
     <GtmEnrichmentControls value={settings} onChange={setSettings} />
-    <button className="btn btn--small" disabled={pending} onClick={() => update(settings)}>Update descriptions</button>
+    <Button size="small" disabled={pending} onClick={() => update(settings)}>Update descriptions</Button>
   </details>;
 }
 
@@ -72,7 +72,6 @@ const FAILURE_REASONS: Record<string, string> = {
   identity_pending: "The company's website was never reached",
 };
 
-/** Why a company failed, in words: the reason, then the last error it hit. */
 export function failureText(failure: NonNullable<GtmCatalogCompanyStatus["failure"]>): string {
   const reason = failure.reason ? FAILURE_REASONS[failure.reason] ?? failure.reason.replace(/_/g, " ") : "Research failed";
   const last = failure.last_errors?.[failure.last_errors.length - 1];
@@ -88,8 +87,6 @@ function researchProgress(row: GtmCatalogCompanyStatus): string | null {
   return null;
 }
 
-/** Companies that failed, were described from little evidence, or were published
- * without a description, and why. */
 function CatalogAttention({ source, companies, pending, retry }: {
   source: string; companies: GtmCatalogCompanyStatus[]; pending: boolean; retry: (company: string) => void;
 }) {
@@ -116,8 +113,8 @@ function CatalogAttention({ source, companies, pending, retry }: {
         return <li key={row.company_id}>
           <strong>{row.published ? <Link to={gtmLocation(source, row.company_id)}>{row.company_id}</Link> : row.company_id}</strong>{" "}
           <span className="muted small">{notes.join(" · ")}</span>{" "}
-          {row.status === "failed" || undescribed(row) || low(row) ? <button className="btn btn--small" data-permission="sources.manage" disabled={pending || row.refresh_requested}
-            onClick={() => retry(row.company_id)}>{row.refresh_requested ? "Retry requested" : "Retry"}</button> : null}
+          {row.status === "failed" || undescribed(row) || low(row) ? <Button size="small" data-permission="sources.manage" disabled={pending || row.refresh_requested}
+            onClick={() => retry(row.company_id)}>{row.refresh_requested ? "Retry requested" : "Retry"}</Button> : null}
           {row.status === "failed" && !row.published ? <ManualEntry source={source} company={row.company_id} /> : null}
         </li>;
       })}
@@ -190,8 +187,6 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
       queryClient.invalidateQueries({ queryKey: ["index-queue"] });
     },
   });
-  // A company's documents (its profile and the pages it was read from) open in
-  // the taxonomy view, where the text, the page and the folder are beside each other.
   const openDocument = (path: string) => {
     dispatch({ type: "open-file", file: { source, path } });
     navigate("/");
@@ -244,7 +239,7 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
     {standing.isLoading || profile.isLoading ? <p role="status">Opening company…</p> : null}
     {selectedStatus && !selectedStatus.published && <div className="crm-blank">
       <h2>{companyName(selected)}</h2><p role="status">{researchProgress(selectedStatus) ?? (selectedStatus.failure ? failureText(selectedStatus.failure) : "Registered and waiting for research.")}</p>
-      <button className="btn btn--primary" data-permission="sources.manage" disabled={refresh.isPending || !!researchProgress(selectedStatus)} onClick={()=>refresh.mutate({company:selected})}>Request research</button>
+      <Button variant="primary" data-permission="sources.manage" disabled={refresh.isPending || !!researchProgress(selectedStatus)} onClick={()=>refresh.mutate({company:selected})}>Request research</Button>
       <ManualEntry source={source} company={selected}/></div>}
     {(profile.error || refresh.error || remove.error) && <p className="error" role="alert">{(profile.error ?? refresh.error ?? remove.error)?.message}</p>}
     {data && <GtmCompanyDetail key={data.company_id} profile={data} openDocument={openDocument}
@@ -262,9 +257,9 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
   return (
     <section aria-label="Company research">
       <div className="crm-tabs">
-        <button aria-pressed={view==="all"} onClick={()=>setView("all")}>Companies <span>{catalogStatus.filter(r=>r.published).length}{standing.data?.companies_truncated?"+":""}</span></button>
-        <button aria-pressed={view==="review"} onClick={()=>setView("review")}>Needs review <span>{review.length}</span></button>
-        <button aria-pressed={view==="activity"} onClick={()=>setView("activity")}>Research activity {pending.length>0&&<span>{pending.length}</span>}</button>
+        <Button variant="plain" aria-pressed={view==="all"} onClick={()=>setView("all")}>Companies <span>{catalogStatus.filter(r=>r.published).length}{standing.data?.companies_truncated?"+":""}</span></Button>
+        <Button variant="plain" aria-pressed={view==="review"} onClick={()=>setView("review")}>Needs review <span>{review.length}</span></Button>
+        <Button variant="plain" aria-pressed={view==="activity"} onClick={()=>setView("activity")}>Research activity {pending.length>0&&<span>{pending.length}</span>}</Button>
         <span className="crm-spacer"/>
         <Link to="/activity?view=history">Sync history ↗</Link>
       </div>
@@ -284,24 +279,24 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
         {refresh.isSuccess&&<p role="status">Refresh requested</p>}
       </div>}
       {view==="all"&&<>
-        {pending.length>0&&<button className="crm-progress" onClick={()=>setView("activity")}>{pending.length} {pending.length===1?"company":"companies"} in the research queue · View activity →</button>}
+        {pending.length>0&&<Button variant="plain" className="crm-progress" onClick={()=>setView("activity")}>{pending.length} {pending.length===1?"company":"companies"} in the research queue · View activity →</Button>}
         {filters&&<div className="crm-overlay" onClick={()=>setFilters(false)} onKeyDown={e=>{if(e.key==="Escape")setFilters(false);}}>
         <aside className="crm-drawer" role="dialog" aria-modal="true" aria-label="Company filters" onClick={e=>e.stopPropagation()}>
-        <div className="crm-toolbar"><h2>Filter companies</h2><span className="crm-spacer"/><button className="btn" autoFocus onClick={()=>setFilters(false)}>Close</button></div>
+        <div className="crm-toolbar"><h2>Filter companies</h2><span className="crm-spacer"/><Button autoFocus onClick={()=>setFilters(false)}>Close</Button></div>
         <form className="gtm-filters" onSubmit={(event) => { event.preventDefault(); applyFilters(); }}>
-          <label className="field"><span>Industry</span><select className="text-input" value={industryCode} onChange={(event) => { setIndustryCode(event.target.value); setNaicsCode(""); }}>
+          <Field className="field" label="Industry"><Select value={industryCode} onChange={(event) => { setIndustryCode(event.target.value); setNaicsCode(""); }}>
             <option value="">All industries</option>
             {naics.data?.codes.filter((row) => row.code === row.sector_code).map((row) => <option key={row.code} value={row.code}>{row.industry}</option>)}
-          </select></label>
-          <label className="field"><span>Sub-industry</span><input className="text-input" list="gtm-filter-naics" maxLength={6} value={naicsCode} onChange={(event) => setNaicsCode(event.target.value)} placeholder="NAICS code" />
+          </Select></Field>
+          <Field className="field" label="Sub-industry"><TextInput list="gtm-filter-naics" maxLength={6} value={naicsCode} onChange={(event) => setNaicsCode(event.target.value)} placeholder="NAICS code" />
             <datalist id="gtm-filter-naics">{naics.data?.codes.filter((row) => row.sub_industry && (!industryCode || row.sector_code === industryCode)).map((row) => <option key={row.code} value={row.code} label={row.sub_industry ?? ""} />)}</datalist>
-          </label>
-          <label className="field"><span>Technology</span><input className="text-input" maxLength={120} value={technology} onChange={(event) => setTechnology(event.target.value)} placeholder="e.g. SAP EWM or WMS" /></label>
+          </Field>
+          <Field className="field" label="Technology"><TextInput maxLength={120} value={technology} onChange={(event) => setTechnology(event.target.value)} placeholder="e.g. SAP EWM or WMS" /></Field>
 
           <details className="gtm-advanced-filters">
             <summary>Browse technology categories</summary>
-            <label className="field"><span>Technology category</span>
-              <select className="text-input" value={selectedCategory?.id ?? ""} onChange={(event) => {
+            <Field className="field" label="Technology category">
+              <Select value={selectedCategory?.id ?? ""} onChange={(event) => {
                 setTechnology(categoryLabels.get(event.target.value) ?? "");
               }}>
                 <option value="">Choose a category</option>
@@ -309,22 +304,22 @@ export function GtmCatalog({ source, selected }: { source: string; selected: str
                   {category.broader.length ? `${category.broader.map((parent) => categoryLabels.get(parent)).join(" / ")} › ` : ""}
                   {category.label}
                 </option>)}
-              </select>
-            </label>
+              </Select>
+            </Field>
             {taxonomy.error ? <p className="error small" role="status">{taxonomy.error.message}</p> : null}
           </details>
           <details className="gtm-advanced-filters">
             <summary>Advanced field filters</summary>
             <div className="button-row">
-              <label className="field"><span>Field key</span><input className="text-input" value={key} onChange={(event) => setKey(event.target.value)} placeholder="technology_stack" /></label>
-              <label className="field"><span>Status</span><select className="text-input" value={status} disabled={!key.trim()} onChange={(event) => setStatus(event.target.value)}>
+              <Field className="field" label="Field key"><TextInput value={key} onChange={(event) => setKey(event.target.value)} placeholder="technology_stack" /></Field>
+              <Field className="field" label="Status"><Select value={status} disabled={!key.trim()} onChange={(event) => setStatus(event.target.value)}>
                 <option value="">Any status</option>{STATUSES.map((entry) => <option key={entry}>{entry}</option>)}
-              </select></label>
-              <label className="field"><span>Exact value</span><input className="text-input" value={value} disabled={!key.trim()} onChange={(event) => setValue(event.target.value)} /></label>
+              </Select></Field>
+              <Field className="field" label="Exact value"><TextInput value={value} disabled={!key.trim()} onChange={(event) => setValue(event.target.value)} /></Field>
             </div>
           </details>
           {filterError&&<p role="alert" className="error">{filterError}</p>}
-          <div className="button-row"><button type="submit" className="btn btn--primary">Apply filters</button><button className="btn" type="button" onClick={()=>{clear();setFilters(false);}}>Clear all</button></div>
+          <div className="button-row"><Button type="submit" variant="primary">Apply filters</Button><Button onClick={()=>{clear();setFilters(false);}}>Clear all</Button></div>
         </form></aside></div>}
         {companies.error&&<p className="error" role="alert">{companies.error.message}</p>}
         <CompanyList source={source} rows={rows} standing={catalogStatus} criteria={criteria} change={setCriteria}

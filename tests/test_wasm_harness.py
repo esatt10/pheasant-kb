@@ -1,11 +1,3 @@
-"""Step 34.1 acceptance: WASM host harness (empty sandbox).
-
-A minimal "hello wasm" guest runs; a fuel-exhaustion case and a
-memory-cap-exceeded case both fail closed. Guests here are hand-authored
-WAT (``tests/fixtures/wasm/*.wat``) — ``wasmtime`` compiles WAT directly,
-so no Rust/TinyGo toolchain is needed to build or run them.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

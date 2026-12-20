@@ -1,31 +1,3 @@
-"""The spellings of a diagram spec that models actually write, read as the one the grammar means.
-
-``assistant.visual_specs`` is strict on purpose: it is the check, and a check
-that guesses is not one. But it was strict about *spelling* as well as
-*substance*, and the two are not the same kind of failure. A model that
-writes ``{"source": "a", "target": "b"}`` has stated the same edge as one
-that writes ``{"from": "a", "to": "b"}``; a node whose id is ``"build image"``
-is the same node as one whose id is ``"build_image"``; a hierarchy written as
-nested ``children`` is the same tree as a node list plus parent→child edges.
-Read strictly, each of those is a diagram with nothing in it — declined as
-"fewer than 2 nodes could be drawn", which reads like a grounding judgement
-and is nothing of the kind. Which spellings a model reaches for varies by
-vendor and by release, so a visual that works on one model and silently
-fails on the next is exactly this module's absence.
-
-So this module does two things, both deterministic and neither of which can
-make a claim a model did not make:
-
-* :func:`extract` finds the spec among the JSON objects in a reply
-  (``assistant.replies`` finds the objects, for every JSON-shaped call).
-* :func:`normalize` rewrites the spellings below onto the grammar's own,
-  *before* the check runs. It renames and restructures; it never invents a
-  citation, a node or an edge. An element with no citation in any spelling
-  still reaches the check with none, and is still marked ``inferred``.
-
-Pure functions over plain data; no model, no I/O.
-"""
-
 from __future__ import annotations
 
 import re
@@ -34,11 +6,8 @@ from typing import Any
 from pheasant.assistant.replies import json_objects
 from pheasant.assistant.visual_specs import normalize_kind
 
-#: Keys a wrapped reply puts the spec under: ``{"diagram": {...}}``.
 _WRAPPERS = ("diagram", "visual", "spec", "visualization", "result", "data", "output")
 
-#: Where each part of the grammar is found under other names. Order matters:
-#: the first present key wins, and the grammar's own name is always first.
 _NODE_KEYS = (
     "nodes",
     "vertices",
@@ -89,22 +58,10 @@ _DETAIL_KEYS = ("detail", "description", "details", "summary", "note")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _ARROW_RE = re.compile(r"^\s*(.+?)\s*(?:-+>|→|=>)\s*(.+?)\s*$")
 
-#: How deep a nested ``children`` tree is followed; a model does not draw a
-#: tree deeper than this, and a cycle in a malformed reply must terminate.
 _MAX_DEPTH = 8
 
 
-# --------------------------------------------------------------- extraction
-
-
 def extract(raw: str | None) -> dict[str, Any] | None:
-    """The spec object in a model reply, or ``None`` if there is none.
-
-    Tried in order, and the first *spec-looking* object wins over the first
-    object: a reply that quotes a small JSON example before its answer should
-    be read for its answer.
-    """
-
     candidates = json_objects(raw)
     if not candidates:
         return None
@@ -125,8 +82,6 @@ def _unwrap(value: dict[str, Any]) -> dict[str, Any]:
         )
         if inner is None:
             return value
-        # Keep what the wrapper said about the whole (a title beside the
-        # diagram), under anything the diagram says itself.
         value = {**{k: v for k, v in value.items() if k not in _WRAPPERS}, **inner}
     return value
 
@@ -135,16 +90,7 @@ def _looks_like_spec(value: dict[str, Any]) -> bool:
     return any(isinstance(value.get(key), list) for key in (*_NODE_KEYS, *_EDGE_KEYS, "rows"))
 
 
-# ------------------------------------------------------------ normalization
-
-
 def normalize(spec: dict[str, Any], *, kind: str | None = None) -> dict[str, Any]:
-    """``spec`` in the grammar's own spelling. Never adds a claim.
-
-    ``kind`` is the shape the caller settled on, when it has one: a table's
-    rows and a hierarchy's nesting are read differently from a flow's.
-    """
-
     if not isinstance(spec, dict):
         return {}
     out = dict(spec)
@@ -165,7 +111,6 @@ def normalize(spec: dict[str, Any], *, kind: str | None = None) -> dict[str, Any
     tree_edges: list[dict[str, Any]] = []
     for item in raw_nodes or []:
         _flatten(item, nodes, tree_edges, parent=None, group=None, depth=0)
-    # Nodes nested inside their lane, layer or category.
     normalized_groups: list[dict[str, Any]] = []
     for position, group in enumerate(groups or []):
         if isinstance(group, str):
@@ -233,8 +178,6 @@ def _with_cites(item: dict[str, Any], keys: tuple[str, ...] = _CITE_KEYS) -> dic
 
 
 def _cite_values(value: Any) -> list[Any]:
-    """Citations as a list the grammar reads: ``{"index": 2}`` is ``2``."""
-
     if not isinstance(value, list):
         value = [value]
     out: list[Any] = []
@@ -255,8 +198,6 @@ def _flatten(
     group: str | None,
     depth: int,
 ) -> None:
-    """One node, and — for a nested tree — its descendants and the edges to them."""
-
     if depth > _MAX_DEPTH:
         return
     if isinstance(item, (str, int, float)) and not isinstance(item, bool):
@@ -281,16 +222,12 @@ def _flatten(
     node["_ref"] = f"__node{len(nodes)}"
     nodes.append(node)
     if parent is not None:
-        # The edge a nesting states is supported by what supports the child:
-        # "B is part of A" is the claim the child's passage makes.
         tree_edges.append({"from": parent, "to": node["_ref"], "cites": node.get("cites", [])})
     for child in children if isinstance(children, list) else []:
         _flatten(child, nodes, tree_edges, parent=node["_ref"], group=group, depth=depth + 1)
 
 
 class _Ids:
-    """Every name an edge may use for a node, mapped to the node's grammar id."""
-
     def __init__(self) -> None:
         self.by_name: dict[str, str] = {}
 
@@ -308,13 +245,6 @@ class _Ids:
 
 
 def _assign_ids(nodes: list[dict[str, Any]]) -> _Ids:
-    """A valid, unique id per node, and a lookup from every name it went by.
-
-    An id the grammar would reject (``"build image"``, ``"step #1"``) is
-    slugged rather than the node being dropped; a node with none gets one. An
-    edge may then name a node by its id, its original id, or its label.
-    """
-
     ids = _Ids()
     taken: set[str] = set()
     for position, node in enumerate(nodes):
@@ -340,8 +270,6 @@ def _assign_ids(nodes: list[dict[str, Any]]) -> _Ids:
 
 
 def _edge(item: Any) -> dict[str, Any] | None:
-    """One edge from a dict, a ``[from, to, label]`` list or an ``"A -> B"`` string."""
-
     if isinstance(item, str):
         match = _ARROW_RE.match(item)
         return {"from": match.group(1), "to": match.group(2)} if match else None
@@ -352,7 +280,6 @@ def _edge(item: Any) -> dict[str, Any] | None:
         return edge
     if not isinstance(item, dict):
         return None
-    # ``source`` is an endpoint on an edge, never a citation.
     edge = _with_cites(dict(item), tuple(key for key in _CITE_KEYS if key != "sources"))
     if edge.get("from") in (None, ""):
         edge["from"] = _first(edge, _FROM_KEYS[1:])
@@ -366,14 +293,6 @@ def _edge(item: Any) -> dict[str, Any] | None:
 
 
 def _normalize_table(out: dict[str, Any], nodes: list[dict[str, Any]], ids: _Ids) -> None:
-    """Columns as the grammar spells them, and cells from rows that carry their own.
-
-    ``{"label": "Option A", "cells": {"Cost": "low"}, "cites": [1]}`` — a row
-    holding its values — is the table most models write. Its cells inherit
-    the row's citations only when they name none themselves: the row's
-    passage is what the model said supports that row.
-    """
-
     columns: list[dict[str, str]] = []
     for position, column in enumerate(out.get("columns") or []):
         if isinstance(column, str):

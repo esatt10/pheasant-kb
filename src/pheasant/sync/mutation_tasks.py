@@ -1,5 +1,3 @@
-"""Ordered mutation operations handled by the persistent writer."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -18,8 +16,6 @@ def apply(engine: Any, task: Any, on_progress: Any = None) -> Any:
         return SyncResult(str(task.source_id), removed, 0, nodes, edges, "removed")
     completed, index, tasks, record_sources = project(engine)
     synced = {"healthy", "degraded", "unchanged"}
-    # A later KB's sync must never delay or invalidate a completed receipt.
-    # Removals have already run suppression and need no incremental scan.
     by_source: dict[str | None, list[dict]] = {}
     for intent in tasks:
         by_source.setdefault(intent["_sync_source"], []).append(intent)
@@ -62,12 +58,6 @@ def drain_pending(worker: Any, engine: Any, cfg: Any, stop: Any, log: Any) -> No
 
 
 def pending_work(worker: Any, engine: Any, cfg: Any, stop: Any, log: Any) -> Any:
-    """The artifact outbox as one live lane's work, or ``None`` with nothing pending.
-
-    For `sync/lanes.py`: durable intents that never reached the broker are
-    run like a task, in the ``artifacts`` lane, beside everything else.
-    """
-
     from pheasant.persistence import artifact_outbox
 
     if not artifact_outbox.pending_in_region(engine.state, cfg.knowledge_base_id, limit=1):
@@ -82,7 +72,6 @@ def pending_projection_depth(cfg: Any, state: Any) -> int:
 
 
 def backlog_depth(cfg: Any, state: Any) -> int:
-    """Durable intents outrank opportunistic source scans after a cold boot."""
     import logging
 
     from pheasant.sync.queue import QueueUnavailable, queue_from_config

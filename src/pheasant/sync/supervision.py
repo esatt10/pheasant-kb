@@ -1,22 +1,3 @@
-"""What the process supervising a sync child does when the child will not stop.
-
-Layer 3 of `sync/cancellation.py`'s design. A sync stops by itself between
-items and, through its stop signal, inside a long one. This module is for the
-child that cannot -- stuck in a socket read with no timeout, a native call
-over one enormous page, a provider that never answers -- and for what such a
-child leaves behind:
-
-* :class:`CancelWatch` is the supervisor's view of one child's cancel, read
-  in the loop that already reads the child's output (`sync/writer.py`,
-  `sync/worker.py`), and says when its grace period is over;
-* :func:`record_forced_stop` writes down, once the child is gone, what it
-  could not: its run no longer live, its lease free, enrichment owed, its
-  request closed, the source ``cancelled``, a ``sync.cancelled`` event;
-* :func:`heal_vectors` is the next run's repair of the one thing a killed run
-  can leave that no incremental sync would ever notice: chunks committed
-  before their vectors were written.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -35,39 +16,12 @@ from pheasant.sync.cancellation import (
 
 logger = logging.getLogger(__name__)
 
-#: How long a supervising process waits, after it first sees a cancel, for a
-#: sync child to stop by itself before ending it
-#: (``sync.concurrency.cancel_grace_seconds`` overrides it).
 DEFAULT_CANCEL_GRACE_SECONDS = 60.0
 
-#: Progress phases in which a child is already stopping or finishing. A
-#: supervisor stops counting the grace period once it sees one: killing a
-#: child that is flushing its last vectors costs more than waiting for it.
 ACKNOWLEDGED_PHASES = frozenset({"cancelling", "saving"})
 
 
 class CancelWatch:
-    """A supervisor's view of one sync child's cancel, and when to end the child.
-
-    The child is expected to stop by itself (layers 1 and 2 of
-    `sync/cancellation.py`). This is the backstop for a child that cannot: stuck in a
-    socket read with no timeout, a native call over one enormous page, a
-    provider that never answers. The clock starts when *this* process first
-    sees the request -- its own monotonic clock, so no two machines' wall
-    clocks are ever compared -- and stops for good once the child reports a
-    phase that says it is stopping or finishing (:data:`ACKNOWLEDGED_PHASES`).
-
-    Only the child's own run is watched: the ``sync_runs`` row whose run id
-    carries this watch's :attr:`token` -- handed to the child in its
-    environment (:data:`SUPERVISOR_ENV`), so it names the run whatever
-    process tree a launcher put between the two -- or the ledger request the
-    child was handed. A run of the same source in some other process is not
-    the one this child is doing, and must not end it. A process id would
-    not do: on Windows a virtual environment's ``python.exe`` is a launcher
-    whose child is the interpreter, so ``Popen.pid`` names neither the run's
-    owner nor its lease.
-    """
-
     def __init__(
         self,
         state: Any,
@@ -84,11 +38,7 @@ class CancelWatch:
         self.grace_s = float(grace_s)
         self.poll_interval_s = float(poll_interval_s)
         self._clock = clock
-        #: Put in the child's environment, so its runs carry it. A reusable
-        #: writer interpreter keeps one token for its life, and hands it here.
         self.token = uuid.uuid4().hex
-        #: The child's run's owner (``host:pid``), read off its row once seen:
-        #: what its source lease is held under too.
         self.owner: str | None = None
         self.seen_at: float | None = None
         self.acknowledged = False
@@ -102,13 +52,9 @@ class CancelWatch:
         return self.grace_s > 0 and self.state is not None
 
     def child_env(self) -> dict[str, str]:
-        """What to add to a sync child's environment so its runs name this watch."""
-
         return {SUPERVISOR_ENV: self.token}
 
     def find_owner(self) -> str | None:
-        """The child's run's owner, read again if it was never seen. Never raises."""
-
         if self.owner is None:
             try:
                 run = self.state.rows(
@@ -127,8 +73,6 @@ class CancelWatch:
                 self.acknowledged = True
 
     def overdue(self) -> bool:
-        """Whether the child had its grace period and is still running."""
-
         if not self.enabled or self.acknowledged:
             return False
         now = self._clock()
@@ -173,8 +117,6 @@ class CancelWatch:
 
 
 class SyncForcedStop(RuntimeError):  # noqa: N818 - named for the event
-    """A supervisor ended a sync child that did not stop when it was cancelled."""
-
     def __init__(self, watch: CancelWatch) -> None:
         self.watch = watch
         super().__init__(
@@ -191,23 +133,6 @@ def record_forced_stop(
     started_at: str | None = None,
     dirty_scope: str | None = None,
 ) -> dict[str, Any]:
-    """Write down what a sync child that was ended could not.
-
-    Run by the supervisor once the child is gone. Every step is best-effort
-    and independent, because the point is that as much as possible lands:
-
-    * the run's heartbeat is expired, not its row deleted -- nothing reads it
-      as running any more, and the next run of the source still learns that
-      its predecessor died and heals what that leaves (`SyncEngine`);
-    * the child's source lease is released, so that next run need not wait
-      out the staleness window first;
-    * enrichment is marked owed, because the whole-graph passes the child may
-      have been inside never committed;
-    * the ledger request is closed as cancelled, so a redelivery of its task
-      is acknowledged rather than run;
-    * the source says ``cancelled`` and a ``sync.cancelled`` event says how.
-    """
-
     now = _now()
     outcome = {
         "requested_by": watch.requested_by or "a caller",
@@ -275,21 +200,6 @@ def record_forced_stop(
 
 
 def heal_vectors(engine: Any, source_name: str) -> int:
-    """Embed the chunks of one source the vector store is missing. Never raises.
-
-    Run when a sync of the source finds that the previous one never exited
-    (`SyncRun.predecessor_died`): a run that was ended -- by a supervisor
-    after a cancel, by the kernel for memory -- can have committed chunks
-    whose vectors were still queued, and an incremental sync skips their
-    files by checksum forever after.
-
-    Cheap when there is nothing to heal, which is nearly always: one statement
-    reads the source's chunk ids (no text), the store answers membership from
-    its id cache, and only documents with a missing chunk have their text read
-    and queued. A first version read every chunk's text, one statement per
-    document -- minutes, on a 25,000-page source, to find nothing.
-    """
-
     if engine.vectors is None:
         return 0
     embedded = 0

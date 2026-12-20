@@ -1,24 +1,3 @@
-"""The index queue in 256 partitions (`sync/partitions.py`), one consumer each.
-
-A task is published to ``<subject>.p.NNN``; each partition has a durable
-consumer of its own, filtered to its subject. An indexer claims only from the
-partitions it owns, finds which have work with one ``stream_info`` call (the
-per-subject counts a work-queue stream keeps), and stamps every claim with the
-partition's fence and the write sequence's value at that moment
-(`persistence/commit_fence.py`), so the run it starts commits only while it
-still owns the partition and makes visible what was written before it.
-
-On a server that has them (NATS 2.11+), each partition consumer is a
-``pinned_client`` priority group: the broker delivers a partition to one
-client, and a standby's pulls wait until the pin is released (`release`) or
-its holder goes quiet for ``LEASE_SECONDS``. Older servers deliver without
-the pin; the epoch fence is what keeps a second writer from committing in
-either case.
-
-Tasks published before partitioning, on the bare subject, are drained by
-the owner of partition 0 through the original consumer.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,25 +25,17 @@ from pheasant.sync.queue import (
 
 logger = logging.getLogger(__name__)
 
-#: The one priority group every partition consumer pins.
 GROUP = "indexers"
 
-#: How long a claim waits on one partition that the counts said had work. Short:
-#: a count includes tasks another member holds in flight.
 FETCH_SECONDS = 0.2
 
-#: Where the partition a task was published to travels with it.
 PARTITION_KEY = "_partition"
 
 
 class PartitionedNatsQueue(NatsQueue):
-    """`NatsQueue` over per-partition subjects and consumers."""
-
     def __init__(self, *args: Any, kb_id: str = "", ownership: Any = None, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.kb_id = kb_id
-        #: A `PartitionOwnership`, or None to claim from every partition
-        #: unfenced (a test, a single process with no peers).
         self.ownership = ownership
         self._partition_subs: dict[int, Any] = {}
         self._partition_js: Any = None
@@ -84,11 +55,7 @@ class PartitionedNatsQueue(NatsQueue):
         task.payload[PARTITION_KEY] = partition
         return self.partition_subject(partition)
 
-    # -- consumers ---------------------------------------------------------
-
     def pins(self) -> bool:
-        """Whether the server has priority groups (NATS 2.11+)."""
-
         if self._pinned is None:
             self._connect()
             version = getattr(self._client, "connected_server_version", None)
@@ -101,7 +68,6 @@ class PartitionedNatsQueue(NatsQueue):
         js = self._connect()
         with self._loop_lock:
             if js is not self._partition_js:
-                # A new connection: every subscription belonged to the old one.
                 self._partition_subs = {}
                 self._partition_js = js
             if partition in self._partition_subs:
@@ -127,8 +93,6 @@ class PartitionedNatsQueue(NatsQueue):
             return self._partition_subs[partition]
 
     def release(self, partitions: list[int]) -> None:
-        """Hand partitions to whoever pulls next, without waiting out the pin."""
-
         if not partitions or not self.pins():
             return
         client = self._client
@@ -148,9 +112,6 @@ class PartitionedNatsQueue(NatsQueue):
         self._run(unpin())
 
     def close(self) -> None:
-        # A pin outlives its client by LEASE_SECONDS, so a process that pulled
-        # (`pheasant queue drain`, an indexer stopping) hands on every
-        # partition it touched, or the next process waits out the pin.
         if self._client is not None and self._partition_subs:
             try:
                 self.release(sorted(self._partition_subs))
@@ -158,11 +119,7 @@ class PartitionedNatsQueue(NatsQueue):
                 logger.debug("could not unpin on close", exc_info=True)
         super().close()
 
-    # -- work ------------------------------------------------------------
-
     def subject_counts(self) -> dict[str, int]:
-        """Messages per subject on the stream (pending plus in flight)."""
-
         js = self._connect()
 
         async def info() -> Any:
@@ -193,8 +150,6 @@ class PartitionedNatsQueue(NatsQueue):
             if count > ours:
                 waiting.append(partition)
         if waiting:
-            # Round-robin from a moving cursor, so a busy partition cannot
-            # starve the others.
             waiting.sort()
             start = next((i for i, p in enumerate(waiting) if p >= self._cursor), 0)
             for partition in waiting[start:] + waiting[:start]:
@@ -226,7 +181,6 @@ class PartitionedNatsQueue(NatsQueue):
                 continue
             fence = self.ownership.fence(partition) if self.ownership is not None else None
             if self.ownership is not None and fence is None:
-                # Handed off between the count and the fetch: give it back now.
                 self._run(message.nak(delay=0))
                 self._done(partition)
                 return None
@@ -246,8 +200,6 @@ class PartitionedNatsQueue(NatsQueue):
         return task
 
     def _sequence(self) -> int:
-        """The write sequence now: everything issued so far, this run covers."""
-
         return commit_fence.current_seq(self.state) if self.state is not None else 0
 
     def _task(self, message: Any, partition: int) -> IndexTask:
@@ -285,8 +237,6 @@ class PartitionedNatsQueue(NatsQueue):
     def nack(self, task: IndexTask, error: str, *, retry_in_seconds: float = 30.0) -> None:
         try:
             if commit_fence.FencedOut.code in str(error) and task.handle is not None:
-                # Fenced: the partition has a new owner, which runs it again
-                # now. Not an attempt that failed, so never a dead letter.
                 self._run(task.handle.nak(delay=0))
                 requests.release(self.state, requests.request_id_of(task), dead=False)
                 return
@@ -295,13 +245,6 @@ class PartitionedNatsQueue(NatsQueue):
             self._settled(task)
 
     def depth(self) -> dict[str, int]:
-        """Pending, in flight and done across every partition.
-
-        Pending is the stream's per-subject count (work-queue retention drops
-        a message on ack) less what is in flight; in flight and done are
-        summed over the partition consumers, listed in one call.
-        """
-
         try:
             counts = self.subject_counts()
             prefix = f"{self.subject}.p."
@@ -333,8 +276,6 @@ class PartitionedNatsQueue(NatsQueue):
         return {PENDING: max(0, total - inflight), INFLIGHT: inflight, DONE: done, DEAD: dead}
 
     def partition_depths(self) -> dict[int, int]:
-        """Messages waiting or in flight per partition (only the non-empty ones)."""
-
         prefix = f"{self.subject}.p."
         return {
             int(subject[len(prefix) :]): count

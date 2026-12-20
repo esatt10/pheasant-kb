@@ -1,9 +1,3 @@
-"""Measure 50 progress updates on the actual share, using disposable job files.
-
-Run inside an indexer: python benchmark_job_publication.py /state
-Works on both the previous synchronous registry and the coalesced publisher.
-"""
-
 from __future__ import annotations
 
 import inspect

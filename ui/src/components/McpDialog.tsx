@@ -1,15 +1,10 @@
+import { Button, Select } from "./form";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { McpInfo } from "../api/types";
 import { CopyLine } from "./CopyLine";
 
-/**
- * The smaller tool sets the same server serves: `/mcp/agent` for agents that
- * search, answer and add content, and one URL per installed extension. The
- * full URL above stays what it was; these are for a client that should not
- * load every tool definition before its first question.
- */
 function Profiles({ info }: { info: McpInfo }) {
   const profiles = info.profiles ?? [];
   if (!profiles.length) return null;
@@ -21,8 +16,6 @@ function Profiles({ info }: { info: McpInfo }) {
         The same server, the same sign-in, a smaller tool list: an agent loads fewer
         definitions before it asks anything. Tools outside a list stay on the full URL.
       </p>
-      {/* Stacked, not a table: a copy line must have the dialog's full width,
-          or a long config path pushes its copy button out of view. */}
       {profiles.map((profile) => (
         <div key={profile.name} data-testid={`mcp-profile-${profile.name}`} style={{ marginTop: 10 }}>
           <div className="small" style={{ marginBottom: 4 }}>
@@ -64,11 +57,6 @@ const SCOPES: { id: Scope; label: string; note: string }[] = [
   },
 ];
 
-/**
- * Which knowledge bases an agent reaches: this one, the whole workspace, or
- * a selection, with the full tool list or a smaller one. Remote clients get a
- * URL; a client started on this machine gets the `pheasant mcp` flags.
- */
 function Scopes({ info }: { info: McpInfo }) {
   const urls = info.knowledge_base_urls;
   const stdio = info.stdio_scopes;
@@ -98,7 +86,7 @@ function Scopes({ info }: { info: McpInfo }) {
       <h3 className="section__title">Which knowledge bases</h3>
       <div className="tabs" role="tablist" aria-label="Which knowledge bases the agent reaches">
         {SCOPES.map((entry) => (
-          <button
+          <Button variant="plain"
             key={entry.id}
             type="button"
             role="tab"
@@ -107,7 +95,7 @@ function Scopes({ info }: { info: McpInfo }) {
             onClick={() => setScope(entry.id)}
           >
             {entry.id === "this_knowledge_base" && urls ? urls.knowledge_base : entry.label}
-          </button>
+          </Button>
         ))}
       </div>
       <p className="muted small" style={{ margin: "8px 0" }}>
@@ -116,14 +104,14 @@ function Scopes({ info }: { info: McpInfo }) {
       {profiles.length ? (
         <label className="field small" style={{ marginBottom: 8 }}>
           <span>Tools</span>
-          <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+          <Select plain value={profile} onChange={(event) => setProfile(event.target.value)}>
             <option value="">All tools</option>
             {profiles.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       ) : null}
       {line ? (
@@ -135,10 +123,6 @@ function Scopes({ info }: { info: McpInfo }) {
   );
 }
 
-/**
- * A region reached from another machine: nothing to install, so every client
- * gets the URL, and the dialog says how that client signs in.
- */
 function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
   const auth = info.auth ?? { oauth: false, api_token: false, personal_keys: false };
   const configs = info.client_configs;
@@ -203,13 +187,6 @@ function RemoteConnect({ info, url }: { info: McpInfo; url: string }) {
   );
 }
 
-/**
- * The MCP surface, made visible.
- *
- * The same knowledge base the chat panel queries is exposed to coding agents
- * over MCP; this dialog shows the transports, the ready-to-paste client
- * config, and the tool list so it is obvious what an attached agent can do.
- */
 export function McpDialog({ onClose }: { onClose: () => void }) {
   const info = useQuery({ queryKey: ["mcp-info"], queryFn: api.mcpInfo });
 
@@ -218,9 +195,9 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
       <div className="modal modal--wide" onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
           <h2>Connect a coding agent</h2>
-          <button className="btn btn--ghost btn--icon" onClick={onClose} aria-label="Close">
+          <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
 
         {info.isLoading ? (

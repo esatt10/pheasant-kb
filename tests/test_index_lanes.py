@@ -1,12 +1,3 @@
-"""Per-source commit lanes (`sync/lanes.py`).
-
-The claim: in a queue-draining indexer with ``index_lanes > 1``, one source's
-small change commits while another source's full sync is still running,
-instead of after it -- and the rules that make that safe hold: one source never
-runs in two lanes, live work goes first and always has a lane, knowledge bases
-take turns.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -40,8 +31,6 @@ def _task(source: str, task_id: str | None = None, **kwargs: Any) -> IndexTask:
 
 
 class _FakeQueue:
-    """A broker that hands out what it was given, once, and records settlements."""
-
     def __init__(self, tasks: list[IndexTask] | None = None) -> None:
         self.lock = threading.Lock()
         self.tasks = list(tasks or [])
@@ -83,11 +72,6 @@ def _scheduler(
         stop=threading.Event(),
         keepalive=lambda task: contextlib.nullcontext(),
     )
-
-
-# --------------------------------------------------------------------------
-# Policy
-# --------------------------------------------------------------------------
 
 
 def test_link_recovery_yields_to_waiting_work_and_preserves_live_capacity() -> None:
@@ -148,7 +132,6 @@ def test_live_work_goes_first_and_always_has_a_lane() -> None:
     second = scheduler.next()
     assert {first.source, second.source} == {"b1", "b2"}
     scheduler.running = {first.source: first, second.source: second}
-    # Two bulk lanes of three are busy: the third is held for live work.
     assert scheduler.next() is None
     scheduler.admit(_task("edit"))
     chosen = scheduler.next()
@@ -237,11 +220,6 @@ def test_a_small_task_finishes_while_a_long_one_runs() -> None:
     assert finished == ["small-edit", "big-full"]
 
 
-# --------------------------------------------------------------------------
-# End to end, on the real engine, Postgres and JetStream
-# --------------------------------------------------------------------------
-
-
 def _write(folder: Path, name: str, text: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / name).write_bytes(text.encode("utf-8"))
@@ -305,7 +283,6 @@ def test_an_edit_in_one_source_commits_during_another_sources_full_sync(
         for source in ("a", "b"):
             assert engine.sync_source(source, "incremental").status in {"completed", "healthy"}
 
-        # Make b's full sync slow, item by item, as a large web collection is.
         original = SyncEngine._prepare_item
         b_started = threading.Event()
 
@@ -366,7 +343,6 @@ def test_an_edit_in_one_source_commits_during_another_sources_full_sync(
         assert after and after != before
         expected = hashlib.sha256(b"# A 0\n\nThe gateway now rotates keys hourly.\n").hexdigest()
         assert after == expected
-        # b's full sync still produced every document.
         count = store.rows("SELECT COUNT(*) AS n FROM artifacts WHERE source_id='b'")[0]["n"]
         assert int(count) == 24
     finally:
@@ -385,7 +361,6 @@ def test_the_beat_publishes_bulk_tasks_rather_than_syncing(
         results = publish_sources(engine, "incremental")
         assert [r.status for r in results] == ["queued", "queued"]
         assert all(r.details["priority"] == BULK for r in results)
-        # Nothing was indexed: the lanes do that.
         assert int(store.rows("SELECT COUNT(*) AS n FROM artifacts")[0]["n"]) == 0
         queue = queue_from_config(config, store)
         claimed = [queue.claim("t", visibility_seconds=30) for _ in range(2)]
@@ -401,11 +376,6 @@ def test_the_beat_publishes_bulk_tasks_rather_than_syncing(
 def test_the_writer_runs_lanes_side_by_side_and_keeps_each_task_id(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Two requests to a two-slot writer run at once (each waits for the
-    other to start), and each task keeps its queue id: the writer used to name
-    every task ``writer-task``, so a claim never folded the other queued
-    requests for the same task (`request_ledger.fold`)."""
-
     import io
     import json
     import sys

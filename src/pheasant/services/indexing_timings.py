@@ -1,17 +1,3 @@
-"""Time from change detection to sync end, by stage and by source.
-
-The operation behind ``GET /indexing/timings`` and MCP
-``get_indexing_timings``. Every document a sync commits leaves one row in
-``document_timings`` (`sync/doc_timing.py`); this reads them back as
-p50/p95/p99 per stage -- queued, waiting for a lane, preparing, committing,
-sync finalization, and the whole interval -- for the knowledge base
-and for each of its sources, plus the latest documents with their own times.
-
-A pooled knowledge base sees only its own sources, by the same rule every
-listing uses (`services/kb_scope.py`). Read-only, and on the request path only
-as one indexed range read.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -27,8 +13,6 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _sources(context: ServiceContext, kb_id: str, region_kb: str, since: str) -> list[str] | None:
-    """The sources ``kb_id`` may see, or ``None`` when nothing needs filtering."""
-
     from pheasant.services.kb_scope import foreign_sources
 
     if kb_id == region_kb and not foreign_sources(context.state, region_kb):
@@ -50,8 +34,6 @@ def indexing_timings(
     source: str | None = None,
     recent: int = 20,
 ) -> dict[str, Any]:
-    """Stage percentiles for the knowledge base and per source, and recent documents."""
-
     try:
         hours = float(hours)
     except (TypeError, ValueError) as exc:
@@ -84,15 +66,6 @@ def indexing_timings(
 
 
 def freshness(context: ServiceContext, citations: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Latest indexing times for cited documents.
-
-    From the timing rows where a document has one, else its artifact row's
-    ``last_indexed_at``; the passages the answer used first, every cited one
-    when none of those is indexed. Evidence that is in no index yet (a page
-    read live from the web) is counted as ``live`` with no time. ``None``
-    only when nothing was cited, which the trust line already calls a gap.
-    """
-
     citations = list(citations or [])
     if not citations:
         return None

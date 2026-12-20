@@ -1,53 +1,3 @@
-"""PostgreSQL connections for pheasant: pg8000 underneath, shaped for the store.
-
-pheasant used psycopg 3 and psycopg_pool. Both are LGPL, and the replacement is
-pg8000 (BSD-3-Clause, pure Python) for the wire protocol and SQLAlchemy's
-``QueuePool`` (MIT) for pooling. This module (with its parts
-``pg_dsn``, ``pg_errors`` and ``pg_pool``) is the only place either is
-imported, so the rest of pheasant speaks to one small surface:
-
-* :func:`parse_dsn` / :func:`connect` -- a URL or libpq ``key=value`` DSN
-  (:mod:`pheasant.persistence.pg_dsn`),
-  TLS by ``sslmode``, TCP keepalives, a bounded connect.
-* :class:`Connection` -- ``execute`` / ``executemany`` / ``execute_script``,
-  ``commit`` / ``rollback``, ``autocommit``; results as column names + rows.
-* :class:`ConnectionPool` -- bounded, a per-checkout deadline, idle checks
-  (:mod:`pheasant.persistence.pg_pool`).
-* :class:`Error` and its subclasses -- one hierarchy with a ``sqlstate``,
-  whatever raised underneath (:mod:`pheasant.persistence.pg_errors`).
-
-**Why the protocol is driven here rather than through pg8000's DB-API.**
-pg8000's ``Cursor.execute`` (``CoreConnection.execute_unnamed``) waits for the
-server three times per statement -- after Parse, after Describe, after
-Execute -- and its ``executemany`` is that, once per row. psycopg sends one
-statement in one round trip and pipelines ``executemany``. On loopback the
-difference hides; at the 10-40 ms between Container Apps and their Postgres it
-is the difference between a commit and three. So :class:`Connection` writes
-Parse/Describe/Bind/Execute and one Sync together, and reads once:
-
-* a statement is **one round trip**, exactly as with psycopg;
-* a statement text this connection has run five times is prepared (named),
-  and runs as Bind/Execute -- psycopg's ``prepare_threshold=5`` and
-  ``prepared_max=100``, so planning behaviour is what it was;
-* ``executemany`` is Parse once and Bind/Execute per row under one Sync per
-  block of rows, the same number of round trips as psycopg's pipeline;
-* a transaction's ``BEGIN`` rides in the same round trip as its first
-  statement.
-
-The messages are written here (the protocol is PostgreSQL's, documented and
-stable) and read by pg8000's own message handlers, except ``DataRow``, which
-:func:`_read_messages` decodes inline. That touches pg8000 internals
-(``CoreConnection._sock``, ``message_types``, ``_transaction_status``,
-``Context``), which are not its documented API, so the version is pinned in
-``pyproject.toml`` and ``tests/test_pg_driver.py`` fails if one this module
-reads disappears. Parameter types are sent the way
-psycopg sends them (an ``int`` as the smallest integer type that holds it, a
-``str`` untyped so the server infers it), so a statement that resolved its
-types one way under psycopg resolves them the same way here.
-
-Nothing here imports pheasant above the persistence layer.
-"""
-
 from __future__ import annotations
 
 import datetime as _dt
@@ -89,8 +39,6 @@ from pheasant.persistence.pg_errors import (
     translate_error,
 )
 
-#: The one surface the rest of pheasant imports: the driver proper, plus the
-#: DSN, error and pool parts it is split into.
 __all__ = [
     "DEFAULT_CONNECT_TIMEOUT",
     "DEFAULT_POOL_TIMEOUT",
@@ -129,22 +77,14 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: A statement text run this many times on one connection is prepared:
-#: psycopg's default, kept so planning behaviour does not move with the driver.
 PREPARE_THRESHOLD = 5
 
-#: Prepared statements kept per connection; the least recently used is closed.
 PREPARED_MAX = 100
 
-#: Rows per Sync in :meth:`Connection.executemany`. Bounded so the server's
-#: replies to one block can never fill the socket while this side is still
-#: writing it (which would deadlock both ends).
 EXECUTEMANY_BLOCK_ROWS = 1000
 
-#: Bytes of parameters per Sync in :meth:`Connection.executemany`.
 EXECUTEMANY_BLOCK_BYTES = 4 * 1024 * 1024
 
-#: Socket read buffer per connection (see :func:`connect`).
 _READ_BUFFER_BYTES = 256 * 1024
 
 
@@ -156,14 +96,6 @@ def connect(
     connect_timeout: float | None = None,
     settings: Mapping[str, str] | None = None,
 ) -> Connection:
-    """Open one connection.
-
-    ``connect_timeout`` bounds the whole handshake (TCP connect, TLS, startup,
-    authentication); after it the socket blocks, like libpq's, and keepalives
-    are what find a dead peer under a long statement. ``settings`` become
-    ``-c name=value`` startup options (``statement_timeout`` for a heartbeat).
-    """
-
     import pg8000.native
 
     params = dsn if isinstance(dsn, ConnectParams) else parse_dsn(dsn)
@@ -178,13 +110,10 @@ def connect(
             sock.connect(unix)
         else:
             sock = socket.create_connection((params.hostaddr or params.host, params.port), timeout)
-            # libpq always does this: a request is written whole and then
-            # waited on, so Nagle's algorithm only ever adds a delayed ACK.
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             apply_keepalives(sock)
         ssl_context = _ssl_context(params)
         if isinstance(ssl_context, ssl.SSLContext) and params.hostaddr:
-            # TLS verifies the name, not the address used to reach it.
             pass
         raw = pg8000.native.Connection(
             params.user,
@@ -211,20 +140,10 @@ def connect(
         if error is exc:
             raise
         raise error from exc
-    # The handshake had a deadline; statements do not (a commit may be long).
     raw._usock.settimeout(None)
-    # pg8000 reads through an 8 KiB buffer. A large result then drains the
-    # kernel's receive queue 8 KiB per call, and over a real network the
-    # server stalls waiting for the window to reopen: a 600 KB read took 3x
-    # psycopg's at 10 ms RTT. Read through a buffer that drains it in a few
-    # calls instead. Startup is over, so nothing is buffered yet.
     raw._sock = raw._usock.makefile(mode="rwb", buffering=_READ_BUFFER_BYTES)
     return Connection(raw, autocommit=autocommit)
 
-
-# ---------------------------------------------------------------------------
-# Parameters
-# ---------------------------------------------------------------------------
 
 _INT2, _INT4, _INT8, _NUMERIC = 21, 23, 20, 1700
 _INT2_ARRAY, _INT4_ARRAY, _INT8_ARRAY = 1005, 1007, 1016
@@ -244,13 +163,6 @@ def _int_oid(value: int) -> int:
 
 
 def param_oid(value: Any) -> int:
-    """The type a parameter is sent as -- psycopg's choice for the same value.
-
-    ``str`` and ``None`` are untyped, so the server infers them from the
-    statement; an ``int`` is the smallest integer type holding it; a list of
-    ints the matching array; any other list untyped.
-    """
-
     kind = type(value)
     if kind is str or value is None:
         return _UNKNOWN
@@ -290,8 +202,6 @@ _HEADER = __import__("struct").Struct("!ci").unpack_from
 
 
 def _install_row_decoder(raw: Any) -> None:
-    """Prepare the per-connection state :func:`_read_messages` needs."""
-
     from pg8000.converters import string_in
 
     raw._pheasant_identity = string_in
@@ -299,16 +209,6 @@ def _install_row_decoder(raw: Any) -> None:
 
 
 def _read_messages(raw: Any, context: Any) -> None:
-    """Read the server's replies up to ``ReadyForQuery``, then raise any error.
-
-    What pg8000's ``handle_messages`` does, with the per-row work inlined.
-    pg8000 reads each message with two buffered reads, copies each into a
-    ``bytearray`` and back, and calls a converter for every value -- for text,
-    most of what pheasant reads, one that returns its argument. Profiled on a
-    2,500-row read, that per-message overhead was the whole difference from
-    psycopg's C decoder. Values are exactly what pg8000's converters produce.
-    """
-
     from pg8000.core import DATA_ROW, READY_FOR_QUERY
 
     read = raw._sock.read
@@ -382,7 +282,6 @@ def _read_rest(read: Any, first: bytes, size: int) -> bytes:
 
 
 _PACK_I32 = __import__("struct").Struct("!i").pack
-# Parse and Bind encode their parameter counts as unsigned 16-bit integers.
 _PACK_U16 = __import__("struct").Struct("!H").pack
 _MAX_QUERY_PARAMETERS = 65_535
 _NULL_VALUE = _PACK_I32(-1)
@@ -413,8 +312,6 @@ def _parse_message(name: bytes, sql: str, oids: Sequence[int], encoding: str) ->
 
 
 def _bind_message(name: bytes, encoded: Sequence[bytes | None]) -> bytes:
-    """``Bind`` of the unnamed portal to statement ``name``: text in, text out."""
-
     body = bytearray(b"\x00")
     body += name
     body += b"\x00\x00"
@@ -433,14 +330,6 @@ _BEGIN_MESSAGES = _message(b"P", b"\x00BEGIN\x00\x00\x00") + _bind_message(b"\x0
 
 
 def _encode_values(raw: Any, values: Sequence[Any]) -> list[bytes | None]:
-    """Parameters as the text pg8000's converters write, encoded.
-
-    The common types are written inline (identical text: ``str`` as is,
-    ``int`` and ``float`` by ``str()``, ``bool`` as ``true``/``false``,
-    ``bytes`` as ``\\x`` hex); anything else goes through pg8000's own
-    converter table.
-    """
-
     encoding = raw._client_encoding
     out: list[bytes | None] = []
     append = out.append
@@ -466,8 +355,6 @@ def _encode_values(raw: Any, values: Sequence[Any]) -> list[bytes | None]:
 
 @dataclass
 class Result:
-    """What one statement returned. ``columns`` is ``None`` for no result set."""
-
     columns: list[str] | None
     rows: list[list[Any]]
     rowcount: int
@@ -481,15 +368,6 @@ class _Prepared:
 
 
 class Connection:
-    """One PostgreSQL session over pg8000's protocol primitives.
-
-    Statements take pheasant's compiled SQL -- ``$1`` placeholders, which is
-    what :meth:`pheasant.persistence.sql.Dialect.compile` produces -- and a
-    tuple of parameters. ``autocommit=False`` behaves as psycopg's default: the
-    first statement opens a transaction that lasts until :meth:`commit` or
-    :meth:`rollback`.
-    """
-
     def __init__(self, raw: Any, *, autocommit: bool = False):
         self._raw = raw
         _install_row_decoder(raw)
@@ -499,10 +377,7 @@ class Connection:
         self._prepared: OrderedDict[tuple[str, tuple[int, ...]], _Prepared] = OrderedDict()
         self._names = itertools.count(1)
         self._pending_close: list[bytes] = []
-        #: When this connection last went back to a pool (monotonic seconds).
         self.returned_at: float | None = None
-
-    # -- state ---------------------------------------------------------------
 
     @property
     def closed(self) -> bool:
@@ -520,8 +395,6 @@ class Connection:
 
     @property
     def transaction_status(self) -> str:
-        """``"I"`` idle, ``"T"`` in a transaction, ``"E"`` in a failed one."""
-
         status = getattr(self._raw, "_transaction_status", None)
         return status.decode("ascii") if isinstance(status, bytes) else "I"
 
@@ -534,8 +407,6 @@ class Connection:
         data = getattr(self._raw, "_backend_key_data", None)
         return int.from_bytes(data[:4], "big") if data else None
 
-    # -- the protocol --------------------------------------------------------
-
     def _guard(self) -> Any:
         if self.closed:
             raise ConnectionLost("the connection is closed")
@@ -546,15 +417,11 @@ class Connection:
         if isinstance(error, ConnectionLost):
             self._broken = True
         if isinstance(error, DatabaseError) and error.sqlstate in {"26000", "0A000"}:
-            # A prepared statement the server no longer has, or whose plan a
-            # schema change invalidated: forget them all and plan afresh.
             self._prepared.clear()
             self._uses.clear()
         return error
 
     def _begin_bytes(self) -> bytes:
-        """``BEGIN`` if this statement opens a transaction, sent with the statement."""
-
         if self._autocommit or self.in_transaction:
             return b""
         return _BEGIN_MESSAGES
@@ -582,8 +449,6 @@ class Connection:
         _read_messages(raw, context)
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> Result:
-        """Run one statement in one round trip."""
-
         raw = self._guard()
         from pg8000.core import NULL_BYTE, Context
 
@@ -638,14 +503,6 @@ class Connection:
         return Result(columns, rows, -1 if rowcount is None else int(rowcount))
 
     def executemany(self, sql: str, seq: Iterable[Sequence[Any]]) -> int:
-        """Run one statement once per parameter tuple; the summed row count.
-
-        One Parse, then Bind/Execute per row, one Sync per block of
-        :data:`EXECUTEMANY_BLOCK_ROWS` rows -- psycopg's pipeline, not one
-        round trip per row. The first failing row ends the whole call (and,
-        outside autocommit, fails the transaction), as before.
-        """
-
         rows = [tuple(row) for row in seq]
         if not rows:
             return 0
@@ -686,8 +543,6 @@ class Connection:
         return total
 
     def execute_script(self, script: str) -> Result:
-        """Run text with no parameters over the simple protocol (several statements allowed)."""
-
         raw = self._guard()
         try:
             if not self._autocommit and not self.in_transaction:
@@ -707,8 +562,6 @@ class Connection:
         del context
 
     def rollback(self) -> None:
-        """Roll back, sending nothing when there is nothing to roll back."""
-
         if self.closed or not self.in_transaction:
             return
         try:
@@ -717,8 +570,6 @@ class Connection:
             raise self._fail(exc) from exc
 
     def ping(self) -> None:
-        """One round trip: an empty query, the cheapest thing a server answers."""
-
         try:
             self._guard().execute_simple("")
         except Exception as exc:  # noqa: BLE001 - normalized
@@ -731,19 +582,13 @@ class Connection:
         except Exception:  # noqa: BLE001 - closing a broken connection is fine
             pass
 
-    # -- conveniences for maintenance code, scripts and tests ------------------
-
     def query(self, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()) -> Cursor:
-        """Run pheasant-portable SQL (``?`` / ``:name``) and return a cursor-like result."""
-
         from pheasant.persistence.sql import POSTGRES
 
         compiled = POSTGRES.compile(sql)
         values = compiled.bind(params)
         if values:
             return Cursor(self.execute(compiled.text, values))
-        # No parameters: the simple protocol, which also runs several
-        # statements at once (a maintenance script).
         return Cursor(self.execute_script(compiled.text))
 
     def __enter__(self) -> Connection:
@@ -760,8 +605,6 @@ class Connection:
 
 
 class Cursor:
-    """A finished result shaped like a DB-API cursor: ``fetchone`` / ``fetchall`` / iteration."""
-
     def __init__(self, result: Result):
         self._result = result
         self._position = 0
@@ -792,7 +635,6 @@ class Cursor:
         return iter(self.fetchall())
 
 
-# The pool imports this module lazily, so importing it here, last, is no cycle.
 from pheasant.persistence.pg_pool import (  # noqa: E402
     DEFAULT_POOL_TIMEOUT,
     IDLE_CHECK_SECONDS,

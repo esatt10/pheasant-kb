@@ -1,5 +1,3 @@
-"""Field catalog and the versioned research request."""
-
 from __future__ import annotations
 
 import re
@@ -61,8 +59,6 @@ class Acquisition(Model):
     allow_partial: bool = False
     max_attempts: int = Field(default=2, ge=1, le=4)
     retry_delay_seconds: int = Field(default=0, ge=0, le=60)
-    # Pages whose content is built by script, read through the region's
-    # renderer when it runs one (pheasant_gtm.render). 0 turns it off for a run.
     rendered_pages: int = Field(default=12, ge=0, le=40)
 
 
@@ -88,22 +84,12 @@ class Band(Model):
 
 class Enrichment(Model):
     enabled: bool = True
-    #: The writer, by catalog id; ``auto`` prefers gpt-6-luna.
     model: Term = "auto"
-    #: Answer narrative fields with the region's own workflow over the
-    #: company's indexed pages (`native_description`). Off: the evidence-packet
-    #: writer alone, as before.
     native: bool = True
-    #: Which narrative fields are answered that way; empty means every built-in
-    #: narrative field and every custom narrative field.
     native_fields: list[Key] = Field(default_factory=list, max_length=40)
-    #: The judge, by decision catalog id; ``auto`` prefers ms-decision-1.
     decision_model: Term = "auto"
-    #: The stronger writer a rejected answer is asked once more of, by catalog
-    #: id; ``auto`` prefers gpt-6.1-terra, ``off`` never escalates.
     escalation_model: Term = "auto"
     escalate_fields: list[Key] = Field(default_factory=lambda: ["description"], max_length=40)
-    #: Escalations per sync pass, across every company it describes.
     max_escalations: int = Field(default=3, ge=0, le=100)
 
 
@@ -197,16 +183,21 @@ class TechnologyWatch(Model):
 
 
 class TechnologySelection(Model):
-    """Which catalogued technologies a run looks for: families, then single names.
-
-    Every field narrows or widens the whole catalog (both tiers, products and
-    practices, every family) in this order: ``tiers`` and ``kinds``, then
-    ``families`` (empty: all) less ``exclude_families``, then ``include`` adds
-    named technologies whatever their family, and ``exclude`` removes names. A
-    family is a taxonomy concept ID, label or alias ("erp", "WMS", "Data &
-    analytics"), and includes its narrower concepts. A watch list is never
-    filtered. Names and families that are not in the catalog are refused.
-    """
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Which catalogued technologies a run looks for: families, then single names.\n"
+                "\n"
+                "Every field narrows or widens the whole catalog (both tiers, products and\n"
+                "practices, every family) in this order: ``tiers`` and ``kinds``, then\n"
+                "``families`` (empty: all) less ``exclude_families``, then ``include`` adds\n"
+                "named technologies whatever their family, and ``exclude`` removes names. A\n"
+                'family is a taxonomy concept ID, label or alias ("erp", "WMS", "Data &\n'
+                'analytics"), and includes its narrower concepts. A watch list is never\n'
+                "filtered. Names and families that are not in the catalog are refused."
+            )
+        }
+    )
 
     tiers: list[Literal["core", "extended"]] = Field(
         default_factory=lambda: ["core", "extended"], min_length=1, max_length=2
@@ -239,8 +230,6 @@ class Request(Model):
     seller_profile: SellerProfile | None = None
     watch_list: list[TechnologyWatch] = Field(default_factory=list, max_length=100)
     technologies: TechnologySelection | None = None
-    # Any playbook research_packs.json ships (list_gtm_playbooks); unset picks
-    # one from the NAICS sector or the industry words.
     industry_pack: Key | None = None
     dns_signals: bool = False
     depth: Literal["standard", "deep"] = "standard"
@@ -637,7 +626,6 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-# These properties depend on a particular HubSpot account, its relationships or analytics.
 CRM_ONLY = [
     "owner",
     "lifecyclestage",

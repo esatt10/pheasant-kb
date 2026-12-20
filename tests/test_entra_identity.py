@@ -1,12 +1,3 @@
-"""Sign-in with Microsoft Entra ID, beside the shared token.
-
-Offline: tokens are signed here with a local RSA key, and the only network hop
-(`security.entra._http_json`) answers with that key's JWKS and with the token
-endpoint's reply. Everything between -- the verifier, the credential store,
-the guard, the sign-in round trip, the MCP OAuth server and its consent page,
-the access log and the interaction ledger -- is the real code.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -42,8 +33,6 @@ def _b64(data: bytes) -> str:
 
 
 class Tenant:
-    """A signing key, its JWKS, and a fake token endpoint."""
-
     def __init__(self) -> None:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.kid = "kid-1"
@@ -145,13 +134,9 @@ def _bearer(value: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {value}"}
 
 
-# -- the verifier -----------------------------------------------------------
-
-
 def test_the_verifier_accepts_a_good_token_and_nothing_else(tenant: Tenant) -> None:
     verifier = entra.EntraVerifier(TENANT, [CLIENT])
     assert verifier.verify(tenant.sign(tenant.claims()))["oid"].endswith("a11c")
-    # v1 issuer for the same tenant counts: the resource app picks the version.
     v1 = tenant.claims(iss=f"https://sts.windows.net/{TENANT}/", aud=f"api://{CLIENT}")
     assert entra.EntraVerifier(TENANT, [f"api://{CLIENT}"]).verify(tenant.sign(v1))
 
@@ -180,12 +165,7 @@ def test_an_unknown_key_id_refetches_once_and_no_more(tenant: Tenant) -> None:
     fetched = tenant.jwks_fetches
     for _ in range(5):
         assert verifier.verify(tenant.sign(tenant.claims(), kid="invented")) is None
-    # One forced refetch, then the floor holds: invented key ids cannot make
-    # every request a call to Entra.
     assert tenant.jwks_fetches == fetched + 1
-
-
-# -- the guard --------------------------------------------------------------
 
 
 def test_the_shared_token_still_works_exactly_as_before(client: TestClient) -> None:
@@ -242,7 +222,6 @@ def test_the_ledger_records_the_verified_principal_and_method(
     client: TestClient, tenant: Tenant
 ) -> None:
     token = tenant.sign(tenant.claims())
-    # An asserted principal is overruled by the verified one.
     client.get("/sources", headers={**_bearer(token), "X-Pheasant-Principal": "mallory"})
     app = client.app
     app.state.interaction_buffer.flush()
@@ -255,10 +234,6 @@ def test_the_ledger_records_the_verified_principal_and_method(
 
 
 def test_the_shared_token_keeps_the_asserted_principal(client: TestClient) -> None:
-    """The shared token names a credential, not a person: overruling an
-    asserted name with it made every caller of a token-only region one
-    principal (the log-tier smoke test caught it)."""
-
     shared = _bearer(SHARED)
     client.get("/sources", headers={**shared, "X-Pheasant-Principal": "user:ci"})
     client.get("/documents", headers=shared)
@@ -273,9 +248,6 @@ def test_the_shared_token_keeps_the_asserted_principal(client: TestClient) -> No
     assert rows["/sources"]["principal"] == "user:ci"
     assert json.loads(rows["/sources"]["attributes_json"])["auth_method"] == "api_token"
     assert rows["/documents"]["principal"] == "shared-token"
-
-
-# -- personal keys ------------------------------------------------------------
 
 
 def test_a_signed_in_person_mints_uses_and_revokes_a_key(
@@ -294,7 +266,6 @@ def test_a_signed_in_person_mints_uses_and_revokes_a_key(
     assert [k["name"] for k in listed] == ["laptop"]
     assert "key" not in listed[0] and "secret_hash" not in listed[0]
 
-    # Another person cannot revoke it.
     bob = _bearer(tenant.sign(tenant.claims(preferred_username="bob@example.com", oid="b0b")))
     assert client.delete(f"/auth/keys/{listed[0]['id']}", headers=bob).json() == {"revoked": False}
     assert client.delete(f"/auth/keys/{listed[0]['id']}", headers=person).json() == {
@@ -315,12 +286,7 @@ def test_a_key_longer_than_the_limit_is_refused(client: TestClient, tenant: Tena
     assert response.status_code == 422
 
 
-# -- the browser sign-in ------------------------------------------------------
-
-
 def _complete_entra(client: TestClient, tenant: Tenant, authorize_url: str, **claims: Any):
-    """Play Entra: sign the id token with the request's nonce, call back."""
-
     query = parse_qs(urlsplit(authorize_url).query)
     assert query["client_id"] == [CLIENT]
     assert query["code_challenge_method"] == ["S256"]
@@ -346,7 +312,6 @@ def test_a_browser_signs_in_and_gets_a_session(client: TestClient, tenant: Tenan
     me = client.get("/auth/me", headers=_bearer(session)).json()
     assert (me["principal"], me["auth_method"]) == ("alice@example.com", "entra_sso")
 
-    # The state is one use: a replayed callback is refused.
     replay = client.get("/auth/callback", params={"code": "c", "state": "pht_x_y"})
     assert replay.status_code == 401
 
@@ -370,8 +335,6 @@ def test_next_cannot_send_a_browser_to_another_origin(client: TestClient, tenant
 def test_a_federated_identity_signs_the_code_redemption(
     tmp_path: Path, tenant: Tenant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No secret anywhere: the region's managed identity is the client assertion."""
-
     monkeypatch.setenv("PHEASANT_API_TOKEN", SHARED)
     monkeypatch.delenv("PHEASANT_ENTRA_CLIENT_SECRET", raising=False)
     asked: list[tuple[str, str | None]] = []
@@ -394,9 +357,6 @@ def test_a_federated_identity_signs_the_code_redemption(
     redeemed = tenant.token_requests[-1]
     assert redeemed["client_assertion"] == "mi-assertion"
     assert "client_secret" not in redeemed
-
-
-# -- the MCP authorization server -------------------------------------------
 
 
 def _pkce() -> tuple[str, str]:
@@ -485,7 +445,6 @@ def test_an_mcp_client_signs_in_through_entra_and_consent(
     me = client.get("/auth/me", headers=_bearer(pair["access_token"])).json()
     assert (me["principal"], me["auth_method"]) == ("alice@example.com", "mcp_oauth")
 
-    # The code is one use.
     again = client.post(
         "/token",
         data={
@@ -542,7 +501,6 @@ def test_denying_consent_sends_the_client_an_error_and_no_code(
     denied = client.post("/auth/consent", data={"request": request, "decision": "deny"})
     query = parse_qs(urlsplit(denied.headers["location"]).query)
     assert query["error"] == ["access_denied"] and "code" not in query
-    # And the approval cannot be replayed into an allow afterwards.
     replay = client.post("/auth/consent", data={"request": request, "decision": "allow"})
     assert replay.status_code == 401
 
@@ -572,9 +530,6 @@ def test_an_mcp_tool_call_is_recorded_under_the_signed_in_person(
 
 
 def test_the_public_url_is_an_mcp_host_the_guard_admits(tmp_path: Path) -> None:
-    """A client that followed the region's own OAuth metadata to `public_url`
-    must not then be refused by the DNS-rebinding guard (421)."""
-
     pytest.importorskip("mcp")
     from pheasant.mcp_server.server import _transport_security
 
@@ -586,14 +541,9 @@ def test_the_public_url_is_an_mcp_host_the_guard_admits(tmp_path: Path) -> None:
     assert "evil.example" not in settings.allowed_hosts
 
 
-# -- standalone stays as it was ----------------------------------------------
-
-
 def test_with_nothing_configured_the_api_needs_no_credential(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rule 7: a laptop sets neither the token nor Entra."""
-
     monkeypatch.delenv("PHEASANT_API_TOKEN", raising=False)
     config = _config(tmp_path, enabled=False)
     app = create_app(config, config_path=str(tmp_path / "pheasant.yaml"))
@@ -629,14 +579,10 @@ def test_entra_alone_satisfies_the_routable_bind_refusal(monkeypatch: pytest.Mon
     _validate_serving_exposure(resolve_role(build(True)), build(True))
 
 
-# -- a generic OpenID Connect issuer ----------------------------------------
-
 ISSUER = "https://id.example.com/realms/team"
 
 
 class Issuer(Tenant):
-    """An OIDC issuer: a discovery document, its keys and its token endpoint."""
-
     def __init__(self) -> None:
         super().__init__()
         self.discovery_fetches = 0
@@ -704,7 +650,6 @@ def test_an_oidc_issuer_signs_people_in_and_its_tokens_verify(
         session = done.headers["location"].split("pheasant_session=", 1)[1]
         me = client.get("/auth/me", headers=_bearer(session)).json()
         assert me["principal"] == "pat@example.com"
-        # A bearer token from the issuer works without a sign-in round trip.
         bearer = client.get("/auth/me", headers=_bearer(issuer.sign(issuer.claims())))
         assert bearer.status_code == 200 and bearer.json()["principal"] == "pat@example.com"
     app.state.engine.close()

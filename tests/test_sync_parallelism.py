@@ -1,5 +1,3 @@
-"""Acceptance tests for the staged parallel indexing pipeline."""
-
 from __future__ import annotations
 
 import json
@@ -190,15 +188,6 @@ def test_process_workers_preserve_the_exact_published_generation(
     tmp_path: Path,
     monkeypatch: Any,
 ) -> None:
-    """Parallelism must not change what gets published (pillar 1).
-
-    Asserted on the **generation id** rather than on the persisted bytes. That
-    is not a weakening: the id is a digest of every row's own content digest,
-    so two regions agreeing on it agree node-for-node and edge-for-edge — and
-    unlike a zstd blob it says so whichever backend wrote it. Comparing bytes
-    also quietly asserted things nobody meant, like compression level.
-    """
-
     workspace = tmp_path / "workspace"
     _write_docs(workspace)
     monkeypatch.setattr(
@@ -304,8 +293,6 @@ def test_remote_executor_dispatches_immutable_tasks(
     endpoints: list[str] = []
 
     class LocalProtocolProbe:
-        """Speak the batch protocol without a socket, and check the boundary."""
-
         def post(
             self,
             connection: Any,

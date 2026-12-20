@@ -1,12 +1,3 @@
-"""Offline architecture regression benchmark over real public repositories.
-
-CI checks out five public repositories, then this module samples their actual
-source files deterministically. All indexing and retrieval remain offline: the
-stub embedder supplies vectors, the assistant is disabled, and no provider key
-is read. The committed budgets are deliberately guard rails for significant
-regressions rather than microbenchmark assertions on a shared GitHub runner.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,11 +22,6 @@ from pheasant.sync.engine import SyncEngine
 REQUIRED_REPOSITORIES = {"spark", "mlflow", "vscode", "langgraph", "deepagents"}
 RETRIEVAL_MODES = ("vector", "graph", "hybrid")
 SOURCE_EXTENSIONS = set(TEXT_EXTENSIONS)
-#: What each benchmark source includes, and so the only files worth sampling:
-#: a sample the source's own include cannot reach is a file the benchmark
-#: expects and the sync never sees. (`.R` was exactly that, the day `.r`
-#: joined the text formats: sampled by a lower-cased suffix, skipped by a
-#: case-sensitive glob.)
 SOURCE_INCLUDE = [
     glob for extension in sorted(SOURCE_EXTENSIONS) for glob in suffix_globs(extension)
 ]
@@ -398,7 +384,17 @@ def run_repository_benchmark(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Offline architecture regression benchmark over real public repositories.\n"
+            "\n"
+            "CI checks out five public repositories, then this module samples their actual\n"
+            "source files deterministically. All indexing and retrieval remain offline: the\n"
+            "stub embedder supplies vectors, the assistant is disabled, and no provider key\n"
+            "is read. The committed budgets are deliberately guard rails for significant\n"
+            "regressions rather than microbenchmark assertions on a shared GitHub runner.\n"
+        )
+    )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--repositories-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

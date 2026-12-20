@@ -1,12 +1,3 @@
-"""Text exports of a checked visual: Mermaid where Mermaid has the shape, Markdown for tables.
-
-Renderers draw from the spec (``mcp_server/apps/knowledge_view.html``); these
-are for copying out and for hosts that render Mermaid themselves. Every label
-goes through :func:`mermaid_text`, which strips the characters that are
-Mermaid syntax or HTML, so a label can neither close an element early nor
-smuggle markup into a renderer. Nothing here is executable.
-"""
-
 from __future__ import annotations
 
 import re
@@ -14,7 +5,6 @@ from typing import Any
 
 from pheasant.assistant import visual_uml
 
-#: Mermaid node brackets per spec ``shape``. The label goes between them.
 _BRACKETS = {
     "box": ('["', '"]'),
     "round": ('("', '")'),
@@ -39,8 +29,6 @@ _FLOWCHART_KINDS = {
 
 
 def to_mermaid(diagram: dict[str, Any]) -> str | None:
-    """The diagram as Mermaid text, or ``None`` for a shape Mermaid does not draw."""
-
     kind = diagram.get("kind")
     uml = visual_uml.to_mermaid(diagram, mermaid_text, _plain)
     if uml is not None:
@@ -61,8 +49,6 @@ def to_mermaid(diagram: dict[str, Any]) -> str | None:
 
 
 def to_markdown(diagram: dict[str, Any]) -> str | None:
-    """A table visual as a Markdown table with its citations, else ``None``."""
-
     if diagram.get("kind") != "table":
         return None
     columns = diagram.get("columns") or []
@@ -89,15 +75,11 @@ def to_markdown(diagram: dict[str, Any]) -> str | None:
 
 
 def mermaid_text(text: Any) -> str:
-    # Quotes, brackets, pipes and angle brackets are Mermaid syntax or HTML;
-    # entity-encode the first and drop the rest.
     cleaned = re.sub(r"[\[\]{}()<>|;`]", " ", str(text))
     return cleaned.replace('"', "#quot;").strip() or " "
 
 
 def _plain(text: Any) -> str:
-    """For the line-oriented grammars (timeline, mindmap, quadrant): no colons either."""
-
     return " ".join(mermaid_text(text).replace(":", " ").replace("#quot;", "'").split()) or " "
 
 
@@ -180,7 +162,6 @@ def _mindmap(diagram: dict[str, Any]) -> str:
             walk(child, depth + 1)
 
     walk(root, 1)
-    # Anything the edges did not reach still belongs on the map, off the root.
     for node in nodes:
         if node["id"] not in seen:
             lines.append("    " + _plain(node["label"]))

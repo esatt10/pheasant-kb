@@ -16,7 +16,6 @@ export type Branch = {
 export const identity = (doc: Member) => JSON.stringify([doc.origin, doc.id]);
 export const keyFor = (kb: string, path: string[]) => JSON.stringify([kb, ...path]);
 
-/** Compare the exact selections to the authorized preview without broadening them. */
 export function reviewDrift(selected: Member[], current: Member[]) {
   const byId = new Map(current.map(file => [identity(file), file]));
   const chosen = new Map(selected.map(file => [identity(file), file]));
@@ -30,7 +29,6 @@ export function reviewDrift(selected: Member[], current: Member[]) {
   return { missing, changed };
 }
 
-/** Each taxonomy appearance points back to the same whole, authorized document. */
 export function catalogTree(kb: string, docs: CatalogFile[], taxonomy: boolean) {
   const roots = new Map<string, Branch>();
   for (const doc of docs) {
@@ -74,8 +72,6 @@ export function selectionExpression(files: Member[], rules: SelectionRule[] = []
   }
   const items = [];
   for (const [kb, group] of groups) {
-    // Each exact selector is bounded by the server. Never broaden an
-    // oversize folder to a source or KB just to fit the request.
     for (let i = 0; i < group.length; i += 1000) {
       items.push({ type: "files", input: { type: "leaf", kb }, files: group.slice(i, i + 1000) });
     }

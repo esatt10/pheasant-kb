@@ -1,10 +1,4 @@
-/**
- * What the chrome around an answer says, as pure functions: the trust line
- * above it, the answer-settings chip under the composer, and the summary of
- * "How this was answered". Kept free of React so `ui/tests` can hold them.
- */
-
-import type { ChatAnswer, Citation } from "../api/types";
+import type { AnswerReceipt, ChatAnswer, Citation } from "../api/types";
 
 export type TrustTone = "plain" | "ok" | "warn" | "gap";
 
@@ -15,10 +9,8 @@ export interface TrustChip {
   tone: TrustTone;
 }
 
-/** At most this many chips on a phone; the rest wait in "How this was answered". */
 export const MOBILE_TRUST_CHIPS = 4;
 
-/** "12 s ago", "4 min ago", "3 h ago", "5 d ago"; "just now" for a clock ahead of ours. */
 export function ago(iso: string | null | undefined, now: number): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);
@@ -38,13 +30,11 @@ function plural(n: number, word: string): string {
   return `${n} ${n === 1 ? word : many}`;
 }
 
-/** The citations the answer used, else every one it was given. */
 export function evidence(citations: Citation[]): Citation[] {
   const used = citations.filter((citation) => citation.used);
   return used.length ? used : citations;
 }
 
-/** Distinct documents among ``citations``. */
 export function documentCount(citations: Citation[]): number {
   return new Set(
     citations.map((c) => `${c.source_id ?? ""}\u0000${c.relative_path ?? c.title ?? c.node_id ?? c.index}`),
@@ -53,10 +43,6 @@ export function documentCount(citations: Citation[]): number {
 
 const ANSWERED_BY_RETRIEVAL = new Set(["llm", "extractive", "search"]);
 
-/**
- * The chips above an answer, in the order they matter: what it rests on, how
- * fresh that is, who vouched for it, where its sources disagree. Keep explicit gaps visible even with partial citations.
- */
 export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
   const chips: TrustChip[] = [];
   const used = evidence(answer.citations ?? []);
@@ -103,7 +89,6 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       tone: "plain",
     });
   } else if (fresh || chips.length) {
-    // Cited, but nothing cited is in the index yet: say so rather than go quiet.
     chips.push(
       fresh?.live
         ? { key: "freshness", label: "Read live", title: `${plural(fresh.live, "passage")} read from the web as asked, not yet indexed`, tone: "plain" }
@@ -137,7 +122,6 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
       tone: "warn",
     });
   }
-  // On narrow screens keep a disagreement visible ahead of verification.
   if (chips.length > MOBILE_TRUST_CHIPS) {
     const verified = chips.findIndex((chip) => chip.key === "verified");
     if (verified >= 0) chips.push(...chips.splice(verified, 1));
@@ -147,13 +131,9 @@ export function trustChips(answer: ChatAnswer, now: number): TrustChip[] {
 
 export interface SettingsState {
   depth: string | null;
-  /** Sources the next answer is scoped to; empty for all. */
   sources: string[];
-  /** A folder or file scope, when one is set. */
   path?: string | null;
   web: string;
-  /** The answering model's routing, or `null` for the region's default. */
-  model: string | null;
 }
 
 const DEPTH_LABELS: Record<string, string> = {
@@ -162,15 +142,44 @@ const DEPTH_LABELS: Record<string, string> = {
   long: "Detailed",
 };
 
+export type WebMode = "default" | "off" | "fallback" | "always" | "agentic";
+
+export const WEB_CHOICES: { value: "off" | "fallback" | "always"; label: string; hint: string }[] = [
+  { value: "off", label: "Off", hint: "Never read the web for this answer." },
+  {
+    value: "fallback",
+    label: "Auto (recommended)",
+    hint: "Asked only when the knowledge base cited nothing, so it costs nothing on questions your sources answer.",
+  },
+  { value: "always", label: "On", hint: "Read the web for every answer, beside your sources." },
+];
+
+export function webChoice(mode: WebMode): { value: WebMode; note: string | null } {
+  if (mode === "agentic") {
+    return { value: "always", note: "Reads the web inside every search of the answer (set in Admin → Web research)." };
+  }
+  return { value: mode, note: null };
+}
+
+export function webHint(mode: WebMode): string {
+  const choice = webChoice(mode);
+  if (choice.note) return choice.note;
+  if (choice.value === "default") return "Using the web setting this knowledge base is configured with.";
+  return WEB_CHOICES.find((c) => c.value === choice.value)?.hint ?? "";
+}
+
+export function webRequest(mode: WebMode): string | null {
+  return mode === "default" ? null : mode;
+}
+
 const WEB_LABELS: Record<string, string> = {
-  auto: "web: default",
-  fallback: "web if needed",
-  always: "web always",
-  agentic: "web while researching",
-  off: "no web",
+  default: "web: default",
+  fallback: "web: auto",
+  always: "web: on",
+  agentic: "web: on while researching",
+  off: "web: off",
 };
 
-/** The settings chip's label: length · scope · web · model, defaults included. */
 export function settingsLabel(state: SettingsState): string {
   const depth = state.depth ? (DEPTH_LABELS[state.depth] ?? state.depth) : "Auto length";
   const scope = state.path
@@ -181,11 +190,9 @@ export function settingsLabel(state: SettingsState): string {
         ? state.sources[0]
         : `${state.sources.length} sources`;
   const web = WEB_LABELS[state.web] ?? `web: ${state.web}`;
-  const model = state.model ?? "default model";
-  return [depth, scope, web, model].join(" · ");
+  return [depth, scope, web].join(" · ");
 }
 
-/** One line for the collapsed "How this was answered". */
 export function howSummary(answer: ChatAnswer): string {
   const parts: string[] = [];
   if (answer.workflow) parts.push(answer.workflow);
@@ -196,5 +203,17 @@ export function howSummary(answer: ChatAnswer): string {
   if (searches) parts.push(plural(searches, "web search"));
   if (answer.model) parts.push(answer.model);
   else if (answer.mode === "extractive") parts.push("no model");
+  return parts.join(" · ");
+}
+
+export function receiptHeader(receipt: AnswerReceipt, citations: Citation[]): string {
+  const parts = [`${receipt.seconds.toFixed(1)} s`, plural(receipt.model_calls, "model call")];
+  const passages = evidence(citations).length;
+  if (passages) parts.push(plural(passages, "passage"));
+  if (receipt.input_tokens || receipt.output_tokens) {
+    const cached = receipt.cached_share != null ? ` (${Math.round(receipt.cached_share * 100)}% cached)` : "";
+    parts.push(`${receipt.input_tokens.toLocaleString("en-US")} in${cached} / ${receipt.output_tokens.toLocaleString("en-US")} out tokens`);
+  }
+  if (receipt.cost) parts.push(`$${receipt.cost.usd.toFixed(4)}`);
   return parts.join(" · ");
 }

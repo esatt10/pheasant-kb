@@ -1,10 +1,3 @@
-/**
- * Activity as the UI reads it: `GET /activity`'s items, the event stream that
- * carries them, and the few decisions made over them.
- *
- * Pure (type imports only), so `ui/tests/activity.test.mjs` runs it in Node.
- */
-
 export const STATES = ["requested", "waiting", "claimed", "running", "stalled", "done"] as const;
 export type ActivityState = (typeof STATES)[number];
 export type ActivityOutcome = "succeeded" | "failed" | "cancelled" | "dead" | "published" | "partial";
@@ -71,7 +64,6 @@ export interface ActivityListing {
   version: string;
 }
 
-/** A press the server has not answered yet: shown at once as `requested`. */
 export interface PendingRequest {
   id: string;
   label: string;
@@ -85,11 +77,6 @@ export interface StreamEvent {
   data: string;
 }
 
-/**
- * Split server-sent events out of `buffer`. Returns the complete events and
- * the unfinished tail, which the reader keeps for the next chunk. Comment
- * lines (`: ping`) and `retry:` produce no event.
- */
 export function parseEvents(buffer: string): { events: StreamEvent[]; rest: string } {
   const normalized = buffer.replace(/\r\n?/g, "\n");
   const blocks = normalized.split("\n\n");
@@ -113,13 +100,6 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
   return { events, rest };
 }
 
-/**
- * The listing with presses not yet answered shown first, as `requested`.
- *
- * A request stands down once the listing shows active work for its source
- * started after it, or after `timeoutMs`: by then the server's own item is
- * the truth, and two rows for one sync would be the confusion this replaces.
- */
 export function withRequested(
   items: readonly ActivityItem[],
   pending: readonly PendingRequest[],
@@ -188,7 +168,6 @@ const EMPTY_ITEM: ActivityItem = {
   request_id: null,
 };
 
-/** What the navigation's Activity badge says: a count and how it should look. */
 export function badge(items: readonly ActivityItem[]): { count: number; tone: "none" | "busy" | "warn" | "error" } {
   const active = items.filter((item) => item.active);
   const recentFailure = items.some(
@@ -204,7 +183,6 @@ function finishedWithin(item: ActivityItem, ms: number): boolean {
   return Number.isFinite(at) && Date.now() - at < ms;
 }
 
-/** One line under an item's label: what is happening, in words. */
 export function caption(item: ActivityItem): string {
   const { progress } = item;
   switch (item.state) {
@@ -236,32 +214,24 @@ export function caption(item: ActivityItem): string {
   }
 }
 
-/** The short word on an item's chip. */
 export function stateLabel(item: ActivityItem): string {
   if (item.state === "done") return item.outcome ?? "done";
   if (item.state === "waiting" && item.retry) return "retrying";
   return item.state;
 }
 
-/** Finished exports this tab asked for, to save once each. */
 export function exportsReady(items: readonly ActivityItem[], wanted: (jobId: string) => boolean): ActivityItem[] {
   return items.filter(
     (item) => item.kind === "export" && item.outcome === "succeeded" && item.job_id && item.files.length && wanted(item.job_id),
   );
 }
 
-/**
- * Whether anything a page shows from `/sources` or `/overview` may have
- * changed: an item started, finished or changed state. Progress ticks inside
- * a state do not count; pages that show progress poll while it runs.
- */
 export function transitions(previous: readonly ActivityItem[], next: readonly ActivityItem[]): boolean {
   const before = new Map(previous.map((item) => [item.id, item.state]));
   if (before.size !== next.length) return true;
   return next.some((item) => before.get(item.id) !== item.state);
 }
 
-/** Who started it, said the way a person would. */
 export const ORIGIN_LABEL: Record<string, string> = {
   ui: "web",
   api: "API",

@@ -1,5 +1,3 @@
-"""Stable evidence identity and compact numbering, shared by every artifact form."""
-
 from __future__ import annotations
 
 import copy
@@ -17,7 +15,6 @@ _PARSER = MarkdownIt("commonmark")
 
 
 def remap(text: str, mapping: dict[str, int | str], *, unknown: str | None = None) -> str:
-    """Rewrite prose markers; preserve fenced/indented/inline code and links."""
     lines = text.splitlines(keepends=True)
     protected: set[int] = set()
     for token in _PARSER.parse(text):
@@ -59,7 +56,6 @@ def target(citation: dict[str, Any]) -> str:
 
 
 def normalize(payload: dict[str, Any]) -> dict[str, Any]:
-    """One first-use numbering; original files and local maps remain available."""
     if payload.get("evidence_numbering") == "artifact-v1":
         return payload
     out = copy.deepcopy(payload)
@@ -73,7 +69,6 @@ def normalize(payload: dict[str, Any]) -> dict[str, Any]:
     encountered: list[str] = []
     unresolved: set[str] = set()
 
-    # remap knows exactly which regions are prose; collect only its callbacks.
     class Encounter(dict):
         def get(self, key: str, default: Any = None) -> Any:
             if key in by_number and key not in encountered:
@@ -110,8 +105,6 @@ def normalize(payload: dict[str, Any]) -> dict[str, Any]:
     for field in ("answer", "summary", "not_covered"):
         if out.get(field):
             out[field] = remap(str(out[field]), markers)
-    # Keep executable bytes intact and carry their local numbering map.
-    # Structured visuals can adopt the artifact numbering directly.
     out["citation_map"] = mapping
     for turn in out.get("turns") or []:
         turn["citation_map"] = {
@@ -127,7 +120,6 @@ def normalize(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def capture(context: Any, payload: dict[str, Any], principal: str | None = None) -> dict[str, Any]:
-    """Pin indexed evidence at save time; do not fetch external/private bytes."""
     from pheasant.security.acl import expand_principal, is_allowed
     from pheasant.security.identity import effective_principal
     from pheasant.services.artifact_visual_evidence import prepare
@@ -168,7 +160,6 @@ def capture(context: Any, payload: dict[str, Any], principal: str | None = None)
 
 
 def file_mapping(payload: dict, name: str) -> dict[str, int]:
-    """Original file numbers mapped to the artifact's current evidence numbers."""
     mapping = payload.get("citation_map") or {}
     for turn in payload.get("turns") or []:
         if name in (turn.get("files") or []):

@@ -1,5 +1,3 @@
-"""One nonempty HTTP Ask round trip with current document permissions."""
-
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 

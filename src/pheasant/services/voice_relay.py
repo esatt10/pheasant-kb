@@ -1,29 +1,3 @@
-"""The dictation relay: one browser WebSocket joined to one provider WebSocket.
-
-The ``relay`` transport of :mod:`pheasant.services.voice`. The browser opens
-the region's socket with a one-use ticket; :func:`run` opens the provider's
-with the region's credential in a header (the one thing a browser cannot do),
-sends the transcription session's settings as the first event, accepts the
-browser, and then copies events both ways until either side ends or the
-dictation's time is up.
-
-Three rules keep it a dictation relay and not a general-purpose provider
-proxy:
-
-* **The session is the region's.** The relay configures it, and drops any
-  browser event that is not audio (:data:`BROWSER_EVENTS`), so a ticket
-  cannot be used to change the model, the instructions or anything else the
-  region's credential pays for. Provider events go to the browser unchanged:
-  they are what the composer already reads.
-* **A dictation is bounded.** ``assistant.voice.max_seconds`` plus
-  :data:`DRAIN_SECONDS` for the last words after a stop, then both sockets
-  close. :class:`RelayGate` caps how many run in one process at once.
-* **The transport is not this module's.** The browser side is four
-  callables (:class:`BrowserSide`), so the api adapter owns Starlette and this
-  owns only the provider's client, as :mod:`pheasant.services.voice` owns its
-  HTTP call.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,20 +13,13 @@ from pheasant.telemetry import metrics
 
 logger = logging.getLogger(__name__)
 
-#: What a browser may send on: the audio buffer, and nothing that configures.
 BROWSER_EVENTS = frozenset(
     {"input_audio_buffer.append", "input_audio_buffer.commit", "input_audio_buffer.clear"}
 )
-#: After ``max_seconds``, how long a stopped dictation may keep delivering
-#: its last words before the relay closes it (the composer drains for 4 s).
 DRAIN_SECONDS = 15.0
-#: How long the provider has to accept the relay's connection.
 CONNECT_TIMEOUT_SECONDS = 10.0
-#: A frame larger than this from either side ends the relay (an append of
-#: ~100 ms of 24 kHz PCM is ~6.4 KB of base64).
 MAX_FRAME_BYTES = 1 << 20
 
-#: WebSocket close codes the browser sees.
 CLOSE_NORMAL = 1000
 CLOSE_POLICY = 1008
 CLOSE_UNAVAILABLE = 1011
@@ -61,18 +28,13 @@ CLOSE_TRY_AGAIN = 1013
 
 @dataclass(frozen=True)
 class BrowserSide:
-    """The browser's socket, as the api adapter exposes it."""
-
     accept: Callable[[], Awaitable[None]]
-    #: The next text or binary frame; ``None`` once the browser has gone.
     receive: Callable[[], Awaitable[str | bytes | None]]
     send: Callable[[str | bytes], Awaitable[None]]
     close: Callable[[int, str], Awaitable[None]]
 
 
 class RelayGate:
-    """How many relays one process runs at once; past the cap, refuse."""
-
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._active = 0
@@ -93,12 +55,6 @@ class RelayGate:
         return self._active
 
 
-# Registered here rather than in `telemetry/metrics.py`, which is at its size
-# ceiling (`tests/test_module_budget.py`); registration is idempotent. Each
-# dictation counts `connected` once and then how it ended: `refused` is a
-# ticket that was missing, spent or expired, `busy` the per-process cap, and
-# `provider_unreachable` the transcriber refusing the region's credential or
-# not answering -- the one an operator acts on.
 RELAY_METRIC = "pheasant_assistant_voice_relay_total"
 metrics.REGISTRY.counter(
     RELAY_METRIC,
@@ -113,8 +69,6 @@ def count(outcome: str) -> None:
 
 
 def admitted(frame: str | bytes) -> bool:
-    """Whether a browser frame is an audio-buffer event the relay forwards."""
-
     if not isinstance(frame, str):
         return False
     try:
@@ -131,13 +85,6 @@ async def run(
     connect: Callable[..., Any] | None = None,
     drain_seconds: float | None = None,
 ) -> str:
-    """Relay one dictation; the outcome (also counted) when it ends.
-
-    ``connected`` is never returned: ``completed`` (the browser closed),
-    ``provider_closed``, ``time_limit``, ``provider_unreachable`` or
-    ``frame_too_large``.
-    """
-
     if connect is None:
         from websockets.asyncio.client import connect as websockets_connect
 

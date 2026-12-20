@@ -1,11 +1,3 @@
-"""The search path's tables are read into cache at boot, before anyone's question.
-
-`persistence/prewarm.py` and its caller `search/keep_warm.py`. On the Azure
-region the graph arm's candidate fetch read up to 2,000 node rows off
-NFS-backed storage for every new query (3-7 s) and the first search after a
-wake took 11.9 s; these tests hold the mechanism on a real Postgres.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -37,11 +29,9 @@ def test_the_search_tables_and_their_indexes_are_read_into_cache(tmp_path: Path)
     try:
         outcome = prewarm.warm_search_relations(state)
         assert outcome["available"] is True, outcome
-        # The relations with pages (a fresh region's indexes), and nothing failed.
         assert outcome["relations"] > 0
         assert outcome["failed"] == [] and outcome["skipped"] == []
         assert outcome["blocks"] > 0
-        # A fresh region fits easily in half of shared_buffers.
         assert outcome["mode"] == "buffer"
         assert state.rows("SELECT 1 AS ok FROM pg_extension WHERE extname='pg_prewarm'")
     finally:
@@ -66,7 +56,7 @@ def test_a_server_without_the_extension_is_left_alone() -> None:
 
         def rows(self, sql: str, _params: Any = ()) -> list:
             self.statements.append(sql)
-            return []  # neither installed nor available
+            return []
 
         def execute(self, sql: str, _params: Any = ()) -> None:  # pragma: no cover
             raise AssertionError("must not try to create an extension it does not have")
@@ -87,8 +77,6 @@ def test_a_failure_while_planning_never_raises() -> None:
 
 
 def test_a_prewarm_running_anywhere_shows_the_database_as_warming(tmp_path: Path) -> None:
-    """The status reads `pg_stat_activity`, so any replica's prewarm counts."""
-
     state = _state(tmp_path)
     other = _state(tmp_path)
     context = ServiceContext(config=None, state=state, searcher=None)
@@ -145,9 +133,6 @@ def test_keep_warm_warms_the_tables_and_searches_before_its_first_interval(
 def test_building_an_api_app_runs_no_search_it_was_not_asked_for(
     tmp_path: Path, monkeypatch: Any, nats_queue_settings: dict[str, Any]
 ) -> None:
-    """Keep-warm starts with the served lifespan, not in `create_app`: CI
-    caught its canned search racing a test that records every search."""
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app
@@ -165,7 +150,6 @@ def test_building_an_api_app_runs_no_search_it_was_not_asked_for(
                 "exports_path": str(tmp_path / "exports"),
             },
             "security": {"api_auth": {"enabled": True, "token_env": "PHEASANT_API_TOKEN"}},
-            # An api publishes syncs, so it refuses to start without a queue.
             "sync": {"queue": nats_queue_settings},
         }
     )

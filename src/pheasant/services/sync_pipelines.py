@@ -1,25 +1,3 @@
-"""Every source's sync pipeline: what it does, when it runs, and how it went.
-
-A pipeline is made for a source when it is added -- adding a source stays one
-field -- and this is where it is seen and changed in depth: the Syncs page,
-``/sync/pipelines`` over HTTP, and the ``*_sync_pipeline`` MCP tools all call
-these functions. Nothing here is a second store of truth: the settings are
-``sources[].sync`` (`sync/pipeline.py`), runs are ``sync_events`` and the job
-snapshots, health and quality are `sync/health.py` and `services/quality.py`,
-and a web page's schedule is its entry in the connector's checkpoint.
-
-* :func:`pipelines` -- one row per source: schedule, last and next run, what
-  is running or queued, health, quality, pacing.
-* :func:`pipeline` -- one in depth: the last run by stage, recent runs,
-  failures grouped by cause, the pages due next, every setting.
-* :func:`configure` -- change settings; :func:`delete` removes the schedule
-  (manual runs only) or the pipeline (nothing syncs the source; its documents
-  stay); :func:`restore` brings a deleted one back.
-
-The drill-down, each pipeline's document ledger (``documents``, ``document``,
-``recheck``), is `services/sync_ledger.py`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -38,13 +16,10 @@ from pheasant.services import ServiceContext, kb_scope
 from pheasant.services.errors import InvalidRequest, SourceNotFound
 from pheasant.sync.pipeline import SCHEDULES, state_of
 
-#: Source types whose items are web pages with their own schedules.
 WEB_TYPES = frozenset({"web_collection", "api"})
 WATCHED_TYPES = frozenset({"document_folder", "markdown_folder", "repository"})
-#: A web page with no history and no configured interval: rechecked hourly.
 DEFAULT_MIN_REFRESH = 3600
 
-#: Settings `configure` accepts, by where they live on the source.
 SYNC_FIELDS = (
     "schedule",
     "paused",
@@ -60,19 +35,13 @@ SYNC_FIELDS = (
     "yield_to_content",
     "fetch",
 )
-#: ``sync.fetch``: ``rendered`` reads a script-shell page through a page renderer.
 FETCH_MODES = ("direct", "rendered")
 CONNECTOR_FIELDS = ("max_refresh_seconds",)
 
 RECENT_RUNS = 10
 
 
-# -- pipelines ---------------------------------------------------------------
-
-
 def pipelines(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """One row per source, the same shape `pipeline` opens."""
-
     kb_id = context.knowledge_base(knowledge_base)
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.services.index_queue import queue_status
@@ -112,8 +81,6 @@ def pipelines(context: ServiceContext, knowledge_base: str | None = None) -> dic
 
 
 def defaults(context: ServiceContext) -> dict[str, Any]:
-    """The region's default cadence, what the config says, and the choices offered."""
-
     from pheasant.sync.pipeline import CADENCES, default_interval
 
     scheduler = context.config.sync.scheduler
@@ -128,7 +95,6 @@ def defaults(context: ServiceContext) -> dict[str, Any]:
 def set_defaults(
     context: ServiceContext, seconds: int | None, actor: str | None = None
 ) -> dict[str, Any]:
-    """Set the region's default cadence for every replica (``None``: every beat)."""
     require_permission("sources.manage")
 
     from pheasant.sync.pipeline import SCHEDULE_SECTION
@@ -156,8 +122,6 @@ def set_defaults(
 def pipeline(
     context: ServiceContext, name: str, knowledge_base: str | None = None
 ) -> dict[str, Any]:
-    """One pipeline in depth."""
-
     kb_id = context.knowledge_base(knowledge_base)
     from pheasant.services.index_queue import queue_status
 
@@ -189,13 +153,8 @@ def pipeline(
     }
 
 
-# -- changing a pipeline -------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class PipelineChange:
-    """Settings to change on one pipeline; ``None`` leaves a setting as it is."""
-
     source_name: str
     knowledge_base: str | None = None
     settings: dict[str, Any] = field(default_factory=dict)
@@ -203,7 +162,6 @@ class PipelineChange:
 
 
 def configure(context: ServiceContext, change: PipelineChange) -> dict[str, Any]:
-    """Apply ``change.settings`` and return the pipeline as it now is."""
     require_permission("sources.manage")
 
     kb_id = context.knowledge_base(change.knowledge_base)
@@ -223,7 +181,6 @@ def configure(context: ServiceContext, change: PipelineChange) -> dict[str, Any]
             "interval_seconds",
             "max_items_per_run",
             "min_request_interval_seconds",
-            # None: back to the region's default cadence.
             "min_interval_seconds",
         ):
             continue
@@ -242,7 +199,6 @@ def configure(context: ServiceContext, change: PipelineChange) -> dict[str, Any]
 def delete(
     context: ServiceContext, name: str, what: str, knowledge_base: str | None = None
 ) -> dict[str, Any]:
-    """``what="schedule"``: manual runs only. ``what="pipeline"``: nothing syncs it."""
     require_permission("sources.manage")
 
     if what == "schedule":
@@ -257,7 +213,6 @@ def delete(
 def restore(
     context: ServiceContext, name: str, knowledge_base: str | None = None
 ) -> dict[str, Any]:
-    """A deleted pipeline back, on its automatic schedule."""
     require_permission("sources.manage")
 
     settings = {"pipeline": True, "schedule": "auto", "paused": False}
@@ -291,9 +246,6 @@ def _check(key: str, value: Any) -> None:
             raise InvalidRequest(f"{key} must be a number of seconds, 0 or more")
 
 
-# -- rows -----------------------------------------------------------------------
-
-
 def _row(context: ServiceContext, source: dict[str, Any], queue: dict[str, Any]) -> dict[str, Any]:
     from pheasant.services.quality import source_quality
     from pheasant.sync.cancellation import running
@@ -316,9 +268,6 @@ def _row(context: ServiceContext, source: dict[str, Any], queue: dict[str, Any])
         "type": kind,
         "description": (json.loads(source.get("config_json") or "{}") or {}).get("description"),
         "state": state,
-        # What the index holds. A cancelled or failed last pass has no health
-        # score (it says nothing about what reads), and reporting no count
-        # there showed "0 documents" for a source that still holds them all.
         "documents": ((health or {}).get("readable") if health else _held_documents(context, name)),
         "schedule": _schedule(context, config, kind),
         "settings": _settings(config),
@@ -390,8 +339,6 @@ def _schedule(context: ServiceContext, config: Any, kind: str) -> dict[str, Any]
 
 
 def _cadence(context: ServiceContext, config: Any) -> dict[str, Any]:
-    """How often the beat syncs this source, and whose setting that is."""
-
     from pheasant.sync.pipeline import default_interval
 
     beat = _beat(context)
@@ -479,19 +426,11 @@ def _run(event: dict[str, Any]) -> dict[str, Any]:
         "removed": details.get("removed_artifacts", 0),
         "unreadable": int(details.get("unreadable_items") or 0),
         "error": event.get("error") or details.get("error"),
-        # The run's OpenTelemetry trace (`telemetry.sync_trace`): its spans are
-        # in the region's logs under this id.
         "trace_id": details.get("trace_id"),
     }
 
 
 def _stages(job: dict[str, Any] | None, event: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """A running sync's stages from its job; else the latest run's, from its event.
-
-    The event's are what its trace timed, so a sync started by the beat, at
-    startup or by a watcher -- none of which is a job -- has them too.
-    """
-
     if job:
         seconds = ((job.get("sources") or [{}])[0] or {}).get("phase_seconds") or {}
     else:
@@ -529,15 +468,11 @@ def _cause(error: Any) -> str:
     return text.split(":", 1)[0][:60]
 
 
-# -- shared reads (cached per checkpoint version) ------------------------------------
-
 _CACHE_LOCK = threading.Lock()
 _SCHEDULES: weakref.WeakKeyDictionary[Any, dict[str, tuple[str, Any]]] = weakref.WeakKeyDictionary()
 
 
 def _checkpoint_version(context: ServiceContext, name: str) -> str:
-    """When the source's checkpoint was last written ("" when it has none)."""
-
     rows = context.state.rows(
         "SELECT updated_at FROM source_checkpoints WHERE source_id=?", (name,)
     )
@@ -545,12 +480,6 @@ def _checkpoint_version(context: ServiceContext, name: str) -> str:
 
 
 def _web_schedule(context: ServiceContext, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A web pipeline's per-page validators and its last watermark.
-
-    The checkpoint of a 25,000-page collection is megabytes of JSON; it is
-    parsed once per checkpoint write, not once per request.
-    """
-
     version = _checkpoint_version(context, name)
     if not version:
         return {}, {}
@@ -569,8 +498,6 @@ def _web_schedule(context: ServiceContext, name: str) -> tuple[dict[str, Any], d
 
 
 def _job(context: ServiceContext, name: str) -> dict[str, Any] | None:
-    """The newest job touching ``name``, from the snapshots the indexer publishes."""
-
     from pheasant.job_snapshots import JobSnapshotStore
 
     store = JobSnapshotStore(Path(context.config.pheasant.state_path) / "jobs", 200)

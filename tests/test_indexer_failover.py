@@ -1,17 +1,3 @@
-"""Kill an indexer mid-commit: nothing lost, nothing written twice.
-
-The Phase 2 gate. Two real indexer *processes* over one Postgres and one
-JetStream stream. The first claims a sync and is killed (``SIGKILL``-style,
-no ``finally`` runs) while its graph commit's transaction is open; the second
-finds its member row stale, takes over every partition with a bumped epoch,
-gets the unacknowledged task back from the broker, and finishes it.
-
-Then the region is compared with itself rebuilt: a ``full`` sync of every
-source in this process must change no artifact, chunk, node or edge id, the
-maintained graph counts and XOR folds must equal a full rescan, and every
-token numbered before its sync was published must be searchable.
-"""
-
 from __future__ import annotations
 
 import os
@@ -169,7 +155,7 @@ def test_killing_an_indexer_mid_commit_loses_and_duplicates_nothing(tmp_path: Pa
         _wait_for((tmp_path / "marker").exists, 120, "the first indexer to open a commit")
         held = commit_fence.owners(engine.state)
         epochs_before = {row["partition"]: row["epoch"] for row in held}
-        first.kill()  # no finally, no release: the transaction dies with the socket
+        first.kill()
         first.wait(30)
 
         second = _indexer(script, config_path, "second", tmp_path)

@@ -1,18 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "../components/form";
 import { useNavigate } from "react-router-dom";
 import { api, getActiveKnowledgeBase, setActiveKnowledgeBase } from "../api/client";
 import { knowledgeBases, type KnowledgeBaseEntry } from "../api/knowledgeBases";
 
-/**
- * The workspace: every knowledge base this region holds, side by side, and
- * which settings are one value for all of them and which each one sets for
- * itself. Opening a knowledge base makes it the one every other page reads
- * (the top bar's switcher, one click shorter).
- *
- * Read from `GET /knowledge-bases` and `GET /settings/scopes`, both asked of
- * the region unbound, so the knowledge base this browser has open cannot hide
- * the others.
- */
 export function WorkspacePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -25,7 +16,6 @@ export function WorkspacePage() {
 
   function open(entry: KnowledgeBaseEntry, configured: string) {
     setActiveKnowledgeBase(entry.id === configured ? null : entry.id);
-    // Every cached read belongs to the knowledge base it was asked of.
     void queryClient.resetQueries();
     navigate("/");
   }
@@ -84,14 +74,12 @@ export function WorkspacePage() {
               <dt>Last indexed</dt>
               <dd>{entry.last_indexed_at ? new Date(entry.last_indexed_at).toLocaleString() : "Never"}</dd>
             </dl>
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button size="small"
               disabled={entry.id === active}
               onClick={() => open(entry, configured)}
             >
               {entry.id === active ? "Open now" : "Open"}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

@@ -1,33 +1,3 @@
-"""What the region tells an operator about its telemetry, and a test that proves a path.
-
-One implementation behind ``GET /telemetry`` / ``POST /telemetry/test`` and MCP
-``get_telemetry_status`` / ``test_telemetry_destination`` (rule 13); the Admin
-page's Telemetry tab renders it.
-
-Before this, the region's own export -- every API/MCP request span, every sync
-trace, the PostgreSQL/NATS/model dependency spans, the bounded OTLP logs -- had
-no place in the Admin page at all: the only destination list was the Harness
-tab's, which described the same process-wide exporter as if it were the
-harness's. This tab says, for the process that answered:
-
-* **where** telemetry goes (`telemetry/destinations.py`), including that
-  Application Insights reached through Container Apps' managed agent is
-  connected, and each destination can be tested;
-* **what** the region records and at what level of detail (sampling, UI
-  events, the interaction ledger and its stage digest, usage metering);
-* **which signals** exist, by name, so a collector query can find them, with
-  KQL against the Log Analytics tables `deploy/terraform/azure-observability`
-  documents;
-* **each installed extension's** telemetry (``Extension.telemetry``), with a
-  link to its own tab.
-
-Reading is an Admin's (``security.manage``). The deployment's collector
-addresses are an operator admin's, like cost (``services/usage.is_operator``):
-an Admin a customer granted sees whether each path is connected, never where it
-points. Sending a test is an operator admin's too, because it makes the region
-call the operator's collector.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -42,11 +12,8 @@ from pheasant.telemetry import destinations
 
 logger = logging.getLogger(__name__)
 
-#: The windows the overview offers, in hours (an extension may use any).
 MAX_WINDOW_HOURS = 24 * 90
 
-#: Every signal the region itself emits. Names are what a collector stores, so a
-#: query written against one keeps working: add to this list, do not rename.
 SIGNALS: tuple[dict[str, str], ...] = (
     {
         "kind": "traces",
@@ -93,9 +60,6 @@ SIGNALS: tuple[dict[str, str], ...] = (
     },
 )
 
-#: KQL against the Log Analytics workspace tables (AppRequests, AppDependencies,
-#: AppTraces); Application Insights' own editor calls them requests,
-#: dependencies and traces.
 QUERIES: tuple[dict[str, str], ...] = (
     {
         "label": "Is anything arriving? (rows per table, last 30 minutes)",
@@ -163,7 +127,6 @@ def _recording(config: Any) -> dict[str, Any]:
     interactions = settings.interactions
     ratio = settings.sample_ratio
     return {
-        # What the exporter stamps on every span: the environment's name wins.
         "service_name": os.environ.get("OTEL_SERVICE_NAME") or settings.service_name,
         "sample_ratio": 1.0 if ratio is None else float(ratio),
         "ui_events": bool(settings.ui_events),
@@ -188,9 +151,6 @@ def _extensions(context: ServiceContext, hours: float) -> list[dict[str, Any]]:
             logger.warning("telemetry summary of extension %s failed", extension.id, exc_info=True)
             row["error"] = f"{type(exc).__name__}: {exc}"
         row.setdefault("label", extension.id)
-        # What its model calls cost: the Usage tab's own arithmetic over the
-        # usage channel named after the extension (it wraps its work in
-        # ``telemetry.usage.channel(<id>)``), never a figure it computes itself.
         try:
             row["cost"] = usage.channel_cost(context, extension.id, hours=hours)
         except Exception as exc:  # noqa: BLE001 - a cost read never fails the tab
@@ -201,7 +161,6 @@ def _extensions(context: ServiceContext, hours: float) -> list[dict[str, Any]]:
 
 
 def describe(context: ServiceContext, window_hours: Any = 24) -> dict[str, Any]:
-    """Where the region's telemetry goes, what it records, and each extension's."""
     require_permission("security.manage")
     hours = _window(window_hours)
     operator = _is_operator(context)
@@ -224,7 +183,6 @@ def describe(context: ServiceContext, window_hours: Any = 24) -> dict[str, Any]:
 
 
 def test(context: ServiceContext, destination: str) -> dict[str, Any]:
-    """Send one test span (or count series) to a destination and say what happened."""
     require_permission("security.manage")
     if not _is_operator(context):
         raise OperatorRequired("send a test to the deployment's telemetry destinations")

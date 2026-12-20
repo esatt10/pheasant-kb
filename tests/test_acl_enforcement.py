@@ -1,11 +1,3 @@
-"""Product Steps 32.1/32.2/32.6 — ACL persistence, principal filtering, leak gate.
-
-The adversarial contract: with enforcement on, a caller can NEVER retrieve
-an artifact their identity set does not admit — across text and hybrid
-modes, the MCP facade, and HTTP /search. With enforcement off (default),
-behavior is identical to pre-32.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -93,20 +85,16 @@ def _titles(tools: PheasantTools, query: str, **kwargs: Any) -> set[str]:
 
 
 def test_leak_gate_principal_scoping(synced_tools: PheasantTools) -> None:
-    # Alice: her doc + public. NEVER bob's.
     seen = _titles(synced_tools, "project handbook", principal="user:alice")
     assert "alice-notes.txt" in seen and "handbook.txt" in seen
     assert "bob-notes.txt" not in seen and "eng-runbook.txt" not in seen
 
-    # Bob: symmetric.
     seen = _titles(synced_tools, "project handbook", principal="user:bob")
     assert "bob-notes.txt" in seen and "alice-notes.txt" not in seen
 
-    # Anonymous: public only.
     seen = _titles(synced_tools, "project handbook")
     assert seen <= {"handbook.txt"}
 
-    # Group via explicit groups param, and via config-mapped groups (carol→eng).
     seen = _titles(
         synced_tools, "project handbook", principal="user:dave", principal_groups=["group:eng"]
     )
@@ -114,7 +102,6 @@ def test_leak_gate_principal_scoping(synced_tools: PheasantTools) -> None:
     seen = _titles(synced_tools, "project handbook", principal="user:carol")
     assert "eng-runbook.txt" in seen
 
-    # Hybrid mode is equally scoped (graph hits judged by the file that owns them).
     payload = synced_tools.search_context(
         "acl-test", "project handbook", mode="hybrid", max_results=10, principal="user:alice"
     )
@@ -158,8 +145,6 @@ def test_http_search_forwards_principal(tmp_path: Path) -> None:
 
 
 def test_acl_normalization_rules() -> None:
-    # A type with no rule of its own (a third-party plugin, or a connector
-    # that was removed) is trusted only for an explicitly canonical doc.
     assert normalize_acl("notion", {"created_by": "u1"}) is None
     assert normalize_acl("myplugin", {"allow": ["user:u1"], "public": False}) == {
         "allow": ["user:u1"],
@@ -176,15 +161,10 @@ def test_is_allowed_semantics() -> None:
     assert ids == {"user:alice", "group:eng", "group:organization"}
     assert is_allowed('{"allow": ["group:eng"], "public": false}', ids, default_public=True)
     assert not is_allowed('{"allow": ["user:bob"], "public": false}', ids, default_public=True)
-    assert is_allowed(None, None, default_public=True)  # un-ACL'd public default
-    assert not is_allowed(None, None, default_public=False)  # private default, anonymous
-    assert is_allowed(None, ids, default_public=False)  # private default, authenticated
-    assert not is_allowed("not-json", ids, default_public=True)  # fails closed
-
-
-# ---------------------------------------------------------------------------
-# Step 33.11 — agent-memory isolation
-# ---------------------------------------------------------------------------
+    assert is_allowed(None, None, default_public=True)
+    assert not is_allowed(None, None, default_public=False)
+    assert is_allowed(None, ids, default_public=False)
+    assert not is_allowed("not-json", ids, default_public=True)
 
 
 def _memory_config(tmp_path, *, enforced: bool = True):
@@ -219,12 +199,6 @@ sources:
 
 
 def test_a_user_scope_memory_is_readable_only_by_its_writer(tmp_path) -> None:
-    """The leak Step 33.11 closes.
-
-    Before it, `acl_enforced` filtered every corpus document by principal while
-    leaving one agent's private notes readable by every other agent sharing the
-    region — memory was the one source that carried no ACL at all.
-    """
     from pheasant.config.loader import load_config
     from pheasant.mcp_server.tools import PheasantTools
 
@@ -240,8 +214,6 @@ def test_a_user_scope_memory_is_readable_only_by_its_writer(tmp_path) -> None:
         tools.sync_source("acl-memory", "agent-memory", "full")
 
         def seen_by(principal: str) -> str:
-            # The *results*, not the whole payload: that echoes the query back,
-            # so stringifying it would match no matter what was filtered.
             payload = tools.search_context(
                 "acl-memory", "release calendar", mode="text", principal=principal
             )
@@ -254,7 +226,6 @@ def test_a_user_scope_memory_is_readable_only_by_its_writer(tmp_path) -> None:
 
 
 def test_an_org_scope_memory_stays_shared(tmp_path) -> None:
-    """Scope is the whole rule: `org` was written for everyone."""
     from pheasant.config.loader import load_config
     from pheasant.mcp_server.tools import PheasantTools
 
@@ -283,13 +254,10 @@ def test_memory_acl_normalization_rules() -> None:
     private = normalize_acl("memory", {"scope": "user", "written_by": "user:alice"})
     assert private["allow"] == ["user:alice"]
     assert private["public"] is False
-    # No recorded writer: nothing can be asserted, so fall through to the
-    # region default rather than inventing an owner.
     assert normalize_acl("memory", {"scope": "session", "written_by": None}) is None
 
 
 def test_enforcement_off_leaves_memory_visible_to_everyone(tmp_path) -> None:
-    """Pre-33.11 behavior is preserved when ACLs are not enforced."""
     from pheasant.config.loader import load_config
     from pheasant.mcp_server.tools import PheasantTools
 
@@ -314,9 +282,6 @@ def test_acl_subject_judges_only_file_owned_nodes_by_their_owner() -> None:
     owner = "file:docs:alice-notes.txt:branch=none"
     for node_type in ("chunk", "heading", "symbol"):
         assert acl_subject(f"{node_type}:x", node_type, owner) == owner
-    # Shared across every file that mentions them: the artifact_id they carry
-    # is the last writer, not an owner, so they are judged by their own id
-    # (which resolves to no artifact row, and is withheld).
     for node_type in ("entity", "external_reference", "relationship", "directory"):
         assert acl_subject(f"{node_type}:x", node_type, owner) == f"{node_type}:x"
     assert acl_subject("symbol:kb:docs:call:open", "symbol", None) == "symbol:kb:docs:call:open"
@@ -332,8 +297,6 @@ def _graph_hits(tools: PheasantTools, query: str, principal: str | None) -> list
 
 @pytest.fixture()
 def graph_tools(tmp_path: Path):
-    """The enforcement corpus: the filter reads `artifacts`."""
-
     connector_registry.reset_connector_registry()
     connector_registry.register_connector_class("acltest", AclTestConnector)
     tools = PheasantTools(_config(tmp_path, enforced=True))
@@ -346,14 +309,6 @@ def graph_tools(tmp_path: Path):
 def test_graph_hits_are_judged_by_the_file_that_owns_them(
     graph_tools: PheasantTools,
 ) -> None:
-    """A chunk of a file the caller may read is a graph hit; one they may not is not.
-
-    The search filter used to judge a graph hit by its own node id, which is an
-    artifact row only for file nodes -- so under enforcement every chunk,
-    heading and symbol hit was withheld, readable or not, and the graph arm
-    contributed almost nothing (4.6% of its hits on a 60k-chunk region).
-    """
-
     alice = _graph_hits(graph_tools, "mercury launch codes", "user:alice")
     owned = [hit for hit in alice if hit.get("type") in {"chunk", "heading", "symbol"}]
     assert owned, alice
@@ -371,8 +326,6 @@ def test_graph_hits_are_judged_by_the_file_that_owns_them(
         ]
         assert not leaked, leaked
 
-    # Shared stubs carry the artifact_id of whichever file wrote them last, so
-    # they are never admitted on its strength.
     for principal in ("user:alice", "user:bob", None):
         shared = [
             hit

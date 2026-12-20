@@ -1,13 +1,3 @@
-"""Acceptance tests for multi-modal image ingestion (Synapse 25.4 session A).
-
-Fully offline: the deterministic ``StubCaptioner`` turns image bytes into
-indexable text (an authored ``<image>.caption.txt`` sidecar wins), which then
-flows through the normal chunk -> embed -> graph path. No network, no image
-decoder, no model.
-
-Session A is **image only** — audio is session B and is intentionally absent.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -32,7 +22,6 @@ def _make_image_engine(tmp_path: Path, *, with_embeddings: bool = False) -> Sync
     (images / "diagram.png.caption.txt").write_text(
         FIXTURE_SIDECAR.read_text(encoding="utf-8"), encoding="utf-8"
     )
-    # A second image with no sidecar exercises the deterministic template path.
     (images / "untitled_photo.png").write_bytes(FIXTURE_IMAGE.read_bytes() + b"\x00")
 
     search: dict[str, Any] = {}
@@ -71,17 +60,12 @@ def _search(engine: SyncEngine, query: str, mode: str = "text") -> list[str]:
     return [str(item.get("relative_path") or "") for item in payload["results"]]
 
 
-# ---------------------------------------------------------------------------
-# Captioner unit behavior
-# ---------------------------------------------------------------------------
-
-
 def test_stub_captioner_is_deterministic_and_sidecar_wins() -> None:
     cap = StubCaptioner()
     a = cap.caption(b"image-bytes", "diagram.png")
     b = cap.caption(b"image-bytes", "diagram.png")
-    assert a == b  # deterministic per bytes
-    assert cap.caption(b"other-bytes", "diagram.png") != a  # bytes discriminate
+    assert a == b
+    assert cap.caption(b"other-bytes", "diagram.png") != a
 
     authored = cap.caption(b"image-bytes", "diagram.png", sidecar=b"A red square.")
     assert authored == "A red square."
@@ -95,21 +79,14 @@ def test_build_captioner_provider_selection() -> None:
         build_captioner(CaptionerSettings(provider="bogus"))
 
 
-# ---------------------------------------------------------------------------
-# Region ingest + self-search (acceptance)
-# ---------------------------------------------------------------------------
-
-
 def test_image_caption_is_searchable(tmp_path: Path) -> None:
     engine = _make_image_engine(tmp_path)
     engine.sync_source("images", mode="full")
 
-    # The artifact is typed "image".
     rows = engine.state.rows("SELECT relative_path, type FROM artifacts ORDER BY relative_path")
     by_path = {row["relative_path"]: row["type"] for row in rows}
     assert by_path.get("diagram.png") == "image"
 
-    # The authored caption is searchable via the region's own hybrid search.
     hits = _search(engine, "architecture diagram router regions")
     assert any("diagram.png" in path for path in hits), hits
 
@@ -119,11 +96,8 @@ def test_resync_unchanged_image_performs_zero_recaption(tmp_path: Path) -> None:
     engine.sync_source("images", mode="full")
     assert isinstance(engine.captioner, StubCaptioner)
     baseline = engine.captioner.calls
-    assert baseline >= 2  # two images captioned on the full sync
+    assert baseline >= 2
 
-    # An incremental re-sync of unchanged images captions nothing: the engine's
-    # pre-read sha256 skip never reaches the captioner (zero-work, like 21.4's
-    # zero re-embed).
     engine.sync_source("images", mode="incremental")
     assert engine.captioner.calls == baseline
 
@@ -144,9 +118,4 @@ def test_text_only_region_builds_no_captioner(tmp_path: Path) -> None:
         }
     )
     engine = SyncEngine(config)
-    assert engine.captioner is None  # no image globs -> no captioner, no network risk
-
-
-# ---------------------------------------------------------------------------
-# Contract modalities (router will filter on this)
-# ---------------------------------------------------------------------------
+    assert engine.captioner is None

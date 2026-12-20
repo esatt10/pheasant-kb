@@ -1,20 +1,3 @@
-"""Connected accounts: sealed at rest, read by every secret consumer, one API.
-
-A connection is a token, key or sign-in a person connects from the UI, an
-agent over MCP, or a script over HTTP. These pin the properties that make that
-safe and useful:
-
-* sealed with a key that is not stored beside it, and refused under another;
-* a secret never comes back from any surface, and one its service rejects is
-  not stored at all;
-* every consumer reads through it -- git clones, Drive, API sources, model
-  keys -- with an operator's environment variable still winning over a
-  connection that stands in for it, and a source's named connection winning
-  over everything;
-* both transports answer identically, refusals included;
-* a Drive sign-in round trip completes once, and only once.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -68,7 +51,6 @@ def _config(root: Path, **sources: Any) -> PheasantConfig:
 def _isolated(monkeypatch: pytest.MonkeyPatch):
     for name in ("PHEASANT_CREDENTIAL_KEY", "GITHUB_TOKEN", "GH_TOKEN", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    # Every check that would reach a service answers from here instead.
     calls: list[tuple[str, dict[str, str]]] = []
 
     def fake_request(url: str, headers: dict[str, str], *, data: bytes | None = None) -> Any:
@@ -88,8 +70,6 @@ def _isolated(monkeypatch: pytest.MonkeyPatch):
     def no_network(url: str, form: dict[str, str]) -> Any:
         raise AssertionError(f"a test reached a real token endpoint: {url}")
 
-    # A test that forgets to stand in for a token endpoint fails here rather
-    # than calling the real one.
     monkeypatch.setattr(oauth, "_post", no_network)
     google.forget_cached_tokens()
     yield calls
@@ -107,17 +87,11 @@ def tools(tmp_path: Path) -> PheasantTools:
     return PheasantTools(_config(tmp_path))
 
 
-# ---------------------------------------------------------------------------
-# Sealing
-# ---------------------------------------------------------------------------
-
-
 def test_a_sealed_secret_opens_only_with_its_key_and_its_row(tmp_path: Path) -> None:
     settings = PheasantConfig().security.connections
     key = vault.resolve_key(settings, tmp_path, create=True)
     assert key.source == "file"
     assert (tmp_path / vault.KEY_FILE).is_file()
-    # The same file is the same key on the next read.
     assert vault.resolve_key(settings, tmp_path, create=False).key == key.key
 
     blob = vault.seal(key, "github", "github", {"token": "s3cret"})
@@ -128,7 +102,6 @@ def test_a_sealed_secret_opens_only_with_its_key_and_its_row(tmp_path: Path) -> 
     other = vault.VaultKey(b"x" * 32, "environment")
     with pytest.raises(vault.SealedUnderAnotherKey, match="sealed under another key"):
         vault.unseal(other, row)
-    # Copied onto another row, the blob does not open: the name is bound in.
     moved = vault.Connection("gitlab", "gitlab", "token", "connected", sealed=blob)
     with pytest.raises(vault.SealedUnderAnotherKey):
         vault.unseal(key, moved)
@@ -146,11 +119,6 @@ def test_the_environment_key_wins_and_no_key_says_what_to_set(
         vault.resolve_key(settings, tmp_path, create=False)
 
 
-# ---------------------------------------------------------------------------
-# Connecting
-# ---------------------------------------------------------------------------
-
-
 def test_a_connected_token_never_comes_back(tools: PheasantTools) -> None:
     result = tools.connect_service("github", {"token": GITHUB_TOKEN})
     assert result["status"] == "connected"
@@ -164,7 +132,6 @@ def test_a_connected_token_never_comes_back(tools: PheasantTools) -> None:
     assert [c["name"] for c in listed["connections"]] == ["github"]
     assert GITHUB_TOKEN not in json.dumps(listed)
     assert GITHUB_TOKEN not in json.dumps(result)
-    # Nor is it in the row in plain text.
     stored = tools.state.rows("SELECT * FROM connections")[0]
     assert GITHUB_TOKEN not in json.dumps(dict(stored))
 
@@ -184,11 +151,6 @@ def test_unknown_providers_methods_and_fields_are_refused(tools: PheasantTools) 
         tools.connect_service("github", {})
     with pytest.raises(ServiceError, match="sign-in happens in a browser"):
         tools.connect_service("google_drive", {}, method="oauth")
-
-
-# ---------------------------------------------------------------------------
-# Reading: every consumer
-# ---------------------------------------------------------------------------
 
 
 def test_a_model_key_stands_in_for_its_variable_unless_the_operator_set_it(
@@ -242,19 +204,15 @@ def test_a_git_clone_is_signed_with_the_connected_account(
     url = "https://github.com/owner/private"
     assert _git_header(git_auth.git_env(url), "github.com") is None
     tools.connect_service("github", {"token": GITHUB_TOKEN})
-    # One GitHub account connected: a pasted URL reads with it.
     assert _git_header(git_auth.git_env(url), "github.com") == _basic(
         "x-access-token", GITHUB_TOKEN
     )
-    # ...and with no other host.
     assert _git_header(git_auth.git_env("https://gitlab.com/a/b"), "github.com") is None
 
-    # An operator's GITHUB_TOKEN wins over the ambient connection...
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_operator")
     assert _git_header(git_auth.git_env(url), "github.com") == _basic(
         "x-access-token", "ghp_operator"
     )
-    # ...and a connection the source names wins over that.
     with git_auth.using_connection("github"):
         assert _git_header(git_auth.git_env(url), "github.com") == _basic(
             "x-access-token", GITHUB_TOKEN
@@ -355,14 +313,8 @@ def test_a_drive_source_reads_with_its_service_account(
         }
     ).sources[0]
     assert GDriveConnector(source, tools.state)._token() == "ya29.service"
-    # Signed once, then reused until it nears expiry.
     assert len(posted) == 1
     assert posted[0]["grant_type"] == "urn:ietf:params:oauth:grant-type:jwt-bearer"
-
-
-# ---------------------------------------------------------------------------
-# Removing, roles
-# ---------------------------------------------------------------------------
 
 
 def test_a_connection_a_source_reads_with_is_not_removed_by_accident(tmp_path: Path) -> None:
@@ -401,11 +353,6 @@ def test_a_worker_refuses_the_connection_key(monkeypatch: pytest.MonkeyPatch) ->
 
     names = dict(_credential_envs(PheasantConfig()))
     assert "PHEASANT_CREDENTIAL_KEY" in names
-
-
-# ---------------------------------------------------------------------------
-# Both surfaces
-# ---------------------------------------------------------------------------
 
 
 def test_http_and_mcp_answer_identically(tmp_path: Path) -> None:
@@ -460,11 +407,6 @@ def test_quick_add_records_the_connection_and_refuses_an_unknown_one(tmp_path: P
     assert added.json()["sources"][0]["connector"]["connection"] == "pages"
 
 
-# ---------------------------------------------------------------------------
-# Drive sign-in
-# ---------------------------------------------------------------------------
-
-
 def test_a_drive_sign_in_completes_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config(tmp_path)
     client = TestClient(create_app(config, config_path=str(tmp_path / "pheasant.yaml")))
@@ -490,7 +432,6 @@ def test_a_drive_sign_in_completes_once(tmp_path: Path, monkeypatch: pytest.Monk
     assert query["access_type"] == ["offline"]
     assert query["code_challenge_method"] == ["S256"]
     state = query["state"][0]
-    # A pending sign-in is not a connection.
     assert client.get("/connections").json()["connections"] == []
 
     back = client.get(
@@ -524,10 +465,6 @@ def test_a_sign_in_needs_a_client(tools: PheasantTools) -> None:
 
 
 def test_only_the_api_and_the_indexer_hold_the_connection_key() -> None:
-    """pheasant-kb generates the key once and gives it to the two tiers that
-    read with connections; the worker, which runs other people's parsers, and
-    the graph and logger tiers, which never need a secret, do not get it."""
-
     import yaml
 
     from tests.conftest import REPO_ROOT
@@ -541,13 +478,7 @@ def test_only_the_api_and_the_indexer_hold_the_connection_key() -> None:
     assert holders == {"api", "indexer"}
     init = (REPO_ROOT / "deploy" / "compose" / "init-secrets.sh").read_text(encoding="utf-8")
     assert "credential-key:PHEASANT_CREDENTIAL_KEY" in init
-    # A fresh stack starts without an OpenAI key: it can be connected instead.
     assert "${OPENAI_API_KEY:-}" in (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
-
-
-# ---------------------------------------------------------------------------
-# Sign in with GitHub, Microsoft (Azure DevOps), GitLab
-# ---------------------------------------------------------------------------
 
 
 def _sign_in(client: TestClient, provider: str, **body: Any) -> str:
@@ -606,9 +537,7 @@ def test_sign_in_with_microsoft_signs_azure_devops_and_keeps_the_rotated_token(
     client = TestClient(create_app(config, config_path=str(tmp_path / "pheasant.yaml")))
     issued = iter(
         [
-            # The code: a token that is about to expire.
             {"access_token": "eyJ.first", "refresh_token": "r1", "expires_in": 30},
-            # The refresh: a new token and a new refresh token.
             {"access_token": "eyJ.second", "refresh_token": "r2", "expires_in": 3600},
         ]
     )
@@ -631,15 +560,12 @@ def test_sign_in_with_microsoft_signs_azure_devops_and_keeps_the_rotated_token(
         follow_redirects=False,
     )
     assert back.headers["location"] == "/sources?connected=azure_devops", back.headers
-    # A public client: no secret is sent, and the tenant is the configured one.
     url, form = forms[0]
     assert url == "https://login.microsoftonline.com/common/oauth2/v2.0/token"
     assert "client_secret" not in form
     listed = client.get("/connections").json()["connections"]
     assert listed[0]["details"]["account"] == "person@example.com"
 
-    # The first token is within its refresh margin: the clone refreshes it,
-    # signs with a bearer header, and writes the rotated refresh token back.
     env = git_auth.git_env("https://dev.azure.com/org/project/_git/repo")
     assert _git_header(env, "dev.azure.com") == "AUTHORIZATION: bearer eyJ.second"
     assert forms[-1][1]["refresh_token"] == "r1"

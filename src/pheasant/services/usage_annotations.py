@@ -1,12 +1,3 @@
-"""Writing the usage drill-down's view of a call onto its ledger row.
-
-The answer's shape (models, route, tokens, steps) and a diagram request's
-outcome, put on the row the call is filling in, for
-``services/usage_traces.py`` to read back. Split from it so the reading half
-(filters, paging, sessions) can grow without the writer moving; both are
-re-exported from ``usage_traces``.
-"""
-
 from __future__ import annotations
 
 import time
@@ -14,25 +5,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-#: Steps kept per answer on its ledger row, and characters per step detail.
 MAX_STEPS = 40
 MAX_STEP_DETAIL = 280
 
 
 def annotate_answer(request: Any, payload: dict[str, Any], *, event: Any = None) -> None:
-    """Put an answer's shape on the ledger row its call is filling in.
-
-    What the drill-down shows and filters on: the models that ran, the routing
-    outcome, the route, tokens and the steps. Never content beyond what the
-    row already holds (``query_text`` and ``answer_text``, governed by
-    ``redact_text``). Best-effort: observation never fails an answer.
-
-    ``event`` names the row explicitly: a streamed answer's own child row,
-    written after the request's row was handed over. Without it, the row the
-    call is filling in -- unless that was already handed to the buffer, when
-    writing to it would race the flush (``interactions.child_event``).
-    """
-
     from pheasant.telemetry.interactions import current_event, late_annotation
 
     if event is None:
@@ -41,7 +18,6 @@ def annotate_answer(request: Any, payload: dict[str, Any], *, event: Any = None)
             return
     try:
         if not event.session_id and getattr(request, "conversation_id", None):
-            # The web UI sends its conversation in the body, not a header.
             event.session_id = str(request.conversation_id)[:200]
         chosen = payload.get("models") or {}
         routing = payload.get("model_routing") or {}
@@ -91,8 +67,6 @@ def annotate_answer(request: Any, payload: dict[str, Any], *, event: Any = None)
 
 
 class VisualTrace:
-    """What :func:`visual_trace` measured of one diagram request."""
-
     def __init__(self, request: Any) -> None:
         self.request = request
         self.started = time.perf_counter()
@@ -101,17 +75,12 @@ class VisualTrace:
         self.usage: Any = None
 
     def finish(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Put the diagram's request and shape on the ledger row; return ``payload``."""
-
         annotate_visual(self.request, payload, self)
         return payload
 
 
 @contextmanager
 def visual_trace(request: Any) -> Iterator[VisualTrace]:
-    """Measure a diagram request's drawing: the time it took and the tokens the
-    model reported (``providers.collect_token_usage``), for :func:`annotate_visual`."""
-
     from pheasant.assistant.providers import collect_token_usage
 
     trace = VisualTrace(request)
@@ -123,17 +92,6 @@ def visual_trace(request: Any) -> Iterator[VisualTrace]:
 
 
 def annotate_visual(request: Any, payload: dict[str, Any], trace: Any = None) -> None:
-    """Put a diagram request on the ledger row its call is filling in.
-
-    A diagram asked for after an answer (the chat's "Draw a diagram", a
-    redraw in another shape, MCP ``create_visual``) is a call of its own, and
-    without this its row carried no question: the drill-down's Questions view
-    hid it and nothing said what was drawn. The request becomes the row's
-    ``query_text``, a one-line outcome its ``answer_text``, and the trace the
-    same shape an answer's has (models, route, tokens, steps), so the Usage
-    drill-down shows it beside the conversation's answers. Best-effort.
-    """
-
     from pheasant.telemetry.interactions import current_event, late_annotation
 
     event = current_event()

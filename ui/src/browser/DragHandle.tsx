@@ -1,14 +1,6 @@
 import { useRef } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 
-/**
- * A drag handle that sizes the pane before it, along either axis.
- *
- * The same mechanics as `PaneResizer`: while dragging it writes a CSS variable
- * straight onto the container and dispatches nothing, and commits once on
- * release, so the viewer and the chat do not re-render on every pointermove.
- * Double-click restores the default; arrow keys nudge it.
- */
 export function DragHandle({
   axis,
   variable,
@@ -20,7 +12,6 @@ export function DragHandle({
   onCommit,
   startRef,
 }: {
-  /** `y` sizes a height (a horizontal bar); `x` a width (a vertical bar). */
   axis: "x" | "y";
   variable: string;
   containerRef: RefObject<HTMLElement>;
@@ -29,10 +20,6 @@ export function DragHandle({
   defaultSize: number;
   label: string;
   onCommit: (size: number) => void;
-  /**
-   * Where the sized pane begins, when that is not the container's edge — a
-   * tile below folded strips in its column. The size is measured from here.
-   */
   startRef?: RefObject<HTMLElement>;
 }) {
   const sizeRef = useRef<number | null>(null);

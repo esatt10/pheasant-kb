@@ -24,13 +24,6 @@ function extensions(): Plugin {
   };
 }
 
-/**
- * The first download's budget: the entry chunk, gzipped, at most
- * `PHEASANT_BUNDLE_BUDGET_KB` (250 by default). It was 453 kB, most of it a
- * graph library and a typesetter that a person asking a question on a phone
- * never used; they load on first use now, and this keeps them out. A build
- * over budget fails and names the size, rather than shipping a slower app.
- */
 function bundleBudget(): Plugin {
   const limitKb = Number(process.env.PHEASANT_BUNDLE_BUDGET_KB ?? 250);
   return {
@@ -53,9 +46,6 @@ function bundleBudget(): Plugin {
   };
 }
 
-// The pheasant indexing container stays its own workload; this app is built to a
-// static bundle and talks to it purely over HTTP. In dev we proxy API calls to a
-// locally running pheasant so the bundle can use same-origin paths.
 export default defineConfig({
   plugins: [react(), extensions(), bundleBudget()],
   resolve: {
@@ -66,11 +56,9 @@ export default defineConfig({
     port: 5173,
     fs: { allow: [".", "../extensions"] },
     proxy: {
-      // Forward the pheasant HTTP API to the running container during dev.
       "/api": {
         target: process.env.PHEASANT_API_BASE ?? "http://localhost:8765",
         changeOrigin: true,
-        // The dictation relay (`/assistant/voice/relay`) is a WebSocket.
         ws: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },

@@ -1,17 +1,3 @@
-"""Several knowledge bases on one operator's resources.
-
-Offline: two real regions in one process, each with its own state, sharing a
-fleet directory (a SQLite file here, a database on the shared server in a
-deployment). Sign-in is the fixture `test_entra_identity.py` builds.
-
-What must hold: a slot is claimed by a row changing and by one caller only;
-the claimer administers the new knowledge base and nothing else carries over
-(its Readers and Contributors are its own); when nothing is free the answer is
-a refusal and a request, never a deployment; only the operator answers a
-request or sees cost and other people's knowledge bases; and a region outside
-a fleet opens no directory at all.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -83,8 +69,6 @@ def _config(tmp_path: Path, slot: str, *, claimed: bool, fleet: bool = True) -> 
 
 @pytest.fixture(autouse=True)
 def _fleet_directory(fresh_database: Callable[[], str], monkeypatch: pytest.MonkeyPatch) -> None:
-    """The directory every stack in a test shares: a database of its own."""
-
     monkeypatch.setenv("PHEASANT_FLEET_DATABASE_URL", fresh_database())
 
 
@@ -99,8 +83,6 @@ def tenant(monkeypatch: pytest.MonkeyPatch) -> Tenant:
 
 @pytest.fixture
 def fleet(tmp_path: Path, tenant: Tenant, monkeypatch: pytest.MonkeyPatch):
-    """Region ``kb-01`` in use, ``kb-02`` and ``kb-03`` provisioned and empty."""
-
     monkeypatch.setenv("PHEASANT_API_TOKEN", "shared-admin")
     apps, clients = {}, {}
     for slot in ("kb-01", "kb-02", "kb-03"):
@@ -140,8 +122,6 @@ def _operator(tenant: Tenant) -> dict[str, str]:
 
 
 def _customer_admin(clients, tenant: Tenant) -> dict[str, str]:
-    """kim@contoso.com: Admin of kb-01, from a connected customer directory."""
-
     op = _operator(tenant)
     first = clients["kb-01"]
     assert (
@@ -175,7 +155,6 @@ def test_an_admin_claims_a_slot_and_administers_only_that(fleet, tenant):
     _, clients = fleet
     kim = _customer_admin(clients, tenant)
     lee = _person(tenant, "lee@contoso.com", 21, ORG)
-    # Before the claim, kb-02 knows nobody from that directory.
     assert clients["kb-02"].get("/auth/me", headers=kim).status_code == 401
 
     created = clients["kb-01"].post(
@@ -193,19 +172,15 @@ def test_an_admin_claims_a_slot_and_administers_only_that(fleet, tenant):
     ]
 
     second = clients["kb-02"]
-    # The claimer and the admin they named are Admins there; nobody else is.
     for person in (kim, lee):
         assert second.get("/auth/me", headers=person).json()["role"] == "Admin"
     stranger = _person(tenant, "sam@contoso.com", 22, ORG)
     assert second.get("/auth/me", headers=stranger).status_code == 401
-    # The claimer is known by object id: someone else carrying her sign-in
-    # name is not her, and neither is the same name in another directory.
     impostor = _person(tenant, "kim@contoso.com", 99, ORG)
     assert second.get("/auth/me", headers=impostor).status_code == 401
     elsewhere = _person(tenant, "kim@contoso.com", 20)
     assert second.get("/auth/me", headers=elsewhere).status_code == 401
 
-    # Readers and Contributors are the new knowledge base's own.
     granted = second.post(
         "/access/grants", json={"email": "sam@contoso.com", "role": "Reader"}, headers=kim
     )
@@ -214,7 +189,6 @@ def test_an_admin_claims_a_slot_and_administers_only_that(fleet, tenant):
     assert clients["kb-01"].get("/auth/me", headers=stranger).status_code == 401
     assert clients["kb-03"].get("/auth/me", headers=kim).status_code == 401
 
-    # Kim sees the two she administers and not the free slot's details.
     mine = clients["kb-01"].get("/fleet", headers=kim).json()
     assert [kb["slot"] for kb in mine["knowledge_bases"]] == ["kb-01", "kb-02"]
     assert mine["capacity"]["free"] == 1 and mine["operator"] is False
@@ -244,7 +218,6 @@ def test_when_nothing_is_free_the_answer_is_a_refusal_and_a_request(fleet, tenan
     )
     assert filed.status_code == 200 and filed.json()["request"]["status"] == "open"
     request_id = filed.json()["request"]["id"]
-    # Asking provisioned nothing.
     assert first.get("/fleet", headers=op).json()["capacity"]["slots"] == 3
 
     answer = {"status": "approved", "note": "two more slots on Friday"}
@@ -268,7 +241,6 @@ def test_two_claims_for_the_last_slot_cannot_both_win(fleet):
         for name in ("One", "Two", "Three")
     ]
     assert [w["slot"] if w else None for w in won] == ["kb-02", "kb-03", None]
-    # A claimed row is never re-registered as free by its stack restarting.
     fleet_store.register(
         store,
         slot="kb-02",
@@ -287,7 +259,6 @@ def test_the_operator_reads_every_knowledge_bases_usage_in_one_place(fleet, tena
     apps, clients = fleet
     kim = _customer_admin(clients, tenant)
     clients["kb-01"].post("/fleet/knowledge-bases", json={"name": "Research"}, headers=kim)
-    # Tokens spent in kb-02, by whoever: the meter mirrors them to the directory.
     METER.bind_for(apps["kb-02"].state.config, apps["kb-02"].state.state)
     METER.model_call("chat", "m", 1_000_000, 0)
     METER.operation("answer", 1.2)

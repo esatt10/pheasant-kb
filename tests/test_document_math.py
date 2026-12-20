@@ -1,21 +1,3 @@
-"""Equations in PDFs and DOCX extracted as LaTeX (``ingestion.extractor.math``).
-
-Three properties, each on every provider:
-
-1. **It reads the equation.** Fixtures from three typesetters (pdfTeX with
-   Computer Modern Type 1 fonts and no ToUnicode; LibreOffice with OpenSymbol;
-   matplotlib's BaKoMa TrueType Computer Modern, which shows α as ``®``) and a
-   Word-style DOCX produce named TeX, asserted as exact strings.
-2. **It touches nothing else.** A document with no equation extracts
-   byte-identically with the switch on, and with it off every reader is the
-   reader it was.
-3. **The sandbox boundary holds.** The guest's ``pdf_lex`` is byte-for-byte
-   the reference lexer, and the sandboxed provider's text equals the builtin's.
-
-The fixtures are committed with their sources (``tests/fixtures/math``):
-pdfTeX, LibreOffice and pandoc are not part of the test environment.
-"""
-
 from __future__ import annotations
 
 import random
@@ -121,11 +103,6 @@ def _balanced(tex: str) -> bool:
     return depth == 0
 
 
-# ---------------------------------------------------------------------------
-# 1. It reads the equation
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("provider", _providers())
 @pytest.mark.parametrize(
     ("fixture", "expected"),
@@ -172,12 +149,7 @@ def test_both_docx_readers_write_the_same_text() -> None:
 def test_a_numbered_equation_is_tagged_and_a_footnote_mark_is_not_math() -> None:
     text = NativeExtractor(math=True).extract((MATH / "tex_article.pdf").read_bytes(), "a.pdf")
     assert r"\tag{1}" in text
-    assert "1We assume $n>p$." in text  # the mark stays prose, the formula does not
-
-
-# ---------------------------------------------------------------------------
-# 2. It touches nothing else
-# ---------------------------------------------------------------------------
+    assert "1We assume $n>p$." in text
 
 
 @pytest.mark.parametrize("provider", _providers())
@@ -190,8 +162,6 @@ def test_a_document_without_equations_is_byte_identical(provider: str, fixture: 
 
 
 def test_fallback_greek_and_symbols_in_office_prose_are_not_equations() -> None:
-    """LibreOffice sets μ, α, β and ± in a fallback font: prose, not math."""
-
     text = NativeExtractor(math=True).extract((MATH / "office_prose.pdf").read_bytes(), "p.pdf")
     assert "$" not in text.replace("$4.2M", "")
 
@@ -247,11 +217,6 @@ def test_turning_math_on_re_reads_document_sources_only() -> None:
     assert notes[0] == notes[1]
 
 
-# ---------------------------------------------------------------------------
-# 3. The sandbox boundary
-# ---------------------------------------------------------------------------
-
-
 def _lexer_inputs() -> list[bytes]:
     samples: list[bytes] = []
     for path in sorted(MATH.glob("*.pdf")) + [DOCS / "handbook.pdf"]:
@@ -279,17 +244,13 @@ def test_the_guest_lexer_is_the_reference_lexer_byte_for_byte() -> None:
 def test_the_lexer_skips_inline_image_data() -> None:
     tokens = lex_pdf(b"BI /W 2 ID \x28\x29\x5bTj EI (after) Tj")
     assert (5, b"Tj") in tokens and (3, b"after") in tokens
-    assert tokens.count((5, b"Tj")) == 1  # the one inside the image was data
+    assert tokens.count((5, b"Tj")) == 1
 
 
 def test_a_malformed_pdf_reads_as_it_did() -> None:
     for blob in (b"%PDF-1.4\ntruncated", b"", b"not a pdf at all"):
         assert extract_pdf_text_builtin(blob, math=True) == extract_pdf_text_builtin(blob)
 
-
-# ---------------------------------------------------------------------------
-# The fleet reads a long PDF's equations the way the indexer does
-# ---------------------------------------------------------------------------
 
 TOKEN_ENV = "PHEASANT_INDEX_WORKER_TOKEN"
 
@@ -355,8 +316,6 @@ def test_a_grpc_worker_without_the_equation_reader_is_read_around(monkeypatch: A
     from pheasant.sync.pdf_split import RemotePdfPages
 
     class OldWorker(PreparationWorkerServicer):
-        """Answers as a worker that predates the math field would: plain pages."""
-
         def ExtractPages(self, request: Any, context: Any):  # noqa: N802
             request.math = False
             return super().ExtractPages(request, context)

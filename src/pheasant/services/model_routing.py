@@ -1,11 +1,3 @@
-"""Automatic answering-model selection, shared by chat, HTTP and MCP.
-
-The catalog is the authority for endpoints and credentials. A policy only
-narrows that catalog and supplies the rubric for a typed next-model choice.
-Runtime policies are ephemeral; Contributors/Admins may save a region default
-in the existing region_settings store, read anew by every replica.
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,7 +40,6 @@ class NoAvailableModel(ServiceError):
 
 
 def series(entry: Any) -> str:
-    """Family identifies the maker; an Azure wire alone does not imply OpenAI."""
     family = str(entry.family or "").strip().lower()
     if family:
         return family
@@ -62,7 +53,6 @@ def series(entry: Any) -> str:
 
 
 def defaults(context: ServiceContext) -> dict[str, Any]:
-    # The Admin's default model, not only the deployment's, picks the series.
     catalog = models.effective_config(context.config, context.state).models
     entry = next((m for m in catalog.chat if m.id == catalog.default_chat), None)
     family = series(entry) if entry else "off"
@@ -83,7 +73,6 @@ def current(context: ServiceContext) -> dict[str, Any]:
 
 
 def validate(context: ServiceContext, value: Any, *, known: bool = True) -> dict[str, Any]:
-    """Validate the same shape for saved policies and per-request overrides."""
     if not isinstance(value, dict):
         raise InvalidRequest("model_routing must be an object")
     unknown = set(value) - {"mode", "models", "criteria", "reasoning_levels"}
@@ -161,16 +150,6 @@ def admit(context: ServiceContext, override: Any, explicit_model: str | None) ->
 
 
 def answer_shape(context: ServiceContext, request: Any) -> dict[str, Any]:
-    """The answer a question asks for, read before any model is chosen.
-
-    The same deterministic rules the answering path applies afterwards
-    (``assistant.keywords``, ``chat.classify_intent``, ``assistant.routing``),
-    so the judge weighs the depth and kind of answer the workflow will write
-    rather than only the caller's pins, which are unset for most questions.
-    A preliminary reading: the agentic planner may still deepen an unpinned
-    depth, which is why ``decided_by`` is reported. No model call.
-    """
-
     from pheasant.assistant import chat, conversation, inventory, routing
     from pheasant.assistant import keywords as first_words
 
@@ -192,8 +171,6 @@ def answer_shape(context: ServiceContext, request: Any) -> dict[str, Any]:
     turns = conversation.normalize_history(request.history or [])
     routed = first_words.inventory_form(question) if directives.inventory is not None else text
     mode = str(getattr(getattr(settings, "inventory", None), "mode", "auto") or "auto")
-    # Answered from the index with no model at all: a lookup about the
-    # knowledge base itself, `@search`, `@remove` (``answering.answer_question``).
     from_index = (
         directives.search
         or directives.remove is not None
@@ -223,12 +200,6 @@ def select(
     credential: Any = None,
     budget: Any = None,
 ) -> tuple[str | None, dict[str, Any] | None]:
-    """Choose once, inside the answer deadline, before constructing its workflows.
-
-    The decision's allowed values are built from eligible catalog entries on
-    every call. Arbitrary runtime criteria therefore need no schema/prompt
-    release. No decision can invent an endpoint or escape the selected series.
-    """
     if request.model:
         return request.model, None
     if not context.config.models.selectable:
@@ -238,9 +209,6 @@ def select(
         return None, None
     shape = answer_shape(context, request)
     if shape["from_index"]:
-        # Nothing to choose: the index answers it. A lookup the rules matched
-        # and the index then cannot answer falls to the workflow on the
-        # region's default model, as it would with routing off.
         return None, {
             "mode": policy["mode"],
             "candidates": [],
@@ -259,8 +227,6 @@ def select(
     eligible = []
     for entry in entries:
         view = models.config_for(context.config, entry.id, request.decision_model)
-        # A session credential must never override a routed entry's provider,
-        # model or endpoint. Only reuse its key on the same configured wire.
         available_env = credential_environment(view, credential, env)
         if models.chat_available(context.config, entry.id, available_env):
             eligible.append(entry)
@@ -281,8 +247,6 @@ def select(
         return fallback, trace
     from pheasant.assistant.answering import resolve_llm
 
-    # Resolve the judge independently of the candidate it may choose. Switching
-    # to Anthropic must not discard the configured OpenAI judge's credential.
     view = models.config_for(context.config, None, request.decision_model)
     routing_env = credential_environment(view, credential, env)
     decider = decisions.resolve_decider(
@@ -316,8 +280,6 @@ def select(
         {
             "question": request.question,
             "history": request.history,
-            # What the answer will be (depth, kind, visual and why), read by
-            # the router's rules: the judge weighs it with the reasoning.
             "answer_shape": {k: v for k, v in shape.items() if k != "from_index"},
         }
     )
@@ -367,7 +329,6 @@ def select(
 
 
 def credential_environment(config: Any, credential: Any, env: dict[str, str]) -> dict[str, str]:
-    """Reuse a session key only for the exact configured provider and resource."""
     settings = config.assistant
     if credential is None or credential.provider != settings.provider:
         return env

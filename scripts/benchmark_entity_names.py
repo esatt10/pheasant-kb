@@ -1,13 +1,3 @@
-"""Measure entity merges on an offline snapshot of GLEIF legal entities.
-
-Run with one or more JSON pages. Each page is an array of {id, name,
-alternates: [{name, type}]}, projected from lei-records data.id and
-attributes.entity.{legalName.name,otherNames}. Use distinct active GENERAL
-entities. Never supply identifiers or alternate names to the name resolver
-as features. The second arm supplies a directory of current legal names only.
-Only aggregate results and a snapshot digest leave this script.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -47,7 +37,18 @@ def evaluate(records: dict[str, list[str]], seeds: Seeds | None = None) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure entity merges on an offline snapshot of GLEIF legal entities.\n"
+            "\n"
+            "Run with one or more JSON pages. Each page is an array of {id, name,\n"
+            "alternates: [{name, type}]}, projected from lei-records data.id and\n"
+            "attributes.entity.{legalName.name,otherNames}. Use distinct active GENERAL\n"
+            "entities. Never supply identifiers or alternate names to the name resolver\n"
+            "as features. The second arm supplies a directory of current legal names only.\n"
+            "Only aggregate results and a snapshot digest leave this script.\n"
+        )
+    )
     parser.add_argument("pages", nargs="+", type=Path)
     args = parser.parse_args()
     records = {}

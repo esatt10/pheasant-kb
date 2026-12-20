@@ -1,5 +1,3 @@
-"""Durable artifact dispatch; no request waits for the writing tier."""
-
 from __future__ import annotations
 
 import logging
@@ -23,7 +21,6 @@ def _pacing(settings: Any) -> dict[str, Any]:
     return {
         "min_interval_seconds": int(settings.index_interval_seconds or 0) or None,
         "yield_to_content": bool(settings.yield_to_content),
-        # A boot is not a reason to index generated work ahead of content.
         "on_startup": False,
     }
 
@@ -38,8 +35,6 @@ def _enqueue(context: ServiceContext, record: dict, operation: str) -> dict | No
 
     settings = artifact_settings.current(context)
     files = source_files(record)
-    # Under the bound knowledge base: the writer projects it into that
-    # knowledge base's own artifacts source (`sync.artifact_projection`).
     revision = artifact_outbox.enqueue(
         context.state,
         context.knowledge_base(),
@@ -100,7 +95,6 @@ _waking: set[int] = set()
 
 
 def _wake_projection(context: ServiceContext) -> None:
-    """Best-effort notification, outside the request; the database owns intent."""
     import threading
 
     key = id(context.state)
@@ -111,8 +105,6 @@ def _wake_projection(context: ServiceContext) -> None:
 
     def wake() -> None:
         try:
-            # This GET wakes the writing tier on traffic-scaled deployments;
-            # it does not need a graph or land any bytes before acknowledgment.
             context.landing_zone().directory(ARTIFACTS_SOURCE)
             _notify_projection(context)
         except Exception:
@@ -127,7 +119,6 @@ def _wake_projection(context: ServiceContext) -> None:
 
 
 def _notify_projection(context: ServiceContext) -> None:
-    """Interrupt an idle broker claim without scheduling a full source sync."""
     import uuid
 
     from pheasant.sync.queue import IndexTask, queue_from_config

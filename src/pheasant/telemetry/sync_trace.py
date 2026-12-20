@@ -1,38 +1,3 @@
-"""Every sync run as an OpenTelemetry-shaped trace: a run span and one span per stage.
-
-A sync is minutes to hours of work on an indexer nobody watches, and the only
-record it left was a ``sync_events`` row and whatever its child process
-logged. This makes each run a trace in the shape the OpenTelemetry trace data
-model gives a span -- ``trace_id``, ``span_id``, ``parent_span_id``, ``name``,
-``kind``, start and end time, ``status``, ``resource`` and ``attributes`` --
-so a run can be followed in whatever collects the region's logs:
-
-* **One JSON line per span on stdout** (``"type": "otel.span"``), written
-  directly rather than through the console log formatter, which wraps long
-  lines. On Azure Container Apps that is Log Analytics:
-  ``ContainerAppConsoleLogs_CL | where Log_s startswith '{"type":"otel.span"'
-  | extend s = parse_json(Log_s)``.
-* **The same trace over OTLP** when ``observability.otlp_endpoint`` is set and
-  the ``[otel]`` extra is installed: same trace id, so the two join.
-
-The run joins the trace of whatever queued it (`telemetry.interactions`:
-``POST /sync`` carries a ``traceparent`` into the task), so "who asked for
-this sync, and what did it do" is one trace; a scheduled run starts its own.
-Its id is on the sync event as ``trace_id`` and on the Syncs page.
-
-A sync run in a child process (`sync/worker.py`) cannot reach the container's
-log -- its stdout is the report -- so it hands its spans back in the report
-(``details.otel_spans``) and the indexer writes them. ``PHEASANT_SYNC_CHILD``
-tells the two apart.
-
-Each span's ``resource`` names the role that ran it (``pheasant.role``:
-``indexer``, ``api``, ``all``, ``cli`` ...) from ``PHEASANT_ROLE``, which
-``pheasant serve`` sets to its resolved role and ``pheasant sync`` defaults to
-``cli`` -- an environment variable because a sync child inherits it, so the
-spans a child hands back carry its parent's role. The OTLP tracer provider's
-resource carries it too (`telemetry.interactions`).
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -51,9 +16,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: Set in a sync child's environment: spans go back in the report, not to stdout.
 CHILD_ENV = "PHEASANT_SYNC_CHILD"
-#: The role this process serves; see the module docstring.
 ROLE_ENV = "PHEASANT_ROLE"
 SPAN_TYPE = "otel.span"
 
@@ -64,8 +27,6 @@ _WRITE_LOCK = threading.Lock()
 
 
 class SyncTrace:
-    """One sync run: its trace, its run span, and a span per stage it entered."""
-
     def __init__(self, source_name: str, mode: str, *, role: str | None = None) -> None:
         from pheasant.telemetry.interactions import current_trace
 
@@ -120,8 +81,6 @@ class SyncTrace:
             self._token = None
 
     def phase(self, name: str) -> None:
-        """The run entered stage ``name``; the stage before it ends now."""
-
         with self._lock:
             if not name or name == self._phase:
                 return
@@ -131,19 +90,10 @@ class SyncTrace:
             self._phase, self._phase_start = name, now
 
     def measure(self, name: str, seconds: float) -> None:
-        """Add ``seconds`` to measure ``name``: a step inside a stage, reported
-        on the run span as ``pheasant.sync.<name>``."""
-
         with self._lock:
             self._measures[name] = round(self._measures.get(name, 0.0) + seconds, 3)
 
     def stage_seconds(self) -> list[list[Any]]:
-        """``[stage, seconds]`` in the order entered, the current one up to now.
-
-        A list, not a mapping: the sync event is stored as JSON with sorted
-        keys, which would put a run's stages in alphabetical order.
-        """
-
         now = time.time()
         with self._lock:
             stages = [*self._stages]
@@ -155,8 +105,6 @@ class SyncTrace:
         return [[name, value] for name, value in seconds.items()]
 
     def hook(self, forward: Any) -> Any:
-        """A progress hook that records stage changes, then calls ``forward`` (if any)."""
-
         from pheasant.sync.engine import _hook_accepts_meta
 
         wants_meta = forward is not None and _hook_accepts_meta(forward)
@@ -177,8 +125,6 @@ class SyncTrace:
     def finish(
         self, status: str, attributes: dict[str, Any], error: str | None = None
     ) -> list[dict[str, Any]]:
-        """Close the run and return its spans (run first, then stages in order)."""
-
         end = time.time()
         with self._lock:
             if self._phase is not None:
@@ -228,14 +174,7 @@ class SyncTrace:
 
 
 def traced(source_name: str, mode: str, on_progress: Any, run: Any) -> Any:
-    """``run(hook)`` -- one sync -- inside its own trace, unless already inside one.
-
-    ``hook`` is ``on_progress`` wrapped to record each stage. The result gains
-    ``trace_id``; its spans are written here, or handed back in the report
-    from a sync child (`sync/worker.py` writes them).
-    """
-
-    if current() is not None:  # a pass inside a run (a resumed full sync): one trace
+    if current() is not None:
         return run(on_progress)
     trace = SyncTrace(source_name, mode)
     with trace:
@@ -266,8 +205,6 @@ def traced(source_name: str, mode: str, on_progress: Any, run: Any) -> Any:
 
 @contextmanager
 def timed(name: str) -> Iterator[None]:
-    """Time the block as measure ``name`` of the sync this thread is inside."""
-
     started = time.monotonic()
     try:
         yield
@@ -277,18 +214,10 @@ def timed(name: str) -> Iterator[None]:
 
 
 def current() -> SyncTrace | None:
-    """The sync trace this thread is inside, if any."""
-
     return _CURRENT.get()
 
 
 def emit(spans: list[dict[str, Any]]) -> None:
-    """Write ``spans`` where this process's logs go, and export them if OTLP is on.
-
-    In a sync child this does nothing: the spans travel back in its report
-    and the indexer that ran it calls this.
-    """
-
     if not spans or os.environ.get(CHILD_ENV):
         return
     lines = "".join(json.dumps(span, separators=(",", ":"), default=str) + "\n" for span in spans)
@@ -296,7 +225,7 @@ def emit(spans: list[dict[str, Any]]) -> None:
         try:
             sys.stdout.write(lines)
             sys.stdout.flush()
-        except (OSError, ValueError):  # a closed stdout must never fail a sync
+        except (OSError, ValueError):
             pass
     _export(spans)
 
@@ -335,8 +264,6 @@ def _span(
 
 
 def _export(spans: list[dict[str, Any]]) -> None:
-    """The same spans over OTLP, when a tracer provider is configured (best effort)."""
-
     try:
         from pheasant.telemetry.interactions import TRACING
 

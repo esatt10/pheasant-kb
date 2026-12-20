@@ -1,11 +1,3 @@
-"""The boundaries: snapshots, isolation, refusals, concurrency.
-
-The probes whose failures cannot be corrected for after the fact. A latency
-regression is a number to improve; a snapshot that silently answered from a
-different corpus, a principal who saw another's records, or a lost concurrent
-write is an experiment that has to be re-run from collection.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -28,8 +20,6 @@ from pheasant.services.errors import ServiceError
 
 @probe("snapshot_seal")
 def _snapshot_seal(context: ProbeContext) -> ProbeResult:
-    """A seal is durable, addressable, and reports its own currency."""
-
     sealed = snapshot_service.seal(
         context.services,
         snapshot_service.SealRequest(label=f"readiness-{context.run_id}", sealed_by="readiness"),
@@ -60,14 +50,6 @@ def _snapshot_seal(context: ProbeContext) -> ProbeResult:
 
 @probe("snapshot_drift_refused")
 def _snapshot_drift_refused(context: ProbeContext) -> ProbeResult:
-    """Ingesting after a seal makes a pinned search refuse, not answer.
-
-    The one probe that establishes the guarantee is a *refusal* rather than
-    time travel. It has to ingest to do so, which is why it runs last and into
-    the scratch source: the drift it causes is real, and a check that faked it
-    would be checking its own fake.
-    """
-
     sealed = snapshot_service.seal(
         context.services,
         snapshot_service.SealRequest(label=f"drift-{context.run_id}", sealed_by="readiness"),
@@ -123,14 +105,6 @@ def _snapshot_drift_refused(context: ProbeContext) -> ProbeResult:
 
 @probe("principal_isolation")
 def _principal_isolation(context: ProbeContext) -> ProbeResult:
-    """Two principals, and nothing one wrote appears for the other.
-
-    Reports ``skipped`` when ``security.acl_enforced`` is off, and that is the
-    honest answer rather than a failure: a single-user region with enforcement
-    off is correctly configured for what it is, and a green isolation gate over
-    a region that enforces nothing is worse than no gate.
-    """
-
     security = getattr(context.config, "security", None)
     if not getattr(security, "acl_enforced", False):
         raise NotRunnable(
@@ -167,12 +141,6 @@ def _principal_isolation(context: ProbeContext) -> ProbeResult:
 
 
 def _private_hits(context: ProbeContext, payload: dict[str, Any], other: str) -> list[str]:
-    """Results in this payload whose ACL allows only ``other``.
-
-    A hit is judged by the artifact whose ACL decided it (``acl_subject``), so
-    a chunk or symbol drawn from ``other``'s file counts as the crossing it is.
-    """
-
     ids = {
         acl_subject(str(result["node_id"]), result.get("type"), result.get("artifact_id"))
         for result in payload.get("results") or []
@@ -190,8 +158,6 @@ def _private_hits(context: ProbeContext, payload: dict[str, Any], other: str) ->
 
 @probe("structured_errors")
 def _structured_errors(context: ProbeContext) -> ProbeResult:
-    """A refusal carries a code and a retryability flag, not just prose."""
-
     seen: list[dict[str, Any]] = []
     try:
         retrieval_service.search(
@@ -222,15 +188,6 @@ def _structured_errors(context: ProbeContext) -> ProbeResult:
 
 @probe("concurrent_writers")
 def _concurrent_writers(context: ProbeContext) -> ProbeResult:
-    """Parallel submitters lose nothing, duplicate nothing, cross-link nothing.
-
-    Threads rather than processes because the failure being probed is a race
-    inside the ledger's fold, and the trap this codebase already fell into is
-    the mirror of it: an owner identifying a *process* could not arbitrate a
-    race inside one, and every sequential test passed throughout. So the probe
-    runs writers that share a process on purpose.
-    """
-
     import threading
 
     settings = context.settings()

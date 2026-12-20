@@ -1,5 +1,3 @@
-"""HTTP adapter: the two platform webhooks, and the routes the Workplace page uses."""
-
 from __future__ import annotations
 
 import json
@@ -46,8 +44,6 @@ class DeliveryBody(BaseModel):
 
 
 def _in_background(work: Any) -> None:
-    """Answer after the webhook has returned: Slack waits 3 seconds, an answer takes longer."""
-
     threading.Thread(target=background_target(work), name="workplace-answer", daemon=True).start()
 
 
@@ -56,14 +52,12 @@ def _identity_service(request: Request) -> Any:
 
 
 def register_workplace_routes(app: FastAPI, *, services: Any) -> None:
-    # --- the platforms' webhooks (they verify their own caller) -------------
 
     @app.post("/workplace/slack/events")
     async def slack_events(request: Request) -> Any:
         body = await request.body()
         if not slack.configured()["signing_secret"]:
             return JSONResponse({"detail": "Slack is not configured on this region"}, 503)
-        # Verified before anything is parsed: nothing an unsigned body says is read.
         if not slack.verify(
             body,
             request.headers.get("x-slack-request-timestamp"),
@@ -81,7 +75,6 @@ def register_workplace_routes(app: FastAPI, *, services: Any) -> None:
         found = slack.incoming(payload.get("event") or {}, str(payload.get("team_id") or ""))
         if found is None:
             return {"ok": True}
-        # Slack redelivers an event it thinks went unanswered; it is answered once.
         if not store.first_delivery(services, "slack", str(payload.get("event_id") or "")):
             return {"ok": True}
         identity_service = _identity_service(request)
@@ -144,8 +137,6 @@ def register_workplace_routes(app: FastAPI, *, services: Any) -> None:
         _in_background(work)
         return JSONResponse({}, 200)
 
-    # --- administration ----------------------------------------------------
-
     @app.get("/workplace/status")
     def status(request: Request) -> dict:
         return service.status(services, str(request.base_url))
@@ -177,8 +168,6 @@ def register_workplace_routes(app: FastAPI, *, services: Any) -> None:
     @app.delete("/workplace/bindings")
     def delete_binding(platform: str, channel_id: str) -> dict:
         return service.unbind_channel(services, platform, channel_id)
-
-    # --- linking and notices (each person their own) -------------------------
 
     @app.get("/workplace/links")
     def list_links(everyone: bool = False) -> dict:

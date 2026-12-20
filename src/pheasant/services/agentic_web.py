@@ -1,29 +1,3 @@
-"""Agentic web search: the web asked inside an answer's search loop.
-
-``assistant.web.mode: agentic`` (the region's, or ``web: "agentic"`` on one
-question) gives the answer a web arm (:class:`pheasant.web.arm.WebArm`) beside
-its live sources, through the one slot the hybrid search keeps for results
-that are not stored here (:class:`pheasant.federation.outside.OutsideQuery`).
-Every search the answering loop makes asks it, a follow-up round included, so
-the web fills the gap the loop is looking for rather than answering the first
-question again afterwards, and the answer is written once.
-
-Two halves, both called from the answer operation:
-
-* :func:`attach`, before the answer: whether this answer gets a web arm, and
-  with what limits. Explicit web requests for generated artifacts also
-  retrieve evidence here, before the artifact is written.
-* :func:`finish`, after it: the ``web`` block from what the arm did, the
-  answer's ``research_plan`` (each step's time, the calls and the budget, what
-  was held back and which destinations were cooling off), and keeping the
-  pages the answer cited.
-
-Per-question limits ride ``options`` (no new request field):
-``web_effort`` (low | medium | high), ``web_recency`` (day | week | month |
-year), ``web_domains`` (a list of sites to keep to), and ``outbound: "off"``,
-a private question: nothing leaves the region, neither web nor live source.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -52,28 +26,22 @@ def allowed_domains(options: dict) -> list[str] | None:
 
 
 def private(request: Any) -> bool:
-    """Whether this question asked that nothing leave the region."""
-
     value = options_of(request).get("outbound")
     return value is False or str(value or "").strip().lower() in {"off", "private", "none"}
 
 
 def attach(context: ServiceContext, request: Any, question: str, live: Any) -> Any:
-    """The outside query this answer asks: ``live`` as given, or with the web."""
-
     from pheasant.services import web_research
 
     if private(request):
         return None
     try:
         mode, decided_by = web_research.mode_for(context, request)
-    except Exception:  # a malformed switch was refused before the answer started
+    except Exception:
         return live
     if mode != "agentic":
         if mode != "always" or decided_by == "region":
             return live
-        # Generated artifacts must see their sources before drafting. A second
-        # generic answer would discard the requested format and review checks.
         from pheasant.assistant import keywords
         from pheasant.assistant.chat import classify_intent
 
@@ -83,7 +51,7 @@ def attach(context: ServiceContext, request: Any, question: str, live: Any) -> A
         if intent != "compose":
             return live
     if decided_by == "region" and web_research.scoped(request):
-        return live  # a scoped question gets the web only when it asks
+        return live
     settings = web_research.current(context)
     from pheasant.web.search import provider_for
 
@@ -162,8 +130,6 @@ def finish(
     settings: Any,
     keep: Any,
 ) -> dict[str, Any]:
-    """Fill the ``web`` block and the research plan from what the arm did."""
-
     arm = arm_of(query)
     if arm is None:
         if private(request):
@@ -196,9 +162,6 @@ def finish(
 
 
 def plan(payload: dict[str, Any], report: dict[str, Any], query: Any) -> dict[str, Any]:
-    """The answer's research, as one object the chat expands: what was asked
-    where, how long each step took, what it cost, and what was held back."""
-
     from pheasant import outbound
 
     steps = [
@@ -238,23 +201,12 @@ def plan(payload: dict[str, Any], report: dict[str, Any], query: Any) -> dict[st
     }
 
 
-# ------------------------------------------------------------ plain search
-
-#: A plain search asks the web at this effort unless the caller names one:
-#: one web search and two pages, because a search is waited on like a search.
 SEARCH_EFFORT = "low"
 SEARCH_WORDS = {"on": None, "true": None, "include": None, "yes": None}
 OFF_WORDS = {"", "off", "false", "exclude", "no", "none"}
 
 
 def search_effort(value: Any) -> str | None:
-    """A search's ``web`` field: ``None`` (no web), or the effort to ask it at.
-
-    ``true`` / ``"on"`` ask at :data:`SEARCH_EFFORT`; ``"low"`` / ``"medium"``
-    / ``"high"`` name one. Anything else is refused, so a typo is not a search
-    that quietly skipped the web.
-    """
-
     from pheasant.services.errors import InvalidRequest
     from pheasant.web.arm import EFFORTS
 
@@ -280,16 +232,6 @@ def for_search(
     knowledge_base: str | None = None,
     reader: Any = None,
 ) -> tuple[Any, dict[str, Any]]:
-    """The outside query a plain search asks when its caller asked for the web,
-    and the start of its ``web`` block.
-
-    The region's web research switch is the operator's consent, as it is for
-    answers: with it ``off`` nothing is sent and the block says why. Any other
-    mode lets a search that asks get the web. No search service connected is
-    said the same way; neither is a refusal, so the search still answers from
-    the index.
-    """
-
     from pheasant.services import web_research
     from pheasant.web.search import provider_for
 
@@ -307,16 +249,12 @@ def for_search(
 
 
 class _SearchAsk:
-    """What :func:`compose` reads off a request, for a plain search."""
-
     def __init__(self, effort: str) -> None:
         self.options = {"web_effort": effort}
         self.history = None
 
 
 def search_block(query: Any, block: dict[str, Any]) -> dict[str, Any]:
-    """The ``web`` block of a plain search, from what its arm did."""
-
     arm = arm_of(query)
     if arm is None:
         return block
@@ -340,8 +278,6 @@ def search_block(query: Any, block: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class SearchWeb:
-    """What a plain search's web arm did (`plan_search`), for `finish_search`."""
-
     outside: Any
     block: dict[str, Any]
     asked_live: bool
@@ -350,9 +286,6 @@ class SearchWeb:
 def plan_search(
     context: ServiceContext, web: Any, query: str, kb_id: str, live: Any
 ) -> SearchWeb | None:
-    """The web arm for `services.retrieval.search` when the caller asked for
-    the web, else ``None``: a search that did not ask is the search it always was."""
-
     effort = search_effort(web)
     if effort is None:
         return None
@@ -361,9 +294,6 @@ def plan_search(
 
 
 def finish_search(payload: dict[str, Any], web: SearchWeb | None) -> dict[str, Any]:
-    """Put what the web arm did under ``web``, and the web's hits under their
-    own count rather than the live sources' when no live source was asked."""
-
     if web is None:
         return payload
     payload["web"] = search_block(web.outside, web.block)

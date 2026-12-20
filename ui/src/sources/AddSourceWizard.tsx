@@ -5,10 +5,10 @@ import type { SourceRecord, SourceTypeInfo, SourceWritePayload } from "../api/ty
 import { DirectoryBrowser } from "./DirectoryBrowser";
 import { useConnections } from "./Connections";
 import { sourceConfig } from "./sourceConfig";
+import { Button, Checkbox, Field, NumberInput, Select, TextArea, TextInput } from "../components/form";
 
 const SYNC_MODES = ["incremental", "full", "validate_only", "repair"];
 
-// Shown when the type catalog hasn't loaded yet, so the form is never empty.
 const FALLBACK_TYPES: SourceTypeInfo[] = [
   {
     id: "document_folder",
@@ -31,9 +31,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
   const [browsePath, setBrowsePath] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>((initial.path as string | undefined) ?? null);
   const [name, setName] = useState(String(initial.name ?? ""));
-  // Registering under a name that exists replaces that source and drops what it
-  // indexed, so a new source may not take one: the default is a free name, and
-  // a typed one that is taken is refused here rather than overwritten there.
   const known = useQuery({ queryKey: ["sources"], queryFn: api.sources });
   const knownNames = useMemo(() => new Set((known.data ?? []).map((s) => s.name)), [known.data]);
   const [type, setType] = useState(String(initial.type ?? "document_folder"));
@@ -53,8 +50,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
   const [chunkStrategy, setChunkStrategy] = useState(String(chunking.strategy ?? "semantic"));
   const [chunkMax, setChunkMax] = useState(String(chunking.max_chars ?? 4000));
   const [chunkOverlap, setChunkOverlap] = useState(String(chunking.overlap_chars ?? 400));
-  // Structural taxonomy: off by default, and per-source on purpose — it is a
-  // claim that this corpus really is structured documentation.
   const taxonomy = (initial.taxonomy ?? {}) as Record<string, unknown>;
   const [taxonomyEnabled, setTaxonomyEnabled] = useState(Boolean(taxonomy.enabled ?? false));
   const [taxonomySplit, setTaxonomySplit] = useState(Boolean(taxonomy.split_on_sections ?? true));
@@ -75,27 +70,17 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
   const [urlsText, setUrlsText] = useState(lines(initial.urls));
   const [crawl, setCrawl] = useState(Boolean(connector.crawl));
   const [connectorText, setConnectorText] = useState(JSON.stringify(connector, null, 2));
-  // The one connector setting nearly every service-backed source needs. It
-  // holds an environment variable *name*, never a token, so promoting it out
-  // of the raw JSON costs nothing in safety and saves hand-writing JSON.
   const [apiKeyEnv, setApiKeyEnv] = useState(String(connector.api_key_env ?? ""));
-  // A connected account (Sources > Connections) wins over the variable above.
   const [connection, setConnection] = useState(String(connector.connection ?? ""));
   const connectionCatalog = useConnections();
   const [syncNow, setSyncNow] = useState(!editing);
   const [syncMode, setSyncMode] = useState("incremental");
   const [error, setError] = useState<string | null>(null);
 
-  // The set of types is a property of the deployment, not of this bundle:
-  // an installed connector plugin adds one, and the form has to offer
-  // exactly what YAML would accept.
   const catalog = useQuery({ queryKey: ["source-types"], queryFn: api.sourceTypes });
   const sourceTypes = catalog.data?.types ?? FALLBACK_TYPES;
   const placeholderPath = catalog.data?.placeholder_path ?? "/unused";
   const typeInfo = sourceTypes.find((entry) => entry.id === type);
-  // Service-backed types (web, S3, connector plugins) still carry the
-  // schema's mandatory path; it is a placeholder nothing ever opens, so
-  // don't make anyone browse for a directory that has no meaning.
   const needsPath = (typeInfo?.path_role ?? "required") === "required";
   const effectivePath = needsPath ? chosen : (chosen ?? placeholderPath);
 
@@ -106,10 +91,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
         return api.registerSource(payload as SourceWritePayload & { name: string; path: string });
       }
       const result = await api.updateSource(source!.name, payload);
-      // Updating a source clears its indexed artifacts server-side, so kick
-      // off an incremental re-sync; otherwise the graph stays empty until the
-      // user remembers to sync manually. Failures surface on the sources page
-      // via last_status rather than blocking the save.
       api
         .syncSource(source!.name, "incremental")
         .catch(() => undefined)
@@ -145,8 +126,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
     } catch {
       throw new Error("Connector settings must be valid JSON.");
     }
-    // The dedicated field wins over whatever the JSON says, so editing the
-    // obvious control cannot be silently undone by a stale JSON blob.
     if (apiKeyEnv.trim()) connectorPayload.api_key_env = apiKeyEnv.trim();
     if (connection) connectorPayload.connection = connection;
     else delete connectorPayload.connection;
@@ -157,11 +136,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
       description: description || undefined,
       enabled,
       max_depth: maxDepth.trim() ? Number(maxDepth) : null,
-      // On create, omit empty pattern lists so the server's defaults apply
-      // (curated text-file includes, .git/node_modules excludes). Sending []
-      // would override those defaults and index everything. On edit the
-      // fields are prefilled from the existing config, so send them as-is —
-      // clearing them there is an explicit choice.
       include: editing ? patterns(includeText) : orUndefined(patterns(includeText)),
       exclude: editing ? patterns(excludeText) : orUndefined(patterns(excludeText)),
       chunking: {
@@ -176,9 +150,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
         graph_nodes: taxonomyGraphNodes,
       },
       repo: {
-        // URL quick-add persists its managed checkout recipe here. Editing
-        // ordinary repository knobs must not silently turn that source back
-        // into an unmanaged, stale local folder.
         ...repo,
         branch_policy: repoBranchPolicy,
         include_uncommitted: repoIncludeUncommitted,
@@ -197,10 +168,6 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
       payload.name = name;
       payload.sync_now = syncNow;
       payload.sync_mode = syncMode;
-      // The first sync of a freshly registered source is exactly the case
-      // that produced a 504 for a large repo (indexing minutes long, well
-      // past what a browser/reverse proxy holds a request open for) — never
-      // block registration on it; the Sources page shows live progress.
       payload.wait = false;
     }
     return payload;
@@ -212,9 +179,9 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
       <div className="modal modal--wide" onClick={(e) => e.stopPropagation()}>
         <header className="modal__header">
           <h2>{editing ? "Edit source" : "Add a source"}</h2>
-          <button className="btn btn--ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             close
-          </button>
+          </Button>
         </header>
 
         <div className="wizard">
@@ -235,9 +202,8 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                 </p>
                 <p>{typeInfo?.description}</p>
                 {type === "web_collection" ? (<>
-                  <label className="field">
-                    <span>{crawl ? "Seed URLs, one per line" : "Page URLs, one per line"}</span>
-                    <textarea
+                  <Field className="field" label={crawl ? "Seed URLs, one per line" : "Page URLs, one per line"}>
+                    <TextArea plain
                       className="text-area"
                       value={urlsText}
                       onChange={(e) => setUrlsText(e.target.value)}
@@ -248,11 +214,8 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                       Each page is fetched, stored as text, and re-checked on its own schedule:
                       hourly at first, less often while it stays unchanged.
                     </span>
-                  </label>
-                  <label className="checkbox">
-                    <input type="checkbox" checked={crawl} onChange={(e) => setCrawl(e.target.checked)} />
-                    Discover linked pages on these public domains and their subdomains
-                  </label>
+                  </Field>
+                  <Checkbox label="Discover linked pages on these public domains and their subdomains" checked={crawl} onChange={(e) => setCrawl(e.target.checked)} />
                 </>) : (
                   <p>
                     Choose a Connection below (connect accounts on the Sources page), or name
@@ -267,20 +230,16 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
           <div className="wizard__col wizard__col--form">
             <h4>Source settings</h4>
             <div className="form-grid">
-              <label className="field">
-                <span>{needsPath ? "Chosen path" : "Path (unused)"}</span>
-                <input
-                  className="text-input"
+              <Field className="field" label={needsPath ? "Chosen path" : "Path (unused)"}>
+                <TextInput
                   value={chosen ?? ""}
                   disabled={!needsPath}
                   onChange={(event) => setChosen(event.target.value)}
                   placeholder={needsPath ? "Container-visible path" : placeholderPath}
                 />
-              </label>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  className="text-input"
+              </Field>
+              <Field className="field" label="Name">
+                <TextInput
                   value={name}
                   disabled={editing}
                   onChange={(event) => setName(event.target.value)}
@@ -292,55 +251,44 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                     this and use Edit on that source to change it.
                   </span>
                 )}
-              </label>
-              <label className="field">
-                <span>Type</span>
-                <select className="text-input" value={type} onChange={(e) => setType(e.target.value)}>
+              </Field>
+              <Field className="field" label="Type">
+                <Select value={type} onChange={(e) => setType(e.target.value)}>
                   {sourceTypes.filter((entry) => !entry.managed).map((entry) => (
                     <option key={entry.id} value={entry.id}>
                       {entry.label}
                       {entry.builtin ? "" : " · plugin"}
                     </option>
                   ))}
-                  {/* An existing source may use a type whose plugin is no
-                      longer installed — keep it visible instead of silently
-                      rewriting the source to something else on save. */}
                   {sourceTypes.some((entry) => entry.id === type) ? null : (
                     <option value={type}>{type} (not installed)</option>
                   )}
-                </select>
+                </Select>
                 {typeInfo ? <span className="muted small">{typeInfo.description}</span> : null}
-              </label>
+              </Field>
               {needsPath ? (
-                <label className="field">
-                  <span>Folder depth</span>
-                  <input
-                    className="text-input"
-                    type="number"
+                <Field className="field" label="Folder depth">
+                  <NumberInput
                     min="0"
                     value={maxDepth}
                     onChange={(event) => setMaxDepth(event.target.value)}
                     placeholder="unlimited"
                   />
-                </label>
+                </Field>
               ) : type === "web_collection" ? null : (
-                <label className="field">
-                  <span>API key environment variable</span>
-                  <input
-                    className="text-input"
+                <Field className="field" label="API key environment variable">
+                  <TextInput
                     value={apiKeyEnv}
                     onChange={(event) => setApiKeyEnv(event.target.value)}
                     placeholder="e.g. GDRIVE_TOKEN — the variable name, not the token"
                   />
-                </label>
+                </Field>
               )}
             </div>
 
             {connectionCatalog.data?.connections.length ? (
-              <label className="field">
-                <span>Connection</span>
-                <select
-                  className="text-input"
+              <Field className="field" label="Connection">
+                <Select
                   value={connection}
                   onChange={(event) => setConnection(event.target.value)}
                 >
@@ -357,76 +305,55 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                         {c.label} · {c.details.account ?? c.name}
                       </option>
                     ))}
-                </select>
+                </Select>
                 <span className="muted small">
                   The account this source is read with. Connect one on the Sources page.
                 </span>
-              </label>
+              </Field>
             ) : null}
 
-            <label className="field">
-              <span>Description</span>
-              <input
-                className="text-input"
+            <Field className="field" label="Description">
+              <TextInput
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
-            </label>
+            </Field>
 
             <div className="form-grid">
-              <label className="field">
-                <span>Include patterns</span>
-                <textarea
+              <Field className="field" label="Include patterns">
+                <TextArea plain
                   className="text-area"
                   value={includeText}
                   onChange={(e) => setIncludeText(e.target.value)}
                   placeholder={editing ? undefined : "empty = server defaults (**/*.py, **/*.md, …)"}
                 />
-              </label>
-              <label className="field">
-                <span>Exclude patterns</span>
-                <textarea
+              </Field>
+              <Field className="field" label="Exclude patterns">
+                <TextArea plain
                   className="text-area"
                   value={excludeText}
                   onChange={(e) => setExcludeText(e.target.value)}
                   placeholder={editing ? undefined : "empty = server defaults (.git, node_modules, …)"}
                 />
-              </label>
+              </Field>
             </div>
 
             <details className="settings-group" open>
               <summary>Indexing</summary>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={chunkingEnabled}
-                  onChange={(e) => setChunkingEnabled(e.target.checked)}
-                />
-                Chunk content for retrieval
-              </label>
+              <Checkbox label="Chunk content for retrieval" checked={chunkingEnabled} onChange={(e) => setChunkingEnabled(e.target.checked)} />
               <div className="form-grid">
-                <label className="field">
-                  <span>Chunk strategy</span>
-                  <input className="text-input" value={chunkStrategy} onChange={(e) => setChunkStrategy(e.target.value)} />
-                </label>
-                <label className="field">
-                  <span>Max chars</span>
-                  <input className="text-input" type="number" value={chunkMax} onChange={(e) => setChunkMax(e.target.value)} />
-                </label>
-                <label className="field">
-                  <span>Overlap chars</span>
-                  <input className="text-input" type="number" value={chunkOverlap} onChange={(e) => setChunkOverlap(e.target.value)} />
-                </label>
+                <Field className="field" label="Chunk strategy">
+                  <TextInput value={chunkStrategy} onChange={(e) => setChunkStrategy(e.target.value)} />
+                </Field>
+                <Field className="field" label="Max chars">
+                  <NumberInput value={chunkMax} onChange={(e) => setChunkMax(e.target.value)} />
+                </Field>
+                <Field className="field" label="Overlap chars">
+                  <NumberInput value={chunkOverlap} onChange={(e) => setChunkOverlap(e.target.value)} />
+                </Field>
               </div>
 
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={taxonomyEnabled}
-                  onChange={(e) => setTaxonomyEnabled(e.target.checked)}
-                />
-                Extract a section taxonomy (chapters, articles, § codes)
-              </label>
+              <Checkbox label="Extract a section taxonomy (chapters, articles, § codes)" checked={taxonomyEnabled} onChange={(e) => setTaxonomyEnabled(e.target.checked)} />
               <p className="muted small">
                 For books, standards, procedures and contracts. Results then say which section
                 matched, and the outline is browsable. Leave off for code or ordinary notes —
@@ -434,22 +361,8 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
               </p>
               {taxonomyEnabled ? (
                 <div className="form-grid">
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={taxonomySplit}
-                      onChange={(e) => setTaxonomySplit(e.target.checked)}
-                    />
-                    Cut chunks at section boundaries
-                  </label>
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={taxonomyGraphNodes}
-                      onChange={(e) => setTaxonomyGraphNodes(e.target.checked)}
-                    />
-                    Add section nodes to the graph
-                  </label>
+                  <Checkbox label="Cut chunks at section boundaries" checked={taxonomySplit} onChange={(e) => setTaxonomySplit(e.target.checked)} />
+                  <Checkbox label="Add section nodes to the graph" checked={taxonomyGraphNodes} onChange={(e) => setTaxonomyGraphNodes(e.target.checked)} />
                 </div>
               ) : null}
             </details>
@@ -457,73 +370,49 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
             <details className="settings-group">
               <summary>Sync and connectors</summary>
               <div className="form-grid">
-                <label className="checkbox">
-                  <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-                  Enabled
-                </label>
-                <label className="checkbox">
-                  <input type="checkbox" checked={syncOnStartup} onChange={(e) => setSyncOnStartup(e.target.checked)} />
-                  Sync on startup
-                </label>
-                <label className="checkbox">
-                  <input type="checkbox" checked={syncOnGitCommit} onChange={(e) => setSyncOnGitCommit(e.target.checked)} />
-                  Sync on git commit
-                </label>
-                <label className="field">
-                  <span>File changes</span>
-                  <input className="text-input" value={syncOnFileChange} onChange={(e) => setSyncOnFileChange(e.target.value)} />
-                </label>
-                <label className="field">
-                  <span>Interval seconds</span>
-                  <input className="text-input" type="number" value={syncInterval} onChange={(e) => setSyncInterval(e.target.value)} />
-                </label>
+                <Checkbox label="Enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+                <Checkbox label="Sync on startup" checked={syncOnStartup} onChange={(e) => setSyncOnStartup(e.target.checked)} />
+                <Checkbox label="Sync on git commit" checked={syncOnGitCommit} onChange={(e) => setSyncOnGitCommit(e.target.checked)} />
+                <Field className="field" label="File changes">
+                  <TextInput value={syncOnFileChange} onChange={(e) => setSyncOnFileChange(e.target.value)} />
+                </Field>
+                <Field className="field" label="Interval seconds">
+                  <NumberInput value={syncInterval} onChange={(e) => setSyncInterval(e.target.value)} />
+                </Field>
               </div>
               {type !== "web_collection" && (
-                <label className="field">
-                  <span>URLs</span>
-                  <textarea className="text-area" value={urlsText} onChange={(e) => setUrlsText(e.target.value)} />
-                </label>
+                <Field className="field" label="URLs">
+                  <TextArea plain className="text-area" value={urlsText} onChange={(e) => setUrlsText(e.target.value)} />
+                </Field>
               )}
-              <label className="field">
-                <span>Connector JSON</span>
-                <textarea className="text-area text-area--code" value={connectorText} onChange={(e) => setConnectorText(e.target.value)} />
-              </label>
+              <Field className="field" label="Connector JSON">
+                <TextArea plain className="text-area text-area--code" value={connectorText} onChange={(e) => setConnectorText(e.target.value)} />
+              </Field>
             </details>
 
             <details className="settings-group">
               <summary>Repository</summary>
               <div className="form-grid">
-                <label className="field">
-                  <span>Branch policy</span>
-                  <input className="text-input" value={repoBranchPolicy} onChange={(e) => setRepoBranchPolicy(e.target.value)} />
-                </label>
-                <label className="checkbox">
-                  <input type="checkbox" checked={repoIncludeUncommitted} onChange={(e) => setRepoIncludeUncommitted(e.target.checked)} />
-                  Include uncommitted
-                </label>
-                <label className="checkbox">
-                  <input type="checkbox" checked={repoCommitTrigger} onChange={(e) => setRepoCommitTrigger(e.target.checked)} />
-                  Commit trigger
-                </label>
+                <Field className="field" label="Branch policy">
+                  <TextInput value={repoBranchPolicy} onChange={(e) => setRepoBranchPolicy(e.target.value)} />
+                </Field>
+                <Checkbox label="Include uncommitted" checked={repoIncludeUncommitted} onChange={(e) => setRepoIncludeUncommitted(e.target.checked)} />
+                <Checkbox label="Commit trigger" checked={repoCommitTrigger} onChange={(e) => setRepoCommitTrigger(e.target.checked)} />
               </div>
             </details>
 
             {!editing && (
               <div className="form-grid">
-                <label className="checkbox">
-                  <input type="checkbox" checked={syncNow} onChange={(e) => setSyncNow(e.target.checked)} />
-                  Sync now
-                </label>
-                <label className="field">
-                  <span>Sync mode</span>
-                  <select className="text-input" value={syncMode} onChange={(e) => setSyncMode(e.target.value)}>
+                <Checkbox label="Sync now" checked={syncNow} onChange={(e) => setSyncNow(e.target.checked)} />
+                <Field className="field" label="Sync mode">
+                  <Select value={syncMode} onChange={(e) => setSyncMode(e.target.value)}>
                     {SYNC_MODES.map((mode) => (
                       <option key={mode} value={mode}>
                         {mode}
                       </option>
                     ))}
-                  </select>
-                </label>
+                  </Select>
+                </Field>
               </div>
             )}
 
@@ -537,20 +426,20 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
 
             {(error || mutation.isError) && <p className="error">{error ?? (mutation.error as Error).message}</p>}
 
-            <button
-              className="btn btn--primary"
+            <Button
+              variant="primary"
+              pending={mutation.isPending}
               disabled={
                 (needsPath && !chosen) ||
                 (type === "web_collection" && patterns(urlsText).length === 0) ||
                 (type === "web_collection" && crawl && Boolean(connection)) ||
                 !name ||
-                nameTaken ||
-                mutation.isPending
+                nameTaken
               }
               onClick={() => mutation.mutate()}
             >
               {mutation.isPending ? "Saving..." : editing ? "Save source" : "Register source"}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -573,7 +462,6 @@ function lines(value: unknown): string {
   return Array.isArray(value) ? value.join("\n") : "";
 }
 
-/** ``base``, or the first of ``base-2``, ``base-3`` … no source holds yet. */
 function freeName(base: string, taken: Set<string>): string {
   let name = base;
   for (let suffix = 2; taken.has(name); suffix += 1) name = `${base}-${suffix}`;

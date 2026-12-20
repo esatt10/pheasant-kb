@@ -1,10 +1,3 @@
-"""A mutable row-backed graph: cache touched nodes and pairs, persist their delta.
-
-The cache is an implementation detail, never the universe of graph content.
-Hydration does not create a write, and an updated pair retains all its parallel
-edges. Whole-graph iteration is reserved for exports and explicit bulk work.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -78,15 +71,6 @@ class RowWorkingSet(SimpleMultiDiGraph):
         self._seen_pairs.add(pair)
         if source in self._deleted or target in self._deleted:
             return
-        # A node removed in the delta not yet committed still has its old edges
-        # in the rows, and the commit's cascade deletes every one of them (the
-        # removal is kept until then even when the node is re-added; see
-        # `SimpleMultiDiGraph.add_node`). Hydrating them would hand the builder
-        # edges that are about to vanish: an `upsert_edge` finds one, writes
-        # nothing, and the cascade takes it. That is how a full sync on the
-        # fleet writer dropped every `indexes`, `contains` and `has_chunk` edge
-        # and most `mentions` and `references`. The resident graph forgets a
-        # removed node's edges at once; so does this, until the delta commits.
         if source in self._pending_removed_nodes or target in self._pending_removed_nodes:
             return
         if parallel:
@@ -168,12 +152,6 @@ class RowWorkingSet(SimpleMultiDiGraph):
         self._deleted.update(nodes)
 
     def source_carries(self, source_id: str, key: str) -> bool:
-        """Whether any node of a source holds ``key`` as an object, as the
-        delta leaves it: one indexed scan of the source's rows in the
-        database, never a node of it carried into Python. The attributes are
-        encoded with ``(",", ":")`` separators, so ``"key":{`` is the key
-        holding an object and ``"key":null`` (a reading cleared) is not."""
-
         changed = self._pending_nodes | self._deleted
         for node in self._pending_nodes - self._deleted:
             attrs = self._nodes.get(node) or {}
@@ -187,18 +165,9 @@ class RowWorkingSet(SimpleMultiDiGraph):
         return any(str(row["node_id"]) not in changed for row in rows)
 
     def linked_targets(self, targets) -> set[str]:
-        """Which of ``targets`` an edge still points at, as the delta leaves it.
-
-        The committed rows still hold every edge the pending delta removed --
-        a vanished document's `mentions` and `references` among them -- and
-        the commit deletes them. Read alone, they kept each shared node that
-        document detached, where the resident graph drops it."""
-
         return set(self.linked_sources(targets))
 
     def linked_sources(self, targets) -> dict[str, set[str]]:
-        """``{target: sources}`` of the edges into ``targets``, as the delta leaves them."""
-
         targets = set(targets)
         if not targets:
             return {}
@@ -220,11 +189,6 @@ class RowWorkingSet(SimpleMultiDiGraph):
         return linked
 
     def source_node_ids(self, source_id: str) -> list[str]:
-        """A source's node ids as the delta leaves them, read by the source
-        index rather than by walking the knowledge base: a full sync's clear
-        held the commit mutex for minutes walking every other source's nodes
-        to find its own."""
-
         found = {
             str(row["node_id"])
             for row in self.rows.state.rows(
@@ -313,7 +277,5 @@ class RowWorkingSet(SimpleMultiDiGraph):
         return True
 
     def to_node_link(self):
-        # History/export is intentionally whole-graph work. Never serialize
-        # only the cache, which would turn a partial working set into data loss.
         graph = SimpleMultiDiGraph.from_stored(self.iter_nodes(), self.iter_edges())
         return graph.to_node_link()

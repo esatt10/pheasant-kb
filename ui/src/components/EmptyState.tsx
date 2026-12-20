@@ -1,17 +1,10 @@
+import { Button } from "./form";
 import { useState } from "react";
 import type { Overview } from "../api/types";
 import { QuickAdd } from "./QuickAdd";
 import { CopyLine } from "./CopyLine";
 import { UploadDrop } from "./UploadDrop";
 
-/**
- * What you see when nothing is indexed.
- *
- * This replaces the failure mode the redesign started from: with an empty
- * corpus the canvas rendered a single knowledge-base node floating alone,
- * which looks like a broken graph rather than an empty one. Saying so plainly
- * — and offering the two ways to fix it — is more useful than a lone star.
- */
 export function EmptyState({
   overview,
   onAdded,
@@ -42,9 +35,9 @@ export function EmptyState({
               <p className="muted small" style={{ margin: "0 0 8px" }}>
                 Paste a path or URL and pheasant detects the rest.
               </p>
-              <button className="btn btn--primary" onClick={() => setAdding(true)}>
+              <Button variant="primary" onClick={() => setAdding(true)}>
                 Add a source
-              </button>
+              </Button>
             </div>
           </div>
 

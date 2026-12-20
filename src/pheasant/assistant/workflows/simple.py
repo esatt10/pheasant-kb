@@ -1,21 +1,3 @@
-"""The single-pass workflow: retrieve once, answer once.
-
-This is the default when no agent framework is installed and the fallback
-whenever anything else is unavailable. It has no dependencies beyond the
-standard library, so a question is always answerable — with a model it
-synthesizes, without one it returns the retrieved passages attributed.
-
-The prompt, citation numbering and fact collection are shared with the
-agentic workflow (see :mod:`pheasant.assistant.chat`), so switching
-workflows changes *how much work* is done, not what an answer looks like.
-
-It honours the router's depth as far as one call can: ``medium`` fetches
-more and asks for sections; ``long`` is answered as ``medium`` and the step
-list says so, because an outline-then-sections answer is several model calls
-and "one call" is the whole promise of this workflow. A follow-up keeps the
-previous question's evidence (``assistant.conversation``).
-"""
-
 from __future__ import annotations
 
 import time
@@ -38,8 +20,6 @@ from pheasant.assistant.workflows import WorkflowRequest, WorkflowResult, Workfl
 
 
 class SimpleWorkflow:
-    """Retrieve once, synthesize once."""
-
     name = "simple"
 
     def run(self, request: WorkflowRequest, retriever: Any, llm: Any) -> WorkflowResult:
@@ -57,17 +37,12 @@ class SimpleWorkflow:
         )
         depth = route.depth
         options = routing.depth_options(depth, dict(request.options), set(request.options))
-        # `max_context_passages` also arrives from `assistant.retrieval` for the
-        # agentic workflow's sake, so it widens this search only when the depth
-        # asked for more — a short answer fetches exactly what it always did.
         limit = int(request.max_results)
         if depth != "short":
             limit = max(limit, int(routing.DEPTH_PROFILES[depth]["max_context_passages"]))
 
         steps: list[WorkflowStep] = []
         if depth != "short":
-            # Only when the route differs from what this workflow always did,
-            # so a plain question's trace is the one it has always been.
             note = "; answered as medium in one call" if depth == "long" else ""
             if routing.deep_research(depth, route.decided_by.get("depth")):
                 note += "; deep research needs the agentic workflow"
@@ -126,13 +101,8 @@ class SimpleWorkflow:
                 fanout_timings=fanout_timings,
             )
         )
-        # Progress is reported by every workflow, not just the agentic one:
-        # a caller streaming the answer should not have to know which one ran.
         request.report(steps[-1])
 
-        # One pass, but not a starved one: the same file-level content and the
-        # same intent-shaped prompt the agentic graph uses. What "single pass"
-        # buys you is fewer model calls, not a worse answer per call.
         answer_mode = "extractive"
         error: str | None = None
         answering_depth = "medium" if depth == "long" else depth

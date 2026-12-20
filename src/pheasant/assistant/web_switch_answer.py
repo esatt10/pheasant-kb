@@ -1,12 +1,3 @@
-"""``@web on`` / ``@web off`` / ``@web status``: the region's web research, from the chat.
-
-The chat's spelling of ``PUT /research/settings`` and MCP
-``configure_web_research``: the same operation (``services.web_research``),
-handed in by the service layer as ``switch`` so this module needs no
-transport. No search runs and no model is called. A refusal (a Reader asking to
-change it) is answered, not raised, so the reader sees why nothing changed.
-"""
-
 from __future__ import annotations
 
 import time
@@ -14,8 +5,6 @@ from typing import Any
 
 
 def answer(word: str, *, switch: Any, report: Any):
-    """A ``WorkflowResult`` saying what web research is now, and the payload."""
-
     from pheasant.assistant.workflows import WorkflowResult, WorkflowStep
     from pheasant.security.authorization import PermissionDenied
     from pheasant.services.errors import ServiceError

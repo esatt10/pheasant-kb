@@ -1,5 +1,3 @@
-"""Private current-cut evidence receipt HTTP adapter."""
-
 from typing import Any
 
 from fastapi import FastAPI, HTTPException

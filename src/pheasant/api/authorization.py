@@ -1,5 +1,3 @@
-"""Authorize a resolved route without parsing its body or scanning routes per request."""
-
 from __future__ import annotations
 
 from functools import wraps

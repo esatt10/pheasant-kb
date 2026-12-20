@@ -1,29 +1,13 @@
-/**
- * The command bar's list and how it is searched.
- *
- * A command is a place to go or an action to run; both come from what already
- * exists (`shell/places.ts`, the api client, an extension's `commands`), so the
- * bar adds no capability of its own. Pure, for `ui/tests/commands.test.mjs`.
- */
-
 export type CommandSection = "Go to" | "Actions" | "Extensions" | "Sources" | "Knowledge";
 
 export interface CommandEntry {
   id: string;
   label: string;
   section: CommandSection;
-  /** Shown to the right: a shortcut, a place, a state. */
   hint?: string;
   keywords?: readonly string[];
 }
 
-/**
- * How well `query` matches `text`, 0 for not at all.
- *
- * A prefix of the whole label beats a prefix of one of its words, which beats
- * letters found in order ("act" finds "Activity", "sy do" finds "Sync docs").
- * Each space-separated part of the query must match somewhere.
- */
 export function score(text: string, query: string): number {
   const haystack = text.toLowerCase();
   const parts = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -49,7 +33,6 @@ function subsequence(haystack: string, needle: string): boolean {
   return true;
 }
 
-/** Commands matching `query`, best first; the list as given when it is empty. */
 export function rank<T extends CommandEntry>(commands: readonly T[], query: string, limit = 50): T[] {
   if (!query.trim()) return commands.slice(0, limit);
   return commands
@@ -67,13 +50,11 @@ export function rank<T extends CommandEntry>(commands: readonly T[], query: stri
     .map((entry) => entry.command);
 }
 
-/** The next index when a person presses an arrow key, wrapping at the ends. */
 export function step(index: number, count: number, delta: number): number {
   if (count <= 0) return -1;
   return (((index + delta) % count) + count) % count;
 }
 
-/** Whether a keydown opens the bar: ⌘K on a Mac, Ctrl K elsewhere. */
 export function opensBar(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
   return event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
 }

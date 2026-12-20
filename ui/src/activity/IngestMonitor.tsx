@@ -1,23 +1,15 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { IngestFix, IngestMonitor as Monitor } from "../api/types";
+import type { IngestMonitor as Monitor } from "../api/types";
 import { useActivity } from "./ActivityProvider";
 import { caption, type ActivityItem } from "./model";
 import { ProgressBar } from "../components/SyncProgress";
-import { UploadDrop } from "../components/UploadDrop";
-import { usePermissions } from "../state/permissions";
+import { UnreadableItem } from "./UnreadableItem";
+import { Button } from "../components/form";
 
 type Source = Monitor["sources"][number];
-type Item = Source["unreadable"]["items"][number];
 
-/**
- * Activity's ingest monitor: every source as a lane (its index partition and
- * the indexer that owns it), what it is doing now (Activity's own item, no
- * second poll for it), how fresh what a search reads is, whether its links to
- * other sources are still being drawn, and what could not be read, each with
- * the fixes that can work (`GET /ingest/monitor`, `services/ingest_monitor.py`).
- */
 export function IngestMonitor() {
   const { items } = useActivity();
   const monitor = useQuery({
@@ -64,10 +56,9 @@ export function IngestMonitor() {
   );
 }
 
-/** The source's freshness target, and the last day's median beside it. */
 function Target({ freshness }: { freshness: Source["freshness"] }) {
   const { target, measured } = freshness;
-  if (!target) return null; // a server from before targets
+  if (!target) return null;
   const median = measured?.p50_seconds;
   const missed = target.seconds != null && median != null && median > target.seconds;
   return (
@@ -131,9 +122,9 @@ function SourceRow({ source, item, renderer }: { source: Source; item?: Activity
         </td>
         <td>
           {unreadable.total ? (
-            <button type="button" className="link-button small" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Button variant="plain" className="link-button small" aria-expanded={open} onClick={() => setOpen(!open)}>
               {unreadable.total} {open ? "▴" : "▾"}
-            </button>
+            </Button>
           ) : (
             <span className="muted small">none</span>
           )}
@@ -156,78 +147,6 @@ function SourceRow({ source, item, renderer }: { source: Source; item?: Activity
         </tr>
       ) : null}
     </>
-  );
-}
-
-function UnreadableItem({ source, entry, renderer }: { source: string; entry: Item; renderer: boolean }) {
-  const client = useQueryClient();
-  const { can } = usePermissions();
-  const [note, setNote] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const fix = useMutation({
-    mutationFn: async (action: IngestFix["action"]) => {
-      if (action === "retry_now") {
-        await api.recheckDocuments(source, [entry.path], "now");
-        return "Retrying now; Activity shows the sync.";
-      }
-      if (action === "retry_tonight") {
-        const answer = await api.recheckDocuments(source, [entry.path], "tonight");
-        const at = answer.due_at ? new Date(answer.due_at).toLocaleString() : "tonight";
-        return `Due again at ${at}; the next scheduled sync after that reads it.`;
-      }
-      if (action === "use_rendered") {
-        await api.configurePipeline(source, { fetch: "rendered" });
-        await api.recheckDocuments(source, [entry.path], "now");
-        return "This source now reads script-only pages through the renderer; retrying now.";
-      }
-      setUploading(true);
-      return null;
-    },
-    onSuccess: (message) => {
-      if (message) setNote(message);
-      void client.invalidateQueries({ queryKey: ["ingest-monitor"] });
-    },
-  });
-  const manage = can("sources.manage");
-  return (
-    <li className="ingest__item">
-      <div className="ingest__item-head">
-        <span className={`state-chip state-chip--${entry.reason === "script_shell" ? "warn" : "error"}`}>
-          {entry.reason === "script_shell" ? "script only" : "unreadable"}
-        </span>
-        <span className="ingest__path" title={entry.path}>
-          {entry.path}
-        </span>
-      </div>
-      {entry.error ? <div className="muted small">{entry.error}</div> : null}
-      <div className="activity-row__actions">
-        {entry.fixes
-          .filter((option) => option.action !== "use_rendered" || renderer)
-          .map((option) => (
-            <button
-              key={option.action}
-              type="button"
-              className="btn btn--small"
-              data-permission={option.action === "upload_as_files" ? undefined : "sources.manage"}
-              disabled={fix.isPending || (!manage && option.action !== "upload_as_files")}
-              onClick={() => fix.mutate(option.action)}
-            >
-              {option.label}
-            </button>
-          ))}
-      </div>
-      {note ? <div className="small">{note}</div> : null}
-      {fix.error ? <div className="error small">{(fix.error as Error).message}</div> : null}
-      {uploading ? (
-        <div className="ingest__upload">
-          <p className="muted small">
-            Save the page or file where you can read it, then drop it here: it is indexed as an upload, beside{" "}
-            {source}.
-          </p>
-          <UploadDrop onUploaded={() => setUploading(false)} />
-        </div>
-      ) : null}
-    </li>
   );
 }
 

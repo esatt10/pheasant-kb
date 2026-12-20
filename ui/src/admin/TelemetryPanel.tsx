@@ -9,16 +9,7 @@ import type {
   TelemetryStatus,
   TelemetryTestResult,
 } from "../api/admin";
-
-/**
- * The Admin page's Telemetry tab: where this region's traces, logs and metrics
- * go -- an OpenTelemetry collector, Application Insights (directly or through
- * Container Apps' managed agent), Prometheus, stdout -- what it records and at
- * what detail, the names a collector stores, KQL to find them, and each
- * installed extension's telemetry with a link to its own tab. Every row is
- * true of the server that answered (`answered_by`); a fleet's tiers each carry
- * their own settings. Adapter over `GET /telemetry` (MCP `get_telemetry_status`).
- */
+import { Button, Select } from "../components/form";
 
 const WINDOWS = [
   [24, "Last 24 hours"],
@@ -39,9 +30,8 @@ function Copyable({ query }: { query: TelemetryQuery }) {
     <div className="tl-query">
       <div className="tl-query__head">
         <span className="small">{query.label}</span>
-        <button
-          type="button"
-          className="btn btn--small btn--ghost"
+        <Button
+          variant="ghost" size="small"
           onClick={() => {
             void navigator.clipboard?.writeText(query.kql).then(() => {
               setCopied(true);
@@ -50,7 +40,7 @@ function Copyable({ query }: { query: TelemetryQuery }) {
           }}
         >
           {copied ? "Copied" : "Copy"}
-        </button>
+        </Button>
       </div>
       <pre className="tl-query__kql mono small">{query.kql}</pre>
     </div>
@@ -70,14 +60,13 @@ function Destination({ row, canTest }: { row: TelemetryDestinationRow; canTest: 
         <OnOff on={row.configured} yes="connected" no="not configured" />
         <span className="muted small">{row.kind}</span>
         {canTest ? (
-          <button
-            type="button"
-            className="btn btn--small tl-dest__test"
+          <Button
+            className="tl-dest__test" size="small"
             onClick={() => test.mutate()}
             disabled={test.isPending}
           >
             {test.isPending ? "Testing…" : "Send a test"}
-          </button>
+          </Button>
         ) : null}
       </div>
       <div className="mono small tl-dest__where">
@@ -141,13 +130,12 @@ function ExtensionRow({
         <h3 className="section__title">{row.label}</h3>
         {row.admin_tab && onOpen ? (
           <div className="admin-toolbar__actions">
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button
+              size="small"
               onClick={() => onOpen(`${row.id}:${row.admin_tab}`)}
             >
               Open the {row.label} tab
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>
@@ -206,8 +194,8 @@ export function TelemetryPanel({ onOpenTab }: { onOpenTab?: (tab: string) => voi
   return (
     <div className="tl-telemetry">
       <div className="admin-toolbar">
-        <select
-          className="text-input text-input--small admin-toolbar__select"
+        <Select compact
+          className="admin-toolbar__select"
           value={hours}
           aria-label="Period"
           onChange={(event) => setHours(Number(event.target.value))}
@@ -217,7 +205,7 @@ export function TelemetryPanel({ onOpenTab }: { onOpenTab?: (tab: string) => voi
               {label}
             </option>
           ))}
-        </select>
+        </Select>
         <span className="muted small">
           Answered by {who.container_app || who.service_name || "this server"}
           {who.role ? ` (${who.role})` : ""} · {who.instance} · updated {when(t.generated_at)}

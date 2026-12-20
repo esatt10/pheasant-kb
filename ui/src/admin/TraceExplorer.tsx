@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { TraceCalls, UsageCall, UsageSelection, UsageSessionSummary } from "../api/admin";
+import { Button, TextInput } from "../components/form";
 
-/** What a drill-down follows: a usage row, named the way the reader saw it. */
 export interface TraceTarget {
   kind: "person" | "organization" | "model" | "surface";
   label: string;
@@ -24,13 +24,6 @@ const seconds = (ms: number | null | undefined) =>
 const sessionName = (key: string) =>
   key.startsWith("trace:") ? `Single call ${key.slice(6, 14)}…` : key;
 
-/**
- * The traces behind a usage row: its sessions over the period, then one
- * session's calls with the steps each answer took.
- *
- * Nothing is fetched until it is opened: the sessions when a row is chosen,
- * a session's calls when it is. The period selector above is the depth.
- */
 export function TraceExplorer({
   days,
   target,
@@ -41,11 +34,7 @@ export function TraceExplorer({
   onClose: () => void;
 }) {
   const [session, setSession] = useState<string | null>(null);
-  // Questions by default: on a live region nearly every ledger row is the UI
-  // polling for jobs and status, which would bury the conversations.
   const [calls, setCalls] = useState<TraceCalls>("questions");
-  // What the box says, and the search it settles into a moment after typing
-  // stops (or at once on Enter), so each keystroke is not a ledger query.
   const [typed, setTyped] = useState("");
   const [match, setMatch] = useState("");
   useEffect(() => {
@@ -59,14 +48,14 @@ export function TraceExplorer({
   return (
     <section className="section trace-explorer" aria-label="Traces">
       <nav className="trace-explorer__crumbs" aria-label="Trace navigation">
-        <button type="button" className="btn btn--ghost btn--small" onClick={onClose}>
+        <Button variant="ghost" size="small" onClick={onClose}>
           ‹ Usage
-        </button>
+        </Button>
         <span aria-hidden="true">/</span>
         {session ? (
-          <button type="button" className="btn btn--ghost btn--small" onClick={() => setSession(null)}>
+          <Button variant="ghost" size="small" onClick={() => setSession(null)}>
             {target.label}
-          </button>
+          </Button>
         ) : (
           <strong>{target.label}</strong>
         )}
@@ -85,16 +74,15 @@ export function TraceExplorer({
               ["all", "Every call", "Every request, the interface's own polling included"],
             ] as const
           ).map(([value, label, title]) => (
-            <button
+            <Button
               key={value}
-              type="button"
-              className={calls === value ? "active" : ""}
+              className={calls === value ? "active" : ""} variant="plain"
               aria-pressed={calls === value}
               title={title}
               onClick={() => setCalls(value)}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       </nav>
@@ -106,8 +94,7 @@ export function TraceExplorer({
           setMatch(typed.trim());
         }}
       >
-        <input
-          className="text-input"
+        <TextInput
           type="search"
           aria-label={session ? "Search this session's calls" : "Search these sessions' calls"}
           placeholder="Search questions and answers, e.g. deploy*worker"
@@ -173,9 +160,8 @@ function SessionList({
                 : `No traced calls for ${target.label} in the last ${days} days.`}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           disabled={exported.isPending || !data.sessions.length}
           onClick={() => exported.mutate({ days, calls, match, ...target.selection })}
           title={
@@ -185,7 +171,7 @@ function SessionList({
           }
         >
           {exported.isPending ? "Exporting…" : "Export JSONL"}
-        </button>
+        </Button>
       </div>
       <Retention note={data.retention.note} />
       {exported.isError ? <TraceError error={exported.error as Error} /> : null}
@@ -207,9 +193,9 @@ function SessionList({
               {data.sessions.map((row: UsageSessionSummary) => (
                 <tr key={row.session}>
                   <td>
-                    <button type="button" className="link-button" onClick={() => onOpen(row.session)}>
+                    <Button className="link-button" variant="plain" onClick={() => onOpen(row.session)}>
                       {sessionName(row.session)}
-                    </button>
+                    </Button>
                     {row.errors ? (
                       <span className="pill pill--warn">{row.errors} failed</span>
                     ) : null}
@@ -264,9 +250,9 @@ function SessionView({
       <>
         <TraceError error={found.error as Error} />
         {match ? (
-          <button type="button" className="btn btn--small" onClick={onShowAll}>
+          <Button size="small" onClick={onShowAll}>
             Show all calls
-          </button>
+          </Button>
         ) : null}
       </>
     );
@@ -284,16 +270,15 @@ function SessionView({
             {match ? (
               <>
                 {" · "}
-                <button type="button" className="link-button" onClick={onShowAll}>
+                <Button className="link-button" variant="plain" onClick={onShowAll}>
                   Show all calls
-                </button>
+                </Button>
               </>
             ) : null}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           disabled={exported.isPending}
           onClick={() => exported.mutate({ days, session, calls, match })}
           title={
@@ -303,7 +288,7 @@ function SessionView({
           }
         >
           {exported.isPending ? "Exporting…" : "Export JSONL"}
-        </button>
+        </Button>
       </div>
       <Retention note={data.retention.note} />
       {exported.isError ? <TraceError error={exported.error as Error} /> : null}
@@ -321,7 +306,6 @@ function SessionView({
   );
 }
 
-/** Polls and admin reads: what the interface did on its own, folded away. */
 const isBackground = (call: UsageCall) => call.kind === "poll" || call.kind === "admin_read";
 
 function BackgroundCalls({ calls }: { calls: UsageCall[] }) {
@@ -340,20 +324,17 @@ function BackgroundCalls({ calls }: { calls: UsageCall[] }) {
   );
 }
 
-/** Phones show a call's question and fold its steps; a wider pane shows them. */
 const stepsOpenByDefault = () =>
   !(typeof window !== "undefined" && window.matchMedia?.("(max-width: 860px)").matches);
 
 function CallCard({ call }: { call: UsageCall }) {
   const [copied, setCopied] = useState(false);
-  // Read once: a phone turned sideways keeps whatever the reader opened.
   const [stepsOpen] = useState(stepsOpenByDefault);
   const trace = call.answer_trace;
   const tokens = trace?.tokens;
   return (
     <li
       className={`trace-call${call.status !== "ok" ? " trace-call--failed" : ""}`}
-      // A job's or a stream's own row sits under the call that started it.
       style={call.depth ? { marginLeft: `${Math.min(call.depth, 4) * 1.5}rem` } : undefined}
     >
       <div className="trace-call__head">
@@ -453,9 +434,8 @@ function CallCard({ call }: { call: UsageCall }) {
           </ol>
         </details>
       ) : null}
-      <button
-        type="button"
-        className="link-button trace-call__id"
+      <Button
+        className="link-button trace-call__id" variant="plain"
         title="Copy the trace id: its spans are in Log Analytics under it (OperationId)"
         onClick={() => {
           void navigator.clipboard?.writeText(call.trace_id);
@@ -464,7 +444,7 @@ function CallCard({ call }: { call: UsageCall }) {
         }}
       >
         {copied ? "copied" : `trace ${call.trace_id.slice(0, 12)}…`}
-      </button>
+      </Button>
     </li>
   );
 }
@@ -480,9 +460,8 @@ function KqlBlock({ kql, note }: { kql: string; note: string }) {
             {note} Paste it into the Logs of the workspace this region reports to.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           onClick={() => {
             void navigator.clipboard?.writeText(kql);
             setCopied(true);
@@ -490,7 +469,7 @@ function KqlBlock({ kql, note }: { kql: string; note: string }) {
           }}
         >
           {copied ? "Copied" : "Copy KQL"}
-        </button>
+        </Button>
       </div>
       <pre className="kql-block__query">
         <code>{kql}</code>

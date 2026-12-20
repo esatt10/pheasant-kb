@@ -1,32 +1,7 @@
-"""Characters and font codes as TeX: the one table both math readers share.
-
-Mathematics reaches extraction two ways, and both end in the same alphabet.
-A DOCX equation (:mod:`pheasant.ingestion.omml`) carries Unicode characters,
-so ``α`` needs to become ``\\alpha``. A PDF (:mod:`pheasant.ingestion.pdf_math`)
-carries glyphs, and a TeX-typeset PDF without a ``/ToUnicode`` map carries
-*font codes*: the Computer Modern fonts use TeX's own fixed encodings, so
-code ``0x0B`` in ``CMMI10`` is α whatever a reader decodes it as. A naive
-reader shows ``®`` (Latin-1 for ``0xAE``, the BaKoMa TrueType remap of
-``0x0B``), ``X`` for a displayed ∑ and ``¡`` for a minus sign.
-
-Those encodings (OML for math italic, OMS for math symbols, OMX for the
-extension font, OT1 for the roman) are fixed and public, so recovering a
-symbol from its code is a lookup, not a guess. Which reading applies is
-decided once per font (:func:`font_reads_codes`): a font whose characters
-include real Unicode mathematics was mapped by the PDF and is read as
-Unicode; one that shows only byte-range characters is read by its code.
-
-Pure tables and pure functions: no I/O, no third-party import.
-"""
-
 from __future__ import annotations
 
 import re
 from functools import lru_cache
-
-# ---------------------------------------------------------------------------
-# Unicode -> TeX
-# ---------------------------------------------------------------------------
 
 _GREEK = {
     "α": r"\alpha", "β": r"\beta", "γ": r"\gamma", "δ": r"\delta", "ϵ": r"\epsilon",
@@ -85,8 +60,6 @@ _OPERATORS = {
     "\u2061": "", "\u2062": "", "\u2063": "", "\u2064": "", "\u200b": "", "\u0338": r"\not",
 }  # fmt: skip
 
-#: Accent characters (spacing or combining) and the TeX command they put on
-#: the symbol beneath them.
 ACCENTS = {
     "^": r"\hat", "ˆ": r"\hat", "\u0302": r"\hat", "ˇ": r"\check",
     "\u030c": r"\check", "~": r"\tilde", "˜": r"\tilde", "\u0303": r"\tilde",
@@ -98,14 +71,12 @@ ACCENTS = {
 
 UNICODE_TO_TEX: dict[str, str] = {**_GREEK, **_OPERATORS}
 
-#: Operators set as large operators, whose limits may sit above and below.
 BIG_OPERATORS = {
     r"\sum", r"\prod", r"\coprod", r"\int", r"\iint", r"\iiint", r"\oint", r"\bigcup",
     r"\bigcap", r"\bigoplus", r"\bigotimes", r"\bigodot", r"\bigwedge", r"\bigvee",
     r"\bigsqcup", r"\biguplus",
 }  # fmt: skip
 
-#: Of those, the ones whose limits TeX sets as scripts beside them by default.
 INTEGRALS = {r"\int", r"\iint", r"\iiint", r"\oint"}
 
 RELATIONS = {
@@ -118,21 +89,14 @@ RELATIONS = {
 OPENERS = {"(", "[", r"\{", r"\langle", r"\lfloor", r"\lceil", "|", r"\|"}
 CLOSERS = {")", "]", r"\}", r"\rangle", r"\rfloor", r"\rceil", "|", r"\|"}
 
-#: Upright words TeX sets as operators. Inside math, a run of these letters is
-#: one command rather than a product of variables.
 FUNCTION_NAMES = {
     "arccos", "arcsin", "arctan", "arg", "cos", "cosh", "cot", "coth", "csc", "deg",
     "det", "dim", "exp", "gcd", "hom", "inf", "ker", "lg", "lim", "liminf", "limsup",
     "ln", "log", "max", "min", "Pr", "sec", "sin", "sinh", "sup", "tan", "tanh",
 }  # fmt: skip
 
-#: Of those, the ones whose limits sit beneath them in display.
 LIMIT_FUNCTIONS = {"lim", "liminf", "limsup", "max", "min", "sup", "inf", "det", "gcd", "Pr"}
 
-
-# ---------------------------------------------------------------------------
-# Mathematical alphanumerics (U+1D400 block)
-# ---------------------------------------------------------------------------
 
 _LATIN_STYLES = [
     (0x1D400, r"\mathbf"), (0x1D434, ""), (0x1D468, r"\boldsymbol"),
@@ -156,8 +120,6 @@ def _styled(command: str, inner: str) -> str:
 
 
 def math_alphanumeric(char: str) -> str | None:
-    """TeX for a U+1D400-block letter or digit (``𝑥`` -> ``x``, ``𝐱`` -> ``\\mathbf{x}``)."""
-
     code = ord(char)
     if not 0x1D400 <= code <= 0x1D7FF:
         return None
@@ -177,8 +139,6 @@ def math_alphanumeric(char: str) -> str | None:
 
 
 def unicode_to_tex(char: str) -> str:
-    """One character as TeX; an unknown character passes through as itself."""
-
     if char in UNICODE_TO_TEX:
         return UNICODE_TO_TEX[char]
     styled = math_alphanumeric(char)
@@ -190,10 +150,6 @@ def unicode_to_tex(char: str) -> str:
         return r"\backslash"
     return char
 
-
-# ---------------------------------------------------------------------------
-# TeX font encodings: code -> TeX
-# ---------------------------------------------------------------------------
 
 _GREEK_CAPS = [r"\Gamma", r"\Delta", r"\Theta", r"\Lambda", r"\Xi", r"\Pi", r"\Sigma",
                r"\Upsilon", r"\Phi", r"\Psi", r"\Omega"]  # fmt: skip
@@ -295,7 +251,6 @@ _FAMILY_PATTERNS = [
     ("ot1", re.compile(r"^(cmr|cmbx|cmb\d|cmsl|cmss|cmti|cmu|lmr|lmroman)", re.I)),
 ]
 
-#: Fonts whose letters are always one math alphabet, however they are mapped.
 _ALPHABET_FONTS = [
     (re.compile(r"^(msbm|bbold|dsrom|bbm)", re.I), r"\mathbb"),
     (re.compile(r"^(eufm|eufb|yfrak)", re.I), r"\mathfrak"),
@@ -306,15 +261,11 @@ _ALPHABET_FONTS = [
 
 @lru_cache(maxsize=4096)
 def base_font_name(name: str) -> str:
-    """A font name without its subset prefix (``ABCDEF+CMMI10`` -> ``CMMI10``)."""
-
     return re.sub(r"^[A-Z]{6}\+", "", str(name or "")).strip()
 
 
 @lru_cache(maxsize=4096)
 def tex_font_family(name: str) -> str | None:
-    """``oml``/``oms``/``omx``/``ot1`` for a TeX-encoded font, else ``None``."""
-
     base = base_font_name(name)
     for family, pattern in _FAMILY_PATTERNS:
         if pattern.match(base):
@@ -332,13 +283,9 @@ _MATH_FONT_RE = re.compile(
 
 @lru_cache(maxsize=4096)
 def is_math_font(name: str) -> bool:
-    """True for a font only mathematics is set in (CMMI, Cambria Math, Symbol …)."""
-
     return bool(_MATH_FONT_RE.search(base_font_name(name)))
 
 
-# Characters a reader shows for byte codes it could not map. Only these can
-# be a TeX font's raw code; anything else was mapped by the PDF itself.
 _ALIASES = {"∙": 0xB7, "€": 0x80, "‚": 0x82, "ƒ": 0x83, "„": 0x84, "…": 0x85, "†": 0x86,
             "‡": 0x87, "ˆ": 0x88, "‰": 0x89, "Š": 0x8A, "‹": 0x8B, "Œ": 0x8C, "Ž": 0x8E,
             "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97,
@@ -347,8 +294,6 @@ _ALIASES = {"∙": 0xB7, "€": 0x80, "‚": 0x82, "ƒ": 0x83, "„": 0x84, "…
 
 
 def byte_code(char: str) -> int | None:
-    """The byte code a reader most likely decoded into ``char``, or ``None``."""
-
     if len(char) != 1:
         return None
     if char in _ALIASES:
@@ -358,13 +303,6 @@ def byte_code(char: str) -> int | None:
 
 
 def unshift_bakoma(code: int) -> int:
-    """Undo the BaKoMa TrueType remap of TeX's low control codes.
-
-    The BaKoMa Computer Modern fonts (the ones matplotlib and many converters
-    embed) move codes 0x00-0x20 and 0x7F out of the control range: 0x00-0x09
-    to 0xA1-0xAA, 0x0A to 0xAD, 0x0B-0x1F to 0xAE-0xC2, 0x20 to 0xC3 and 0x7F
-    to 0xC4. No TeX encoding uses 0xA1-0xC4 otherwise.
-    """
     if 0xA1 <= code <= 0xAA:
         return code - 0xA1
     if code == 0xAD:
@@ -379,22 +317,10 @@ def unshift_bakoma(code: int) -> int:
 
 
 def font_reads_codes(family: str | None, chars: str, font: str = "") -> bool:
-    """Whether a TeX-encoded font's characters are raw codes, not Unicode.
-
-    Decided per font from everything it showed: Unicode mathematics (α, ∑,
-    −) means the PDF mapped the font and its characters are read as they
-    are; a character in a TeX encoding's remapped range, a control code, or
-    (for the symbol and extension fonts, which hold no letters) a letter or
-    digit means they are codes.
-    """
     if family is None:
         return False
     if any(ord(c) > 0xFF and c not in _ALIASES for c in chars):
         return False
-    # The BaKoMa remap belongs to the TrueType Computer Modern fonts (named
-    # `Cmr10` or `cmmi10`); a Type 1 TeX font is named in capitals (`CMR10`)
-    # or by family (`LMRoman10-Regular`), and there `¯` really is a macron,
-    # as its glyph name said.
     name = base_font_name(font)
     bakoma = bool(re.fullmatch(r"cm[a-z]+\d+", name, re.I)) and not name.isupper()
     for char in chars:
@@ -409,12 +335,6 @@ def font_reads_codes(family: str | None, chars: str, font: str = "") -> bool:
 
 
 def decode_glyph(char: str, font: str, reads_codes: bool) -> str:
-    """One glyph as TeX, through its font's encoding when it shows raw codes.
-
-    May return a marker instead of TeX: ``ACCENT:\\hat`` for an accent glyph,
-    ``RADICAL`` for a radical sign, ``PIECE:(`` for one piece of a delimiter
-    built from parts.
-    """
     base = base_font_name(font)
     if (
         len(char) == 1
@@ -426,14 +346,6 @@ def decode_glyph(char: str, font: str, reads_codes: bool) -> str:
             if pattern.match(base) and (char.isupper() or command != r"\mathcal"):
                 return command + "{" + char + "}"
     family = tex_font_family(font)
-    # A control character is never Unicode text: it is a code the reader could
-    # not map (PDFium, like MuPDF before it, hands one back for a glyph name it
-    # does not know), and in
-    # a TeX font its encoding says what it is even when the font's other
-    # glyphs were mapped.
-    # The extension font holds no text at all, so any byte-range character in
-    # it is a code: the native reader maps the glyph names it knows (⎡) and hands back the
-    # code for those it does not (`P` for a text-style ∑), in one font.
     if family is not None and (
         reads_codes
         or len(char) == 1
@@ -447,7 +359,6 @@ def decode_glyph(char: str, font: str, reads_codes: bool) -> str:
     if char in _ADOBE_PIECES:
         return "PIECE:" + _ADOBE_PIECES[char]
     if "\uf020" <= char <= "\uf0ff" and re.match(r"symbol", base, re.I):
-        # The Symbol font as Word and others embed it: code + U+F000.
         char = _SYMBOL_ENCODING.get(ord(char) - 0xF000, char)
     if char in ACCENTS:
         return "ACCENT:" + ACCENTS[char]
@@ -458,7 +369,6 @@ def decode_glyph(char: str, font: str, reads_codes: bool) -> str:
     return unicode_to_tex(char)
 
 
-#: The Adobe private-use code points glyph names like `bracketlefttp` map to.
 _ADOBE_PIECES = {
     "\uf8eb": "(", "\uf8ec": "(", "\uf8ed": "(", "\uf8ee": "[", "\uf8ef": "[", "\uf8f0": "[",
     "\uf8f1": r"\{", "\uf8f2": r"\{", "\uf8f3": r"\{", "\uf8f4": "|", "\uf8f6": ")",
@@ -466,7 +376,6 @@ _ADOBE_PIECES = {
     "\uf8fc": r"\}", "\uf8fd": r"\}", "\uf8fe": r"\}", "\uf8e6": "|",
 }  # fmt: skip
 
-#: The Symbol font's encoding: the character each code draws.
 _SYMBOL_ENCODING = {
     **dict(zip(map(ord, "abcdefghijklmnopqrstuvwxyz"), "αβχδεφγηιϕκλμνοπθρστυϖωξψζ", strict=True)),
     **dict(zip(map(ord, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ", strict=True)),
@@ -487,8 +396,6 @@ _PIECE_DELIMS = {
 }  # fmt: skip
 
 
-#: Unicode characters that only occur in mathematics: a glyph showing one is
-#: evidence of an equation whatever font it is set in.
 def is_math_char(char: str) -> bool:
     if not char:
         return False

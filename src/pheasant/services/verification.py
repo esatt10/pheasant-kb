@@ -1,17 +1,3 @@
-"""Verified answers: a person vouches for a watched question's answer.
-
-A verification is one ``answer_verifications`` row per question artifact: who
-verified it, when, until when (30, 90 or 180 days, or open-ended) and which
-answer version they read. It is never an access rule and changes no ranking;
-an answer simply carries ``verification`` so a reader knows someone checked it.
-
-It lapses by itself. The watch re-check (`services/watch_recheck.py`) calls
-:func:`lapse` the moment the question's evidence moves -- a cited document
-changed, a new one matched -- and the row turns ``needs_recheck`` with a
-notice to the verifier, so a verification never outlives the sources it read.
-One whose date passes reads ``expired`` without any write (:func:`state_of`).
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -21,7 +7,6 @@ from pheasant.security.authorization import require_permission
 from pheasant.services import ServiceContext, audit
 from pheasant.services.errors import ArtifactNotFound, InvalidRequest
 
-#: The durations a verification may be given, in days (None: until it lapses).
 DURATIONS = (30, 90, 180, None)
 VERIFIED, NEEDS_RECHECK, EXPIRED = "verified", "needs_recheck", "expired"
 LAPSED_REASON = "verification_lapsed"
@@ -40,8 +25,6 @@ def _kb(context: ServiceContext) -> str:
 
 
 def state_of(row: dict[str, Any], now: datetime | None = None) -> str:
-    """``verified``, ``needs_recheck`` or ``expired`` (a date is read, never written)."""
-
     if row.get("state") != VERIFIED:
         return str(row.get("state") or NEEDS_RECHECK)
     until = row.get("until_at")
@@ -63,8 +46,6 @@ def _shape(row: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
 
 
 def blocks(state: Any, artifact_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """``{artifact_id: verification}`` for the ids that have one, in one statement."""
-
     if not artifact_ids:
         return {}
     marks = ",".join("?" for _ in artifact_ids)
@@ -90,8 +71,6 @@ def verify(
     days: int | None = 90,
     principal: str | None = None,
 ) -> dict[str, Any]:
-    """Vouch for a watched question's current answer for ``days`` (30, 90, 180 or None)."""
-
     require_permission("sources.manage")
     if days not in DURATIONS:
         raise InvalidRequest("days must be 30, 90, 180 or null (until the evidence changes)")
@@ -125,8 +104,6 @@ def verify(
 
 
 def unverify(context: ServiceContext, watch_id: str, principal: str | None = None) -> dict:
-    """Withdraw a verification. Whoever may verify may withdraw one."""
-
     require_permission("sources.manage")
     record = _question(context, watch_id, principal)
     removed = context.state.execute_returning(
@@ -147,8 +124,6 @@ def unverify(context: ServiceContext, watch_id: str, principal: str | None = Non
 def list_verifications(
     context: ServiceContext, *, state: str | None = None, limit: int = 100
 ) -> dict[str, Any]:
-    """Every verification in this knowledge base, those needing a re-check first."""
-
     require_permission("knowledge.use")
     if state not in (None, VERIFIED, NEEDS_RECHECK, EXPIRED):
         raise InvalidRequest("state must be verified, needs_recheck or expired")
@@ -185,8 +160,6 @@ def list_verifications(
 
 
 def lapse(context: ServiceContext, record: dict[str, Any], reason: str) -> bool:
-    """The evidence moved: a live verification turns ``needs_recheck``; its verifier is told."""
-
     artifact_id = str(record["id"])
     lapsed = context.state.execute_returning(
         "UPDATE answer_verifications SET state=?, lapsed_at=?, reason=? "
@@ -230,12 +203,6 @@ def lapse(context: ServiceContext, record: dict[str, Any], reason: str) -> bool:
 
 
 def for_question(context: ServiceContext, question: str) -> dict[str, Any] | None:
-    """The verification of a watched question asking exactly ``question``, if any.
-
-    Reads only verified question artifacts (a handful), so an answer pays one
-    small statement, and nothing when the region has none.
-    """
-
     from pheasant.services.watches import _normalized
 
     wanted = _normalized(question or "")

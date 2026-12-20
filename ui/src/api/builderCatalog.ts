@@ -10,8 +10,6 @@ export type CatalogFile = {
   size?: number;
 };
 
-// Always send the requested scope explicitly, even if the UI changes KB while
-// a request is in flight. Never fall back to the currently selected KB.
 function scoped(kb: string): RequestInit {
   if (!kb.trim()) throw new Error("A knowledge base is required to load the catalog.");
   return { headers: { "x-pheasant-knowledge-base": kb } };
@@ -47,13 +45,10 @@ export async function loadCatalog(kb: string): Promise<CatalogFile[]> {
   }));
 }
 
-// Folder browsing never waits for the optional heading indexes.
 export async function addTaxonomy(kb: string, documents: CatalogFile[]): Promise<CatalogFile[]> {
   const options = scoped(kb);
   const outlines = new Map<string, Map<string, string[][]>>();
   const sources = [...new Set(documents.map((document) => document.source))];
-  // Bound concurrent calls on a large workspace. A source with no outline,
-  // a truncated outline, or unavailable taxonomy keeps its physical folders.
   for (let start = 0; start < sources.length; start += 4) {
     await Promise.all(sources.slice(start, start + 4).map(async (source) => {
       try {
@@ -67,7 +62,6 @@ export async function addTaxonomy(kb: string, documents: CatalogFile[]): Promise
         }
         outlines.set(source, byPath);
       } catch {
-        // Taxonomy is optional; inventory authorization is still enforced.
       }
     }));
   }

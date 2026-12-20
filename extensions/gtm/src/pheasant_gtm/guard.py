@@ -1,9 +1,3 @@
-"""Cheap detection of explicit instructions in publisher data.
-
-The security boundary is capability isolation and promotion policy. These
-patterns quarantine recognizable attacks early and avoid storing their text.
-"""
-
 from __future__ import annotations
 
 import re

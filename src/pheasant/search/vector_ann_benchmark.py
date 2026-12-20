@@ -1,19 +1,3 @@
-"""Measure what an ANN index would cost this region in recall, before turning it on.
-
-    python -m pheasant.search.vector_ann_benchmark [--config pheasant.yaml]
-        [--index ivf_hnsw_sq] [--queries 32] [--k 40,300] [--nprobes 8,16,32]
-
-Recall depends on how the region's own embeddings cluster, which no number
-measured elsewhere can stand in for: the table in ``search/vector_ann.py`` was
-taken on hashed bag-of-words vectors and is a floor. This copies the region's
-LanceDB table to a temporary directory (the live table is never written),
-builds the index there, and compares each query's approximate top-k with the
-exact one. The queries are the region's own stored vectors -- real embeddings
-of real chunks -- with each query's own row left out of both lists, so a
-vector finding itself is not counted as recall. Those are in-distribution;
-short questions can do worse (0.92 here against 0.68-0.81 on the lab corpus).
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -38,7 +22,11 @@ def _exact(matrix: np.ndarray, ids: list[str], query: np.ndarray, k: int, own: s
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure what an ANN index would cost this region in recall, before turning it on."
+        )
+    )
     parser.add_argument("--config", type=Path, default=Path("pheasant.yaml"))
     parser.add_argument("--index", default="ivf_hnsw_sq", choices=sorted(vector_ann.INDEX_TYPES))
     parser.add_argument("--queries", type=int, default=32)

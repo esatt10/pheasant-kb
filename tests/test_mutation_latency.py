@@ -1,5 +1,3 @@
-"""Mutations scale with the affected knowledge and survive writer failures."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,7 +17,7 @@ def test_source_mutation_predicates_use_indexes(loaded_config):
 
     engine = SyncEngine(loaded_config, defer_persisted_graph_load=True)
     try:
-        migrate_derived_indexes(engine.state)  # repeat upgrades are harmless
+        migrate_derived_indexes(engine.state)
         for table in ("chunks", "symbols", "artifact_terms", "memory_records"):
             if engine.state.dialect.is_postgres:
                 indexes = engine.state.rows(
@@ -45,7 +43,7 @@ def test_source_removal_never_loads_the_corpus(loaded_config, monkeypatch):
     monkeypatch.setattr(engine.graph_store, "load", lambda *_: pytest.fail("whole graph loaded"))
     try:
         engine.remove_source("architecture-notes")
-        engine.remove_source("architecture-notes")  # interrupted delivery is safe
+        engine.remove_source("architecture-notes")
         assert not engine.state.rows(
             "SELECT id FROM artifacts WHERE source_id=?", ("architecture-notes",)
         )

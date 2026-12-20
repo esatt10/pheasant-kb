@@ -33,10 +33,6 @@ class Replacement:
     pattern: re.Pattern[str]
     replacement: str
     label: str
-    #: How many matches the pattern must have. 0 means "every match, and at
-    #: least one" — a file that names the image once per service (the compose
-    #: fleet names it three times) would otherwise be half-rewritten, which is
-    #: worse than not rewriting it at all.
     occurrences: int = 1
 
 
@@ -129,22 +125,14 @@ def replacements(version: str) -> list[Replacement]:
             replacement=rf"\g<1>{version}",
             label="example compose image tag",
         ),
-        # Everything below names a published image in a file someone actually
-        # runs. They were unmanaged until the fresh Compose file was found
-        # three releases behind on 0.9.0 — a stale default tag is not a typo,
-        # it silently starts an old build that has none of the fixes the
-        # checkout it came with advertises.
         *_image_reference_replacements(
             version,
             {
                 Path("deploy/compose/docker-compose.scale.yml"): 7,
-                # pheasant-kb, the default deployment: eight pheasant services.
                 Path("compose.yaml"): 8,
                 Path(".env.example"): 1,
             },
         ),
-        # Commented-out examples, but they are the values a user copies into a
-        # real .env — and a copied 0.8.0 pins them to 0.8.0.
         Replacement(
             path=Path("deploy/compose/.env.example"),
             pattern=re.compile(r"ghcr\.io/esatt10/pheasant:[0-9A-Za-z._+-]+"),
@@ -155,12 +143,6 @@ def replacements(version: str) -> list[Replacement]:
 
 
 def _image_reference_replacements(version: str, paths: dict[Path, int]) -> list[Replacement]:
-    """One ``ghcr.io/esatt10/pheasant:<tag>`` rewrite per file.
-
-    The expected occurrence count is spelled out per file rather than inferred:
-    adding a service to the compose fleet without pinning its image would
-    otherwise pass silently, and an unpinned service is the one that drifts.
-    """
     return [
         Replacement(
             path=path,
@@ -174,13 +156,6 @@ def _image_reference_replacements(version: str, paths: dict[Path, int]) -> list[
 
 
 def managed_paths() -> list[str]:
-    """Every file a release rewrites, pyproject.toml included.
-
-    The publish workflow stages exactly this list. It used to hand-maintain
-    its own copy, which is the standing trap: a file added here but not there
-    is rewritten on the release runner, never committed, and fails the next
-    `--check` on main.
-    """
     paths = {"pyproject.toml"} | {str(item.path) for item in replacements(project_version())}
     return sorted(paths)
 
@@ -298,9 +273,6 @@ def container_tags(package_versions: list[dict]) -> set[str]:
     return tags
 
 
-#: Tags every published package is expected to carry besides its version.
-#: `latest` is what the untagged `docker run ghcr.io/esatt10/pheasant` in the
-#: README resolves to, so its absence is a broken front door, not a detail.
 REQUIRED_FLOATING_TAGS = ("latest",)
 
 
@@ -310,13 +282,6 @@ def check_image_version_published(
     package: str = "pheasant",
     floating: tuple[str, ...] = REQUIRED_FLOATING_TAGS,
 ) -> None:
-    """Assert the registry really holds what the release is about to record.
-
-    The inverse of :func:`check_image_version_increment`, and the reason the
-    release commit now happens last: main pins this version into every compose
-    file and manifest, so recording it before the push has landed is how a
-    checkout ends up referencing an image that does not exist.
-    """
     missing = [tag for tag in (version, *floating) if tag not in existing_tags]
     if missing:
         raise SystemExit(
@@ -435,9 +400,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.require_ghcr_tags:
         if not args.owner:
             raise SystemExit("--owner is required with --require-ghcr-tags")
-        # The packages API can trail a push by a few seconds, and a release
-        # that fails here has already published — so retry before concluding
-        # the push did not land.
         for attempt in range(1, max(1, args.attempts) + 1):
             tags = container_tags(
                 fetch_container_versions(args.owner, args.package, args.token, args.api_url)

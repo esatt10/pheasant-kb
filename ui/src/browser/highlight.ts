@@ -51,15 +51,6 @@ import vbnet from "highlight.js/lib/languages/vbnet";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 
-/**
- * Syntax highlighting for the file viewer.
- *
- * Core plus the languages pheasant indexes, registered by hand rather than
- * `highlight.js/lib/common`, so the bundle carries exactly what a source can
- * hold. The output is highlight.js's own: escaped text inside `<span
- * class="hljs-…">`, which is the only markup it emits — and it is sanitized
- * again before it reaches the DOM anyway, because file content is untrusted.
- */
 const LANGUAGES = {
   bash,
   c,
@@ -118,7 +109,6 @@ for (const [name, language] of Object.entries(LANGUAGES)) {
   hljs.registerLanguage(name, language);
 }
 
-/** The region's language names that highlight.js spells differently. */
 const ALIASES: Record<string, string> = {
   shell: "bash",
   objc: "objectivec",
@@ -131,7 +121,6 @@ const ALIASES: Record<string, string> = {
   prisma: "graphql",
 };
 
-/** By extension, for a file the region did not name a language for. */
 const BY_EXTENSION: Record<string, string> = {
   ".md": "markdown",
   ".mdx": "markdown",
@@ -151,7 +140,6 @@ const BY_EXTENSION: Record<string, string> = {
   ".tex": "latex",
 };
 
-/** Past this, highlighting costs more than it gives; the text is shown plain. */
 export const HIGHLIGHT_LIMIT = 400_000;
 
 export function languageFor(language: string | null | undefined, extension?: string): string {
@@ -162,7 +150,6 @@ export function languageFor(language: string | null | undefined, extension?: str
   return byExtension ?? "plaintext";
 }
 
-/** Highlighted HTML, one entry per source line, each line's spans balanced. */
 export function highlightLines(text: string, language: string): string[] {
   if (text.length > HIGHLIGHT_LIMIT || language === "plaintext") {
     return text.split("\n").map(escapeHtml);
@@ -176,11 +163,6 @@ export function highlightLines(text: string, language: string): string[] {
   return splitBalanced(html);
 }
 
-/**
- * Split highlighted HTML at newlines without breaking a span that crosses one
- * (a block comment, a multi-line string): each line closes what is open at its
- * end and the next line reopens it, so every line is valid markup on its own.
- */
 export function splitBalanced(html: string): string[] {
   const lines: string[] = [];
   const open: string[] = [];

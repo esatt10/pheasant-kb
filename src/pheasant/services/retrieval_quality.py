@@ -1,37 +1,3 @@
-"""Retrieval quality for one knowledge base: where it stands, and starting a batch.
-
-The Quality page used to answer one question badly: it asked for the
-configured knowledge base's latest report and, finding none, showed an error.
-That was true of every pooled knowledge base (their questions were filed under
-the configured one, and their batches replayed every source in the region) and
-of every region that had not yet collected enough questions, which is every new
-one. A person could not tell "off" from "not enough questions yet" from
-"running" from "broken".
-
-So the status is one of a few states, each with the reason and the next step:
-
-``off``
-    The evaluation plane is off for the region and no batch was ever run.
-``collecting``
-    Not enough answered questions in this knowledge base yet; says how many of
-    how many.
-``due``
-    Enough questions, no report yet: a batch can run now.
-``queued``
-    A batch was asked for and has not started.
-``running``
-    A batch is in flight, with its progress.
-``interrupted``
-    The last batch stopped without finishing; running again resumes it.
-``ready``
-    A report exists.
-
-The counts come from the interaction ledger rows tagged with the knowledge
-base (``evaluation/scope.py``), which is what a batch would draw its cohorts
-from. Reading them is a scan of a window of the ledger, so it is cached for a
-little while per knowledge base: the page polls this.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -41,7 +7,6 @@ from typing import Any
 
 from pheasant.services import ServiceContext
 
-#: How long one knowledge base's question count is reused while the page polls.
 COUNT_TTL_SECONDS = 30.0
 
 _COUNTS: dict[tuple[int, str, str], tuple[float, int]] = {}
@@ -54,14 +19,11 @@ def _since(days: int) -> str:
 
 
 def question_count(context: ServiceContext, kb_id: str) -> tuple[int, int]:
-    """(answered questions in the lookback window, the number a batch needs)."""
-
     from pheasant.evaluation import scope as evaluation_scope
 
     settings = context.config.evaluation
     needed = int(settings.proof.minimum_eligible_queries)
     since = _since(int(settings.cohorts.rolling_lookback_days))
-    # Keyed by the store too: a process can hold more than one region (tests do).
     key = (id(context.state), kb_id, since[:13])
     now = time.monotonic()
     with _LOCK:
@@ -76,8 +38,6 @@ def question_count(context: ServiceContext, kb_id: str) -> tuple[int, int]:
 
 
 def forget_counts() -> None:
-    """Drop the cached counts, so the next status reads the ledger."""
-
     with _LOCK:
         _COUNTS.clear()
 
@@ -85,8 +45,6 @@ def forget_counts() -> None:
 def status(
     context: ServiceContext, knowledge_base: str | None = None, run: str | None = None
 ) -> dict[str, Any]:
-    """The batch's progress, plus where this knowledge base stands and what to do next."""
-
     import pheasant.evaluation as evaluation
     from pheasant.evaluation import store as evaluation_store
 
@@ -183,12 +141,6 @@ def start(
     force: bool = False,
     requested_by: str | None = None,
 ) -> str:
-    """Record that a batch was asked for, and say for which knowledge base.
-
-    The caller starts the run at once; this row is what lets the scheduler
-    finish it if that process stops (``store.request_run``).
-    """
-
     from pheasant.evaluation import store as evaluation_store
     from pheasant.evaluation.contracts import utc_now
 

@@ -1,12 +1,3 @@
-"""``ingestion.extractor.html_chrome: strip`` -- a page without the site around it.
-
-Measured where it started: 69% of every boomi.com page's indexed text was the
-same menus and footer, so 56% of that collection's chunks were exact copies of
-one another and matched nearly every query. These hold the rules to what they
-are for -- remove the site, keep the writing -- and the switch to its promise:
-off is byte-identical, and on re-reads exactly the web collections.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -108,12 +99,9 @@ def test_the_extractor_strips_only_when_asked(tmp_path: Path) -> None:
     strip = build_extractor(_config(tmp_path, html_chrome="strip").ingestion.extractor)
     assert not isinstance(keep, ChromeStrippingExtractor)
     assert isinstance(strip, ChromeStrippingExtractor)
-    # A fetched page reaches the extractor as `<path>.html`.
     assert "Pricing" not in strip.extract(PAGE, "example.test/a.txt.html")
     assert "Pricing" in keep.extract(PAGE, "example.test/a.txt.html")
-    # Everything that is not HTML goes to the provider untouched.
     assert strip.extract(b"plain", "notes.txt") == keep.extract(b"plain", "notes.txt")
-    # And an authored sidecar still wins.
     assert strip.extract(PAGE, "page.html", b"authored text") == "authored text"
 
 

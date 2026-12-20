@@ -15,11 +15,10 @@ import { OmitToggle } from "./OmitToggle";
 import { RemoveButton } from "./RemoveButton";
 import { focusFromPassage, passageText, usePassageHighlight } from "./passage";
 import { ScopeToggle } from "./ScopeToggle";
+import { Button, TextInput } from "../components/form";
 
-/** The two ways most formats can be shown: as they render, or as their text. */
 type Mode = "rendered" | "source";
 
-/** What the "rendered" mode is called for each viewer; absent means source only. */
 const RENDERED_LABEL: Partial<Record<DocumentViewer, string>> = {
   markdown: "Rendered",
   json: "Tree",
@@ -34,14 +33,8 @@ const RENDERED_LABEL: Partial<Record<DocumentViewer, string>> = {
   document: "Reading",
 };
 
-/**
- * Views whose cited passage is highlighted by matching it in their rendered
- * text. The source view bands the cited lines itself, the PDF view finds the
- * page first and highlights within it, and a frame (HTML) is out of reach.
- */
 const NO_PASSAGE_HIGHLIGHT = new Set<string>(["source", "pdf", "html", "page", "svg", "image"]);
 
-/** Views that can mark matches for the find box. */
 const FINDABLE = new Set<string>(["source", "json", "yaml", "table", "spreadsheet", "slides", "document", "pdf-text"]);
 
 interface OutlineItem {
@@ -52,15 +45,6 @@ interface OutlineItem {
   section?: string;
 }
 
-/**
- * One file, rendered as well as its format allows.
- *
- * The region decides the viewer (`read_document`'s `viewer`), so the browser,
- * the chat and an agent agree on what a file is. Every rendered view has a
- * source view one click away, because a renderer is an interpretation and the
- * reader is entitled to the text it interpreted. Opened from a citation, the
- * cited lines are banded and scrolled to.
- */
 export function FileViewer({
   source,
   path,
@@ -89,8 +73,6 @@ export function FileViewer({
   const content = useQuery({
     queryKey: ["document-content", source, path, chunkId ?? null],
     queryFn: () => api.documentContent({ source, path, chunkId }),
-    // A page an answer just kept is indexed seconds later: wait for it
-    // (about a minute) rather than say it cannot be opened.
     retry: (failures) => Boolean(awaitIndex) && failures < 30,
     retryDelay: 2000,
   });
@@ -106,9 +88,9 @@ export function FileViewer({
     return (
       <div className="viewer viewer--empty">
         <p className="error small">{(content.error as Error | null)?.message ?? "This file could not be opened."}</p>
-        <button type="button" className="btn btn--small" onClick={onClose}>
+        <Button size="small" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
     );
   }
@@ -148,12 +130,7 @@ function LoadedViewer({
 }) {
   const { document: doc, viewer } = data;
   const text = data.content ?? "";
-  // Images and recordings have only their rendered view; everything else with
-  // a renderer also has its text one click away.
   const mediaOnly = viewer === "image" || viewer === "audio";
-  // A fetched web page whose HTML is held: the page as the parser read it,
-  // with the text extracted from it one click away, so the two can be held
-  // against each other.
   const page = data.page?.available ? data.page : null;
   const renderable = Boolean(page) || Boolean(RENDERED_LABEL[viewer]);
   const renderedLabel = page
@@ -161,8 +138,6 @@ function LoadedViewer({
     : viewer === "pdf" && !data.raw.available
       ? "Reading"
       : (RENDERED_LABEL[viewer] ?? "Rendered");
-  // Opened at a cited passage, a page starts on its text, where the cited
-  // lines are banded; a frame cannot show them.
   const [mode, setMode] = useState<Mode>(
     (renderable || mediaOnly) && !(page && (data.focus || hint)) ? "rendered" : "source",
   );
@@ -176,8 +151,6 @@ function LoadedViewer({
   const [focusCleared, setFocusCleared] = useState(false);
   const cited = useMemo(() => data.focus ?? focusFromPassage(text, hint), [data.focus, text, hint]);
   const focus = focusCleared ? null : cited;
-  // The cited passage itself — its whole line span, not the 400-character
-  // excerpt — so a rendered view can highlight what was cited.
   const passage = useMemo(() => passageText(text, focus), [text, focus]);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -216,7 +189,6 @@ function LoadedViewer({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      /* clipboard refused: nothing to undo */
     }
   };
 
@@ -247,9 +219,9 @@ function LoadedViewer({
               {crumbs.map((crumb, index) => (
                 <span key={`${crumb.path}-${index}`}>
                   {index > 0 ? <span className="viewer__sep">/</span> : null}
-                  <button type="button" className="link-button" onClick={() => onBrowse(crumb.path)}>
+                  <Button variant="plain" className="link-button" onClick={() => onBrowse(crumb.path)}>
                     {crumb.name}
-                  </button>
+                  </Button>
                 </span>
               ))}
             </nav>
@@ -257,9 +229,9 @@ function LoadedViewer({
           <ScopeToggle source={doc.source} path={doc.path} kind="file" />
           <OmitToggle source={doc.source} path={doc.path} />
           <RemoveButton source={doc.source} path={doc.path} onRemoved={onClose} />
-          <button type="button" className="btn btn--small btn--icon btn--ghost" onClick={onClose} aria-label="Close file" title="Close file">
+          <Button variant="ghost" size="small" onClick={onClose} aria-label="Close file" title="Close file">
             ✕
-          </button>
+          </Button>
         </div>
         <div className="viewer__meta">
           <span className="pill">{viewer}</span>
@@ -305,47 +277,43 @@ function LoadedViewer({
         <div className="viewer__toolbar">
           {renderable && (text !== "" || page) ? (
             <div className="segmented" role="group" aria-label="View">
-              <button
-                type="button"
+              <Button variant="plain"
                 className={mode === "rendered" ? "active" : undefined}
                 onClick={() => setMode("rendered")}
               >
                 {renderedLabel}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button variant="plain"
                 className={mode === "source" ? "active" : undefined}
                 onClick={() => setMode("source")}
               >
                 {page || viewer === "pdf" || viewer === "spreadsheet" || viewer === "slides" || viewer === "document"
                   ? "Text"
                   : "Source"}
-              </button>
+              </Button>
             </div>
           ) : null}
           {outline.length > 0 ? (
-            <button
-              type="button"
+            <Button variant="plain"
               className={`btn btn--small${showOutline ? " btn--active" : ""}`}
               aria-pressed={showOutline}
               onClick={() => setShowOutline((value) => !value)}
             >
               Outline · {outline.length}
-            </button>
+            </Button>
           ) : null}
           {mode === "source" && text ? (
-            <button
-              type="button"
+            <Button variant="plain"
               className={`btn btn--small${wrap ? " btn--active" : ""}`}
               aria-pressed={wrap}
               onClick={() => setWrap((value) => !value)}
             >
               Wrap
-            </button>
+            </Button>
           ) : null}
           {findable && text ? (
             <div className="viewer__find">
-              <input
+              <TextInput
                 className="text-input"
                 value={find}
                 placeholder="Find in file"
@@ -368,31 +336,27 @@ function LoadedViewer({
           ) : null}
           <span className="viewer__spacer" />
           {text ? (
-            <button type="button" className="btn btn--small btn--ghost" onClick={copy} title="Copy the text">
+            <Button variant="ghost" size="small" onClick={copy} title="Copy the text">
               {copied ? "Copied" : "Copy"}
-            </button>
+            </Button>
           ) : null}
           {data.raw.available ? (
-            <button type="button" className="btn btn--small btn--ghost" onClick={download} title="Download the original file">
+            <Button variant="ghost" size="small" onClick={download} title="Download the original file">
               Download
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="btn btn--small btn--ghost"
+          <Button variant="ghost" size="small"
             onClick={() => onAsk(`@doc ${JSON.stringify(`${doc.source}/${doc.path}`)}`)}
             title="Describe this document in the chat: outline, symbols, links in and out"
           >
             Ask
-          </button>
-          <button
-            type="button"
-            className="btn btn--small btn--ghost"
+          </Button>
+          <Button variant="ghost" size="small"
             onClick={() => onShowInGraph(doc.id)}
             title="Center the graph on this document"
           >
             Graph
-          </button>
+          </Button>
         </div>
         {focus ? (
           <div className="viewer__focus">
@@ -401,9 +365,9 @@ function LoadedViewer({
               {focus.start_line ? ` · lines ${focus.start_line}–${focus.end_line ?? focus.start_line}` : ""}
               {focus.heading_path ? ` · ${focus.heading_path.split(">").pop()?.trim()}` : ""}
             </span>
-            <button type="button" className="link-button" onClick={() => setFocusCleared(true)}>
+            <Button variant="plain" className="link-button" onClick={() => setFocusCleared(true)}>
               clear
-            </button>
+            </Button>
           </div>
         ) : null}
       </header>
@@ -412,8 +376,7 @@ function LoadedViewer({
         {showOutline ? (
           <nav className="viewer__outline" aria-label="Outline">
             {outline.map((item) => (
-              <button
-                type="button"
+              <Button variant="plain"
                 key={item.key}
                 className="viewer__outline-item"
                 style={{ paddingLeft: 8 + Math.max(0, item.level - 1) * 12 }}
@@ -421,7 +384,7 @@ function LoadedViewer({
                 title={item.line ? `line ${item.line}` : undefined}
               >
                 {item.title}
-              </button>
+              </Button>
             ))}
           </nav>
         ) : null}
@@ -535,8 +498,6 @@ function renderView({
     case "notebook":
       return parseNotebook(text) ? <NotebookView text={text} /> : source();
     case "html":
-      // A kept artifact's HTML is a report or a visual: drawn with its own
-      // scripts, still sandboxed and still unable to fetch anything.
       return <HtmlView html={text} scripts={doc.source === ARTIFACTS_SOURCE} />;
     case "page":
       return data.page ? <PageView source={doc.source} path={doc.path} url={data.page.url} /> : source();
@@ -548,8 +509,6 @@ function renderView({
           source={doc.source}
           path={doc.path}
           passage={passage}
-          // The passage's line as a share of the extracted text: pages are
-          // joined in order, so it is roughly the share of the pages before it.
           passageAt={lineFocus ? (lineFocus.start - 1) / Math.max(1, text.split("\n").length - 1) : null}
         />
       );

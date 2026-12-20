@@ -1,18 +1,3 @@
-"""Seed a small region for the UI render check. Prints the config path.
-
-Its own file rather than a string inside `ui/ci-render.mjs`, for two reasons
-that both cost time before it moved here. Escaping a Python program through a
-JavaScript template literal is a minefield — every backslash means something to
-both languages — and the first version failed with an unterminated string
-literal that was invisible in either file alone. And a seeding routine that
-lives in a `.mjs` is a Python program nothing lints, formats or typechecks.
-
-It deliberately does **not** import from `tests/`. The version that did pulled
-in pytest, so it passed locally where the dev extra is installed and failed in
-CI's Node-only job; and a CI script coupled to test internals breaks whenever a
-fixture is renamed, for a check that has nothing to do with the tests.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,8 +6,6 @@ from pathlib import Path
 
 import yaml
 
-#: Questions the region is asked. Two documents answer them; the rest of the
-#: corpus is decoys that plausibly could.
 QUERIES = [
     "where is invoice retry configured",
     "filewatch daemon restart schedule",
@@ -36,15 +19,6 @@ QUERIES = [
 
 
 def write_corpus(docs: Path) -> None:
-    """Two answers and six decoys.
-
-    The decoys are the point. With a narrow result cut they are what makes
-    *rank* matter — without them every query is served whatever the ranking
-    does, the stage histogram is pure `served`, the batch correctly proposes
-    nothing, and the sweep charts have no marks to draw. A render check over
-    that corpus would pass while photographing an empty page.
-    """
-
     docs.mkdir(parents=True, exist_ok=True)
     (docs / "invoice.md").write_text(
         "# Invoice retry\n\nInvoiceRetryPolicy governs invoice retry behaviour.\n",
@@ -72,23 +46,14 @@ def config_for(work: Path, docs: Path, port: int) -> dict:
             "exports_path": str(work / "exports"),
         },
         "storage": {"graph_snapshots": False},
-        # `server.port`, not `server.api.port` — the latter is not a field, so
-        # `model_validate` drops it and the region quietly serves on the
-        # default. The render check then polled the right port by accident,
-        # which would have become a mystifying failure the moment anybody
-        # changed either side.
         "server": {"port": port},
         "observability": {
             "interactions": {
                 "enabled": True,
                 "flush_batch_size": 1,
-                # Every search, so the live-health panel clears its own
-                # minimum-sample floor and renders rates rather than an empty
-                # state — which is what the check is here to photograph.
                 "stage_sample_rate": 1.0,
             }
         },
-        # A narrow cut, for the reason `write_corpus` explains.
         "tuning": {"enabled": True, "max_results": 2, "minimum_paired_queries": 2},
         "evaluation": {
             "enabled": True,
@@ -113,7 +78,23 @@ def config_for(work: Path, docs: Path, port: int) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Seed a small region for the UI render check. Prints the config path.\n"
+            "\n"
+            "Its own file rather than a string inside `ui/ci-render.mjs`, for two reasons\n"
+            "that both cost time before it moved here. Escaping a Python program through a\n"
+            "JavaScript template literal is a minefield — every backslash means something to\n"
+            "both languages — and the first version failed with an unterminated string\n"
+            "literal that was invisible in either file alone. And a seeding routine that\n"
+            "lives in a `.mjs` is a Python program nothing lints, formats or typechecks.\n"
+            "\n"
+            "It deliberately does **not** import from `tests/`. The version that did pulled\n"
+            "in pytest, so it passed locally where the dev extra is installed and failed in\n"
+            "CI's Node-only job; and a CI script coupled to test internals breaks whenever a\n"
+            "fixture is renamed, for a check that has nothing to do with the tests.\n"
+        )
+    )
     parser.add_argument("--work", required=True)
     parser.add_argument("--port", type=int, default=8799)
     args = parser.parse_args()
@@ -164,7 +145,6 @@ def main() -> int:
                     "interaction_id": f"i{index}",
                 },
             )
-        # Repeat passes, so the live-health panel has samples to report.
         for _ in range(3):
             for query in QUERIES:
                 client.post("/search", json={"query": query, "max_results": 2})
@@ -176,8 +156,6 @@ def main() -> int:
     if outcome.status != "completed":
         raise SystemExit(f"the seeded batch ended as {outcome.status}: {outcome.skipped_reason}")
     if not outcome.trials_run:
-        # No trials means no sweeps, and the render check asserts marks were
-        # drawn. Fail here, where the cause is legible, rather than there.
         raise SystemExit("the seeded batch ran no trials; the sweep charts would be empty")
 
     buffer = getattr(app.state, "interaction_buffer", None)

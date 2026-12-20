@@ -1,5 +1,3 @@
-"""Apply durable artifact file intents on the writing tier only."""
-
 from __future__ import annotations
 
 import base64
@@ -16,33 +14,25 @@ from pheasant.registry.kb_names import qualify
 from pheasant.registry.source_registry import SourceRegistry
 from pheasant.sync import archived
 
-#: Outbox operations ``services.artifact_records`` hands over for a record a
-#: serving replica cannot write (spelled here too: sync cannot import services).
 RECORD_WRITE = "record"
 RECORD_ARCHIVE = "record_archive"
-#: The configured knowledge base's artifacts source (``services.artifact_scope``);
-#: a pooled knowledge base's is ``<kb>~artifacts``.
 ARTIFACTS = "artifacts"
 EARLY_TASKS: ContextVar[tuple[dict, ...]] = ContextVar("artifact_early_tasks", default=())
 
 
 def source_of(engine: Any, task: dict) -> str:
-    """The artifacts source a task's knowledge base owns."""
-
     configured = engine.config.knowledge_base_id
     return qualify(str(task.get("kb_id") or configured), ARTIFACTS, configured)
 
 
 def _apply_record(engine: Any, task: dict) -> str | None:
-    """Write or archive one record file; the record source to sync, if any."""
-
     from pheasant.artifacts.store import write_record_file
 
     payload = json.loads(task["payload_json"])
     source = engine._source(payload["source"])
     root = Path(source.path).resolve()
     path = (root / payload["path"]).resolve()
-    path.relative_to(root)  # a payload never names a file outside its source
+    path.relative_to(root)
     with engine._source_write_lock(source.name), engine.state.conn:
         suffix = " FOR UPDATE"
         current = engine.state.rows(
@@ -52,7 +42,7 @@ def _apply_record(engine: Any, task: dict) -> str | None:
         if not current or current[0]["revision"] != task["revision"]:
             return None
         if task["operation"] == RECORD_WRITE:
-            if not path.exists():  # append-only: a record file is never rewritten
+            if not path.exists():
                 write_record_file(path, payload["content"])
             return source.name
         if path.exists():
@@ -61,11 +51,6 @@ def _apply_record(engine: Any, task: dict) -> str | None:
 
 
 def apply(engine: Any) -> tuple[int, list[str], list[dict], list[str]]:
-    """Apply pending intents: ``(completed, artifacts sources to index, tasks, record sources)``.
-
-    Every knowledge base's: each lands in its own artifacts source.
-    """
-
     tasks = artifact_outbox.pending_in_region(engine.state, engine.config.knowledge_base_id)
     if not tasks:
         return 0, [], [], []
@@ -118,7 +103,6 @@ def apply(engine: Any) -> tuple[int, list[str], list[dict], list[str]]:
                             synced = name
                             if name not in to_index:
                                 to_index.append(name)
-            # The operation owns the same source lock; apply obtains it itself.
             if task["operation"] == "remove":
                 archived.apply(engine, name)
             acknowledgments.append({**task, "_sync_source": synced})
@@ -162,7 +146,6 @@ def acknowledge(engine: Any, tasks: list[dict]) -> None:
             if deleted.rowcount and task["operation"] in ("publish", "remove"):
                 outcome = "projected"
                 if removing:
-                    # Confirm suppression of every file, including attachments.
                     paths = [
                         f"{task['folder']}/{n}" for n in json.loads(task["payload_json"])["names"]
                     ]
@@ -175,8 +158,6 @@ def acknowledge(engine: Any, tasks: list[dict]) -> None:
                         raise RuntimeError("Artifact removal has not finished")
                     outcome = "removed"
                 elif json.loads(task["payload_json"]).get("index", True):
-                    # A degraded pass may omit just this page. Freeze the failure
-                    # before acknowledging, even if a later pass repairs it.
                     page = json.loads(task["payload_json"])["files"][0][0]
                     if not state.rows(
                         "SELECT 1 FROM artifacts a JOIN artifact_receipts r ON r.digest=a.sha256"
@@ -198,7 +179,6 @@ def acknowledge(engine: Any, tasks: list[dict]) -> None:
 
 
 def publish_item(engine: Any, source: str, path: str, digest: str, manifest: dict) -> None:
-    """Prove this report alone, without advancing the source watermark."""
     matches = []
     for task in EARLY_TASKS.get():
         if task.get("operation") != "publish" or task.get("_sync_source") != source:

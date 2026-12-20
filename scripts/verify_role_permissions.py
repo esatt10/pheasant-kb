@@ -1,9 +1,3 @@
-"""Live HTTP/MCP role smoke checks and repeatable text-search latency samples.
-
-Credentials come from environment variables. Reports never contain credentials.
-Run baseline and candidate against the same corpus and compare the distributions.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -63,8 +57,6 @@ def verify(
             if role == "Contributor":
                 denied = client.post("/connections", headers=auth, json={})
                 assert denied.status_code == 403
-            # MCP uses the exact same bearer credential. Initialize and invoke
-            # a tool directly, including one absent from a client's cached list.
             mcp_headers = {**auth, "Accept": "application/json, text/event-stream"}
             initialize = client.post(
                 "/mcp/",
@@ -179,7 +171,15 @@ def verify(
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Live HTTP/MCP role smoke checks and repeatable text-search latency samples.\n"
+            "\n"
+            "Credentials come from environment variables. Reports never contain credentials.\n"
+            "Run baseline and candidate against the same corpus and compare the "
+            "distributions.\n"
+        )
+    )
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--admin-token-env", default="PHEASANT_API_TOKEN")
     parser.add_argument("--reader-token-env", default="PHEASANT_READER_API_TOKEN")

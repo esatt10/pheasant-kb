@@ -1,24 +1,3 @@
-"""The graph views for one knowledge base, and a summary that is not a walk.
-
-The graph is one set of rows per region, and a pooled knowledge base's
-sources (``<kb>~<name>``) sit in it beside the configured one's. The graph
-views (``/graph``, ``/graph/slice``, ``/graph/neighbors``, ``/graph/path``,
-``/graph/diagnostics``) used to refuse a pooled knowledge base outright and
-show the configured one everything, the pooled sources included.
-:class:`GraphScope` is the rule both now share: a pooled knowledge base sees
-the nodes and edges of the sources it owns, and the configured one sees the
-rest. A node or edge with no ``source_id`` (a shared entity or reference
-stub, whose source is only its last writer) belongs to the configured view.
-While no pooled knowledge base exists the configured scope is the whole
-graph, and every payload is what it was.
-
-:func:`diagnostics` is the Graph page's summary. It walked every edge in
-Python under the read lock, on every request, on whichever process served
-the graph. On a row-backed graph it is now five aggregate statements the
-database answers from its indexes, and on every backend the result is kept
-per published generation and scope: an unchanged graph is summarized once.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -42,13 +21,6 @@ __all__ = [
 
 @dataclass(frozen=True)
 class GraphScope:
-    """Which sources' nodes and edges a view may show.
-
-    ``include`` set: only those sources (a pooled knowledge base). Otherwise
-    everything but ``exclude`` (the configured one, leaving the pooled ones
-    out). Both empty is the whole graph.
-    """
-
     include: frozenset[str] | None = None
     exclude: frozenset[str] = frozenset()
     knowledge_base: str | None = None
@@ -78,8 +50,6 @@ class GraphScope:
         return bool(edge) and self.admits(edge.get("source_id"))
 
     def wire(self) -> dict[str, Any]:
-        """The scope as graph-service parameters; empty for the whole graph."""
-
         if self.whole:
             return {}
         if self.include is not None:
@@ -109,8 +79,6 @@ class GraphScope:
 
 
 def scope_for(state: Any, configured: str, kb_id: str | None, *, context: Any = None) -> GraphScope:
-    """The scope of ``kb_id`` (the configured knowledge base when ``None``)."""
-
     if context is not None:
         from pheasant.services import fluid_cut
 
@@ -131,18 +99,12 @@ def scope_for(state: Any, configured: str, kb_id: str | None, *, context: Any = 
     return GraphScope(exclude=frozenset(pooled_source_names(state, configured)))
 
 
-# --- the summary ---------------------------------------------------------
-
-#: Summaries kept per (graph, generation, scope, top). Small: one per
-#: knowledge base and page size is what the Graph page asks for.
 _CACHE_SIZE = 32
 _cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
 _cache_lock = threading.Lock()
 
 
 def generation_of(graph: Any, engine: Any = None) -> str | None:
-    """The published generation the summary is keyed by, when it is known."""
-
     rows, kb_id = getattr(graph, "rows", None), getattr(graph, "kb_id", None)
     if getattr(graph, "is_stored_graph", False) and rows is not None and kb_id:
         row = rows.published_generation(kb_id)
@@ -153,12 +115,9 @@ def generation_of(graph: Any, engine: Any = None) -> str | None:
 def diagnostics(
     graph: Any, scope: GraphScope, top: int = 20, generation: str | None = None
 ) -> dict[str, Any]:
-    """Structural health of the graph a scope can see: types, hubs, orphans."""
-
     top = max(1, int(top))
     remote = getattr(graph, "remote_diagnostics", None)
     if callable(remote):
-        # The graph service keys its own cache by its own generation.
         return dict(remote(top=top, **scope.wire()))
     key = (
         id(graph),
@@ -228,8 +187,6 @@ def _predicate(dialect: Any, column: str, scope: GraphScope) -> tuple[str, list[
 
 
 def _from_rows(rows: Any, kb_id: str, scope: GraphScope, top: int) -> dict[str, Any]:
-    """Five aggregate statements, none of which brings a node or edge into Python."""
-
     state = rows.state
     dialect = state.dialect
     node_p, node_v = _predicate(dialect, "source_id", scope)
@@ -276,8 +233,6 @@ def _from_rows(rows: Any, kb_id: str, scope: GraphScope, top: int) -> dict[str, 
         for node_id, r in zip(hub_ids, hub_rows, strict=True)
     ]
 
-    # Each NOT EXISTS is one seek: on the primary key's (kb_id, source)
-    # prefix, and on idx_graph_edges_target.
     orphan_rows = state.rows(
         "SELECT n.node_id, COUNT(*) OVER () AS total FROM graph_nodes n "
         f"WHERE n.kb_id=?{orphan_p} "
@@ -294,10 +249,6 @@ def _from_rows(rows: Any, kb_id: str, scope: GraphScope, top: int) -> dict[str, 
 
 
 def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
-    """The walk, for a graph held in memory, where it is dict lookups under one lock."""
-
-    # `iter_edges`/`node_map` hand back the live mappings rather than copying
-    # every edge; both require holding `reading()` for the whole walk.
     with graph.reading():
         nodes = graph.node_map()
         degree: dict[str, int] = {}
@@ -319,8 +270,6 @@ def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
         else:
             node_types = {}
             total_nodes = 0
-        # An orphan is a node no edge touches. `iter_nodes`, not `nodes`: on
-        # a store-backed graph that map answers `get` and nothing else.
         orphans: list[str] = []
         orphan_count = 0
         for node_id, data in graph.iter_nodes():
@@ -354,12 +303,7 @@ def _from_resident(graph: Any, scope: GraphScope, top: int) -> dict[str, Any]:
     return _shape(node_types, total_nodes, total_links, edge_types, orphan_count, orphans, hubs)
 
 
-# --- the walks -----------------------------------------------------------
-
-
 def scope_node_link(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
-    """Keep what the scope admits; the totals become the scope's own."""
-
     if scope.whole:
         return payload
     nodes = [n for n in payload.get("nodes") or [] if scope.admits_node(n)]
@@ -378,8 +322,6 @@ def scope_node_link(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any
 
 
 def scope_slice(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
-    """A slice keeps the nodes the scope admits and the links between them."""
-
     if scope.whole:
         return payload
     nodes = [n for n in payload.get("nodes") or [] if scope.admits_node(n)]
@@ -398,8 +340,6 @@ def scope_slice(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
 def scope_neighbors(
     payload: dict[str, Any], scope: GraphScope, start: dict[str, Any] | None
 ) -> dict[str, Any]:
-    """Neighbours the scope admits, and none reached through one it does not."""
-
     if scope.whole:
         return payload
     if start is None or not scope.admits_node(start):
@@ -415,8 +355,6 @@ def scope_neighbors(
 
 
 def scope_path(payload: dict[str, Any], scope: GraphScope) -> dict[str, Any]:
-    """A path through a node the scope does not admit is not one it can show."""
-
     if scope.whole or all(scope.admits_node(step) for step in payload.get("path") or []):
         return payload
     return dict(payload, found=False, hops=None, path=[])

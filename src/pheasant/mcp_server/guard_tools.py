@@ -1,24 +1,11 @@
-"""The sensitive content guard over MCP.
-
-A mixin plus a registration function, like ``answer_tools.py``. Each tool is
-an adapter over the operation behind its HTTP route in `api/guard_routes.py`:
-``set_guard_policy`` (``GET``/``PUT /guard/policy``: it reads when given no
-changes, like ``configure_answer_reuse``), ``list_sensitive_findings``
-(``GET /guard/findings``), ``resolve_finding`` (``POST
-/guard/findings/resolve``: release, dismiss or erase) and
-``scan_for_sensitive_content`` (``POST /guard/scan``), all in
-`services.content_guard`. Four tools, not six: every client is sent every
-definition (`tests/test_mcp_catalog_budget.py`).
-"""
-
 from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class GuardTools:
-    """``services.content_guard`` adapters."""
-
     services: Any
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:  # pragma: no cover
@@ -115,19 +102,14 @@ class GuardTools:
 
 
 def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_guard_policy"])
     @anticipated
     def set_guard_policy(
         knowledge_base: str, changes: dict[str, Any] | None = None, principal: str | None = None
     ) -> dict:
-        """Read (no changes) or set the sensitive content guard (Admin). changes:
-        enabled, actions ({secrets|identifiers|contact|personal|custom:
-        mask|hold|block|allow}; secrets and identifiers never allow),
-        custom_patterns ([regex]), disabled (detector names),
-        business_contact_exception (GTM, workspace only), scope. Audited."""
         return tools.set_guard_policy(knowledge_base, changes, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_sensitive_findings"])
     @anticipated
     def list_sensitive_findings(
         knowledge_base: str,
@@ -138,14 +120,11 @@ def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         limit: int = 50,
         offset: int = 0,
     ) -> dict:
-        """Documents the guard flagged: detectors, lines, outcome (masked, held,
-        blocked, kept under the GTM exception), never the values. status: open,
-        released, dismissed, erased or all."""
         return tools.list_sensitive_findings(
             knowledge_base, source_name, category, None, status, exception, limit, offset
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["resolve_finding"])
     @anticipated
     def resolve_finding(
         knowledge_base: str,
@@ -155,15 +134,11 @@ def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         note: str | None = None,
         principal: str | None = None,
     ) -> dict:
-        """Decide a flagged document: release (index a held one, masked),
-        dismiss, or erase (remove it and keep it out of every sync). Audited."""
         return tools.resolve_finding(knowledge_base, source_name, path, action, note, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["scan_for_sensitive_content"])
     @anticipated
     def scan_for_sensitive_content(
         knowledge_base: str, source_name: str | None = None, offset: int = 0, limit: int = 500
     ) -> dict:
-        """Record findings in documents indexed before the guard was on. Changes
-        nothing; a full sync masks them. Pages by next_offset."""
         return tools.scan_for_sensitive_content(knowledge_base, source_name, offset, limit)

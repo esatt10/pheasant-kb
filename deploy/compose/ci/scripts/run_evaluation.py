@@ -1,12 +1,3 @@
-"""Drive one evaluation batch inside the CI container, seeding it first.
-
-Split out of the compose file rather than inlined as a `-c` one-liner because
-it does three distinguishable things, and a failure in any of them should say
-which. It is also the piece the smoke script *kills*: `PHEASANT_EVAL_STALL`
-makes the replay loop sleep so there is a window in which to stop the
-container, which is the only honest way to test "the process went away".
-"""
-
 from __future__ import annotations
 
 import json
@@ -27,9 +18,8 @@ QUERIES = [
 
 
 def main() -> int:
-    from pheasant.cli import _engine
-
     import pheasant.evaluation as evaluation
+    from pheasant.cli import _engine
     from pheasant.sync.log_queue import write_events
     from pheasant.telemetry.interactions import InteractionEvent
 
@@ -84,10 +74,6 @@ def main() -> int:
 
         stall = float(os.environ.get("PHEASANT_EVAL_STALL", "0") or 0)
         if stall > 0:
-            # Slow the replay loop so the smoke script has a window in which to
-            # stop this container mid-batch. Patched here rather than in the
-            # product: a sleep the shipped code could reach is a sleep that
-            # eventually fires in production.
             from pheasant.evaluation.replay import ReplayEngine
 
             original = ReplayEngine.replay_variant

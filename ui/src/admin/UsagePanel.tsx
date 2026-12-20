@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { UsageReport, UsageTotals } from "../api/admin";
 import { TraceExplorer, type TraceTarget } from "./TraceExplorer";
+import { Button, Select } from "../components/form";
 
 type Metric = "questions" | "tokens" | "cost";
 
@@ -33,15 +34,6 @@ export const bytes = (value: number | null) =>
 const duration = (ms: number | null) =>
   ms === null ? "—" : ms >= 1000 ? `≤ ${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s` : `≤ ${ms} ms`;
 
-/**
- * What the region was used for: activity, tokens by model, who, how fast.
- *
- * Cost appears only for whoever operates the region; an Admin a customer
- * granted sees the same activity and tokens without the operator's rates.
- */
-/** Usage surfaces by name (`telemetry/surface.py`, the one vocabulary the
- * ledger and the meter share); an unknown one shows as stored. Before that
- * vocabulary, `api` held the web app's traffic and the HTTP API's both. */
 const CHANNELS: Record<string, string> = {
   ui: "Web app",
   api: "HTTP API",
@@ -57,7 +49,6 @@ const CHANNELS: Record<string, string> = {
 export function UsagePanel() {
   const [days, setDays] = useState(30);
   const [metric, setMetric] = useState<Metric>("questions");
-  // A usage row being followed into its traces; the period above is the depth.
   const [target, setTarget] = useState<TraceTarget | null>(null);
   const exported = useMutation({
     mutationFn: (format: "csv" | "json") => api.downloadUsageExport(days, format),
@@ -88,8 +79,8 @@ export function UsagePanel() {
   return (
     <>
       <div className="admin-toolbar">
-        <select
-          className="text-input text-input--small admin-toolbar__select"
+        <Select compact
+          className="admin-toolbar__select"
           value={days}
           aria-label="Period"
           onChange={(event) => setDays(Number(event.target.value))}
@@ -99,16 +90,15 @@ export function UsagePanel() {
               Last {value} days
             </option>
           ))}
-        </select>
+        </Select>
         <span className="muted small">
           {data.window.from} to {data.window.to} (UTC)
         </span>
         <div className="admin-toolbar__actions">
           {(["csv", "json"] as const).map((format) => (
-            <button
+            <Button
               key={format}
-              type="button"
-              className="btn btn--small"
+              size="small"
               disabled={exported.isPending}
               onClick={() => exported.mutate(format)}
               title={
@@ -120,7 +110,7 @@ export function UsagePanel() {
               {exported.isPending && exported.variables === format
                 ? "Exporting…"
                 : `Export ${format.toUpperCase()}`}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -180,15 +170,15 @@ export function UsagePanel() {
           <div className="tabs admin-tabs--inline" role="tablist">
             {(["questions", "tokens", ...(data.cost_visible ? ["cost"] : [])] as Metric[]).map(
               (name) => (
-                <button
+                <Button
                   key={name}
                   role="tab"
                   aria-selected={shown === name}
-                  className={shown === name ? "tab active" : "tab"}
+                  className={shown === name ? "tab active" : "tab"} variant="plain"
                   onClick={() => setMetric(name)}
                 >
                   {name === "questions" ? "Questions" : name === "tokens" ? "Tokens" : "Cost"}
-                </button>
+                </Button>
               ),
             )}
           </div>
@@ -341,7 +331,6 @@ function Table({
   head: string[];
   rows: string[][];
   empty: string;
-  /** Makes each row's first cell open that row's traces. */
   onOpen?: (index: number) => void;
   openable?: (index: number) => boolean;
 }) {
@@ -362,14 +351,13 @@ function Table({
               {row.map((cell, column) => (
                 <td key={column}>
                   {column === 0 && onOpen && (openable?.(index) ?? true) ? (
-                    <button
-                      type="button"
-                      className="link-button usage-open"
+                    <Button
+                      className="link-button usage-open" variant="plain"
                       title={`See the sessions and traces behind ${cell}`}
                       onClick={() => onOpen(index)}
                     >
                       {cell} <span aria-hidden="true">›</span>
-                    </button>
+                    </Button>
                   ) : (
                     cell
                   )}
@@ -383,11 +371,6 @@ function Table({
   );
 }
 
-/**
- * One series, one axis: a bar per day. Bars are thin, rounded at the data end
- * and anchored to the baseline, with a gap of surface between them; the hit
- * target is the whole column, and the same figures are in the table below it.
- */
 function DailyBars({ data, metric }: { data: UsageReport; metric: Metric }) {
   const [hover, setHover] = useState<number | null>(null);
   const value = (row: UsageReport["by_day"][number]) =>

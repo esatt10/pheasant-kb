@@ -1,13 +1,3 @@
-"""Activity: one record per action, from requested to claimed to done.
-
-`services/activity.py` is a read model over the job registry and the index
-queue. These tests hold its lifecycle (each queue state and job phase lands
-on one named state), that an action keeps one id from waiting to done, that a
-publication-only job folds into its task, that the item says which surface
-started the work, and that HTTP, the event stream and MCP serve the same
-items.
-"""
-
 from __future__ import annotations
 
 import json
@@ -67,11 +57,6 @@ def _job(job_id: str, *, active: bool = True, **extra: Any) -> dict[str, Any]:
 
 def _queue(*tasks: dict[str, Any]) -> dict[str, Any]:
     return {"enabled": True, "listing": "ledger", "tasks": list(tasks), "depth": None}
-
-
-# ---------------------------------------------------------------------------
-# The lifecycle, named once
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -162,8 +147,6 @@ def test_a_finished_export_carries_its_files_and_a_multi_source_job_its_rows() -
 
 
 def test_an_action_keeps_one_id_from_waiting_to_done() -> None:
-    """The indexer creates the claimed task's job with the task's id."""
-
     waiting = activity.compose([], _queue(_task("abc", "docs", "awaiting_claim")))[0]
     claimed = activity.compose(
         [_job("abc", progress={"phase": "claimed", "current": 0})],
@@ -222,11 +205,6 @@ def test_the_version_ignores_clocks_and_follows_everything_else() -> None:
     assert activity.version(a) != activity.version(c)
 
 
-# ---------------------------------------------------------------------------
-# Where the work came from
-# ---------------------------------------------------------------------------
-
-
 def test_a_job_records_the_surface_that_started_it(tmp_path: Path) -> None:
     from pheasant.telemetry.interactions import InteractionContext, Modality, observe
 
@@ -239,11 +217,6 @@ def test_a_job_records_the_surface_that_started_it(tmp_path: Path) -> None:
     assert started_by_agent.as_dict()["origin"] == "mcp"
     assert unobserved.as_dict()["origin"] is None
     assert explicit.as_dict()["origin"] == "cli"
-
-
-# ---------------------------------------------------------------------------
-# Every surface serves the same items
-# ---------------------------------------------------------------------------
 
 
 def _config(tmp_path: Path, *, queue: bool) -> PheasantConfig:
@@ -281,9 +254,7 @@ def _stable(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         **payload,
         "items": [
-            {**item, "waiting_seconds": None}
-            for item in payload["items"]
-            if item["task_id"]  # each process's own registry differs; the queue is shared
+            {**item, "waiting_seconds": None} for item in payload["items"] if item["task_id"]
         ],
     }
 

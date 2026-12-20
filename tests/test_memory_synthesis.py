@@ -1,14 +1,3 @@
-"""Phase 4 — L3 synthesis: the one non-deterministic compaction tier.
-
-Acceptance: off by default and never called automatically; degrades to a
-clean skip whenever no model is reachable, so `pytest` stays network-free
-by construction; a successful merge subsumes its members through the same
-mechanism medoid promotion uses (op="synthesize", not supersedes — the
-inputs are redundant, not corrected); a synthesized record inherits its
-cluster's writer, never a synthetic identity, so ACL stays correct; and a
-repeat pass over an already-resolved cluster costs zero model calls.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -64,8 +53,6 @@ def _fake_anthropic_response(text: str) -> dict:
 
 
 def _install_fake_model(monkeypatch: pytest.MonkeyPatch, text: str) -> dict:
-    """Patches the one seam `assistant.providers` documents for offline
-    tests. Returns a counter dict `{"n": <calls>}` the test can inspect."""
     import pheasant.assistant.providers as providers_module
 
     calls = {"n": 0}
@@ -76,11 +63,6 @@ def _install_fake_model(monkeypatch: pytest.MonkeyPatch, text: str) -> dict:
 
     monkeypatch.setattr(providers_module, "_http_json", fake_http)
     return calls
-
-
-# ---------------------------------------------------------------------------
-# Off by default, never automatic, degrades cleanly
-# ---------------------------------------------------------------------------
 
 
 def test_synthesis_disabled_by_default(tmp_path: Path) -> None:
@@ -142,9 +124,6 @@ memory:
 def test_graceful_degradation_on_model_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A provider error must not fail the pass — try_complete degrades to
-    skipping that cluster, exactly like the optional calls in an agent
-    workflow."""
     import pheasant.assistant.providers as providers_module
 
     def boom(url, payload, headers, timeout):
@@ -170,11 +149,6 @@ def test_graceful_degradation_on_model_failure(
         assert result["attempted"] == 1
     finally:
         tools.engine.close()
-
-
-# ---------------------------------------------------------------------------
-# The merge itself
-# ---------------------------------------------------------------------------
 
 
 def test_synthesis_merges_and_subsumes_via_the_ledger(
@@ -217,13 +191,11 @@ def test_synthesis_merges_and_subsumes_via_the_ledger(
         assert all(row["op"] == "synthesize" for row in ledger)
         assert all(row["rule_id"] == "llm-synthesis-v1" for row in ledger)
 
-        # Human-visible provenance, not just the ledger.
         listing = tools.memory_list("synthesis-test", current_only=False)
         new_record = next(r for r in listing["records"] if r["record_id"] == new_id)
         assert SYNTHESIZED_TAG in new_record["tags"]
         assert new_record["text"] == merged_text
 
-        # Default results show only the canonical record.
         default = tools.search_context(
             "synthesis-test", "staging cluster", mode="text", max_results=10
         )
@@ -240,9 +212,6 @@ def test_synthesis_merges_and_subsumes_via_the_ledger(
 def test_second_pass_is_free_once_members_are_subsumed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The primary idempotency guarantee: once subsumed, a member is no
-    longer 'hot' and drops out of candidacy entirely — a repeat pass never
-    even reaches the cache check, let alone calls the model."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     calls = _install_fake_model(monkeypatch, "Merged note.")
 
@@ -264,40 +233,24 @@ def test_second_pass_is_free_once_members_are_subsumed(
 
         second = tools.memory_synthesize("synthesis-test")
         assert second == {"attempted": 0, "synthesized": 0, "cached": 0, "records": []}
-        assert calls["n"] == 1  # unchanged
+        assert calls["n"] == 1
     finally:
         tools.engine.close()
 
 
 def test_params_hash_cache_is_checked_before_any_call() -> None:
-    """Unit-level: the content-address itself is stable for the same
-    member set + model, and a ledger row under that hash is what the pass
-    checks before spending a call — verified directly rather than through
-    a full pipeline run, since reproducing the exact narrow race that
-    reaches this path (members reset to hot with the ledger intact, no
-    other hot member sharing the bucket) is easier to state as a fact
-    about the function than to stage end to end."""
     a = params_hash(model_id="claude-haiku-4-5", member_ids=["mem-b", "mem-a"])
     b = params_hash(model_id="claude-haiku-4-5", member_ids=["mem-a", "mem-b"])
-    assert a == b  # order-independent — sorted before hashing
+    assert a == b
     c = params_hash(model_id="claude-haiku-4-5", member_ids=["mem-a", "mem-b", "mem-c"])
-    assert a != c  # a different member set is a different cluster
+    assert a != c
     d = params_hash(model_id="gpt-5.6-luna", member_ids=["mem-a", "mem-b"])
-    assert a != d  # a different model is a different decision
-
-
-# ---------------------------------------------------------------------------
-# ACL safety — the writer must never become a synthetic identity
-# ---------------------------------------------------------------------------
+    assert a != d
 
 
 def test_synthesized_record_inherits_the_cluster_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """user/session-scope records in one bucket share one written_by by
-    construction (the bucket key), and the synthesized record must inherit
-    it — never a synthetic 'llm' identity, which would make the merged
-    record unreadable by the very principal whose facts it summarizes."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     _install_fake_model(monkeypatch, "Alice's favorite color is blue and she lives in Denver.")
 
@@ -352,17 +305,10 @@ def test_synthesis_never_crosses_principal_at_user_scope(
             principal="bob",
         )
         result = tools.memory_synthesize("synthesis-test")
-        # Two different ACL partitions (alice, bob) -> two buckets of size
-        # 1 each -> no cluster ever reaches min_cluster_size.
         assert result["attempted"] == 0
         assert calls["n"] == 0
     finally:
         tools.engine.close()
-
-
-# ---------------------------------------------------------------------------
-# Candidate selection
-# ---------------------------------------------------------------------------
 
 
 def test_steering_kinds_are_never_synthesis_candidates(
@@ -398,7 +344,6 @@ def test_steering_kinds_are_never_synthesis_candidates(
 def test_untagged_records_are_never_synthesis_candidates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No `subject` means no anchor to merge around — left to L1/L2."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     calls = _install_fake_model(monkeypatch, "should not be called")
 
@@ -425,12 +370,6 @@ def test_max_calls_per_pass_bounds_the_pass(
     config = load_config(_write_config(tmp_path, max_calls_per_pass=1))
     tools = PheasantTools(config)
     try:
-        # Complementary, not near-duplicate: two records about one subject
-        # that say genuinely different things. That is the shape synthesis
-        # exists for, and the shape `max_jaccard` admits — a pair of
-        # rephrasings of one claim is what medoid promotion already handles
-        # losslessly, so the gate would (correctly) skip it and this test
-        # would be measuring the gate rather than `max_calls_per_pass`.
         for subject in ("topic-a", "topic-b", "topic-c"):
             tools.memory_write(
                 "synthesis-test",
@@ -449,11 +388,6 @@ def test_max_calls_per_pass_bounds_the_pass(
         assert calls["n"] == 1
     finally:
         tools.engine.close()
-
-
-# ---------------------------------------------------------------------------
-# HTTP parity
-# ---------------------------------------------------------------------------
 
 
 def test_http_memory_synthesize_matches_mcp(
@@ -510,19 +444,6 @@ def test_http_memory_synthesize_disabled_returns_200_with_skipped(tmp_path: Path
         app.state.engine.close()
 
 
-# ---------------------------------------------------------------------------
-# The similarity gate (max_jaccard)
-# ---------------------------------------------------------------------------
-#
-# The lever that decides what the model is asked to do *without* a model.
-# Synthesis exists for what deterministic compaction provably cannot do —
-# merge complementary partials, fold progressive refinement, abstract across
-# instances. A cluster of near-identical rephrasings is not that: medoid
-# promotion (L2) resolves it losslessly and for free. Spending a call there
-# buys nothing, and without this gate every such bucket reaches the model
-# whenever `compaction_enabled` is off — which is the default.
-
-
 def test_near_duplicate_clusters_are_left_to_medoid_promotion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -531,7 +452,6 @@ def test_near_duplicate_clusters_are_left_to_medoid_promotion(
 
     tools = PheasantTools(load_config(_write_config(tmp_path)))
     try:
-        # Two rephrasings of one claim: high Jaccard, exactly L2's job.
         tools.memory_write(
             "synthesis-test",
             "The staging cluster runs in us-east-2 and is owned by platform.",
@@ -554,9 +474,6 @@ def test_near_duplicate_clusters_are_left_to_medoid_promotion(
 def test_complementary_facts_about_one_subject_still_reach_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The other side of the same gate — it must not swallow the case the
-    whole tier exists for."""
-
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     calls = _install_fake_model(
         monkeypatch, "The staging cluster runs in us-east-2 and is owned by ada."
@@ -585,10 +502,6 @@ def test_complementary_facts_about_one_subject_still_reach_the_model(
 
 
 def test_the_gate_measures_similarity_the_way_clustering_does() -> None:
-    """`mean_pairwise_jaccard` lives in `memory.compaction` so the gate and
-    the tier it defers to cannot disagree about what "near-duplicate" means
-    — a gate reading "L2 has this" must be right about that."""
-
     from pheasant.artifacts.compaction import mean_pairwise_jaccard
 
     assert mean_pairwise_jaccard(["only one"]) == 0.0
@@ -598,8 +511,6 @@ def test_the_gate_measures_similarity_the_way_clustering_does() -> None:
         ["the gateway restarts nightly", "invoices are generated monthly"]
     )
     assert unrelated < 0.2
-    # Deterministic: a mean of ratios is order-dependent in the last bit, so
-    # a gate that flipped between runs would make a pass non-reproducible.
     texts = ["alpha beta gamma", "beta gamma delta", "gamma delta epsilon"]
     assert mean_pairwise_jaccard(texts) == mean_pairwise_jaccard(list(reversed(texts)))
 
@@ -607,10 +518,6 @@ def test_the_gate_measures_similarity_the_way_clustering_does() -> None:
 def test_a_synthesized_record_is_stamped_with_the_callers_instant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A record id embeds its own second, so a pass with a pinned `now` must
-    stamp that instant rather than the wall clock — otherwise the record and
-    the ledger row recording it disagree about when the merge happened."""
-
     from datetime import UTC, datetime
 
     from pheasant.artifacts.store import memory_source

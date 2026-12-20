@@ -1,5 +1,3 @@
-"""Opt-in HTTP adapters for private Fluid composition metadata."""
-
 from typing import Any
 
 from fastapi import FastAPI, HTTPException

@@ -1,5 +1,3 @@
-"""Private immutable board revisions and bounded task workspaces."""
-
 from __future__ import annotations
 
 import hashlib
@@ -532,7 +530,6 @@ class Tasks:
         _required_generation(expected_generation)
         with self.state.backend.conn as conn:
             metadata.lock(conn)
-            # Ending remains possible after access to an input was revoked.
             found = conn.execute(
                 "SELECT id,composition_id,generation,status,created_at,expires_at,"
                 "scope_json,spec_json "
@@ -583,7 +580,6 @@ class Tasks:
         return {**result, "task_id": task_id, "generation": generation}
 
     def preview_promotion(self, task_id, generation, promotion_id, target_id):
-        """Review creation of a new private composition from a live task."""
         _required_generation(generation)
         _name(promotion_id)
         _name(target_id)
@@ -654,7 +650,6 @@ class Tasks:
             }
 
     def apply_promotion(self, task_id, generation, promotion_id, preview_token):
-        """Apply only a still-live, unchanged, explicitly previewed promotion."""
         _required_generation(generation)
         with self.state.backend.conn as conn:
             metadata.lock(conn)
@@ -744,15 +739,12 @@ class Tasks:
 
 
 class TaskView:
-    """Search adapter whose identity, scope and receipt owner are task-bound."""
-
     def __init__(self, tasks, task_id, generation, composition_id):
         self.tasks, self.state = tasks, tasks.state
         self.task_id, self.generation, self.composition_id = task_id, generation, composition_id
         self.subject = _json([tasks.actor, "task", task_id, generation])
 
     def check_retention_transaction(self, conn):
-        # Serialize receipt creation with task end, extension and expiry cleanup.
         self.tasks._row(conn, self.task_id, self.generation)
 
     def authorize_retention(self, actor, kb, source, document_id, path, text):

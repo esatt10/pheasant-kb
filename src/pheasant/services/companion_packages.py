@@ -1,5 +1,3 @@
-"""A supplemental discovery lane for authorized, saved Builder compositions."""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +18,6 @@ _STOP = frozenset("a an the what which of is does for to and how are do in on".s
 
 
 def live_navigation(payload: dict, kb: str) -> dict:
-    """Derive request-only navigation from delivered live bytes, never tool schemas."""
     if kb not in os.getenv("PHEASANT_LIVE_QUESTION_KBS", "").split(",") or not kb:
         return payload
     from pheasant.companion_rules import generate
@@ -65,7 +62,6 @@ def _tokens(text: str) -> set[str]:
 
 
 def relevance(query: str, passage: str) -> float:
-    """Only score source bytes. Require all qualifiers, identifiers and quantities."""
     terms, source = _tokens(query), _tokens(passage)
     if not terms or ({"not", "never", "no", "without"} & terms) != (
         {"not", "never", "no", "without"} & source
@@ -139,7 +135,6 @@ def _routes(fluid, actor, composition_id, query, allowed, budget, deadline):
     terms = sorted(_tokens(query))
     if not scope or not terms or len(terms) > 32 or time.monotonic() >= deadline:
         return []
-    # Never build a tsquery from raw user punctuation.
     tokens = sorted(set(re.findall(r"\w+", " ".join(terms))))
     if not tokens:
         return []
@@ -230,7 +225,7 @@ def search(
     def discover():
         try:
             output.extend(_routes(fluid, actor, composition_id, query, allowed, budget, deadline))
-        except Exception:  # An optional lane cannot fail baseline retrieval.
+        except Exception:
             output.clear()
         finally:
             done.set()

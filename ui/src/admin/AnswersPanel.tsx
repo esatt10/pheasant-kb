@@ -4,18 +4,13 @@ import { api, type SettingScope } from "../api/client";
 import type { AnswerReuseSettings, EvidenceConflict } from "../api/types";
 import { ageText, sideDate, sideName } from "../chat/AnswerExtras";
 import { usePermissions } from "../state/permissions";
+import { Button, Select, TextInput } from "../components/form";
 
 const REUSE_LABEL: Record<AnswerReuseSettings["mode"], string> = {
   off: "Off: every question is answered anew",
   auto: "On: a repeat that finds the same evidence gets the kept answer",
 };
 
-/**
- * Answers: whether a repeated question is served its kept answer, and the
- * disagreements answers found among cited sources. The same operations as MCP
- * `configure_answer_reuse` and `conflicts`, and `/assistant/reuse/settings`
- * and `/conflicts` over HTTP.
- */
 export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   return (
     <>
@@ -25,14 +20,12 @@ export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   );
 }
 
-/** An older server sent a bare count; read either shape, never render the object. */
 function keptCounts(stored: unknown): { answers: number; hits: number } {
   if (typeof stored === "number") return { answers: stored, hits: 0 };
   const value = (stored ?? {}) as { answers?: unknown; hits?: unknown };
   return { answers: Number(value.answers) || 0, hits: Number(value.hits) || 0 };
 }
 
-/** Answer reuse for the workspace default, or one knowledge base's own. */
 function ReusePanel({ scope }: { scope?: SettingScope }) {
   const queryClient = useQueryClient();
   const key = ["answer-reuse", scope?.knowledgeBase ?? null];
@@ -79,7 +72,7 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         <legend className="muted small">Default for every answer</legend>
         {data.modes.map((value) => (
           <label key={value} className="small">
-            <input
+            <TextInput plain
               type="radio"
               name="answer-reuse-mode"
               checked={data.mode === value}
@@ -90,7 +83,7 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         ))}
         <label className="small">
           Keep an answer for{" "}
-          <select
+          <Select plain
             value={data.ttl_seconds}
             onChange={(event) => change.mutate({ ttl_seconds: Number(event.target.value) })}
           >
@@ -102,19 +95,18 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
                   {ageText(value)}
                 </option>
               ))}
-          </select>
+          </Select>
         </label>
       </fieldset>
       <p className="small">
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           disabled={clear.isPending || kept.answers === 0}
           onClick={() => clear.mutate()}
           title="Forget every kept answer (an operator admin's)"
         >
           Forget kept answers
-        </button>
+        </Button>
         {clear.isError ? <span className="muted"> {(clear.error as Error).message}</span> : null}
       </p>
     </section>
@@ -141,11 +133,11 @@ function ConflictsPanel() {
         <h2 className="section__title" id="conflicts-title">
           Sources that disagree
         </h2>
-        <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+        <Select plain aria-label="Show disagreements" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
           <option value="open">Open</option>
           <option value="resolved">Resolved</option>
           <option value="all">All</option>
-        </select>
+        </Select>
       </div>
       <p className="muted small">
         Pairs of cited documents an answer found disagreeing. Prefer one side to rank it first for
@@ -204,12 +196,12 @@ function ConflictRow({
             {mayResolve && conflict.status === "open" ? (
               <>
                 {" "}
-                <button type="button" className="btn btn--small" disabled={busy} onClick={() => onResolve("prefer", key)}>
+                <Button size="small" disabled={busy} onClick={() => onResolve("prefer", key)}>
                   Prefer
-                </button>{" "}
-                <button type="button" className="btn btn--small" disabled={busy} onClick={() => onResolve("archive", key)}>
+                </Button>{" "}
+                <Button size="small" disabled={busy} onClick={() => onResolve("archive", key)}>
                   Remove
-                </button>
+                </Button>
               </>
             ) : null}
           </li>
@@ -222,9 +214,9 @@ function ConflictRow({
           {conflict.resolution.by ? ` by ${conflict.resolution.by}` : ""}
         </p>
       ) : mayResolve ? (
-        <button type="button" className="btn btn--small" disabled={busy} onClick={() => onResolve("dismiss")}>
+        <Button size="small" disabled={busy} onClick={() => onResolve("dismiss")}>
           Not a disagreement
-        </button>
+        </Button>
       ) : null}
     </div>
   );

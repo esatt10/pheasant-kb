@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 import { askShell, onShell, SHELL_EVENTS } from "./events";
 import { navigation } from "./places";
 import { opensBar, rank, step, type CommandEntry } from "./commands";
+import { TextInput } from "../components/form";
 
 interface Command extends CommandEntry {
   icon: string;
@@ -20,15 +21,6 @@ interface Command extends CommandEntry {
 const SEARCH_AFTER = 3;
 const SEARCH_DEBOUNCE_MS = 200;
 
-/**
- * ⌘K / Ctrl K: go anywhere, run an action, or search the knowledge base.
- *
- * Everything in it already exists elsewhere: the places are the navigation's
- * (`shell/places.ts`), the actions call the api client the pages call, an
- * extension adds its own `commands`, and the knowledge results are the same
- * `/search` the Notebook uses. It is a combobox with a listbox: the arrows
- * move, Enter runs, Escape closes and focus goes back where it was.
- */
 export function CommandBar() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -70,7 +62,6 @@ function Palette({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  // Sources only once the bar opens, and from the cache when a page already asked.
   const sources = useQuery({ queryKey: ["sources"], queryFn: api.sources, staleTime: 30_000 });
 
   useEffect(() => {
@@ -213,7 +204,6 @@ function Palette({ onClose }: { onClose: () => void }) {
       event.preventDefault();
       onClose();
     } else if (event.key === "Tab") {
-      // A dialog: Tab stays in the field, which owns every key it needs.
       event.preventDefault();
     }
   };
@@ -228,7 +218,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       <div className="cmdbar__panel" role="dialog" aria-modal="true" aria-label="Command bar">
         <div className="cmdbar__field">
           <Icon name="search" size={18} />
-          <input
+          <TextInput plain
             ref={inputRef}
             className="cmdbar__input"
             role="combobox"
@@ -245,8 +235,6 @@ function Palette({ onClose }: { onClose: () => void }) {
         </div>
         <ul id={listId} className="cmdbar__list" role="listbox" aria-label="Results">
           {shown.map((command, at) => {
-            // Ranked results mix sections, so headings show on the full list
-            // and for knowledge hits, which always come last.
             const grouped = !query.trim() || command.section === "Knowledge";
             const heading = grouped && command.section !== lastSection ? command.section : null;
             lastSection = command.section;

@@ -1,21 +1,3 @@
-"""A supervised, reusable writer interpreter; no graph residency in the API.
-
-Requests and progress are NDJSON, each line carrying its request's ``rid``.
-The interpreter serves up to ``slots`` requests at once, each on its own
-thread of one :class:`~pheasant.sync.engine.SyncEngine` -- the same
-arrangement ``sync_all`` has always used for ``max_parallel_sources``: one
-source per thread, and every commit taken under the engine's one mutex, so a
-source's items still commit in order and two sources' items interleave. That
-is what a commit lane is (`sync/lanes.py`). ``slots=1``, the default, is one
-request at a time, exactly as before lanes existed.
-
-A failed request discards the interpreter: durable queue delivery retries it
-against committed state, never a half-built in-memory graph. With other
-requests still running in it, the interpreter is *retired* rather than ended:
-it takes no new request, the ones running finish, and the next request starts
-a fresh one. There is no automatic replay of an ambiguous write.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -61,7 +43,6 @@ def run(
     if (task_payload or {}).get("operation") == "recover_links" and os.environ.get(
         "PHEASANT_INDEPENDENT_LINKS"
     ) == "1":
-        # A graph walk in this interpreter cannot hold the live writer's mutex.
         key, slots = path + "\0links", 1
     with _gate:
         session = _sessions.get(key)
@@ -95,22 +76,12 @@ atexit.register(close)
 
 
 class Session:
-    """The parent's handle on one writer interpreter, shared by every caller.
-
-    ``slots`` bounds the requests in flight; a caller past it waits for one to
-    finish. ``retiring`` is set by a failed request (or a forced cancel) while
-    others still run: no request is sent to that interpreter again, and the
-    last one out stops it.
-    """
-
     def __init__(self, path: str, slots: int = 1):
         self.path = path
         self.slots = max(1, int(slots or 1))
         self.cond = threading.Condition()
         self.write_lock = threading.Lock()
         self.process: subprocess.Popen | None = None
-        #: Which interpreter a request was sent to, so a reader of an ended
-        #: one never wakes a request waiting on its successor.
         self.generation = 0
         self.pending: dict[str, tuple[int, queue.Queue]] = {}
         self.active = 0
@@ -122,26 +93,17 @@ class Session:
     def widen(self, slots: int) -> None:
         with self.cond:
             if int(slots or 1) > self.slots:
-                # The interpreter reads its thread count at start; a wider
-                # session needs a new one, taken when it is next idle.
                 self.slots = int(slots)
                 if self.process is not None:
                     self.retiring = True
                 self.cond.notify_all()
 
-    # -- the interpreter ---------------------------------------------------
-
     def start(self) -> None:
-        """Start an interpreter unless a current one is running. Holds ``cond``."""
-
         stamp = Path(self.path).read_bytes()
         if self.process is not None and self.process.poll() is None:
             if stamp == self.stamp:
                 return
             if self.active:
-                # The config changed under requests still running: let them
-                # finish on the interpreter they started on, and start the
-                # new one when it is idle rather than ending them.
                 self.retiring = True
                 return
         self.stop()
@@ -156,8 +118,6 @@ class Session:
             text=True,
             encoding="utf-8",
             bufsize=1,
-            # The supervisor token names this interpreter's runs for every
-            # request it serves (`sync/cancellation.CancelWatch`).
             env={**os.environ, CHILD_ENV: "1", SUPERVISOR_ENV: self.token},
         )
         generation = self.generation
@@ -207,12 +167,11 @@ class Session:
         process, self.process = self.process, None
         if process is None:
             return
-        # stdin EOF asks for an orderly checkpoint and lease release.
         if process.stdin:
             try:
                 process.stdin.close()
             except OSError:
-                pass  # A killed child has no reading end left to flush to.
+                pass
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -220,8 +179,6 @@ class Session:
             process.wait(timeout=5)
 
     def end(self) -> None:
-        """End the interpreter now. The next request starts a fresh one."""
-
         from pheasant.sync.worker import end_child
 
         process, self.process = self.process, None
@@ -229,15 +186,11 @@ class Session:
             end_child(process)
 
     def _retire(self) -> None:
-        """Take no request on this interpreter again. Holds ``cond``."""
-
         if self.active <= 1:
             self.stop()
             self.retiring = False
         else:
             self.retiring = True
-
-    # -- one request -------------------------------------------------------
 
     def run(
         self, request: dict, timeout: float, on_progress: Any, cancel_watch: Any = None
@@ -249,7 +202,7 @@ class Session:
         with self.cond:
             while self.active >= self.slots or (self.retiring and self.active > 0):
                 self.cond.wait()
-            if self.retiring:  # and nothing runs on it any more
+            if self.retiring:
                 self.stop()
                 self.retiring = False
             try:
@@ -272,10 +225,6 @@ class Session:
             while True:
                 now = time.monotonic()
                 if cancel_watch is not None and cancel_watch.overdue():
-                    # Cancelled and still running past its grace period. The
-                    # interpreter is discarded like any failed one: at once
-                    # when this is all it runs, else once the others finish
-                    # (the next request starts a fresh one either way).
                     with self.cond:
                         if self.active <= 1:
                             self.end()
@@ -372,10 +321,6 @@ def serve(path: str, slots: int = 1) -> None:
             if running["retiring"]:
                 return {"status": "failed", "error": "the writer is restarting", "results": []}
             if running["count"] == 0 and engine._graph_loaded:
-                # The writer can lose its source lease between requests. If
-                # another process committed, cached graph state is invalid.
-                # Only checked with nothing else running here: this process
-                # is the only writer while it holds the queue.
                 published = engine.graph_store.published_generation(engine.config.knowledge_base_id)
                 if published and published["generation_id"] != engine._loaded_graph_generation:
                     engine.reload_graph()
@@ -428,7 +373,6 @@ def serve(path: str, slots: int = 1) -> None:
                 "writer_pid": os.getpid(),
             }
         except Exception as exc:
-            # Do not reuse partially-mutated RAM after a failed request.
             logger.exception("writer task failed")
             report = {"status": "failed", "error": str(exc), "results": []}
         with state:
@@ -451,7 +395,6 @@ def serve(path: str, slots: int = 1) -> None:
             except ValueError:
                 continue
             if slots == 1:
-                # One request at a time, on this thread, as before lanes.
                 if handle(request)["status"] != "ok":
                     break
                 continue

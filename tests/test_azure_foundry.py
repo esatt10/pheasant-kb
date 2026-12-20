@@ -1,23 +1,3 @@
-"""Azure AI Foundry as a model provider: chat, embeddings, captions, decisions.
-
-Acceptance:
-
-1. A Foundry URL is signed with ``api-key``; every other URL keeps
-   ``Authorization: Bearer`` byte for byte — the OpenAI path is unchanged.
-2. ``assistant.provider: azure`` speaks the OpenAI chat wire on
-   ``{resource}/openai/v1``, whichever form of the endpoint was pasted, with
-   the deployment as ``model``; without an endpoint it refuses by name.
-3. ``search.embeddings``, ``ingestion.captioner`` and
-   ``ingestion.transcriber`` reach Foundry as ``openai-spec`` with a Foundry
-   ``base_url`` — no new provider, no new client.
-4. ``assistant.decisions`` reaches a Foundry ``gpt-6-luna`` deployment's
-   Decisions API (``api: decisions``) and Microsoft-Decision-1's System One
-   API (``api: systemone``), whose questions and answers are translated so
-   the gates read the same ``DecisionResult`` either way.
-5. Luna-only options (reasoning effort, streamed drafts) follow the model
-   through Foundry, keyed on the OpenAI wire rather than on the vendor.
-"""
-
 from __future__ import annotations
 
 import json
@@ -61,9 +41,6 @@ CHAT_REPLY = {
 }
 
 
-# ----------------------------------------------------------------- endpoints
-
-
 @pytest.mark.parametrize(
     "pasted",
     [
@@ -90,9 +67,6 @@ def test_a_url_off_azure_is_untouched_and_keeps_bearer() -> None:
         assert not foundry.is_foundry_url(url)
         assert foundry.openai_v1_url(url) == url.rstrip("/")
         assert foundry.auth_headers(url, "k") == {"authorization": "Bearer k"}
-
-
-# ---------------------------------------------------------------------- chat
 
 
 def test_azure_chat_is_the_openai_wire_with_an_api_key(monkeypatch: Any) -> None:
@@ -155,8 +129,6 @@ def test_drafting_lowers_effort_for_luna_on_foundry() -> None:
 
 
 def test_azure_is_never_picked_by_auto() -> None:
-    """A key with no resource URL reaches nothing, so `auto` must not choose it."""
-
     assert providers_module.resolve_auto_provider({"AZURE_FOUNDRY_API_KEY": "k"}) is None
 
 
@@ -176,9 +148,6 @@ def test_resolve_provider_carries_the_configured_resource() -> None:
     assert selected is not None
     assert selected["provider"] == "azure"
     assert selected["base_url"] == RESOURCE + "/openai/v1"
-
-
-# ------------------------------------------------- embeddings, captions, audio
 
 
 def test_embeddings_sign_a_foundry_request_with_api_key(monkeypatch: Any) -> None:
@@ -250,9 +219,6 @@ def test_captions_and_transcripts_sign_a_foundry_request(monkeypatch: Any, kind:
     assert "authorization" not in headers
 
 
-# ------------------------------------------------------------------ decisions
-
-
 def test_a_foundry_luna_deployment_answers_the_decisions_api(monkeypatch: Any) -> None:
     calls = _capture(
         monkeypatch,
@@ -284,7 +250,7 @@ def test_systemone_request_carries_every_question_in_its_own_spelling() -> None:
         "instructions": "Is the evidence enough?",
     }
     criteria = body["questions"]["next"]["criteria"]
-    assert list(criteria) == ["auth module", "none"]  # order is meaning
+    assert list(criteria) == ["auth module", "none"]
     assert criteria == {"auth module": "the auth code", "none": None}
     assert body["questions"]["grounded"]["criteria"] == [
         {"label": "no", "description": "unsupported"},
@@ -360,7 +326,6 @@ def test_a_missing_deployment_opens_the_circuit_for_that_endpoint(monkeypatch: A
     with pytest.raises(DecisionUnavailable):
         decider.decide("e", QUESTIONS)
     assert "DeploymentNotFound" in (decider.unavailable_reason or "")
-    # The OpenAI-wire endpoint on the same resource is a different endpoint.
     assert Decider(api_key="k", base_url=RESOURCE).unavailable_reason is None
 
 
@@ -399,8 +364,6 @@ def _managed_identity(monkeypatch: Any, available: bool = True) -> None:
 
 
 def test_a_keyless_foundry_decider_signs_with_the_managed_identity(monkeypatch: Any) -> None:
-    """A resource with its keys switched off still judges, as embeddings do."""
-
     _managed_identity(monkeypatch)
     calls = _capture(
         monkeypatch,
@@ -443,18 +406,7 @@ def test_decisions_api_setting_is_validated() -> None:
         AssistantDecisionsSettings(api="jev")
 
 
-# ----------------------------------------------------- the shipped example
-
-
 def test_the_foundry_example_leaves_nothing_on_openai(monkeypatch: Any) -> None:
-    """Every model call in deploy/compose/foundry/ goes to the Foundry resource.
-
-    Built the way a region builds it (the layered loader, pheasant-kb's table
-    underneath), then resolved the way a request resolves it — so a flagship
-    default that still points at api.openai.com, or a section that falls back
-    to OPENAI_API_KEY, fails here rather than in somebody's bill.
-    """
-
     from pathlib import Path
 
     from pheasant.assistant.answering import resolve_llm
@@ -463,7 +415,7 @@ def test_the_foundry_example_leaves_nothing_on_openai(monkeypatch: Any) -> None:
     path = Path(__file__).resolve().parents[1] / "deploy/compose/foundry/pheasant-kb.foundry.yaml"
     config = load_config(path)
     assert config.pheasant.defaults == "flagship"
-    assert config.storage.backend == "postgres"  # pheasant-kb underneath, unchanged
+    assert config.storage.backend == "postgres"
     text = json.dumps(config.model_dump(mode="json"))
     assert "api.openai.com" not in text
     assert "OPENAI_API_KEY" not in text

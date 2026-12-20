@@ -1,69 +1,43 @@
-"""PostgreSQL failures as one hierarchy, whatever raised them underneath.
-
-Part of :mod:`pheasant.persistence.pg_driver` (re-exported there): every error
-the driver raises is an :class:`Error` with the server's ``sqlstate``, so the
-layers above classify a failure by what it is -- a dropped connection, a
-constraint, a cancelled statement -- rather than by which library threw it.
-"""
-
 from __future__ import annotations
 
 import socket
 
 
 class Error(Exception):
-    """Anything the database or the connection to it refused.
-
-    ``sqlstate`` is the server's five-character code, or ``None`` when the
-    failure never reached a server answer (a dropped or refused connection).
-    ``fields`` carries the server's whole error report (``M`` message, ``D``
-    detail, ``C`` code...), for a caller that wants more than the message.
-    """
-
     def __init__(self, message: str, *, sqlstate: str | None = None, fields: dict | None = None):
         super().__init__(message)
         self.sqlstate = sqlstate
         self.fields = dict(fields or {})
 
 
-class InterfaceError(Error):
-    """The client was used wrongly: a closed connection, a bad DSN."""
+class InterfaceError(Error): ...
 
 
-class DatabaseError(Error):
-    """The server refused a statement."""
+class DatabaseError(Error): ...
 
 
-class OperationalError(DatabaseError):
-    """The connection, not the statement: dropped, refused, shut down, out of resources."""
+class OperationalError(DatabaseError): ...
 
 
-class ConnectionLost(OperationalError):
-    """The connection failed under a statement; it cannot be used again."""
+class ConnectionLost(OperationalError): ...
 
 
-class QueryCanceled(OperationalError):
-    """``57014``: a statement timeout or a cancel. The server answered; not a disconnect."""
+class QueryCanceled(OperationalError): ...
 
 
-class PoolTimeout(OperationalError):
-    """No pooled connection became free before the caller's deadline."""
+class PoolTimeout(OperationalError): ...
 
 
-class IntegrityError(DatabaseError):
-    """Class ``23``: a constraint refused the write."""
+class IntegrityError(DatabaseError): ...
 
 
-class DataError(DatabaseError):
-    """Class ``22``: a value the column cannot hold."""
+class DataError(DatabaseError): ...
 
 
-class ProgrammingError(DatabaseError):
-    """Class ``42`` (and ``26``, ``34``): the statement itself is wrong."""
+class ProgrammingError(DatabaseError): ...
 
 
-class InternalError(DatabaseError):
-    """Class ``XX`` and ``25``: the server's own state, including a failed transaction."""
+class InternalError(DatabaseError): ...
 
 
 def _error_class(sqlstate: str) -> type[Error]:
@@ -84,13 +58,11 @@ def _error_class(sqlstate: str) -> type[Error]:
 
 
 def translate_error(exc: BaseException) -> BaseException:
-    """``exc`` as one of this module's errors; anything else unchanged."""
-
     if isinstance(exc, Error):
         return exc
     try:
         import pg8000.exceptions as pg_exceptions
-    except ModuleNotFoundError:  # a SQLite install without the postgres extra
+    except ModuleNotFoundError:
         return exc
 
     if isinstance(exc, pg_exceptions.DatabaseError) and exc.args and isinstance(exc.args[0], dict):

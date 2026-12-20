@@ -1,32 +1,3 @@
-"""``pheasant setup`` — the interactive, sectioned configuration wizard.
-
-This replaces the prose "config wizard" that used to live in
-``agent/config_wizard_prompt.md`` and be executed by a coding agent. That
-approach had three problems this module exists to not have:
-
-* **Determinism.** The same answers here always produce the same
-  ``pheasant.yaml``. Everything else in the indexing path is deterministic on
-  purpose (CLAUDE.md §4 rule 1); configuration had no business being the
-  exception.
-* **Reachability.** A user with a terminal and Docker can run this. They could
-  not run a procedure that required a coding agent to interpret it.
-* **Freshness.** Every default here is read off the live dataclasses in
-  :mod:`pheasant.config.schema` via :func:`schema_default` — never copied. A
-  field whose default changes changes here too, with no second edit and
-  nothing to rot. :mod:`tests.test_config_surface_freshness` holds the
-  remaining mechanical line: every config section must be *covered* by a
-  section below.
-
-Structure: a flat list of :class:`Section`, each with a blurb that explains
-what the section is for before anything is asked, and a list of
-:class:`Question` whose ``default`` is always a working answer — pressing
-Enter through the entire wizard is a supported, sensible path.
-
-Secrets never enter the YAML. A ``kind="secret"`` question stores the *name*
-of an environment variable in the config and the *value* in a ``.env`` file
-written with mode 0600, which is also checked against ``.gitignore``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,26 +16,13 @@ from pheasant.config.flagship import default_config, resolve_defaults, using_def
 from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_client.vscode import DEFAULT_IMAGE
 
-#: Where an interrupted run leaves its answers, so a second invocation can
-#: pick up where it stopped rather than starting the interview again.
 PROGRESS_FILENAME = ".pheasant-setup.json"
 
-QuestionKind = str  # text | bool | int | float | choice | model | list | secret | path
+QuestionKind = str
 QuestionValidator = Callable[[Any], Any]
 
 
 def schema_default(dotted: str) -> Any:
-    """The live default for a dotted config path, read off the dataclasses.
-
-    ``schema_default("search.embeddings.model")`` builds the default
-    :class:`~pheasant.config.schema.PheasantConfig` and walks to the field, so
-    a default that changes in the schema changes in the wizard with no second
-    edit. A typo raises immediately (at import time, via the module-level
-    section list) rather than silently offering ``None``.
-
-    "The default" is the table in force: pheasant-kb's unless the answers or
-    ``PHEASANT_DEFAULTS`` select standalone (:mod:`pheasant.config.flagship`).
-    """
     cursor: Any = _default_config(resolve_defaults())
     for part in dotted.split("."):
         cursor = getattr(cursor, part)
@@ -75,9 +33,6 @@ def schema_default(dotted: str) -> Any:
 
 @cache
 def _default_config(profile: str) -> PheasantConfig:
-    """One default config per table, read-only by convention: the wizard asks
-    for a few hundred defaults per run and each would otherwise be a build."""
-
     return default_config(profile)
 
 
@@ -90,22 +45,15 @@ class Choice:
 
 @dataclass
 class Question:
-    """One prompt. ``key`` is the dotted config path the answer is written to."""
-
     key: str
     prompt: str
     help: str = ""
     kind: QuestionKind = "text"
     default: Any = None
     choices: Sequence[Choice] = ()
-    #: Only asked when this returns True for the answers gathered so far.
     when: Callable[[dict[str, Any]], bool] | None = None
-    #: Asked only with ``--advanced``; otherwise the default is taken silently.
     advanced: bool = False
-    #: ``kind="secret"`` only: dotted path of the field naming the env var.
     secret_env_key: str | None = None
-    #: Optional semantic validation applied both while prompting and when
-    #: answers supplied by ``--answers`` are rendered.
     validate: QuestionValidator | None = None
 
     def resolved_default(self) -> Any:
@@ -119,34 +67,19 @@ class Section:
     id: str
     title: str
     blurb: str
-    #: Top-level ``PheasantConfig`` fields this section configures. The
-    #: freshness test asserts every one of them is claimed by some section.
     covers: tuple[str, ...]
     questions: list[Question] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class Phase:
-    """A user-facing chapter made up of the existing schema sections."""
-
     id: str
     title: str
     blurb: str
     section_ids: tuple[str, ...]
 
 
-# --------------------------------------------------------------------------
-# The interview
-# --------------------------------------------------------------------------
-
-
 def build_sections() -> list[Section]:
-    """Every section, in the order they are asked.
-
-    Deliberately a function rather than a module constant: it reads live
-    schema defaults, and building it at import time would freeze them against
-    a config object constructed before any test monkeypatching.
-    """
     return [
         Section(
             id="identity",
@@ -238,7 +171,7 @@ def build_sections() -> list[Section]:
                 "more later from the UI or with `pheasant up <target>`."
             ),
             covers=("sources",),
-            questions=[],  # handled by _ask_sources
+            questions=[],
         ),
         Section(
             id="search",
@@ -278,7 +211,7 @@ def build_sections() -> list[Section]:
                 "deterministic and offline, which is a real way to try the plumbing "
                 "before spending anything."
             ),
-            covers=(),  # part of `search`, claimed above
+            covers=(),
             questions=[
                 Question(
                     key="search.embeddings.enabled",
@@ -414,7 +347,7 @@ def build_sections() -> list[Section]:
                 "can override per-call over MCP, so you can test a setting before "
                 "committing it here."
             ),
-            covers=(),  # part of `assistant`, claimed above
+            covers=(),
             questions=[
                 Question(
                     key="assistant.retrieval.max_rounds",
@@ -1249,12 +1182,6 @@ def build_sections() -> list[Section]:
 
 
 def build_phases(sections: list[Section] | None = None) -> list[Phase]:
-    """Return the five concise chapters shown by the guided terminal flow.
-
-    ``build_sections`` remains the canonical flat schema surface so existing
-    answer files and freshness checks continue to work.
-    """
-
     available = {section.id for section in (sections or build_sections())}
     definitions = (
         Phase(
@@ -1294,18 +1221,7 @@ def build_phases(sections: list[Section] | None = None) -> list[Phase]:
     return [phase for phase in definitions if any(item in available for item in phase.section_ids)]
 
 
-# --------------------------------------------------------------------------
-# Prompting
-# --------------------------------------------------------------------------
-
-
 class _LegacyPrompter:
-    """Terminal I/O, isolated so the whole wizard is testable.
-
-    :class:`ScriptedPrompter` below is the test double; nothing in the wizard
-    reads ``input()`` or writes ``print()`` directly.
-    """
-
     def __init__(self, *, color: bool | None = None) -> None:
         self.color = os.environ.get("NO_COLOR") is None if color is None else color
 
@@ -1327,7 +1243,7 @@ class _LegacyPrompter:
             suffix = ""
         try:
             return input(f"{prompt}{suffix}: ").strip()
-        except EOFError:  # piped stdin that ran out — take the defaults
+        except EOFError:
             print()
             return ""
 
@@ -1344,8 +1260,6 @@ class _LegacyPrompter:
         return f"\033[1m{text}\033[0m" if self.color else text
 
     def styled(self, text: str, style: str) -> None:
-        """Print a consistently styled status line when Rich is available."""
-
         if self._console is not None:
             self._console.print(text, style=style, markup=False, soft_wrap=True)
         else:
@@ -1362,8 +1276,6 @@ class _LegacyPrompter:
 
 
 class _LegacyScriptedPrompter(_LegacyPrompter):
-    """A prompter driven by a list of canned answers (tests, ``--answers``)."""
-
     def __init__(self, answers: Iterable[str]) -> None:
         super().__init__(color=False)
         self._answers = list(answers)
@@ -1385,8 +1297,6 @@ class _LegacyScriptedPrompter(_LegacyPrompter):
 
 
 class Prompter:
-    """Responsive terminal renderer with a dependency-free plain fallback."""
-
     def __init__(
         self,
         *,
@@ -1505,8 +1415,6 @@ class Prompter:
         return f"\033[1m{text}\033[0m" if self.color else text
 
     def styled(self, text: str, style: str) -> None:
-        """Print a consistently styled status line when Rich is available."""
-
         if self._console is not None:
             self._console.print(text, style=style, markup=False, soft_wrap=True)
         else:
@@ -1526,8 +1434,6 @@ TerminalRenderer = Prompter
 
 
 class ScriptedPrompter(Prompter):
-    """A prompter driven by canned answers (tests and ``--answers``)."""
-
     def __init__(self, answers: Iterable[str], *, width: int = 80) -> None:
         super().__init__(color=False, plain=True, width=width, interactive=False)
         self._answers = list(answers)
@@ -1562,8 +1468,6 @@ _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _validate_env_name(value: Any) -> str:
-    """Accept an environment-variable *name*, never a pasted credential."""
-
     text = str(value).strip()
     if not _ENV_NAME_RE.fullmatch(text):
         raise ValueError(
@@ -1591,14 +1495,10 @@ def _coerce(kind: QuestionKind, raw: str, default: Any) -> Any:
     return raw
 
 
-#: Provider id -> the env var its key is read from. Shared with the runtime
-#: provider catalogue so setup labels and credential handling cannot drift.
 PROVIDER_KEY_ENV = {name: spec.api_key_env for name, spec in PROVIDERS.items()}
 
 
 class Wizard:
-    """Runs the interview and renders its results."""
-
     def __init__(
         self,
         prompter: Prompter | None = None,
@@ -1611,15 +1511,10 @@ class Wizard:
         self.advanced = advanced
         self.accept_defaults = accept_defaults
         self.answers: dict[str, Any] = dict(preset or {})
-        # Which defaults every answer is offered against, and which the
-        # written config will be built on. Recorded in the file so it reloads
-        # on the same table whatever PHEASANT_DEFAULTS says later.
         self.defaults = resolve_defaults(self.answers.get("pheasant.defaults"))
         self.answers["pheasant.defaults"] = self.defaults
         self.secrets: dict[str, str] = {}
         self.sources: list[dict[str, Any]] = []
-
-    # -- the interview ----------------------------------------------------
 
     def run(self, sections: list[Section] | None = None) -> dict[str, Any]:
         with using_defaults(self.defaults):
@@ -1659,7 +1554,7 @@ class Wizard:
                 self.answers[question.key] = default
             return
         if question.key in self.answers:
-            return  # supplied by --answers or a resumed run
+            return
         if question.kind == "secret":
             self._ask_secret(question)
             return
@@ -1746,12 +1641,7 @@ class Wizard:
         if not self.sources:
             p.say("    No sources yet — add them later from the UI or `pheasant up <target>`.")
 
-    # -- rendering --------------------------------------------------------
-
     def config_dict(self) -> dict[str, Any]:
-        """Assemble the answers into a config mapping, validated before return."""
-        # Answers supplied from a file or a resumed run bypass the interactive
-        # prompt, so apply the same validators before serializing them.
         for section in build_sections():
             for question in section.questions:
                 if question.validate is not None and question.key in self.answers:
@@ -1763,8 +1653,6 @@ class Wizard:
             _set_in(data, key, value)
         if self.sources:
             data["sources"] = [dict(source) for source in self.sources]
-        # Validate here rather than at write time: a wizard that writes a file
-        # the loader then rejects has wasted the whole interview.
         with using_defaults(self.defaults):
             PheasantConfig.model_validate(json.loads(json.dumps(data, default=str)))
         return data
@@ -1773,13 +1661,10 @@ class Wizard:
         return dict(self.secrets)
 
 
-class SetupSaveAndExit(KeyboardInterrupt):
-    """The review menu's explicit "Save progress and exit" action."""
+class SetupSaveAndExit(KeyboardInterrupt): ...
 
 
 class GuidedWizard(Wizard):
-    """Six-phase responsive interview layered over the stable wizard API."""
-
     def _interview(self, sections: list[Section] | None = None) -> dict[str, Any]:
         p = self.prompter
         p.say()
@@ -1843,8 +1728,6 @@ class GuidedWizard(Wizard):
                 self.answers[question.key] = default
             return
         if question.kind == "model" and self.answers.get("assistant.provider") == "auto":
-            # A provider-specific ID is unsafe when this config moves between
-            # environments, even if an answers file supplied one.
             self._ask_model(question)
             return
         if question.key in self.answers and not force:
@@ -2078,7 +1961,6 @@ class GuidedWizard(Wizard):
         return lines
 
 
-# Keep the public class name and all existing imports stable.
 Wizard = GuidedWizard
 
 
@@ -2096,13 +1978,7 @@ def _wrap(text: str, width: int = 74) -> list[str]:
     return textwrap.wrap(" ".join(text.split()), width=width) or [""]
 
 
-# --------------------------------------------------------------------------
-# Output files
-# --------------------------------------------------------------------------
-
-
 def render_config_yaml(data: dict[str, Any]) -> str:
-    """YAML for a config mapping, in the shape every pheasant writer emits."""
     from pheasant.config.loader import dump_config_yaml
 
     return dump_config_yaml(data)
@@ -2112,13 +1988,6 @@ _ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
 
 def merge_env_file(path: Path, values: dict[str, str]) -> tuple[str, list[str], list[str]]:
-    """Merge ``values`` into an existing .env, preserving everything else.
-
-    Returns ``(text, added, updated)``. Comments, ordering and unrelated keys
-    survive: a setup run is not permitted to silently drop a key someone put
-    there by hand. An existing key with the *same* value is left alone so the
-    file is not rewritten for nothing.
-    """
     existing_lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     seen: dict[str, int] = {}
     for index, line in enumerate(existing_lines):
@@ -2150,12 +2019,6 @@ def _quote_env(value: str) -> str:
 
 
 def write_env_file(path: Path, values: dict[str, str]) -> dict[str, Any]:
-    """Write the .env with mode 0600, creating parents as needed.
-
-    0600 before the content is written, not after: a secrets file that is
-    world-readable for even the length of one write is a secrets file that was
-    world-readable.
-    """
     text, added, updated = merge_env_file(path, values)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
@@ -2169,12 +2032,6 @@ def write_env_file(path: Path, values: dict[str, str]) -> dict[str, Any]:
 
 
 def ensure_gitignored(env_path: Path, repo_root: Path | None = None) -> str | None:
-    """Make sure the .env is ignored by git. Returns a note when it acted.
-
-    Writing a secrets file into a git working tree without this is how keys end
-    up in a public repository, and "the wizard told me to create it" is not a
-    defence anyone gets to use.
-    """
     root = repo_root or env_path.parent
     if not (root / ".git").exists():
         return None
@@ -2190,13 +2047,6 @@ def ensure_gitignored(env_path: Path, repo_root: Path | None = None) -> str | No
 
 
 def startup_commands(config_path: Path, target: str, port: int) -> list[str]:
-    """The exact commands to run next, for the chosen deployment target.
-
-    The docker line pins the image to this package's version rather than
-    naming ``:latest``. The config it mounts was written by *this* version's
-    schema, and an image from a later release is the one arrangement where a
-    freshly generated config can fail to load.
-    """
     if target == "docker":
         return [
             f"docker run --rm -p {port}:8765 \\",
@@ -2216,18 +2066,7 @@ def startup_commands(config_path: Path, target: str, port: int) -> list[str]:
     ]
 
 
-# --------------------------------------------------------------------------
-# Progress checkpointing
-# --------------------------------------------------------------------------
-
-
 def save_progress(path: Path, wizard: Wizard) -> None:
-    """Answers so far, minus every secret.
-
-    Secrets are deliberately not checkpointed: the whole point of the .env is
-    that the key exists in exactly one place with mode 0600, and a resume file
-    holding a copy would quietly make that two.
-    """
     payload = {"answers": wizard.answers, "sources": wizard.sources}
     path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
 

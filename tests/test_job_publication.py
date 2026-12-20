@@ -1,5 +1,3 @@
-"""Slow/shared snapshot storage cannot hold up mutation completion."""
-
 from __future__ import annotations
 
 import threading

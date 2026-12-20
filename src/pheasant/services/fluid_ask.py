@@ -1,5 +1,3 @@
-"""Extractive, indexed-only Ask over Fluid's authorized search mask."""
-
 from typing import Any
 
 from pheasant.services import fluid_search
@@ -64,7 +62,6 @@ def ask(
     target: dict[str, Any] | None = None,
     idempotency_key: str | None = None,
 ) -> dict:
-    """Return attributed excerpts and verified companion matches; refuse on drift."""
     if bool(composition_id) == (expression is not None):
         raise ValueError("provide exactly one of composition_id or expression")
     if not isinstance(question, str) or not question.strip():
@@ -113,8 +110,6 @@ def ask(
         )
     else:
         answer = "No eligible indexed passages matched this question."
-    # Search itself rechecks scope and revisions after querying; repeat it at
-    # the delivery boundary so the returned excerpts are still the same ones.
     current = fluid_search.search(
         fluid,
         actor,

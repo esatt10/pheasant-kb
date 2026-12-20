@@ -1,9 +1,3 @@
-"""Shallow, sparse checkout of the public repositories used by CI.
-
-This is the benchmark's only network step. Indexing and retrieval use the
-deterministic stub embedder and never call an LLM or embedding service.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -71,7 +65,6 @@ def _checkout(repository: dict[str, Any], root: Path) -> dict[str, str]:
             ],
             check=True,
         )
-    # Populate the sparse worktree once, after fetching the pinned revision.
     checkout = ["checkout", "--detach", "FETCH_HEAD"] if ref else ["reset", "--hard", "HEAD"]
     subprocess.run(
         ["git", "-c", "core.longpaths=true", "-C", str(target), *checkout],
@@ -100,7 +93,14 @@ def checkout_manifest(manifest_path: Path, output: Path, jobs: int = 3) -> list[
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Shallow, sparse checkout of the public repositories used by CI.\n"
+            "\n"
+            "This is the benchmark's only network step. Indexing and retrieval use the\n"
+            "deterministic stub embedder and never call an LLM or embedding service.\n"
+        )
+    )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=3)

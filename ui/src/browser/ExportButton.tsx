@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ExportJobResult, JobRecord } from "../api/types";
 import { exportJobFor, takeExport, wantExport } from "../state/background";
+import { Button, Checkbox, TextInput } from "../components/form";
 
 type Format = "zip" | "jsonl" | "parquet";
 
@@ -12,37 +13,12 @@ const FORMATS: { value: Format; label: string; hint: string }[] = [
   { value: "parquet", label: "Parquet", hint: "The same rows as one table, for DuckDB or pandas" },
 ];
 
-/**
- * "Export this source": every document of one source as one file to keep.
- *
- * A background job (`POST /sources/{name}/exports`, MCP `start_source_export`):
- * **Download** starts it and returns at once, the panel shows its progress
- * while it is open, and the file downloads when it is ready -- whether the
- * panel is still open or not, because the page (`state/background`) remembers
- * what this tab asked for and the jobs tray, always mounted, fetches it. So the
- * person can close the panel and keep working; the tray says how far it is and
- * offers the file again afterwards. Asking again is idempotent: the server
- * returns the job already running, or the finished file when nothing changed.
- *
- * Reading, not managing: it needs `knowledge.use`, as reading a document or
- * downloading an artifact does, so it carries no `data-permission` gate. The
- * server applies the listing's scope and ACL, so it never holds a document
- * the caller could not open.
- *
- * Two placements, one panel. The taxonomy view's header opens it under an
- * **Export source** pill beside **Search this source** (`ExportButton`), and
- * inside a folder as **Export folder**, which sends that folder as
- * `path_prefix`; the Sources page opens it as a row under the source, the way
- * **outline** opens (`ExportPanel`), because a floating panel is clipped by the
- * table there and runs off a phone's screen.
- */
 export function ExportPanel({
   source,
   path = "",
   onBusy,
 }: {
   source: string;
-  /** A folder (or file) inside the source; empty for the whole source. */
   path?: string;
   onBusy?: (busy: boolean) => void;
 }) {
@@ -57,7 +33,6 @@ export function ExportPanel({
     onSuccess: (job) => {
       setJobId(job.job_id);
       if (job.reused === "ready") {
-        // Finished earlier and nothing changed: the same file, saved now.
         wantExport(key, job.job_id);
         takeExport(job.job_id);
         const ready = job.result as unknown as ExportJobResult | null;
@@ -66,8 +41,6 @@ export function ExportPanel({
         }
         return;
       }
-      // Running (new, or the same request already under way): the tray saves
-      // it when it finishes, wherever the person is by then.
       wantExport(key, job.job_id);
     },
   });
@@ -103,7 +76,8 @@ export function ExportPanel({
       <div className="export-control__formats" role="radiogroup" aria-label="Format">
         {FORMATS.map((option) => (
           <label key={option.value} className={`export-control__format${format === option.value ? " is-selected" : ""}`}>
-            <input
+            <TextInput
+              plain
               type="radio"
               name={`export-format-${source}`}
               value={option.value}
@@ -116,31 +90,27 @@ export function ExportPanel({
         ))}
       </div>
       <label className="export-control__check small">
-        <input type="checkbox" checked={chunks} onChange={(event) => setChunks(event.target.checked)} />
+        <Checkbox checked={chunks} onChange={(event) => setChunks(event.target.checked)} />
         Include chunks (line spans and heading paths)
       </label>
       <div className="export-control__actions">
-        <button
-          type="button"
-          className="btn btn--small btn--primary"
+        <Button variant="primary" size="small"
           disabled={running}
           onClick={() => start.mutate()}
         >
           {running ? "Exporting…" : `Download ${FORMATS.find((f) => f.value === format)!.label}`}
-        </button>
+        </Button>
         {result
           ? result.files.map((file) => (
-              <button
+              <Button size="small"
                 key={file.part}
-                type="button"
-                className="btn btn--small"
                 onClick={() => {
                   takeExport(jobId!);
                   void api.downloadJobFile(jobId!, file.part, file.filename);
                 }}
               >
                 Save {file.filename} again
-              </button>
+              </Button>
             ))
           : null}
         {status ? (
@@ -158,7 +128,6 @@ export function ExportPanel({
   );
 }
 
-/** The taxonomy header's pill: the panel, floating under it. */
 export function ExportButton({ source, path = "" }: { source: string; path?: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -181,8 +150,7 @@ export function ExportButton({ source, path = "" }: { source: string; path?: str
 
   return (
     <span className="export-control" ref={box}>
-      <button
-        type="button"
+      <Button variant="plain"
         className={`scope-toggle${open ? " scope-toggle--active" : ""}`}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -193,7 +161,7 @@ export function ExportButton({ source, path = "" }: { source: string; path?: str
           ⤓
         </span>
         {busy && open ? "Exporting…" : `Export ${what}`}
-      </button>
+      </Button>
       {open ? (
         <div
           className="export-control__panel"

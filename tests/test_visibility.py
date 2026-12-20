@@ -1,12 +1,3 @@
-"""Write tokens and ``wait_for_visible`` (`services/visibility.py`).
-
-A write that starts a sync returns ``{source_id, seq}``, numbered before the
-sync is published; the source's watermark passes it only when a pass that
-started after the write has committed. These hold that ordering on the
-in-process path and through the partitioned queue, the read floor a token
-puts under the resident vector copy, and the operation on both surfaces.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -83,7 +74,6 @@ def test_a_write_is_received_until_a_pass_started_after_it_commits(tmp_path: Pat
         before = _wait(engine, token, timeout=5)
         assert before["visible"] is False and before["state"] == "received"
         assert before["timed_out"] is True
-        # It says why: nothing is running or queued for the source.
         assert before["sync"]["state"] == "not_started"
 
         engine.sync_source("notes", "incremental")
@@ -156,7 +146,6 @@ def test_a_queued_sync_covers_the_token_numbered_before_it_was_published(
 
         def handle(task: Any) -> Any:
             nonlocal later
-            # Numbered after the claim: this pass does not cover it.
             later = visibility.issue(engine.state, "notes")
             return engine.apply_index_task(task)
 
@@ -210,17 +199,12 @@ def test_catching_up_loads_out_of_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(resident, "_load", lambda table, version: loaded.append(version))
     import time
 
-    resident._last_load = time.monotonic()  # inside the throttle window
+    resident._last_load = time.monotonic()
     assert resident.catch_up(_Table(6), 6) is False
     deadline = time.monotonic() + 5
     while not loaded and time.monotonic() < deadline:
         time.sleep(0.01)
     assert loaded == [6]
-
-
-# ---------------------------------------------------------------------------
-# Both surfaces
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -276,14 +260,7 @@ def test_a_search_can_carry_a_token(region: dict) -> None:
     assert response.status_code == 200, response.text
 
 
-# ---------------------------------------------------------------------------
-# Searchable first, linked after (`sync/reconcile.py`)
-# ---------------------------------------------------------------------------
-
-
 def _watching_links(engine: SyncEngine, monkeypatch: pytest.MonkeyPatch, token: Any) -> list:
-    """Record, at each enrichment pass, whether the token was already searchable."""
-
     from pheasant.sync import enrich_passes
 
     seen: list[tuple[bool, list]] = []
@@ -469,8 +446,6 @@ def test_fenced_lane_can_publish_before_any_link_pass(
         with monkeypatch.context() as patch:
             patch.setattr(enrich_passes, "link", lambda *args: pytest.fail("inline link"))
             assert engine.apply_index_task(task).indexed_artifacts
-            # A follow-up with no new bytes must not pull the graph walk back
-            # into the sync lane or strand the prior outbox entry.
             token = visibility.issue(state, "notes")
             follow = IndexTask(id="follow", source_id="notes", mode="incremental", payload={})
             commit_fence.stamp(follow.payload, fence, commit_fence.Mark(token["seq"], 18))
@@ -484,8 +459,6 @@ def test_fenced_lane_can_publish_before_any_link_pass(
 
         def race(*args):
             complete = original(*args)
-            # The other writer flushes a batch but has not yet published its
-            # generation. A comparison of published IDs alone would miss it.
             rows.apply_delta(kb, node_upserts=[("other", {"type": "document"})])
             engine.graph_builder.upsert_node("stale", "document", "Stale", {})
             return complete
@@ -541,7 +514,6 @@ def test_two_unlinked_syncs_at_one_write_position_keep_both_inputs(tmp_path: Pat
     engine = SyncEngine(_config(tmp_path, queue=True))
     try:
         state, kb = engine.state, engine.config.knowledge_base_id
-        # Two scheduled passes can observe the same last issued write token.
         mark = commit_fence.Mark(41, 0)
         for doc in ("first", "second"):
             payload = {"mode": "incremental", "changed": [doc], "manifest_sha256": doc}

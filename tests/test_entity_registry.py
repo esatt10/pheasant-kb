@@ -1,27 +1,3 @@
-"""The entity registry: one canonical entity over every way a corpus names it.
-
-Five claims, each with a way to fail:
-
-1. **The rules are deterministic and conservative.** Articles, CamelCase,
-   case, a legal suffix and the number of a several-word name fold; a
-   one-word plural and one word in capitals do not; strongest signal first
-   (an extension's id, an email, a domain, the name); a seed alias two seeds
-   share joins neither; and two keys never share a node id.
-2. **They hold on labelled pairs**: at least 200, precision at least 95% and
-   at least 60% of the true duplicates merged (the phase gate).
-3. **The pass links mentions and leaves retrieval alone**: every mention gets
-   one ``refers_to`` edge, mentions in two sources meet at one canonical node,
-   and no search returns a canonical node.
-4. **Incremental equals full, on both writers**: an edit that renames or drops
-   a mention moves or removes its canonical entity exactly as a full sync of
-   the edited tree would, and the row working set writes what the resident
-   graph writes.
-5. **A card is what the caller may read**: an entity mentioned only in a
-   document the caller may not read is 404 (never 403), and a spelling that
-   only such a document uses is not on the card. HTTP and MCP answer alike,
-   refusal text included.
-"""
-
 from __future__ import annotations
 
 import json
@@ -51,10 +27,6 @@ from pheasant.sync import enrich_passes
 from pheasant.sync.engine import SyncEngine
 
 PAIRS = Path(__file__).parent / "fixtures" / "entity" / "pairs.json"
-
-# ---------------------------------------------------------------------------
-# 1. The rules
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -184,11 +156,6 @@ def test_public_name_benchmark_counts_collisions_and_abstentions():
     assert guarded["duplicate_reduction"] == 0
 
 
-# ---------------------------------------------------------------------------
-# 2. Labelled pairs: the phase gate
-# ---------------------------------------------------------------------------
-
-
 def test_labelled_pairs_merge_precisely_and_halve_the_duplicates() -> None:
     pairs = json.loads(PAIRS.read_text(encoding="utf-8"))["pairs"]
     merged = []
@@ -205,10 +172,6 @@ def test_labelled_pairs_merge_precisely_and_halve_the_duplicates() -> None:
     assert precision >= 0.95, f"precision {precision:.3f}"
     assert reduction >= 0.60, f"duplicate reduction {reduction:.3f}"
 
-
-# ---------------------------------------------------------------------------
-# A region with two sources that name the same things differently
-# ---------------------------------------------------------------------------
 
 CORPUS = {
     "notes/gateway.md": (
@@ -254,8 +217,6 @@ def _raw(root: Path, workspace: Path, **sections: Any) -> dict[str, Any]:
 
 
 def _canonical_view(graph: Any) -> tuple[list, list]:
-    """Canonical nodes (id, label) and refers_to edges (mention, canonical)."""
-
     nodes = sorted(
         (str(node), str(attrs.get("label")))
         for node, attrs in graph.nodes(data=True)
@@ -293,11 +254,6 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 pytestmark = pytest.mark.module_database
 
 
-# ---------------------------------------------------------------------------
-# 3. The pass links mentions and leaves retrieval alone
-# ---------------------------------------------------------------------------
-
-
 def test_every_mention_refers_to_one_canonical_entity(region: dict[str, Any]) -> None:
     graph = region["tools"].engine.graph_builder.graph
     mentions = {
@@ -327,11 +283,6 @@ def test_no_search_returns_a_canonical_entity(region: dict[str, Any]) -> None:
     assert not any(REFERS_TO == hit.get("edge_type") for hit in found["results"])
 
 
-# ---------------------------------------------------------------------------
-# 5. A card is what the caller may read
-# ---------------------------------------------------------------------------
-
-
 def test_a_card_lists_what_names_the_entity(region: dict[str, Any]) -> None:
     tools, kb = region["tools"], region["kb"]
     card = tools.get_entity(kb, name="the kestrel gateway", principal="user:alice")
@@ -357,8 +308,6 @@ def test_a_card_lists_what_names_the_entity(region: dict[str, Any]) -> None:
 
 
 def test_a_mention_not_yet_linked_opens_the_entity_of_its_name(region: dict[str, Any]) -> None:
-    # A source synced before the registry existed has mentions with no
-    # refers_to edge until its next full sync; clicking one still opens a card.
     tools, kb = region["tools"], region["kb"]
     graph = tools.engine.graph_builder.graph
     stray = "entity:notes:unlinked-kestrel"
@@ -397,7 +346,6 @@ def test_member_only_short_kb_card_loses_access_on_revocation(region: dict[str, 
             ctx, knowledge_bases.CreateRequest(name=kb, ttl_days=1, visibility="members")
         )
         kb_access.set_access(ctx, kb, kb_access.AccessChange(add_members=[member]))
-        # Put just the wiki evidence into the short KB. The canonical node is regional.
         with ctx.state.conn:
             ctx.state.upsert_source(kb + "~wiki", kb, "wiki", "markdown_folder", "", True, {})
         ctx.state.execute(
@@ -480,9 +428,6 @@ def test_refusals_read_the_same_on_both_surfaces(
 
 
 def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
-    """The entities a cited document mentions and the answer's text uses, in
-    the order the text first uses them, each opening its card."""
-
     from pheasant.services.answer_entities import named
 
     payload = {
@@ -497,18 +442,14 @@ def test_an_answer_names_its_entities_as_chips(region: dict[str, Any]) -> None:
     for chip in chips:
         card = region["tools"].get_entity(region["kb"], entity_id=chip["id"])
         assert card["entity"]["id"] == chip["id"]
-    # A name inside a longer one is not a chip of its own, and a lower-case
-    # word is not a name.
     from pheasant.services.answer_entities import _outermost
 
     nested = [("a", (0, "Azure Key Vault")), ("b", (6, "Key Vault")), ("c", (20, "Key Vault"))]
     assert [target for target, _ in _outermost(nested)] == ["a", "c"]
     lower = {**payload, "answer": "the kestrel gateway rotates credentials"}
     assert named(region["tools"].services, lower) == []
-    # Nor a phrase that only contains a capital ("use Key Vault references").
     phrase = {**payload, "answer": "the kestrel Gateway rotates credentials"}
     assert named(region["tools"].services, phrase) == []
-    # Nothing cited, or a name the cited documents do not mention: no chip.
     assert named(region["tools"].services, {**payload, "citations": []}) == []
     other = {**payload, "citations": [{"source_id": "wiki", "relative_path": "logic.md"}]}
     assert [chip["text"] for chip in named(region["tools"].services, other)] == ["Azure Key Vault"]
@@ -533,8 +474,6 @@ def test_an_answer_carries_the_same_chips_on_both_surfaces(region: dict[str, Any
 
 
 def test_a_lookup_is_fast(region: dict[str, Any]) -> None:
-    """Lookup p95 under 150 ms (the phase's target), by name, through HTTP."""
-
     timings = []
     for _ in range(40):
         start = time.perf_counter()
@@ -545,14 +484,7 @@ def test_a_lookup_is_fast(region: dict[str, Any]) -> None:
     assert p95 < 150, f"lookup p95 {p95:.1f} ms"
 
 
-# ---------------------------------------------------------------------------
-# 4. Incremental equals full, on both writers
-# ---------------------------------------------------------------------------
-
-
 EDITS = {
-    # The only "Kestrel Gateway" spelling left in wiki becomes CamelCase, the
-    # Orion Ledger loses its only mention, and a new entity arrives.
     "wiki/kestrel.md": "# Kestrel\n\nThe KestrelGateway needs a Vega Relay.\n",
     "notes/private.md": "# Private\n\nNothing named here.\n",
 }
@@ -599,9 +531,6 @@ def test_an_edit_settles_entities_as_a_full_sync_would(
 def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_sync(
     tmp_path: Path, database_variable: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Prod's sources were indexed before the registry shipped, so an
-    # incremental pass that linked only what changed left every other mention
-    # unlinked until a full sync, which for a web or GTM source is a re-read.
     workspace = tmp_path / "workspace"
     _write(workspace, CORPUS)
     rows = SyncEngine(
@@ -616,7 +545,7 @@ def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_sy
         monkeypatch.setattr(enrich_passes.entity_registry, "link_source", lambda *a, **k: {})
         for source in ("notes", "wiki"):
             rows.sync_source(source, "incremental")
-        for source in ("notes", "wiki"):  # as a region built before the registry
+        for source in ("notes", "wiki"):
             rows.state.clear_fingerprint(entity_registry.linked_scope(kb, source))
         monkeypatch.setattr(enrich_passes.entity_registry, "link_source", real)
         assert not _stored(rows)[1]
@@ -636,8 +565,6 @@ def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_sy
         assert not entity_registry.owes_whole(rows.state, kb, "notes")
         assert entity_registry.owes_whole(rows.state, kb, "wiki"), "until wiki syncs"
 
-        # A source that does not change links on its next sync anyway: on
-        # prod a GTM catalog synced with nothing ready and stayed unlinked.
         rows.sync_source("wiki", "incremental")
         linked = {mention for mention, _target in _stored(rows)[1]}
         wiki = {key for key, source in mentions.items() if source == "wiki"}
@@ -654,8 +581,6 @@ def test_a_source_indexed_before_the_registry_links_every_mention_on_its_next_sy
 
 
 def _stored(engine: SyncEngine) -> tuple[list, list]:
-    """What the region holds, read from its rows: canonical nodes and refers_to edges."""
-
     store, kb = engine.graph_store.rows, engine.config.knowledge_base_id
     nodes = sorted(
         (str(key), str(attrs.get("label")))
@@ -674,11 +599,6 @@ def _stored(engine: SyncEngine) -> tuple[list, list]:
 def test_linking_reads_in_batches_whatever_the_mention_count(
     tmp_path: Path, database_variable: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A full pass read each mention's edges, its target and the pair one
-    statement at a time: 1,612 statements for one source, about 50 s at the
-    hosted region's round trips, under the commit mutex. Batched, the count
-    does not grow with the mentions."""
-
     import pheasant.persistence.pg_driver as pg_driver
 
     counting = {"on": False, "statements": 0}
@@ -726,5 +646,5 @@ def test_linking_reads_in_batches_whatever_the_mention_count(
         finally:
             engine.close()
     small, large = seen[2], seen[8]
-    assert large[0] > small[0], (small, large)  # more mentions were linked
-    assert large[1] <= small[1] + 2, (small, large)  # in no more statements
+    assert large[0] > small[0], (small, large)
+    assert large[1] <= small[1] + 2, (small, large)

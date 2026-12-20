@@ -1,11 +1,3 @@
-"""`Row`: the dual name/position contract the Postgres backend hands back.
-
-`sqlite3.Row` answers `row["col"]` and `row[0]`, and so must the Postgres
-result, because call sites use both. Names are moved onto the C dict lookup
-(positions resolve in `__missing__`), so these pin that both spellings, and
-every dict behaviour a caller leans on, still answer exactly as before.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -39,14 +31,11 @@ def test_a_result_set_shares_one_column_order() -> None:
     assert [row["type"] for row in rows] == ["doc", "image"]
     assert [row[0] for row in rows] == ["a", "b"]
     assert rows[0]._order is rows[1]._order
-    # Each caller gets its own copy of the keys, so sharing is invisible.
     rows[0].keys().append("x")
     assert rows[1].keys() == ["id", "type"]
 
 
 def test_a_column_named_twice_keeps_the_first_position_and_the_last_value() -> None:
-    """What `Row(dict(zip(...)))` always did, which positional readers rely on."""
-
     (row,) = _result_rows(["id", "id", "type"], [["first", "second", "doc"]])
     assert row["id"] == "second"
     assert row.keys() == ["id", "type"]

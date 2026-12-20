@@ -1,8 +1,3 @@
-/**
- * The navigation's glyphs: one stroke style, drawn at 20px, `currentColor` so
- * they follow the theme. Hidden from assistive technology; every use has a
- * text label beside it or an `aria-label` on its button.
- */
 const PATHS: Record<string, string> = {
   ask: "M4 5h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
   sources: "M3 5h5l2 2h7v9H3zM3 8h14",

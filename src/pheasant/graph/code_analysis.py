@@ -1,27 +1,3 @@
-"""Symbols, imports and calls for the languages ``ast`` cannot read.
-
-Python is analysed in :mod:`pheasant.graph.enrichment` with the standard
-library's ``ast``. Every other language in
-:data:`pheasant.ingestion.content_types.CODE_LANGUAGES` comes through here:
-deterministic patterns over text that :func:`~pheasant.graph.code_scan.mask`
-has already stripped of comments and strings. The output is the same three
-things the Python pass produces, so the graph and the tools that walk it need
-not know which reader produced a node:
-
-* **imports**, as the specifier the source wrote, typed per language family
-  (``js_import``, ``go_import``, ...). :mod:`pheasant.graph.code_imports`
-  turns the ones that name a file into file -> file edges.
-* **symbols**: ``function``, ``class`` (struct, interface, trait, enum,
-  module, protocol all fold into it, as Python's do) and ``constant``, with the
-  lines they span.
-* **calls**, as the possibly-qualified name before ``(``.
-
-What this is not: a compiler. A call through a variable, a macro, a method
-resolved by type, a Haskell application without parentheses are invisible to
-it. It errs towards missing an edge rather than inventing one, which is the
-right direction for a graph that answers "what does this file touch".
-"""
-
 from __future__ import annotations
 
 import re
@@ -42,7 +18,7 @@ class CodeImport:
 @dataclass(frozen=True)
 class CodeSymbol:
     name: str
-    kind: str  # function | class | constant
+    kind: str
     start_line: int
     end_line: int
 
@@ -64,17 +40,12 @@ class CodeAnalysis:
 @dataclass(frozen=True)
 class _Lang:
     syntax: scan.Syntax
-    #: (pattern over comment-masked text, reference_type). Group 1 is the spec.
     imports: tuple[tuple[re.Pattern[str], str], ...]
-    #: (pattern over fully masked text, kind). The named group ``name`` is
-    #: the symbol; the match end is where its body is searched for.
     symbols: tuple[tuple[re.Pattern[str], str], ...]
-    blocks: str = "brace"  # brace | indent | paren
+    blocks: str = "brace"
     call_separators: tuple[str, ...] = (".",)
     keywords: frozenset[str] = frozenset()
     calls: bool = True
-    #: A type before a name declares it (C, Java, C#, Dart); see
-    #: :func:`_declared_here`.
     typed_declarations: bool = False
 
 
@@ -148,9 +119,6 @@ _C_SYMBOLS = (
         "function",
     ),
 )
-#: Every repeat that can cross a line is bounded: an unbounded one is
-#: quadratic on a file that never closes the construct (a generated file, a
-#: minified bundle), and this runs on the indexing path.
 _BRACE_METHOD = (
     r"^[ \t]*(?:@\w+(?:\([^)\n]{0,200}\))?\s+)*(?:(?:public|private|protected|internal|"
     r"static|final|abstract|synchronized|native|virtual|override|async|sealed|partial|extern|"
@@ -453,7 +421,6 @@ LANGUAGES: dict[str, _Lang] = {
     ),
 }
 
-#: Clojure's special forms read as calls at the head of a list and are not.
 _LISP_SPECIAL = frozenset(
     "def defn defn- defmacro fn let letfn if if-not when when-not do ns cond case "
     "loop recur try catch finally quote var throw new set! and or not".split()
@@ -465,9 +432,6 @@ def language_for(relative_path: str) -> str | None:
 
 
 def analyze(relative_path: str, text: str) -> CodeAnalysis | None:
-    """The analysis for one non-Python source file, or ``None`` when its
-    suffix names no language handled here."""
-
     language = language_for(relative_path)
     spec = LANGUAGES.get(language or "")
     if language is None or spec is None:
@@ -501,10 +465,9 @@ def _imports(
     for pattern, declared in spec.imports:
         for match in pattern.finditer(masked):
             if _inside_string(masked, bare, match.start(), match.end()):
-                continue  # `const s = "import x from './y'"` imports nothing
+                continue
             reference_type = declared
             if declared == "go_import_block":
-                # A bare quoted line is an import only inside `import ( ... )`.
                 if not any(start <= match.start() < end for start, end in go_blocks):
                     continue
                 reference_type = "go_import"
@@ -518,9 +481,6 @@ def _imports(
 
 
 def _inside_string(masked: str, bare: str, start: int, end: int) -> bool:
-    """Whether the match begins inside a string literal: its first visible
-    character was blanked when string bodies were masked."""
-
     for k in range(start, end):
         if not masked[k].isspace():
             return bare[k] != masked[k]
@@ -528,8 +488,6 @@ def _inside_string(masked: str, bare: str, start: int, end: int) -> bool:
 
 
 class _Blocks:
-    """Bracket pairs for one file, computed once and only if asked for."""
-
     def __init__(self, masked: str, style: str) -> None:
         self._masked = masked
         self._style = style
@@ -566,9 +524,6 @@ def _symbols(
 
 
 def _first_clause_only(symbols: list[CodeSymbol]) -> list[CodeSymbol]:
-    """Erlang and Elixir spell one function as several clauses; keep the first
-    of a run of same-named definitions."""
-
     kept: list[CodeSymbol] = []
     for symbol in symbols:
         if kept and kept[-1].name == symbol.name and kept[-1].kind == symbol.kind:
@@ -592,8 +547,6 @@ def _end_line(
     if kind == "constant":
         return start
     if spec.blocks == "brace":
-        # From the name, not the match end: a pattern may have consumed the
-        # body's opening brace, and the search must still see it.
         close = scan.brace_end(masked, match.end("name"), blocks.pairs)
         return lines.of(close) if close is not None else start
     if spec.blocks == "paren":
@@ -627,13 +580,6 @@ _NOT_A_TYPE = frozenset("return else case throw new await delete yield in of not
 
 
 def _declared_here(masked: str, start: int) -> bool:
-    """``int close(struct conn *c);`` names a function without calling it.
-
-    In a language that declares with a type in front, a name preceded on its
-    own line by a word (or ``*``/``&``/``>``) is being declared; one preceded
-    by an operator, a bracket, a comma or ``return`` is being called.
-    """
-
     line_start = masked.rfind("\n", 0, start) + 1
     before = masked[line_start:start].rstrip()
     if not before or before.endswith(("=>", "->")):

@@ -1,5 +1,3 @@
-"""Authorized Question Companion reads over live Builder selections."""
-
 from __future__ import annotations
 
 import base64
@@ -71,8 +69,6 @@ def _snapshot(fluid, actor, composition_id, expression, origins, target=None):
         paths = doc.get("permitted_paths", [doc])
         if not paths or not all(p.get("sha256") for p in paths):
             continue
-        # Artifact identity and digest must still be live. Evidence is checked
-        # against chunks on that same artifact and source before disclosure.
         valid_paths = [
             path
             for path in paths
@@ -113,8 +109,6 @@ def _snapshot(fluid, actor, composition_id, expression, origins, target=None):
                 "source_digest": valid_paths[0]["sha256"],
             }
         )
-    # Re-resolve after reading so authorization or revision changes cannot be
-    # turned into a durable grant by a companion row.
     scope_after, docs_after = _scope(fluid, actor, composition_id, expression, origins, target)
     if scope != scope_after or docs != docs_after:
         raise ValueError("scope changed during question read; refresh")
@@ -178,7 +172,6 @@ def get_question_companion(
 def inspect_question(
     fluid, actor, question_id, composition_id=None, expression=None, origins=None, target=None
 ):
-    """Inspect a question only after resolving its evidence against the current scope."""
     if not isinstance(question_id, str) or not question_id or len(question_id) > 256:
         raise ValueError("question unavailable")
     companions, _ = _snapshot(fluid, actor, composition_id, expression, origins, target)
@@ -202,7 +195,6 @@ def inspect_question(
 def companion_history(
     fluid, actor, artifact_id, composition_id=None, expression=None, origins=None
 ):
-    """History is metadata only and never extends the current document grant."""
     current = get_question_companion(fluid, actor, artifact_id, composition_id, expression, origins)
     history = storage.list_history(fluid.state, artifact_id)
     fresh = get_question_companion(fluid, actor, artifact_id, composition_id, expression, origins)
@@ -409,8 +401,6 @@ def list_builder_questions(
             k: companion[k]
             for k in ("origin", "artifact_id", "source", "path", "revision", "source_digest")
         }
-        # The extractor already interleaves sections. Interleave documents too,
-        # so the first file cannot consume the entire first page.
         rank = 0
         for question in companion["questions"]:
             if needle and not any(

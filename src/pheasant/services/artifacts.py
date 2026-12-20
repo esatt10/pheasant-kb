@@ -1,40 +1,3 @@
-"""Artifacts the region keeps: composed files and saved reports, as knowledge.
-
-Saved files, reports and conversation threads outlive the browser session.
-Saving is explicit unless ``auto_save`` is enabled. Kept means knowledge:
-
-* **A source.** Each artifact lands, through the ordinary submission path
-  (`services/ingestion.py`: receipts, idempotent placement, forwarded to the
-  writing tier on a fleet), in the ``artifacts`` source -- a landing-zone
-  ``document_folder`` like the drop zone's -- and the normal pipeline indexes
-  it. Its files are searchable from the overall index, browsable in the
-  taxonomy view, and removable like any other document (`services/archive.py`;
-  an upload is removed outright, its bytes deleted by the indexer).
-* **A directory by date, person, then session.**
-  ``<yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>/``: a day keeps any one
-  folder small however many people work in the region, a conversation's
-  artifacts stay together, and the id makes every artifact's folder its own.
-  Listings read the same way: newest day first, then person.
-* **Indexed asynchronously on a fleet.** The row and durable projection intent
-  commit together. The writer lands and indexes the files; the row is readable
-  immediately. ``index_on_save`` and the scheduled beat control searchability.
-* **Traceable.** Each kept answer carries its trace (`services/artifact_trace.py`):
-  conversation, channel, ids, keywords, intent, the judgements behind it and
-  the steps it took.
-* **Its evidence as edges.** Every artifact holds a ``README.md`` whose Sources
-  list links each cited passage's document by its path. The Markdown pass turns
-  each link into a ``references`` edge and cross-source resolution lands it on
-  the cited document -- deterministically, at indexing time (rule 1) -- so a
-  graph walk goes from the artifact to what it was built from. The citations a
-  compose made are those relationships.
-
-The rows (``saved_artifacts``) keep what the viewers render, so an artifact is
-there the moment it is written rather than once an indexer reaches it; the
-source is what search, the graph and the taxonomy read. Visible to everyone
-the region serves, as the rest of its knowledge is; the owner is the first
-level of the directory and a field, not an access rule. User data (rule 2).
-"""
-
 from __future__ import annotations
 
 import json
@@ -88,24 +51,14 @@ from pheasant.services.errors import ArtifactNotFound, InvalidRequest, ServiceEr
 logger = logging.getLogger(__name__)
 
 KINDS = ARTIFACT_KINDS
-#: What one saved artifact may hold. A composed module of forty files is a few
-#: hundred kilobytes; this refuses a payload that is not an artifact at all.
 MAX_BYTES = 2_000_000
-#: How long saving a report waits for the diagram its answer is still drawing.
 VISUAL_WAIT_SECONDS = 60
 _FOLDER_ID = re.compile(r"--([0-9a-f]{24})$")
 
 
 @dataclass(frozen=True)
 class SaveRequest:
-    """Keep ``title`` as an artifact, from a kept answer or from given content.
-
-    With ``answer_id``, the answer the stream kept (``answer_resume``) is saved
-    as a report; otherwise ``markdown`` and/or ``files`` are the content.
-    """
-
     title: str | None = None
-    #: ``None`` reads it off the content: a composed answer is ``files``.
     kind: str | None = None
     answer_id: str | None = None
     markdown: str | None = None
@@ -113,13 +66,9 @@ class SaveRequest:
     summary: str | None = None
     principal: str | None = None
     knowledge_base: str | None = None
-    #: The conversation it belongs to, and the surface it was saved from.
     conversation_id: str | None = None
     channel: str | None = None
-    #: ``kind: thread``: the conversation's turns, ``[{question, answer}]``.
     turns: list[dict[str, Any]] | None = None
-    #: A diagram drawn after the answer (``create_visual``, "Redraw as") to keep
-    #: in its place, and the passages it cites when they are not the answer's.
     visual: dict[str, Any] | None = None
     citations: list[dict[str, Any]] | None = None
     published: bool = True
@@ -132,8 +81,6 @@ def _now() -> str:
 
 
 def _kb(context: ServiceContext) -> str:
-    """The knowledge base this call is bound to: whose artifacts these are."""
-
     return context.knowledge_base()
 
 
@@ -155,8 +102,6 @@ def folder_for(
     artifact_id: str,
     conversation_id: str | None = None,
 ) -> str:
-    """``<yyyy>/<mm>/<dd>/<owner>/<session>/<title>--<id>``: date, person, session."""
-
     from pheasant.ingestion.landing import safe_filename
 
     person = safe_filename(who or "shared", fallback="shared")
@@ -189,8 +134,6 @@ def _store(
     visibility_scope: str = "org",
     permission: str = "artifacts.manage",
 ) -> dict[str, Any]:
-    # A watched question is saved by anyone who may ask one
-    # (`services.watches`), so its caller names the permission it holds.
     require_permission(permission)
     from pheasant.services import artifact_settings
 
@@ -289,13 +232,6 @@ def _store(
 
 
 def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
-    """Land the artifact in its source, and start its sync when ``index_on_save`` says so.
-
-    Best-effort past the row: a region that cannot land it (a read-only
-    replica with no landing service) still has the artifact, just not yet as
-    knowledge, and says so in the log.
-    """
-
     if _deferred(context):
         with context.state.conn:
             _enqueue(context, record, "publish")
@@ -334,16 +270,8 @@ def _publish(context: ServiceContext, record: dict[str, Any]) -> None:
 
 
 def _ensure_source(context: ServiceContext, directory: str) -> None:
-    """Register the bound knowledge base's artifacts source, once.
-
-    A landing-zone ``document_folder``: ``artifacts`` for the configured
-    knowledge base, ``<kb>~artifacts`` for a pooled one.
-    """
-
     config, name = context.config, source_of(context)
     known = any(s.name == name for s in config.sources) or bool(context.state.get_source(name))
-    # Registered here or by another replica (a runtime source lives in the
-    # state store), and not removed since: nothing to do.
     if known and not context.state.source_removed(name):
         apply_pacing(context)
         return
@@ -360,8 +288,6 @@ def _ensure_source(context: ServiceContext, directory: str) -> None:
                     "type": "document_folder",
                     "path": directory,
                     "description": "Artifacts the region kept: composed files and saved reports",
-                    # Every file an artifact holds: the default include list is
-                    # code-shaped and would drop a report's HTML.
                     "include": ["**/*"],
                     "taxonomy": {"enabled": settings.taxonomy_enabled},
                     "sync": _pacing(settings),
@@ -374,9 +300,6 @@ def _ensure_source(context: ServiceContext, directory: str) -> None:
 
 
 def apply_pacing(context: ServiceContext, name: str | None = None) -> None:
-    """Hold an artifacts source (the bound knowledge base's by default) to the
-    settings' schedule, if it is registered."""
-
     from pheasant.config.schema import PheasantConfig
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.services import artifact_settings
@@ -409,14 +332,6 @@ def keep_composed(
     conversation_id: str | None = None,
     channel: str | None = None,
 ) -> dict[str, Any] | None:
-    """Keep a composed answer's files when asked to, or when auto-save is on.
-
-    Called by `services.assistant.answer` for every answer, so HTTP, the
-    stream and MCP decide alike. ``save`` is the caller's choice for this
-    answer; ``None`` follows ``auto_save``. A store that cannot keep it costs
-    the artifact, never the answer.
-    """
-
     from pheasant.services import artifact_settings
     from pheasant.services.artifact_trace import trace_of
 
@@ -463,8 +378,6 @@ def keep_composed(
 def _report_from_answer(answer: dict[str, Any], question: str) -> dict[str, Any]:
     compact = artifact_payload({**answer, "answer_mode": None})
     if (answer.get("route") or {}).get("intent") == "compose":
-        # A composed answer saved afterwards is the files it wrote, exactly
-        # what auto-save would have kept.
         parsed = artifact_payload(answer)
         if parsed.get("files"):
             return {
@@ -487,8 +400,6 @@ def _report_from_answer(answer: dict[str, Any], question: str) -> dict[str, Any]
 
 
 def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
-    """Keep an answer or given content as an artifact; the artifact."""
-
     from pheasant.services.artifact_trace import channel_of, thread_payload, trace_of
 
     who = owner(request.principal)
@@ -519,8 +430,6 @@ def save(context: ServiceContext, request: SaveRequest) -> dict[str, Any]:
         from pheasant.services import answer_resume
 
         kept = answer_resume.read(context, request.answer_id, who)
-        # Its text exists and its diagram is still being drawn: a report saved
-        # now would keep the answer without the picture it was asked with.
         waited = 0.0
         while kept.get("status") == "answered" and waited < VISUAL_WAIT_SECONDS:
             time.sleep(1.0)
@@ -583,7 +492,6 @@ def _with_payload(context: ServiceContext, record: dict[str, Any]) -> dict[str, 
     }
 
 
-#: Every column a record is read from.
 COLUMNS = "id, owner, kind, title, payload_json, created_at, session_id, channel, archived_at"
 
 
@@ -618,8 +526,6 @@ def _mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> Non
 
 
 def get(context: ServiceContext, artifact_id: str, principal: str | None = None) -> dict[str, Any]:
-    """One artifact, its files' contents included."""
-
     return _with_payload(context, _load(context, artifact_id, principal))
 
 
@@ -632,6 +538,7 @@ def list_artifacts(
     conversation_id: str | None = None,
     kind: str | None = None,
     archived: bool = False,
+    q: str | None = None,
 ) -> dict[str, Any]:
     from pheasant.services.artifact_inventory import list_artifacts as listing
 
@@ -643,6 +550,7 @@ def list_artifacts(
         conversation_id=conversation_id,
         kind=kind,
         archived=archived,
+        q=q,
     )
 
 
@@ -654,8 +562,6 @@ def _save_payload(context: ServiceContext, artifact_id: str, payload: dict[str, 
 
 
 def _remove(context: ServiceContext, folder: str, names: list[str], actor: str | None) -> list[str]:
-    """Take an artifact's files out of the index like any document's; the names it removed."""
-
     from pheasant.services import archive
 
     if _deferred(context):
@@ -686,7 +592,6 @@ def _remove(context: ServiceContext, folder: str, names: list[str], actor: str |
 def delete(
     context: ServiceContext, artifact_id: str, principal: str | None = None
 ) -> dict[str, Any]:
-    """Remove the artifact: its row, and its files from the index like any document's."""
     require_permission("artifacts.manage")
 
     from pheasant.services import artifact_outputs
@@ -739,7 +644,6 @@ def _forget(
     from pheasant.services import watch_notices
 
     deprecate(context.state, _kb(context), artifact_id)
-    # Its watchers are told in the transaction that removes it: both or neither.
     with context.state.conn:
         watch_notices.notify_removal(context, [artifact_id], reason, actor)
         context.state.conn.execute(
@@ -749,20 +653,11 @@ def _forget(
 
 
 def forget_removed(context: ServiceContext, source_name: str, paths: list[str]) -> None:
-    """Documents removed from the ``artifacts`` source, as the artifacts they were.
-
-    Removing an artifact's ``README.md`` (its index page) retires the artifact;
-    removing one of its files drops that file. Called by `services/archive.py`,
-    so the taxonomy view's Remove, ``@remove`` and MCP ``archive_documents``
-    remove an artifact exactly as they remove anything else.
-    """
-
     if not is_artifacts_source(source_name):
         return
     from pheasant.registry.kb_names import owner_of
     from pheasant.services import kb_scope
 
-    # Removed from a knowledge base's own artifacts source: its artifacts.
     with kb_scope.bound(owner_of(source_name, context.config.knowledge_base_id)):
         _forget_paths(context, paths)
 
@@ -781,8 +676,6 @@ def _forget_paths(context: ServiceContext, paths: list[str]) -> None:
             record = _load(context, artifact_id)
         except ArtifactNotFound:
             continue
-        # A copy the artifact no longer lives at (re-filed), or an artifact
-        # retention archived: the row is what stays.
         if record.get("archived_at") or (record["payload"] or {}).get("folder") != folder_of.get(
             artifact_id
         ):

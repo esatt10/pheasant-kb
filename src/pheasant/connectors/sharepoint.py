@@ -1,36 +1,3 @@
-"""OneDrive and SharePoint connector -- SDK plugin (``type: sharepoint``).
-
-A source is one site (a SharePoint site or a person's OneDrive), and its
-``urls`` are what to read in it: any link someone can paste. Each is expanded
-at listing time (``connectors/sharepoint_urls.py`` says what it names), and the
-site comes out as folders, the way a web collection's pages do:
-
-* ``<library>/<folder>/.../<file>`` -- every file in a document library, a
-  folder, or one file; shared folders from another drive are walked too.
-* ``Lists/<list>/<id>-<title>.md`` -- one Markdown document per list item, its
-  fields under their display names, and beside it
-  ``Lists/<list>/<id>-<title>/<attachment>`` for each attachment, which the
-  item's document links to (so the graph has the edge, and the taxonomy shows
-  the attachments under their item).
-* ``Pages/<page>.html`` -- each modern page rendered from its canvas: kept as
-  the page's HTML, so the viewer shows it beside its text.
-
-A link that cannot be read (removed, or not shared with this connection) is
-named unreadable in the sync's health instead of failing the source, and that
-pass then removes nothing, because a listing missing one link's content is not
-a complete listing. Auth failures (401) fail the source: nothing can be read.
-
-Incremental: each item's ``sha256`` is a version proxy (the drive item's
-``cTag``/``eTag``, a list item's ``eTag``, a page's ``lastModifiedDateTime``),
-so the engine skips what has not changed before anything is downloaded, and
-the per-item versions in the checkpoint let ``read_item`` skip too.
-
-Credentials: the source's ``connector.connection`` (a Microsoft 365 connection:
-a sign-in, an app registration, or a pasted token), else a token in
-``connector.api_key_env`` (default ``MICROSOFT_GRAPH_TOKEN``), else the region's
-one Microsoft 365 connection.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -58,20 +25,16 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TOKEN_ENV = "MICROSOFT_GRAPH_TOKEN"
 BROAD_INCLUDES = {"*", "**", "**/*", "*.*", "**/*.*"}
-#: List fields that are SharePoint's bookkeeping, not the item's content.
 SYSTEM_FIELDS = {
     "ContentType", "Edit", "LinkTitle", "LinkTitleNoMenu", "DocIcon", "ItemChildCount",
     "FolderChildCount", "AppAuthor", "AppEditor", "Attachments", "id", "ID",
     "AuthorLookupId", "EditorLookupId", "ComplianceAssetId",
 }  # fmt: skip
 UNREACHABLE_FOLDER = "_unreadable"
-#: Files whose sharing is read at once (one Graph call each).
 SHARING_READERS = 8
 
 
 def _segment(name: str) -> str:
-    """One path segment: no separator, no control character."""
-
     cleaned = re.sub(r"[\x00-\x1f/\\]+", "-", str(name or "")).strip().strip(".")
     return cleaned or "untitled"
 
@@ -82,8 +45,6 @@ def _slug(text: str, limit: int = 60) -> str:
 
 
 def _origin(entry: dict[str, Any]) -> dict[str, Any]:
-    """Who made and last changed a drive item, list item or page, and where it lives."""
-
     return {
         "created_by": entry.get("createdBy"),
         "modified_by": entry.get("lastModifiedBy"),
@@ -98,8 +59,6 @@ def _version(*parts: Any) -> str:
 
 
 def _plain(value: Any) -> str:
-    """A list field's value as text: lookups by their label, people by name."""
-
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -113,7 +72,6 @@ def _plain(value: Any) -> str:
         return json.dumps(value, sort_keys=True)
     text = str(value)
     if "<" in text and re.search(r"</?(div|p|br|span|ul|li|strong|em|a)\b", text, re.I):
-        # A rich-text column holds HTML; its words are what an item says.
         text = re.sub(r"<\s*(br|/p|/div|/li)\s*/?>", "\n", text, flags=re.I)
         text = html.unescape(re.sub(r"<[^>]+>", "", text))
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
@@ -126,7 +84,6 @@ class SharePointConnector(SourceConnector):
 
     def begin_sync(self, mode: str = "incremental") -> None:
         super().begin_sync(mode)
-        # Per pass: a link that failed last time and reads now completes it.
         self.complete_listing = True
         self._sites: dict[tuple[str, str], dict[str, Any]] = {}
         self._drives: dict[str, list[dict[str, Any]]] = {}
@@ -136,11 +93,7 @@ class SharePointConnector(SourceConnector):
         self._delta_errors: list[str] = []
         self.empty_listing_is_true = False
 
-    # -- credentials ---------------------------------------------------------
-
     def _secret(self) -> dict[str, Any] | None:
-        """The connection's sealed fields, or ``None`` for a token in a variable."""
-
         import os
 
         from pheasant import connections
@@ -177,8 +130,6 @@ class SharePointConnector(SourceConnector):
         from pheasant.connections import microsoft
 
         return microsoft.sharepoint_token(self._secret() or {}, host)
-
-    # -- listing ---------------------------------------------------------------
 
     def list_items(self) -> list[ConnectorItem]:
         if not getattr(self, "_sites", None):
@@ -218,19 +169,10 @@ class SharePointConnector(SourceConnector):
         return [found[path] for path in sorted(found)]
 
     def _follows_sharing(self) -> bool:
-        """Sharing is read only where answers are filtered by it: one Graph
-        call per file per pass is a cost worth paying only then."""
-
         security = getattr(self.region_config, "security", None)
         return bool(getattr(security, "acl_enforced", False))
 
     def _read_sharing(self, token: str, found: dict[str, ConnectorItem]) -> None:
-        """Put each file's sharing in ``metadata["acl"]`` (Team ready).
-
-        A file whose permissions cannot be read gets none, and so follows the
-        region's default visibility rather than an empty allow list.
-        """
-
         from concurrent.futures import ThreadPoolExecutor
 
         files = [item for item in found.values() if item.metadata.get("kind") == "file"]
@@ -258,8 +200,6 @@ class SharePointConnector(SourceConnector):
             raise ConnectorUnavailable("cannot safely refresh permissions for delta listing")
 
     def _unreachable(self, found: dict[str, ConnectorItem], url: str, error: Exception) -> None:
-        """Name a link that could not be read, and keep this pass from pruning."""
-
         self.complete_listing = False
         digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
         relative = f"{UNREACHABLE_FOLDER}/{_slug(url, 70)}-{digest}.txt"
@@ -274,10 +214,6 @@ class SharePointConnector(SourceConnector):
         )
 
     def _admits(self, item: ConnectorItem) -> bool:
-        """Depth and excludes always; ``include`` only when chosen, else every
-        format the pipeline reads (a library is mostly Office files and PDFs,
-        which the stock code-and-Markdown globs would drop without a word)."""
-
         from pheasant.config.schema import DEFAULT_INCLUDES
         from pheasant.ingestion.content_types import (
             AUDIO_EXTENSIONS,
@@ -349,8 +285,6 @@ class SharePointConnector(SourceConnector):
         path = unquote(urlparse(str(drive.get("webUrl") or "")).path).rstrip("/").lower()
         return path.endswith("/sitepages")
 
-    # -- drives ------------------------------------------------------------------
-
     def _drive_path(self, token: str, site: dict[str, Any], target: Target):
         wanted = target.path.rstrip("/").lower()
         best: tuple[int, dict[str, Any]] | None = None
@@ -360,8 +294,6 @@ class SharePointConnector(SourceConnector):
                 if best is None or len(root) > best[0]:
                     best = (len(root), drive)
         if best is None:
-            # Not under a library this site lists (a link into another site, or
-            # a page of the old UI): the shares API can name it.
             yield from self._share(token, target)
             return
         root_length, drive = best
@@ -390,7 +322,6 @@ class SharePointConnector(SourceConnector):
             yield self._file_item(prefix, item, drive_id)
 
     def _delta_drive(self, token: str, drive_id: str, library: str):
-        """Stage a complete drive-root view; publication waits for the sync checkpoint."""
         from pheasant.connectors import sharepoint_delta
         from pheasant.ingestion.pipeline import utc_now
         from pheasant.persistence import commit_fence
@@ -460,7 +391,6 @@ class SharePointConnector(SourceConnector):
             except graph.GraphError:
                 library = "Shared"
             self._drive_names[drive_id] = library
-        # parentReference.path is "/drives/<id>/root:/A/B" ("" when not shared).
         within = str(parent.get("path") or "").partition("root:")[2].strip("/")
         parts = [_segment(library), *(_segment(p) for p in unquote(within).split("/") if p)]
         prefix = "/".join([*parts, _segment(item.get("name"))])
@@ -496,8 +426,6 @@ class SharePointConnector(SourceConnector):
                 "origin": _origin(entry),
             },
         )
-
-    # -- lists ---------------------------------------------------------------------
 
     def _named_list(self, token: str, site: dict[str, Any], name: str):
         wanted = name.strip().lower()
@@ -594,8 +522,6 @@ class SharePointConnector(SourceConnector):
                     },
                 )
 
-    # -- pages -----------------------------------------------------------------------
-
     def _pages(self, token: str, site: dict[str, Any], only: str | None):
         site_id = str(site["id"])
         wanted = only.strip().lower() if only else None
@@ -604,7 +530,7 @@ class SharePointConnector(SourceConnector):
             pages = list(graph.site_pages(token, site_id))
         except graph.GraphError as exc:
             if wanted is None and exc.status in (400, 404):
-                return  # a site with no modern pages (a OneDrive) has no pages list
+                return
             raise
         for page in pages:
             name = str(page.get("name") or page.get("title") or page.get("id"))
@@ -632,8 +558,6 @@ class SharePointConnector(SourceConnector):
             )
         if wanted is not None and not matched:
             raise ValueError(f"no page named {only!r} in {site.get('webUrl')}")
-
-    # -- reading -----------------------------------------------------------------------
 
     def read_item(self, item: ConnectorItem) -> ConnectorPayload:
         kind = item.metadata.get("kind")
@@ -707,9 +631,6 @@ class SharePointConnector(SourceConnector):
         attachments = meta.get("attachments") or []
         if attachments or meta.get("attachments_error"):
             lines.extend(["", "## Attachments", ""])
-            # A wiki link, by the attachment's whole path in this source: the
-            # resolver reads it as written (a Markdown link's %20 would not
-            # match "toner order.txt"), and no other list's item can claim it.
             for path in attachments:
                 lines.append(f"- [[{path}]]")
             if not attachments:
@@ -761,5 +682,5 @@ class SharePointConnector(SourceConnector):
             or not self.complete_listing
             or self._delta_errors
         ):
-            return  # keep both cursor and item versions for a complete retry
+            return
         super().set_checkpoint(cursor, high_watermark, status)

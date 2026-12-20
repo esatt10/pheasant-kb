@@ -1,11 +1,3 @@
-"""Evaluated and learned per-query-class retrieval routing policies.
-
-Learns arm weights and recommended depth/profile from evaluation & interaction
-outcomes, gated through ``pheasant.decision.GateSet`` so a candidate policy is
-promoted only when MRR/recall does not regress and p95 latency stays within
-budget. Falls back deterministically to rule-based routing when unpromoted.
-"""
-
 from __future__ import annotations
 
 import json
@@ -85,7 +77,6 @@ def classify_query_class(question: str) -> str:
 
 
 def evaluate_candidate(candidate: RoutingCandidate) -> dict[str, Any]:
-    """Gate a candidate routing policy using ``pheasant.decision.GateSet``."""
     gates = GateSet(
         gates=(
             Gate(

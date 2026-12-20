@@ -1,5 +1,3 @@
-"""Public registry lookups bounded to an already verified company website."""
-
 from __future__ import annotations
 
 import base64
@@ -33,9 +31,6 @@ _REVENUE = (
 )
 _SEC_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 _SEC_CONTACT = "PHEASANT_GTM_SEC_USER_AGENT"
-# Wikimedia throttles a bare product name with HTTP 429 and asks automated
-# clients for a "name/version (details)" agent, ideally with a contact. The
-# contact is the operator's to give; nothing else's contact is reused here.
 _REGISTRY_CONTACT = "PHEASANT_GTM_REGISTRY_CONTACT"
 _REGISTRY_AGENT = f"{AGENT}/1.0 (public registry lookup for company research)"
 _CH_KEY = "PHEASANT_GTM_COMPANIES_HOUSE_API_KEY"
@@ -52,32 +47,18 @@ _REGISTRY_HOSTS = {
     "wikidata_labels": "www.wikidata.org",
     "wikipedia": "en.wikipedia.org",
 }
-#: Statements of a Wikidata item kept in its reference document, as items
-#: (named through `_labels_task`) and the most of each: what the company
-#: offers (P1056 product or material produced or service provided) and its
-#: industry (P452). Its official websites (P856) are kept as written.
 _ITEM_STATEMENTS = (
     ("products or services", "product_ids", "P1056", 12),
     ("industry", "industry_ids", "P452", 8),
 )
 OFFICIAL_WEBSITES = 8
-#: How much of a Wikipedia article a company keeps: its lead and the sections
-#: before the reference matter, which is where an article says what a company
-#: does, where, and for whom.
 WIKIPEDIA_CHARS = 24_000
 _WIKIPEDIA_TAIL = re.compile(
     r"\n\s*(?:See also|References|Notes|Footnotes|Citations|Bibliography|"
     r"Further reading|External links)\s*\n"
 )
 _SEC_PACING = Lock()
-#: The Wikidata Query Service runs a SPARQL query per call and limits how many
-#: one client runs at once; a catalog researching sixteen companies in one
-#: process asked it sixteen at a time and was refused or timed out. At most
-#: this many run together from a process; the rest wait their turn.
 _SPARQL_SLOTS = BoundedSemaphore(2)
-#: A registry read that failed for a reason that passes (rate limited, a
-#: server error, a timeout) is asked again this many times, after
-#: ``Retry-After`` or a growing wait, before it is recorded as unavailable.
 REGISTRY_RETRIES = 2
 _RETRY_WAIT = (20.0, 60.0)
 _RETRY_CAP = 110.0
@@ -112,7 +93,6 @@ def _facts(values: dict, *, basis: str = "disclosed") -> list[dict]:
 
 
 def _claims(entity: dict, prop: str):
-    # Retain normal and preferred claims. Deprecated statements are not evidence.
     for claim in entity.get("claims", {}).get(prop, [])[:25]:
         if claim.get("rank") != "deprecated":
             yield claim.get("mainsnak", {}).get("datavalue", {}).get("value")
@@ -170,7 +150,6 @@ def _wikidata_entities(packet: dict, domain: str) -> list[dict]:
                 ids[kind] = options[0]
             elif options:
                 conflicts.append({"identifier": kind, "values": options})
-        # A Wikidata label is an operating label. Keep its description as a cited lead.
         description = entity.get("descriptions", {}).get("en", {}).get("value")
         label = entity.get("labels", {}).get("en", {}).get("value")
         aliases = [
@@ -229,9 +208,6 @@ def _edgar(packet: dict, expected: str) -> dict:
         "address": (address.get("street1"), "/addresses/business/street1"),
         "city": (address.get("city"), "/addresses/business/city"),
     }
-    # EDGAR codes a foreign country as a state ("L2" is Ireland) and keeps a
-    # foreign postal code in short form ("D2"), so outside the US neither is
-    # read; the company's own site and GLEIF state both in full.
     code = address.get("stateOrCountry")
     foreign = address.get("isForeignLocation") == 1 or not (
         isinstance(code, str) and re.fullmatch(r"[A-Z]{2}", code)
@@ -433,8 +409,6 @@ def parse(body: str, source: str, expected: str, as_of: str) -> dict:
                 r"https?://www\.wikidata\.org/entity/Q[1-9][0-9]{0,11}", item
             ):
                 ids.append(item.rsplit("/", 1)[-1])
-        # In the order asked for: most Wikipedia articles first, so a parent
-        # company comes before the products and subsidiaries sharing its site.
         return {"ids": list(dict.fromkeys(ids))[:8]}
     if source == "wikidata":
         return {"items": _wikidata_entities(packet, expected)}
@@ -551,10 +525,6 @@ def _labels_task(ids: list[str]) -> dict:
 
 
 def _statements(item: dict, labels: dict[str, str]) -> list[str]:
-    """What a Wikidata item states about the company beyond its identifiers,
-    as lines of its reference document: the items it names that have an
-    English label, and its official websites."""
-
     lines = []
     for title, key, _, _ in _ITEM_STATEMENTS:
         if named := list(dict.fromkeys(labels[q] for q in item.get(key, ()) if q in labels)):
@@ -699,8 +669,6 @@ def _get(task: dict) -> str:
         if not secret:
             raise ValueError(f"{_CH_KEY} is required")
         headers["Authorization"] = "Basic " + base64.b64encode((secret + ":").encode()).decode()
-    # The query service runs a SPARQL query per call: a large company's
-    # official-website lookup took 11 s on 2026-12-09 (caterpillar.com).
     budget = 30 if source == "wikidata_search" else 10
     if source == "wikidata_search":
         with _SPARQL_SLOTS:
@@ -719,18 +687,12 @@ def _get(task: dict) -> str:
 
 
 def _passing(exc: BaseException) -> bool:
-    """A failure a later read can get past: rate limited, a server error or a
-    timeout, as opposed to a refusal or a missing record."""
-
     if not isinstance(exc, sources.FetchError):
         return False
     return getattr(exc, "status", None) == 429 or bool(getattr(exc, "retryable", False))
 
 
 def _due(state: dict, now: float) -> dict | None:
-    """The first pending task whose retry wait, if any, is over. When every
-    pending task is waiting, ``state["waiting_until"]`` says until when."""
-
     pending = [item for item in state["tasks"] if item["status"] == "pending"]
     ready = next((item for item in pending if item.get("not_before", 0) <= now), None)
     state.pop("waiting_until", None)
@@ -746,7 +708,6 @@ def _edgar_financial_task(cik: str, index: int) -> dict:
 
 
 def _fetch(state: dict, task: dict, as_of: str, now: float | None = None) -> dict:
-    """Read one registry task, parse it in the sandbox and settle its status."""
     source, target = task["source"], task["url"]
     expected = task["expected"]
     packet: dict = {}
@@ -805,9 +766,6 @@ def _fetch(state: dict, task: dict, as_of: str, now: float | None = None) -> dic
 def step(
     run: dict, settings: Acquisition, organizations: list[dict], *, now: float | None = None
 ) -> bool:
-    """Run at most one registry operation and checkpoint its bounded result.
-
-    ``now`` is the run's clock (``workflow.advance``'s): a retry waits on it."""
     now = time.time() if now is None else now
     domain = sources.host(run["website"])
     if "registry" not in run:
@@ -841,7 +799,7 @@ def step(
     expected = task["expected"]
     packet = _fetch(state, task, run["as_of"], now)
     if task["status"] == "pending":
-        return True  # Asked again once its wait is over.
+        return True
 
     if source == "wikidata_search":
         ids = packet.get("ids", [])
@@ -904,9 +862,6 @@ def step(
 
 
 def _article(run: dict, article: dict) -> None:
-    """A company's Wikipedia article, reached through its Wikidata item's
-    sitelink, as a cited third-party page: what a reader would check first
-    when the company's own site will not answer, or says little."""
     title, text = article["title"], article["text"]
     address = "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"))
     digest = hashlib.sha256(text.encode()).hexdigest()
@@ -940,16 +895,6 @@ def _names(item: dict) -> set[str]:
 
 
 def chosen_items(items: list[dict], company: str | None, qid: str | None = None) -> list[dict]:
-    """The Wikidata items that are the company, among those naming its
-    website as theirs (P856). A site is shared: microsoft.com is the official
-    website of Windows Mail and MSX BASIC as well as of Microsoft, and
-    chevron.com of Chevron's subsidiaries in four countries. The item already
-    settled on, else those whose label or an alias is the company's name;
-    else one item alone, unless its label is the company's name with a
-    qualifier, which is how Wikidata names a national subsidiary ("Tyson
-    Foods (United Kingdom)"); else all of them, which the crosswalk then
-    reports as a conflict rather than guessing."""
-
     if qid and (settled := [item for item in items if item["qid"] == qid]):
         return settled
     wanted = name_key(company) if company else ""
@@ -969,15 +914,6 @@ def chosen_items(items: list[dict], company: str | None, qid: str | None = None)
 def identity_step(
     run: dict, website: str, company: str | None, *, now: float | None = None
 ) -> bool:
-    """Settle a company's identity from Wikidata when its website would not
-    be read (refused, disallowed to this crawler by robots.txt, or down).
-
-    The operator supplied the website; Wikidata says which entity names that
-    domain as its official website (P856). One such entity, or the one whose
-    label is the company's name, is the company. Nothing is read from the
-    site itself. One registry operation per call; False once settled, with
-    ``run["registry_identity"]["qid"]`` set when an entity was chosen."""
-
     domain = sources.host(website)
     state = run.setdefault("registry_identity", {"blocked": [], "tasks": [_crosswalk_task(domain)]})
     task = _due(state, time.time() if now is None else now)
@@ -988,7 +924,7 @@ def identity_step(
         return False
     packet = _fetch(state, task, run["as_of"], now)
     if task["status"] == "pending":
-        return True  # Asked again once its wait is over.
+        return True
     if task["source"] == "wikidata_search" and packet.get("ids"):
         state["tasks"].append(_wikidata_task(domain, packet["ids"]))
     elif task["source"] == "wikidata":
@@ -1007,9 +943,6 @@ _RECORD_KEYS = {"source", "url", "observed_at", "content_sha256"}
 
 
 def _record(run: dict, source: str, target: str, record: dict) -> None:
-    """Keep one registry record, replacing an earlier one for ``target``, and
-    its facts and statements as a cited reference document."""
-
     facts = record.get("facts", [])
     text = "\n".join(
         [*(f"{fact['field']}: {fact['value']}" for fact in facts), *record.get("statements", ())]

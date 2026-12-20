@@ -41,7 +41,6 @@ def test_companions_reconcile_and_rechunk(fresh_database):
             "INSERT INTO chunks_fts(chunk_id,source_id,artifact_id,text) VALUES(?,?,?,?)",
             ("c", "s", "a", "Timeout defaults to 5 seconds."),
         )
-        # A pilot database can hold current-looking rows without a lineage.
         from pheasant.companion_rules import VERSION
 
         digest = state.rows("SELECT md5(?) AS value", ("c:h1:",))[0]["value"]
@@ -103,7 +102,6 @@ def test_companions_reconcile_and_rechunk(fresh_database):
         assert list_current(state, ["a"])["a"]["status"] == "pending"
         assert process_job(state)
         assert get_job(state, stale["id"], "alice")["status"] == "stale"
-        # A sweep wraps after reaching the end.
         reconcile(state)
         reconcile(state)
         assert list_current(state, ["a"])["a"]["status"] == "ready"

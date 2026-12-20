@@ -1,20 +1,3 @@
-"""A web page can be registered, fetched, cleaned and searched — every way in.
-
-Each case here was a live failure found by registering a real page:
-
-1. a ``web_collection`` in YAML with no ``path`` crashed the loader with a
-   bare ``KeyError`` — ``path`` is ceremony for a source that fetches URLs;
-2. the stock ``include`` globs (code/Markdown/config) silently dropped every
-   ``.html`` URL, while an extensionless one slipped through as ``.txt``;
-3. that ``.txt`` page was then indexed as raw markup, ``<script>`` and
-   ``<style>`` bodies included, even with ``html_text: true`` and a server
-   saying ``text/html``;
-4. the UI form got a 400 — it sends the ``/unused`` placeholder the catalog
-   tells it to, and ``POST /sources`` only honoured that for plugin types;
-5. ``pheasant up <url>`` wrote a source without the experimental opt-in, so
-   its own first sync raised.
-"""
-
 from __future__ import annotations
 
 import json
@@ -54,8 +37,6 @@ PAGE = (
 
 
 class _PageHandler(BaseHTTPRequestHandler):
-    """Serves PAGE as text/html at any path, extension or not."""
-
     def do_GET(self) -> None:  # noqa: N802 - http.server's spelling
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -105,11 +86,6 @@ def _web_source(urls: list[str], **overrides: object) -> SourceConfig:
     )
 
 
-# ---------------------------------------------------------------------------
-# 1. the config file
-# ---------------------------------------------------------------------------
-
-
 def test_a_web_source_needs_no_path_in_yaml() -> None:
     config = PheasantConfig.model_validate(
         {
@@ -131,11 +107,6 @@ def test_a_filesystem_source_without_a_path_says_so() -> None:
         PheasantConfig.model_validate({"sources": [{"name": "docs", "type": "document_folder"}]})
 
 
-# ---------------------------------------------------------------------------
-# 2 + 3. fetch every listed URL, and index text rather than markup
-# ---------------------------------------------------------------------------
-
-
 def test_every_listed_url_is_indexed_as_text(tmp_path: Path, site: str) -> None:
     config = _config(tmp_path, _web_source([f"{site}/blog/post", f"{site}/about.html"]))
     engine = SyncEngine(config)
@@ -149,8 +120,6 @@ def test_every_listed_url_is_indexed_as_text(tmp_path: Path, site: str) -> None:
         ("web",),
     )
     paths = sorted(row["relative_path"] for row in rows)
-    # The extensionless page keeps its `.txt` relative path: the artifact id is
-    # built from it, and changing it would orphan every existing web artifact.
     assert paths[0].endswith("/about.html") and paths[1].endswith("/blog/post.txt")
     for row in rows:
         assert "quokkaplatform" in row["text"]
@@ -175,8 +144,6 @@ def test_an_unchanged_page_is_not_reindexed(tmp_path: Path, site: str) -> None:
 def test_without_html_text_an_extensionless_page_keeps_its_old_behaviour(
     tmp_path: Path, site: str
 ) -> None:
-    # html_text is an opt-in that changes indexed text; with it off (and no
-    # document source to build an extractor) nothing about the default moves.
     config = _config(tmp_path, _web_source([f"{site}/blog/post"]), html_text=False)
     engine = SyncEngine(config)
     engine.sync_source("web", "full")
@@ -198,8 +165,6 @@ def test_an_include_the_operator_chose_still_filters_and_says_so(
 
 
 def test_excludes_still_apply_to_listed_urls(tmp_path: Path, site: str) -> None:
-    # The secret-file excludes are unioned in by effective_source and apply
-    # to listed URLs whatever `include` says.
     source = _web_source([f"{site}/about.html", f"{site}/keys/server.pem"])
     engine = SyncEngine(_config(tmp_path, source))
     connector = WebCollectionConnector(engine.config.effective_source(source), engine.state)
@@ -209,11 +174,6 @@ def test_excludes_still_apply_to_listed_urls(tmp_path: Path, site: str) -> None:
 def test_a_listed_pdf_makes_the_source_a_document_source() -> None:
     assert source_includes_documents(_web_source(["https://example.com/reports/2025.pdf"]))
     assert not source_includes_documents(_web_source(["https://example.com/blog/post"]))
-
-
-# ---------------------------------------------------------------------------
-# 4. the HTTP API, exactly as the UI form calls it
-# ---------------------------------------------------------------------------
 
 
 def test_the_ui_form_registers_a_web_page(tmp_path: Path, site: str) -> None:
@@ -250,18 +210,12 @@ def test_the_placeholder_is_still_refused_for_a_filesystem_type(tmp_path: Path) 
     assert response.status_code == 400
 
 
-# ---------------------------------------------------------------------------
-# 5. `pheasant up <url>`
-# ---------------------------------------------------------------------------
-
-
 def test_pheasant_up_writes_a_web_source_that_syncs(tmp_path: Path, site: str) -> None:
     target = resolve_target(
         f"{site}/reports/2025.pdf", clone_root=tmp_path / "clones", workspace=tmp_path
     )
     payload = target.to_source_dict()
     assert payload["connector"] == {"allow_experimental": True}
-    # No include: a glob list here dropped the very URL being added.
     assert "include" not in payload
 
     page = resolve_target(f"{site}/blog/post", clone_root=tmp_path / "clones", workspace=tmp_path)
@@ -281,15 +235,7 @@ def test_pheasant_up_writes_a_web_source_that_syncs(tmp_path: Path, site: str) -
     assert result.indexed_artifacts == 1
 
 
-# ---------------------------------------------------------------------------
-# 6. freshness: each page on its own schedule, and the beat costs nothing
-#    for pages that are not due
-# ---------------------------------------------------------------------------
-
-
 class _Site:
-    """A page whose body, headers and request count a test controls."""
-
     def __init__(self) -> None:
         self.body = PAGE
         self.cache_control: str | None = None
@@ -302,7 +248,6 @@ def live_site() -> Iterator[tuple[str, _Site]]:
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            # Page requests: robots.txt is read for the pace (`web_pacing`).
             state.hits += self.path != "/robots.txt"
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -346,7 +291,7 @@ def test_a_page_is_not_requested_until_it_is_due(
     engine.sync_source("web", "incremental")
     assert site.hits == 1
 
-    clock.now += 60 * 30  # half the default hour
+    clock.now += 60 * 30
     result = engine.sync_source("web", "incremental")
     assert site.hits == 1, "a page that is not due must cost no request"
     assert result.skipped_artifacts == 1
@@ -420,11 +365,6 @@ def test_full_ignores_the_schedule_and_zero_checks_every_beat(
     assert site.hits == 4
 
 
-# ---------------------------------------------------------------------------
-# 7. existing web sources re-index once after the upgrade, then never again
-# ---------------------------------------------------------------------------
-
-
 def test_a_web_fingerprint_carries_the_pipeline_and_html_text() -> None:
     from pheasant.sync.fingerprint import source_fingerprint
 
@@ -432,8 +372,6 @@ def test_a_web_fingerprint_carries_the_pipeline_and_html_text() -> None:
     folder = SourceConfig(name="docs", type=SourceType.document_folder, path=Path("/workspace"))
     html_on, html_off = ExtractorSettings(html_text=True), ExtractorSettings(html_text=False)
     assert source_fingerprint(web, html_on) != source_fingerprint(web, html_off)
-    # A folder's text does not change with html_text unless it holds HTML, and
-    # re-reading every repository to find out is the re-index nobody asked for.
     assert source_fingerprint(folder, html_on) == source_fingerprint(folder)
 
 
@@ -446,8 +384,6 @@ def test_an_existing_web_source_is_reindexed_once(
     _Clock(monkeypatch)
     engine = SyncEngine(_config(tmp_path, _web_source([f"{base}/post"])))
     engine.sync_source("web", "incremental")
-    # What a region indexed before this change holds: a fingerprint without
-    # the web pipeline marker.
     engine.state.set_fingerprint(
         SOURCE_SCOPE.format(name="web"), "fingerprint-before-upgrade", "2026-01-01T00:00:00Z"
     )
@@ -456,11 +392,6 @@ def test_an_existing_web_source_is_reindexed_once(
     assert upgraded.indexed_artifacts == 1, "the stored text is re-derived"
     again = engine.sync_source("web", "incremental")
     assert again.indexed_artifacts == 0 and site.hits == 2, "and only once"
-
-
-# ---------------------------------------------------------------------------
-# 8. MCP: an agent can register web pages, but not internal ones by default
-# ---------------------------------------------------------------------------
 
 
 def _tools(tmp_path: Path, *, allow_private: bool = False):
@@ -521,7 +452,6 @@ def test_a_hostname_that_resolves_privately_is_refused(
 
     with pytest.raises(UrlPolicyError, match="10.0.0.7"):
         require_public_urls(["https://wiki.corp.example/page"])
-    # A literal public address needs no lookup at all.
     assert require_public_urls(["https://93.184.216.34/"]) == ["https://93.184.216.34/"]
 
 
@@ -562,14 +492,7 @@ def test_the_api_opts_a_web_registration_in(tmp_path: Path, site: str) -> None:
     assert response.json()["sync_result"]["indexed_artifacts"] == 1
 
 
-# ---------------------------------------------------------------------------
-# 7. one site, many pages: each URL added builds the collection up
-# ---------------------------------------------------------------------------
-
-
 class _PathPageHandler(BaseHTTPRequestHandler):
-    """A page per path, naming its own path so each one is findable."""
-
     def do_GET(self) -> None:  # noqa: N802 - http.server's spelling
         marker = self.path.strip("/").replace("/", "zz").replace("-", "") or "rootpage"
         body = (
@@ -605,15 +528,6 @@ DOCS_PAGES = ("/api/docs/model", "/chatgpt", "/api/docs/guides/realtime-transcri
 def test_quick_adding_pages_of_one_site_builds_one_collection(
     tmp_path: Path, docs_site: str
 ) -> None:
-    """Regression: each URL of one host replaced the last one.
-
-    Quick add names a web collection after its host, and registering under a
-    name that existed replaced that source, so adding
-    developers.openai.com/chatgpt after /api/docs/model left only /chatgpt
-    and deleted the first page's index. Each URL now joins the collection,
-    and the pages stay in folders that follow their URL paths.
-    """
-
     client = TestClient(create_app(config=_config(tmp_path)))
     names = set()
     for page in DOCS_PAGES:
@@ -663,8 +577,6 @@ def test_adding_a_page_twice_keeps_one_entry(tmp_path: Path, docs_site: str) -> 
 
 
 def test_pages_of_one_site_in_one_call_are_one_target(tmp_path: Path) -> None:
-    """`pheasant up a b c` suffixed the second page's source as `<host>-2`."""
-
     from pheasant.targets import resolve_targets
 
     urls = [f"https://developers.example.com{page}" for page in DOCS_PAGES]
@@ -678,10 +590,6 @@ def test_pages_of_one_site_in_one_call_are_one_target(tmp_path: Path) -> None:
 
 
 def test_an_indexer_adopts_a_page_added_on_another_replica(tmp_path: Path, docs_site: str) -> None:
-    """On a fleet an api replica registers the change and publishes the sync.
-    An indexer that already read the collection held its old URL list in
-    memory and synced that; it adopts the registered source per task now."""
-
     from pheasant.registry.source_registry import SourceRegistry
     from pheasant.sync.queue import IndexTask
 
@@ -691,7 +599,7 @@ def test_an_indexer_adopts_a_page_added_on_another_replica(tmp_path: Path, docs_
 
     grown = first.model_dump(mode="json")
     grown["urls"] = [f"{docs_site}{page}" for page in DOCS_PAGES]
-    replica = SourceRegistry(_config(tmp_path), engine.state)  # its own config object
+    replica = SourceRegistry(_config(tmp_path), engine.state)
     before = replica.config_digest("web")
     replica.install(grown)
     assert replica.config_digest("web") != before, "a changed source is a new task id"
@@ -707,9 +615,6 @@ def test_an_indexer_adopts_a_page_added_on_another_replica(tmp_path: Path, docs_
 
 
 def test_a_kept_page_s_document_is_named_before_it_is_fetched(tmp_path: Path, site: str) -> None:
-    """``seed_paths`` gives every listed URL the path ``list_items`` will index it
-    under, so web research can point a citation at a page its sync is writing."""
-
     from pheasant.sync.web_connector import seed_paths
 
     other = site.replace("127.0.0.1", "localhost")

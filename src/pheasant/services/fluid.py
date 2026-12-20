@@ -1,10 +1,3 @@
-"""Private, metadata-only compositions over authorized knowledge bases.
-
-Adapters must provide an authoritative KB authorization callback and an
-ACL-filtered document enumerator. Returned identities are an allowlist, never
-a source-only search scope. This module does not activate retrieval.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -45,7 +38,6 @@ def _path(value):
 
 
 def split_expression(original, source, folder, *, move=False):
-    """Snapshot an expression into a folder selection and optional remainder."""
     folder = _path(folder)
     if not source:
         raise ValueError("source is required")
@@ -92,7 +84,6 @@ class Fluid:
         return {r[0]: (int(r[1]), json.loads(r[2])) for r in rows}
 
     def _resolve(self, actor, heads, changes, bounds, *, committing=False):
-        # Bounds are explicit sets of stable (origin KB, document ID) pairs.
         if bounds is not None:
             bounds = {tuple(v) for v in bounds}
         origins, sources, revisions = set(), set(), {}
@@ -297,8 +288,6 @@ class Fluid:
                     and (folder is None or doc["path"].startswith(folder + "/"))
                 }
             if kind == "files":
-                # Evaluate the leaf afresh so access revocation and document moves
-                # cannot turn a saved selection into an authorization grant.
                 child, files = expr.get("input"), expr.get("files")
                 if (
                     set(expr) != {"type", "input", "files"}
@@ -404,7 +393,6 @@ class Fluid:
             return operation
 
     def list(self, actor):
-        """List only this actor's composition IDs and revisions."""
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
             heads = self._heads(conn, actor)
@@ -458,7 +446,6 @@ class Fluid:
         )
 
     def plan_body(self, actor, operation):
-        """Return the exact request body required to apply an actor-owned plan."""
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
             row = conn.execute(
@@ -545,7 +532,6 @@ class Fluid:
             return {"revision": heads[composition_id][0], **result}
 
     def undo(self, actor, operation_id, key, bounds=None):
-        """Restore captured expressions, evaluated over current eligible documents."""
         actor = self._actor(actor)
         with self.state.backend.conn as conn:
             storage.lock(conn)
@@ -557,7 +543,6 @@ class Fluid:
                 for name, expr in before.items()
             }
             revisions = {name: revision + 1 for name, revision in expected.items()}
-            # Undo cannot discard the original caller's transport restriction.
             original_bounds = request["bounds"]
             if original_bounds is not None:
                 original = {tuple(x) for x in original_bounds}
@@ -581,23 +566,16 @@ def shared_builder_identity():
 
 
 def builder_context(context):
-    """Keep token-owned builds separate from all personal compositions and boards."""
     if shared_builder_identity():
         return _bind_context(context, None, shared=True)
     return from_context(context)
 
 
 def from_context(context, workspace=None):
-    """Bind a private pilot to the verified person and request workspace.
-
-    Refuses shared tokens and asserted headers, which do not identify a person.
-    The caller must intersect the resulting identities with its transport scope.
-    """
     return _bind_context(context, workspace, shared=False)
 
 
 def _taxonomy_paths(graph, docs):
-    """Read the same per-source heading trees used by the Builder catalog."""
     if graph is None:
         raise ValueError("taxonomy unavailable")
     result = {}
@@ -606,7 +584,7 @@ def _taxonomy_paths(graph, docs):
         if callable(remote):
             outline = remote(source=source, max_nodes=20000)
             if outline.get("truncated"):
-                continue  # The catalog falls back to physical folders for this source.
+                continue
 
             def walk(nodes, parents):
                 for node in nodes:
@@ -669,7 +647,6 @@ def _bind_context(context, workspace, *, shared):
     transport = kb_scope.across()
     if transport is None and kb_scope.requested():
         transport = (workspace,)
-    # A structured owner cannot collide with a person named "shared-token".
     owner = {"credential": "shared-token"} if shared else identity.principal.lower()
     actor = _json([identity.tenant_id, owner, workspace, transport])
 
@@ -677,7 +654,6 @@ def _bind_context(context, workspace, *, shared):
         if request_actor != actor or (transport is not None and kb not in transport):
             return False
         try:
-            # Re-read membership and lifecycle rather than trust a cached grant.
             kb_scope.invalidate()
             return context.knowledge_base(kb) == kb
         except Exception:
@@ -706,8 +682,6 @@ def _bind_context(context, workspace, *, shared):
         ]
 
     def retain(request_actor, kb, source, document_id, path, text):
-        # Retention is an explicit additional source-level permission. A
-        # missing, wildcard, disabled or unreadable policy always denies it.
         import os
 
         from pheasant.security import content_guard as guard
@@ -747,7 +721,7 @@ def _bind_context(context, workspace, *, shared):
             scanner = guard.Scanner(policy, salt="fluid-history")
             _, masked, actions = scanner._scan_text(text, None, {})
             return not masked and not actions.intersection({"hold", "block", "mask"})
-        except Exception:  # policy or authorization uncertainty is never permission
+        except Exception:
             return False
 
     instance = Fluid(

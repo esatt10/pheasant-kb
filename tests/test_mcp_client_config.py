@@ -1,5 +1,3 @@
-"""Tests for generated MCP client configuration."""
-
 from __future__ import annotations
 
 import json
@@ -90,17 +88,6 @@ def test_cli_client_config_claude_code_writes_mcp_json(tmp_path: Path) -> None:
 
 
 def test_mcp_and_serve_honour_the_pheasant_config_env_var(tmp_path, monkeypatch) -> None:
-    """`PHEASANT_CONFIG` must reach the servers that pheasant tells agents to set it for.
-
-    The Dockerfile sets it, docker-entrypoint.sh reads it, troubleshooting.md
-    says to check it — and `deployment/host.py` / `mcp_client/vscode.py` write
-    it into the generated MCP client config handed to Claude Code, Cursor and
-    VS Code. But `pheasant mcp` and `pheasant serve` hardcoded
-    `/config/pheasant.yaml` as their `--config` default, so an agent pointed at
-    any other config silently searched the wrong knowledge base and reported
-    the results as if they were the right ones. Caught live: a config written
-    to a second path was ignored, and the server answered from the default.
-    """
     from pathlib import Path
 
     from pheasant import cli
@@ -135,7 +122,6 @@ sources: []
         "pheasant mcp ignored PHEASANT_CONFIG and loaded the hardcoded default"
     )
 
-    # An explicit --config still wins over the environment.
     explicit = tmp_path / "explicit.yaml"
     explicit.write_text(
         relocated.read_text(encoding="utf-8").replace("relocated-kb", "explicit-kb"),
@@ -145,7 +131,6 @@ sources: []
     assert cli.main(["mcp", "--config", str(explicit)]) == 0
     assert seen["name"] == "explicit-kb"
 
-    # `serve` resolves from the same place.
     served: dict[str, str] = {}
     monkeypatch.setattr(
         cli, "_serve_app", lambda cfg, path, **kw: served.update(name=cfg.pheasant.name)

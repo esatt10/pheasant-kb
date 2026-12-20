@@ -1,19 +1,3 @@
-"""Process-local vault for user-supplied chat API keys.
-
-The UI offers two ways to reach a chat model: an environment variable the
-operator sets on the container, or a key the user pastes for the duration
-of their session. This module backs the second one, and its whole job is
-to make that path safe:
-
-* the key lives in this process's memory only — never in ``/state``, never
-  in the config file, never in a log line, never in a response body;
-* callers hold an opaque token (``secrets.token_urlsafe``), not the key;
-* entries expire on a TTL and are swept on every access, so a forgotten
-  browser tab does not leave a usable credential behind indefinitely;
-* the process holds no persistence hook at all, so a container restart is
-  a full credential flush by construction.
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -35,7 +19,6 @@ class SessionCredential:
     expires_at: datetime
 
     def redacted(self) -> dict:
-        """Metadata safe to return over HTTP — never includes the key."""
         return {
             "provider": self.provider,
             "model": self.model,
@@ -44,8 +27,6 @@ class SessionCredential:
 
 
 class SessionKeyStore:
-    """In-memory, TTL'd, thread-safe token → credential map."""
-
     def __init__(self, ttl_minutes: int = 720) -> None:
         self._ttl = timedelta(minutes=max(1, int(ttl_minutes)))
         self._entries: dict[str, SessionCredential] = {}

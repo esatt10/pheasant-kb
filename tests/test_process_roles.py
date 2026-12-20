@@ -1,10 +1,3 @@
-"""Phase 35.6a — process roles.
-
-The property under test is narrow: `all` is unchanged, and no other role
-indexes when it should not. Everything else — the startup refusal, the 409,
-the drain loop — exists to make that safe to rely on.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -30,8 +23,6 @@ from pheasant.deployment.roles import (
 from pheasant.sync.queue import DONE, PENDING, queue_from_config
 from tests.conftest import make_nats_log_queue_settings, make_nats_queue_settings
 
-#: One test's NATS stream, shared by every config that test builds: an api
-#: replica and the indexer draining it must name the same queue.
 _QUEUES: dict[str, dict[str, Any]] = {}
 
 
@@ -50,8 +41,6 @@ def _queue_settings() -> dict[str, Any]:
 
 
 def _queue() -> Any:
-    """The test's index queue, as an indexer in another process would open it."""
-
     from pheasant.sync.partitioned_queue import PartitionedNatsQueue
 
     settings = _queue_settings()
@@ -114,19 +103,10 @@ def _config(
         payload["observability"] = {
             "interactions": {"enabled": True, "queue": dict(_QUEUES["logs"])}
         }
-    # Loopback, because that is what an in-process test actually is. A role
-    # other than `all` refuses an unauthenticated bind other machines can
-    # reach (see the exposure tests below); saying 0.0.0.0 here would be
-    # claiming a fleet posture that none of these tests deploys.
     payload["server"] = {"host": "127.0.0.1"}
     if role is not None:
         payload["server"]["role"] = role
     return PheasantConfig.model_validate(payload)
-
-
-# --------------------------------------------------------------------------
-# Resolution
-# --------------------------------------------------------------------------
 
 
 def test_the_default_role_is_all_and_is_todays_behavior(tmp_path: Path) -> None:
@@ -135,8 +115,6 @@ def test_the_default_role_is_all_and_is_todays_behavior(tmp_path: Path) -> None:
     assert policy.role is Role.ALL
     assert policy.is_default
     assert policy.runs_watcher and policy.runs_scheduler and policy.indexes_locally
-    # `all` must NOT drain, or switching the queue on for crash resumption
-    # would quietly turn a single container into a fleet member.
     assert policy.drains_queue is False
 
 
@@ -147,8 +125,6 @@ def test_the_flag_beats_the_config(tmp_path: Path) -> None:
 
 
 def test_an_unknown_role_raises_rather_than_defaulting(tmp_path: Path) -> None:
-    """A typo in a Deployment's args must not silently produce a full pod."""
-
     with pytest.raises(RoleConfigurationError, match="Unknown role"):
         resolve_role(_config(tmp_path), "indexr")
 
@@ -170,21 +146,13 @@ def test_every_role_has_a_policy_and_describes_itself(role: Role) -> None:
 
 
 def test_only_the_indexer_drains_and_only_serving_roles_index() -> None:
-    """The whole table, asserted rather than left to the docstring."""
-
     assert [role.value for role in Role if POLICIES[role].drains_queue] == ["indexer"]
     assert sorted(role.value for role in Role if POLICIES[role].indexes_locally) == [
         "all",
         "indexer",
     ]
     assert sorted(role.value for role in Role if POLICIES[role].runs_watcher) == ["all", "indexer"]
-    # The log tier is its own drain. `all` is absent for the same reason it is
-    # absent from `drains_queue`: a single container must behave identically
-    # whether or not a queue exists, so it rolls its own logs inline on the
-    # maintenance beat instead of growing a second worker.
     assert [role.value for role in Role if POLICIES[role].drains_log_queue] == ["logger"]
-    # And the log tier does nothing else. If this ever grows a second True,
-    # the tier has stopped being an isolated failure domain.
     logger_policy = POLICIES[Role.LOGGER]
     assert not any(
         (
@@ -202,8 +170,6 @@ def test_only_the_indexer_drains_and_only_serving_roles_index() -> None:
 def test_indexer_orchestration_has_one_leader_and_fails_over(
     tmp_path: Path, partitioned: bool
 ) -> None:
-    """Partition consumers share work, while only one scheduler runs."""
-
     from pheasant.cli import _OrchestrationSupervisor
     from pheasant.persistence.state_store import StateStore
 
@@ -258,8 +224,6 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(
         wait_until(lambda: sum(promotions) == 1)
         leader = next(item for item in supervisors if item.leader)
         standby = next(item for item in supervisors if not item.leader)
-        # The promotion is counted before its services start (see below), so
-        # on a busy runner they are still starting when the count reads 1.
         wait_until(
             lambda: (
                 sum(service.running for services in service_sets for service in services)
@@ -273,8 +237,6 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(
         leader.stop()
         wait_until(lambda: standby.leader)
         wait_until(lambda: sum(promotions) == 2)
-        # A promotion starts its reconcile thread (which counts it) before the
-        # services, on purpose, so the services are waited for, not asserted.
         services = service_sets[supervisors.index(standby)]
         wait_until(lambda: all(service.running for service in services))
         assert services[2].starts == 1
@@ -286,14 +248,7 @@ def test_indexer_orchestration_has_one_leader_and_fails_over(
             store.close()
 
 
-# --------------------------------------------------------------------------
-# The startup refusal
-# --------------------------------------------------------------------------
-
-
 def test_the_api_role_refuses_to_start_without_a_queue(tmp_path: Path) -> None:
-    """Otherwise every sync request is accepted and never runs."""
-
     config = _config(tmp_path, role="api")
     with pytest.raises(RoleConfigurationError, match="sync.queue.enabled"):
         validate_role(resolve_role(config), config)
@@ -311,10 +266,6 @@ def test_the_api_role_starts_with_a_queue(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("role", ["all", "indexer", "graph", "worker"])
 def test_other_roles_need_no_queue(tmp_path: Path, role: str, monkeypatch: Any) -> None:
-    """Only `api` depends on a queue: the rest can index or do nothing."""
-
-    # No sources and no state credential for the worker: it is the one role
-    # that refuses to hold either, which the allow-list tests below cover.
     if role == "worker":
         monkeypatch.delenv("PHEASANT_DATABASE_URL", raising=False)
     config = _config(
@@ -324,11 +275,6 @@ def test_other_roles_need_no_queue(tmp_path: Path, role: str, monkeypatch: Any) 
         sources=0 if role == "worker" else 2,
     )
     validate_role(resolve_role(config), config)
-
-
-# --------------------------------------------------------------------------
-# What the role changes at runtime
-# --------------------------------------------------------------------------
 
 
 def test_health_and_ready_identify_the_pod(tmp_path: Path) -> None:
@@ -367,12 +313,6 @@ def test_indexer_coordinator_does_not_duplicate_the_persisted_graph(tmp_path: Pa
 
 
 def test_ready_reports_503_when_the_state_store_is_unreachable(tmp_path: Path) -> None:
-    """Readiness takes a pod out of the Service; liveness restarts it.
-
-    A state store that has gone away is the first case, not the second, so
-    `/ready` must actually check something rather than return a constant.
-    """
-
     config = _config(tmp_path, state_name="unready")
     app = create_app(config)
     client = TestClient(app)
@@ -385,28 +325,16 @@ def test_ready_reports_503_when_the_state_store_is_unreachable(tmp_path: Path) -
     response = client.get("/ready")
     assert response.status_code == 503
     assert response.json()["status"] == "not_ready"
-    # Liveness must stay green: restarting the pod does not bring a database
-    # back, and a restart loop is worse than a pod that stops taking traffic.
     assert client.get("/health").status_code == 200
 
 
 def test_the_api_role_publishes_a_sync_instead_of_running_it(tmp_path: Path) -> None:
-    """The load-bearing cell of the table.
-
-    Three api replicas that each indexed on request would put three processes
-    on one source. Publishing is what makes the replica count free.
-    """
-
     config = _config(tmp_path, state_name="api-publish", role="api", queue=True)
     client = TestClient(create_app(config, role="api"))
 
     response = client.post("/sync/src0", json={"mode": "full", "wait": False})
     assert response.status_code == 200
     body = response.json()
-    # "queued", not "syncing": nothing is indexing yet, and there is no local
-    # job to watch. The task id used to come back as `job_id`, so every caller
-    # polled GET /jobs/<task id> and got a 404 — the registry is in-process and
-    # the work belongs to an indexer in another pod.
     assert body["status"] == "queued"
     assert body["job_id"] is None
     assert body["queued_tasks"] and all(t.startswith("idx-") for t in body["queued_tasks"])
@@ -416,7 +344,6 @@ def test_the_api_role_publishes_a_sync_instead_of_running_it(tmp_path: Path) -> 
     queue = queue_from_config(config, engine.state)
     assert queue.depth()[PENDING] == 1
     queue.close()
-    # Nothing was indexed here: the artifacts table is still empty.
     rows = engine.state.rows("SELECT COUNT(*) AS c FROM artifacts", ())
     assert int(rows[0]["c"]) == 0
 
@@ -424,8 +351,6 @@ def test_the_api_role_publishes_a_sync_instead_of_running_it(tmp_path: Path) -> 
 def test_the_api_role_never_runs_startup_sync(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Configured on-startup sources belong to the indexer tier, not the API."""
-
     called = threading.Event()
 
     def startup(_self: Any) -> list[Any]:
@@ -480,8 +405,6 @@ def test_durable_backlog_takes_priority_over_startup_reconciliation(
 def test_the_api_role_defers_repository_clone_to_the_indexer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The API has read-only mounts; the queued indexer materializes URLs."""
-
     def must_not_fetch(_target: Any) -> None:
         raise AssertionError("the API role attempted to clone a repository")
 
@@ -519,18 +442,12 @@ def test_the_api_role_defers_repository_clone_to_the_indexer(
 
 
 def test_a_double_click_publishes_one_logical_task(tmp_path: Path) -> None:
-    """The two clicks name one task. JetStream dedups only retries of one
-    publish, so both may sit on the stream; the source lease is what keeps
-    them from indexing one source twice at once."""
-
     config = _config(tmp_path, state_name="api-dedup", role="api", queue=True)
     client = TestClient(create_app(config, role="api"))
 
     first = client.post("/sync/src0", json={"mode": "full", "wait": False}).json()
     second = client.post("/sync/src0", json={"mode": "full", "wait": False}).json()
 
-    # Compared on `queued_tasks`, not `job_id`: on this role `job_id` is None
-    # for both calls.
     assert first["queued_tasks"], "nothing was published"
     assert first["queued_tasks"] == second["queued_tasks"]
 
@@ -560,8 +477,6 @@ def test_api_source_removal_is_an_ordered_writer_task(tmp_path: Path) -> None:
 
 
 def test_sync_all_includes_a_source_registered_only_in_state(tmp_path: Path) -> None:
-    """Scheduler/API all-sync must not forget UI sources after restart."""
-
     from pheasant.registry.source_registry import SourceRegistry
 
     config = _config(
@@ -596,8 +511,6 @@ def test_sync_all_includes_a_source_registered_only_in_state(tmp_path: Path) -> 
 
 
 def test_the_api_role_refuses_a_blocking_sync_with_a_usable_message(tmp_path: Path) -> None:
-    """409 and the fix, rather than lying or quietly changing the contract."""
-
     config = _config(tmp_path, state_name="api-block", role="api", queue=True)
     client = TestClient(create_app(config, role="api"))
 
@@ -609,8 +522,6 @@ def test_the_api_role_refuses_a_blocking_sync_with_a_usable_message(tmp_path: Pa
 
 
 def test_the_all_role_still_indexes_in_process(tmp_path: Path) -> None:
-    """Rule 7 in role form: the default path is untouched."""
-
     config = _config(tmp_path, state_name="all-index")
     client = TestClient(create_app(config))
 
@@ -618,11 +529,6 @@ def test_the_all_role_still_indexes_in_process(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.json()["indexed_artifacts"] == 1
     assert response.json().get("status") != "queued", "the default role published"
-
-
-# --------------------------------------------------------------------------
-# The indexer's drain loop
-# --------------------------------------------------------------------------
 
 
 def _write_config_file(config: PheasantConfig, path: Path, *, role: str) -> Path:
@@ -660,13 +566,6 @@ def _write_config_file(config: PheasantConfig, path: Path, *, role: str) -> Path
 
 
 def test_the_indexer_drains_what_an_api_replica_published(tmp_path: Path) -> None:
-    """The hand-off, end to end, across two processes' worth of objects.
-
-    An api replica publishes and indexes nothing; an indexer claims the task
-    and the artifacts appear. This is the whole point of the role split, so it
-    is tested as one flow rather than as two halves.
-    """
-
     from pheasant.cli import _QueueDrainer
 
     config = _config(tmp_path, state_name="handoff", role="api", queue=True)
@@ -733,8 +632,6 @@ def test_the_drainer_does_not_claim_while_a_sync_coordinator_owns_the_lock(
 
 
 def test_a_drainer_stops_promptly(tmp_path: Path) -> None:
-    """SIGTERM must not wait out an idle poll, let alone a multi-hour index."""
-
     from pheasant.cli import _QueueDrainer
 
     config = _config(tmp_path, state_name="stop", sources=1, queue=True)
@@ -793,12 +690,6 @@ def test_queue_drainer_parent_never_loads_the_worker_graph(
 def test_a_drainer_outlives_a_broker_that_is_down_when_it_starts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Found on prod: a rollout restarted NATS beside the indexer, the
-    indexer's first connect timed out, and its drain loop ended for good in a
-    process whose ``/health`` still answered. Tasks published a minute later
-    were never claimed. A failed pass is retried now, and work still flows.
-    """
-
     import pheasant.cli as cli
     from pheasant.sync.queue import QueueUnavailable
 
@@ -893,45 +784,26 @@ def test_a_drainer_outlives_a_broker_that_is_down_when_it_starts(
         drainer.stop()
 
     assert handled == ["t1"]
-    # The delay doubles from one second and is capped.
     assert delays == [1.0, 2.0, 4.0]
     assert real(logging.getLogger("t"), RuntimeError("x"), 40) == cli.DRAIN_RETRY_MAX_SECONDS
 
 
-# --------------------------------------------------------------------------
-# The api role's graph refresh
-# --------------------------------------------------------------------------
-
-
 def test_only_query_serving_roles_refresh_the_graph() -> None:
-    """Legacy APIs and the graph service follow indexer snapshot commits."""
-
     assert [role.value for role in Role if POLICIES[role].refreshes_graph] == ["api", "graph"]
 
 
 def test_an_api_replica_picks_up_a_graph_another_process_wrote(tmp_path: Path) -> None:
-    """The gap that made a role split quietly wrong.
-
-    A process loads the graph once at startup, and the only reload path runs
-    after a sync *that process* performed. An api replica never indexes, so
-    without this it would answer graph queries from whatever the graph was
-    when its pod started — indefinitely, and silently, while text and vector
-    search stayed current from the shared database.
-    """
-
     from pheasant.cli import _GraphRefresher
     from pheasant.sync.engine import SyncEngine
 
     config = _config(tmp_path, state_name="refresh", sources=1, role="api", queue=True)
 
-    # The "indexer": a separate engine over the same /state that really syncs.
     indexer = SyncEngine(config)
     try:
         indexer.sync_source("src0", "full")
     finally:
         indexer.close()
 
-    # The "api replica": a second engine, started before more content exists.
     api = SyncEngine(config)
     try:
         refresher = _GraphRefresher(api, interval_seconds=1)
@@ -951,7 +823,6 @@ def test_an_api_replica_picks_up_a_graph_another_process_wrote(tmp_path: Path) -
 
         assert refresher.check_once() is True, "a newer graph on disk was not picked up"
         assert api.graph_builder.graph.number_of_nodes() > before
-        # Idempotent: a second check with nothing new does not reload again.
         assert refresher.check_once() is False
     finally:
         api.close()
@@ -969,8 +840,6 @@ def test_no_refresher_is_built_for_a_role_that_indexes(tmp_path: Path) -> None:
         assert _graph_refresher(config, engine, resolve_role(config, "api")) is not None
         assert _graph_refresher(config, engine, resolve_role(config, "graph")) is not None
 
-        # And it is switchable off, for a deployment where the graph is not
-        # shared between pods at all.
         config.server.api.graph_refresh_seconds = 0
         assert _graph_refresher(config, engine, resolve_role(config, "api")) is None
     finally:
@@ -996,12 +865,6 @@ def test_serve_refuses_a_misconfigured_role_at_the_cli(tmp_path: Path, capsys: A
 
 
 def test_background_services_start_only_for_their_roles(tmp_path: Path, monkeypatch: Any) -> None:
-    """`_serve_app` is where the table stops being a docstring.
-
-    Asserted by intercepting uvicorn rather than by reading the code, so a
-    future refactor that moves a `.start()` outside its `if` is caught.
-    """
-
     import pheasant.cli as cli
 
     started: dict[str, list[str]] = {}
@@ -1010,7 +873,7 @@ def test_background_services_start_only_for_their_roles(tmp_path: Path, monkeypa
         def __init__(self, label: str, bucket: list[str]) -> None:
             self.label = label
             self.bucket = bucket
-            self.upkeep: list = []  # as SchedulerService has
+            self.upkeep: list = []
 
         def start(self) -> None:
             self.bucket.append(self.label)
@@ -1024,13 +887,8 @@ def test_background_services_start_only_for_their_roles(tmp_path: Path, monkeypa
         config = _config(
             tmp_path,
             state_name=f"svc-{role}",
-            # A worker holds no source list -- `validate_role` refuses one,
-            # because a worker is handed bytes rather than going to find them.
             sources=0 if role == "worker" else 1,
             queue=True,
-            # `validate_role` refuses `logger` without it, which is the point
-            # of that guard: a log tier with nothing to drain is a pod that
-            # reports healthy and does nothing forever.
             observability=role == "logger",
         )
         monkeypatch.setattr(
@@ -1074,12 +932,8 @@ def test_background_services_start_only_for_their_roles(tmp_path: Path, monkeypa
     assert sorted(run_for("api")) == ["refresher", "ui"]
     assert sorted(run_for("indexer")) == ["drainer", "scheduler", "watcher"]
     assert sorted(run_for("graph")) == ["refresher"]
-    # A worker is `pheasant worker --transport grpc`: the HTTP app would open
-    # the state database, which a worker holds no credential for.
     with pytest.raises(RoleConfigurationError, match="pheasant worker"):
         run_for("worker")
-    # The log tier runs one thing and nothing else -- no watcher, no
-    # scheduler, no index drainer, no UI. That isolation *is* the tier.
     assert sorted(run_for("logger")) == ["log-drainer"]
 
 
@@ -1102,19 +956,7 @@ def test_a_thread_is_not_left_running_after_stop(tmp_path: Path) -> None:
     assert "pheasant-drainer" not in leaked
 
 
-# --------------------------------------------------------------------------
-# Phase 35.8 — what a role may hold, and who may reach it
-#
-# Three deployment invariants, all of the same shape: none of them stops a
-# process working, which is exactly why each has to be refused at startup
-# rather than discovered later. They follow the template the two checks above
-# already set — refuse, and name the field and the reason.
-# --------------------------------------------------------------------------
-
-
 def _fleet_config(tmp_path: Path, **overrides: Any) -> PheasantConfig:
-    """A serving config shaped like a pod's: routable bind, no sources."""
-
     payload: dict[str, Any] = {
         "pheasant": {
             "name": "fleet",
@@ -1135,32 +977,15 @@ def _fleet_config(tmp_path: Path, **overrides: Any) -> PheasantConfig:
 def test_a_serving_role_refuses_a_routable_bind_with_no_authentication(
     tmp_path: Path, role: str, monkeypatch: Any
 ) -> None:
-    """The single-container posture must not ship into the fleet unchanged.
-
-    Unauthenticated, plus able to register a source over any allow-listed path
-    and read it, plus one port-publishing decision away from the network, is a
-    combination that stays safe by luck. A pod binds 0.0.0.0 by necessity, so
-    the bind is not the control it is in Compose.
-    """
-
     monkeypatch.delenv("PHEASANT_API_TOKEN", raising=False)
     config = _fleet_config(tmp_path)
     with pytest.raises(RoleConfigurationError) as refusal:
         validate_role(resolve_role(config, role), config)
-    # The message has to name the fix; a refusal an operator cannot act on is
-    # a crash loop with extra steps.
     assert "PHEASANT_API_TOKEN" in str(refusal.value)
     assert "behind_authenticating_proxy" in str(refusal.value)
 
 
 def test_the_single_container_is_exempt(tmp_path: Path, monkeypatch: Any) -> None:
-    """Rule 7: a router-less, infrastructure-free pheasant keeps working.
-
-    `all` on 0.0.0.0 with no token is `pheasant up`, `pheasant serve` on a
-    laptop, and every standalone container ever deployed. Refusing it would
-    make a security posture for fleets into a breaking change for everyone.
-    """
-
     monkeypatch.delenv("PHEASANT_API_TOKEN", raising=False)
     config = _fleet_config(tmp_path, server={"host": "0.0.0.0", "role": "all"})  # noqa: S104
     validate_role(resolve_role(config, "all"), config)
@@ -1178,8 +1003,6 @@ def test_the_single_container_is_exempt(tmp_path: Path, monkeypatch: Any) -> Non
 def test_the_four_ways_to_satisfy_the_exposure_check(
     tmp_path: Path, satisfier: str, monkeypatch: Any
 ) -> None:
-    """Each is a real deployment, so each has to be a way through."""
-
     monkeypatch.delenv("PHEASANT_API_TOKEN", raising=False)
     config = _fleet_config(tmp_path)
     if satisfier == "token":
@@ -1196,13 +1019,6 @@ def test_the_four_ways_to_satisfy_the_exposure_check(
 def test_the_graph_and_worker_tokens_may_not_be_one_secret(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """The shipped Compose file wired one value to both, and it read as thrift.
-
-    Workers are the least-trusted tier and hold the indexing token by
-    necessity. One value means compromising any worker also yields the
-    credential for the internal graph-query API, which serves the whole graph.
-    """
-
     monkeypatch.setenv("PHEASANT_API_TOKEN", "api-token")
     monkeypatch.setenv("PHEASANT_INDEX_WORKER_TOKEN", "shared-by-mistake")
     monkeypatch.setenv("PHEASANT_GRAPH_SERVICE_TOKEN", "shared-by-mistake")
@@ -1218,8 +1034,6 @@ def test_the_graph_and_worker_tokens_may_not_be_one_secret(
 def test_one_variable_named_for_both_boundaries_is_refused(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """Pointing both settings at one variable is the same collapse, spelled in YAML."""
-
     monkeypatch.setenv("PHEASANT_API_TOKEN", "api-token")
     config = _fleet_config(tmp_path)
     config.graph.query_service_token_env = "PHEASANT_INDEX_WORKER_TOKEN"
@@ -1229,14 +1043,6 @@ def test_one_variable_named_for_both_boundaries_is_refused(
 
 
 def test_the_landing_token_is_its_own_boundary_too(tmp_path: Path, monkeypatch: Any) -> None:
-    """A write credential shared with the least-trusted tier is worse, not better.
-
-    The landing token lets its holder put bytes into the corpus. A worker
-    parses bytes the indexer hands it and has no business choosing what the
-    region indexes, so the collision the graph token is already refused for is
-    refused here as well — by value and by variable name.
-    """
-
     monkeypatch.setenv("PHEASANT_API_TOKEN", "api-token")
     monkeypatch.setenv("PHEASANT_INDEX_WORKER_TOKEN", "shared-by-mistake")
     monkeypatch.setenv("PHEASANT_GRAPH_SERVICE_TOKEN", "its-own-value")
@@ -1251,7 +1057,6 @@ def test_the_landing_token_is_its_own_boundary_too(tmp_path: Path, monkeypatch: 
     monkeypatch.setenv("PHEASANT_INGESTION_SERVICE_TOKEN", "a-fourth-value")
     validate_role(resolve_role(config, "api"), config)
 
-    # And the same collapse spelled in YAML rather than in the environment.
     config.ingestion.landing_service_token_env = "PHEASANT_INDEX_WORKER_TOKEN"
     with pytest.raises(RoleConfigurationError) as refusal:
         validate_role(resolve_role(config, "api"), config)
@@ -1265,9 +1070,6 @@ def test_the_landing_token_is_its_own_boundary_too(tmp_path: Path, monkeypatch: 
         ("OPENAI_API_KEY", "provider"),
         ("AZURE_FOUNDRY_API_KEY", "provider"),
         ("PHEASANT_GRAPH_SERVICE_TOKEN", "graph-query API"),
-        # A *write* credential: holding it means being able to put bytes into
-        # the corpus. A worker parses bytes the indexer hands it and has no
-        # business choosing what the region indexes.
         ("PHEASANT_INGESTION_SERVICE_TOKEN", "landing service"),
         ("IDP_TOKEN", "identity provider"),
     ],
@@ -1275,14 +1077,6 @@ def test_the_landing_token_is_its_own_boundary_too(tmp_path: Path, monkeypatch: 
 def test_a_worker_refuses_every_credential_it_can_never_use(
     tmp_path: Path, variable: str, fragment: str, monkeypatch: Any
 ) -> None:
-    """`worker.yaml` shrank the surface; nothing structurally held it there.
-
-    A worker parses bytes it is handed and returns chunks. One shared
-    `environment:` anchor in Compose, or a misapplied ConfigMap, gave the
-    least-trusted tier in the fleet a credential it was designed never to
-    hold — and it started happily.
-    """
-
     for name in (
         "PHEASANT_DATABASE_URL",
         "OPENAI_API_KEY",
@@ -1293,7 +1087,7 @@ def test_a_worker_refuses_every_credential_it_can_never_use(
         monkeypatch.delenv(name, raising=False)
     config = _fleet_config(tmp_path, server={"host": "0.0.0.0", "role": "worker"})  # noqa: S104
     config.server.api.enabled = False
-    validate_role(resolve_role(config, "worker"), config)  # clean, so it starts
+    validate_role(resolve_role(config, "worker"), config)
 
     monkeypatch.setenv(variable, "a-secret")
     with pytest.raises(RoleConfigurationError) as refusal:
@@ -1304,8 +1098,6 @@ def test_a_worker_refuses_every_credential_it_can_never_use(
 
 @pytest.mark.usefixtures("no_state_database")
 def test_a_worker_refuses_a_source_list(tmp_path: Path) -> None:
-    """A source list means this process is running the indexer's config."""
-
     config = _fleet_config(tmp_path, server={"host": "127.0.0.1", "role": "worker"})
     config.sources = [
         SourceConfig(name="notes", type=SourceType.markdown_folder, path=tmp_path / "notes")
@@ -1317,13 +1109,6 @@ def test_a_worker_refuses_a_source_list(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("no_state_database")
 def test_a_worker_may_hold_its_own_front_door_key(tmp_path: Path, monkeypatch: Any) -> None:
-    """The forbidden list is credentials to *elsewhere*, not this process's own.
-
-    Otherwise the two guards contradict: the exposure check would demand a
-    token that the allow-list refuses, and a worker serving HTTP could never
-    start at all.
-    """
-
     monkeypatch.setenv("PHEASANT_API_TOKEN", "a-random-value")
     config = _fleet_config(tmp_path, server={"host": "0.0.0.0", "role": "worker"})  # noqa: S104
     validate_role(resolve_role(config, "worker"), config)
@@ -1333,25 +1118,14 @@ def test_a_worker_may_hold_its_own_front_door_key(tmp_path: Path, monkeypatch: A
 def test_a_grpc_worker_needs_no_token_for_an_api_it_does_not_serve(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """`pheasant worker --transport grpc` binds a gRPC port, not the app.
-
-    The exposure check is about a reachable *knowledge-base API*. Applying it
-    to a process that serves none demands a token for a surface that does not
-    exist — and refuses a working deployment, which is the expensive direction
-    for a guard to be wrong in. What such a process may *hold* is unaffected,
-    and is asserted below.
-    """
-
     monkeypatch.delenv("PHEASANT_API_TOKEN", raising=False)
     config = _fleet_config(tmp_path, server={"host": "0.0.0.0", "role": "worker"})  # noqa: S104
-    assert config.server.api.enabled is True  # the default, and irrelevant here
+    assert config.server.api.enabled is True
 
     with pytest.raises(RoleConfigurationError):
-        validate_role(resolve_role(config, "worker"), config)  # serves_http defaults True
+        validate_role(resolve_role(config, "worker"), config)
     validate_role(resolve_role(config, "worker"), config, serves_http=False)
 
-    # The allow-list still applies: not serving an API is not a licence to
-    # hold the database.
     monkeypatch.setenv("PHEASANT_DATABASE_URL", "postgresql://u:p@db/x")
     with pytest.raises(RoleConfigurationError) as refusal:
         validate_role(resolve_role(config, "worker"), config, serves_http=False)
@@ -1359,10 +1133,6 @@ def test_a_grpc_worker_needs_no_token_for_an_api_it_does_not_serve(
 
 
 def test_a_served_process_logs_one_line_per_record_whatever_the_mcp_sdk_asks_for() -> None:
-    """The MCP SDK's server constructor installs Rich's log handler, which
-    with no terminal wraps at 80 columns: on Container Apps each record was
-    several console-log rows. `serve` configures plain logging first."""
-
     import subprocess
     import sys
 

@@ -1,17 +1,3 @@
-"""Live sources end to end, against a real MCP server served in-process.
-
-The server is an ``MCPServer`` registered under an ``inproc://`` endpoint
-(``federation.client.register_in_process``), so every call goes through the
-real MCP client and the real tool policy without a socket. It offers a search
-tool, a fetch tool and a write tool; the write tool must never be called.
-
-Held here: registration makes an ``@key``; the key scopes a search, a batch
-query and an answer to that source on MCP and HTTP alike; ``live="exclude"``
-and the region switch turn live search off; every call leaves a metric and an
-audit row; a cited result can be kept and is then an indexed document; and a
-region with no live source answers exactly as before.
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -59,8 +45,6 @@ def _linear_server(calls: list[str]) -> Any:
 
     @server.tool()
     def search_issues(query: str, limit: int = 5) -> dict:
-        """Search issues by text."""
-
         calls.append(f"search:{query}")
         words = [w for w in query.lower().split() if len(w) > 2]
         found = [
@@ -72,15 +56,11 @@ def _linear_server(calls: list[str]) -> Any:
 
     @server.tool()
     def get_issue(id: str) -> dict:  # noqa: A002 - the server's own argument name
-        """Read one issue."""
-
         calls.append(f"get:{id}")
         return next(issue for issue in ISSUES if issue["id"] == id)
 
     @server.tool()
     def delete_issue(id: str) -> dict:  # noqa: A002
-        """Delete an issue."""
-
         calls.append(f"delete:{id}")
         return {"deleted": id}
 

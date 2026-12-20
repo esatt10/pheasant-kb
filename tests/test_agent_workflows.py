@@ -1,25 +1,3 @@
-"""Pluggable question-answering workflows.
-
-Acceptance:
-
-1. The registry resolves built-ins, entry-point plugins and programmatic
-   registrations, with the same precedence rules as the 31.1 connector SDK.
-2. ``auto`` picks the agent only when it can actually help (LangGraph
-   installed *and* a model reachable); everything degrades to ``simple``.
-3. The LangGraph agent really is a graph, not a chain: a thin first round
-   loops back through ``plan`` with a *different* query.
-4. It exercises pheasant's whole retrieval surface — multiple modes, and a
-   graph walk that reaches documents lexical search never returned.
-5. It verifies its own citations, dropping ``[n]`` markers with no passage.
-6. Every path works with no model at all, and a broken custom workflow
-   cannot take down question answering.
-
-The agentic half needs the ``agent`` extra and skips without it.
-``PHEASANT_REQUIRE_AGENT=1`` makes a missing extra a failure instead — CI's
-agent leg sets it, so that leg cannot go green by skipping the workflow every
-image runs by default.
-"""
-
 from __future__ import annotations
 
 import json
@@ -51,7 +29,7 @@ from pheasant.assistant.workflows.simple import SimpleWorkflow
 from pheasant.graph.query_service import GraphQueryError
 from pheasant.graph.simple import SimpleMultiDiGraph
 
-langgraph = pytest.importorskip if False else None  # keep the import list tidy
+langgraph = pytest.importorskip if False else None
 
 
 @pytest.fixture(autouse=True)
@@ -61,15 +39,10 @@ def _clean_registry():
     reset_workflow_registry()
 
 
-# ------------------------------------------------------------------ fixtures
-
-
 class _FakeSearch:
-    """A tiny corpus that responds differently per query and mode."""
-
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
-        self.vector = object()  # pretend a vector index exists
+        self.vector = object()
 
     def search_context(self, kb, query, mode, max_results, source_name, **kwargs):
         self.calls.append((query, mode))
@@ -102,8 +75,6 @@ def _graph() -> SimpleMultiDiGraph:
     graph = SimpleMultiDiGraph()
     for path in ("docs/hashing.md", "docs/skip.md", "docs/overview.md"):
         graph.add_node(f"file:kb:{path}", id=path, type="file", label=path)
-    # A document reachable ONLY through a graph edge — no search query
-    # returns it, so if it shows up it came from the graph walk.
     graph.add_node(
         "file:kb:docs/manifest.md",
         id="manifest",
@@ -128,8 +99,6 @@ def _retriever(search=None, graph=None) -> PheasantRetriever:
 
 
 class _ScriptedLLM(LLM):
-    """An LLM whose replies are chosen by which system prompt arrives."""
-
     def __init__(self, script):
         super().__init__(provider="openai", api_key="k", model="test-model")
         self.script = script
@@ -141,9 +110,6 @@ class _ScriptedLLM(LLM):
                 self.seen.append(marker)
                 return reply(prompt) if callable(reply) else reply
         raise AssertionError(f"unscripted system prompt: {system[:60]}")
-
-
-# ------------------------------------------------------------------ registry
 
 
 def test_the_agent_extra_is_installed_where_it_is_required() -> None:
@@ -191,8 +157,8 @@ def test_unknown_workflow_falls_back_to_simple() -> None:
     [
         ("simple", True, "simple"),
         ("simple", False, "simple"),
-        ("agentic", False, "agentic"),  # explicit choice is honored
-        ("auto", False, "simple"),  # no model: a planner has nothing to plan with
+        ("agentic", False, "agentic"),
+        ("auto", False, "simple"),
         ("my-plugin", True, "my-plugin"),
     ],
 )
@@ -205,9 +171,6 @@ def test_auto_prefers_the_agent_when_it_can_help() -> None:
     assert resolve_workflow_name("auto", has_llm=True) == expected
 
 
-# ----------------------------------------------------------------- retrieval
-
-
 def test_retriever_merges_across_queries_and_modes_deterministically() -> None:
     retriever = _retriever()
     first = retriever.multi_search(["hash", "skip"], modes=["hybrid", "vector"], limit=5)
@@ -215,12 +178,8 @@ def test_retriever_merges_across_queries_and_modes_deterministically() -> None:
 
     assert [p.key() for p in first] == [p.key() for p in second]
     assert {p.title for p in first} >= {"docs/hashing.md", "docs/skip.md"}
-    # Hybrid already includes the vector arm for the same query.
     multi = [p.mode for p in first if "+" in p.mode]
     assert not multi
-    # …and always under one label. The mode string is shown to the user, so
-    # two passages found by the same pair must not read "hybrid+vector" and
-    # "vector+hybrid" depending on which query happened to hit first.
     assert all(mode == "hybrid+vector" for mode in multi)
 
 
@@ -233,7 +192,6 @@ def test_retriever_caches_identical_searches() -> None:
 
 
 def test_graph_expansion_reaches_documents_search_cannot() -> None:
-    """The capability a lexical/vector-only pipeline does not have."""
     retriever = _retriever()
     hits = retriever.search("hash", limit=5)
     assert all(p.title != "docs/manifest.md" for p in hits), "must be unreachable by search"
@@ -242,7 +200,6 @@ def test_graph_expansion_reaches_documents_search_cannot() -> None:
 
     assert "docs/manifest.md" in {p.title for p in related}
     assert all(p.mode == "graph-expand" for p in related)
-    # Derived evidence must rank below the direct hit it came from.
     assert all(p.score < hits[0].score for p in related)
 
 
@@ -260,10 +217,7 @@ def test_remote_graph_expansion_batches_hits_and_keeps_passage_order() -> None:
             retries: int | None = None,
         ) -> list[dict]:
             assert depth == 1
-            # Unbounded, two hops off a web page reached every page of the
-            # source through one shared entity (see EXPAND_MAX_NODES).
             assert max_nodes == EXPAND_MAX_NODES
-            # Optional evidence: one short wait, not the client's 30 s twice.
             assert (timeout_seconds, retries) == (EXPAND_TIMEOUT_SECONDS, 0)
             self.calls.append(node_ids)
             return [
@@ -292,8 +246,6 @@ def test_remote_graph_expansion_batches_hits_and_keeps_passage_order() -> None:
 
 
 def test_a_graph_that_cannot_answer_leaves_the_direct_hits_to_stand() -> None:
-    """Expansion adds evidence; a stalled graph service must not fail the answer."""
-
     class StalledGraph:
         def remote_neighbors_many(self, **_kwargs: object) -> list[dict]:
             raise GraphQueryError("graph service could not answer 'neighbors_many': timed out")
@@ -318,9 +270,6 @@ def test_capabilities_describe_what_the_region_can_do() -> None:
     assert "not enabled" in no_vector.capabilities().as_prompt_context()
 
 
-# -------------------------------------------------------------------- simple
-
-
 def test_simple_workflow_answers_without_a_model() -> None:
     result = SimpleWorkflow().run(WorkflowRequest(question="hash"), _retriever(), None)
 
@@ -340,9 +289,6 @@ def test_simple_workflow_synthesizes_with_a_model() -> None:
 
 
 def test_the_retrieve_step_has_a_chip_for_facts_and_figures() -> None:
-    """The step's duration includes both graph lookups, so its chips must too:
-    a total its chips do not add up to reads as time that went nowhere."""
-
     result = SimpleWorkflow().run(WorkflowRequest(question="hash"), _retriever(), None)
     retrieve = result.steps[0]
     phases = [timing["phase"] for timing in retrieve.fanout_timings]
@@ -356,9 +302,6 @@ def test_the_retrieve_step_has_a_chip_for_facts_and_figures() -> None:
     )
 
 
-# ------------------------------------------------------------------- agentic
-
-
 @pytest.fixture()
 def agentic():
     pytest.importorskip("langgraph")
@@ -368,7 +311,6 @@ def agentic():
 
 
 def test_agentic_loops_back_when_evidence_is_thin(agentic) -> None:
-    """The conditional edge — the reason this is a graph and not a chain."""
     grades = iter(
         [
             json.dumps({"sufficient": False, "missing": "the skip rule", "next_query": "skip"}),
@@ -389,13 +331,11 @@ def test_agentic_loops_back_when_evidence_is_thin(agentic) -> None:
     names = [step.name for step in result.steps]
     assert "replan" in names, f"expected a second round, got {names}"
     assert result.counts["rounds"] == 2
-    # The refined query actually reached the index.
     assert any(query == "skip" for query, _mode in search.calls)
     assert result.workflow == "agentic"
 
 
 def test_agentic_stops_at_the_round_budget(agentic) -> None:
-    """A grader that is never satisfied must not loop forever."""
     llm = _ScriptedLLM(
         [
             ("plan retrieval", json.dumps({"queries": ["hash"], "modes": ["hybrid"]})),
@@ -440,8 +380,6 @@ def test_agentic_uses_luna_to_grade_and_sol_to_answer(agentic, monkeypatch) -> N
 
 
 def test_agentic_audit_reports_configured_modes_usage_and_seconds(agentic, monkeypatch) -> None:
-    """A planner cannot silently drop a fleet-configured search arm."""
-
     def fake_http(_url, payload, _headers, _timeout):
         system = payload["messages"][0]["content"]
         if "plan retrieval" in system:
@@ -470,7 +408,6 @@ def test_agentic_audit_reports_configured_modes_usage_and_seconds(agentic, monke
         LLM(provider="openai", api_key="test-key", model="gpt-6-sol"),
     )
 
-    # Standalone arms are suppressed because hybrid already runs them.
     assert {mode for _query, mode in search.calls} == {"hybrid"}
     assert "hybrid, vector, graph" in next(s.detail for s in result.steps if s.name == "retrieve")
     for name, expected in {"plan": (101, 11), "grade": (202, 22), "synthesize": (303, 33)}.items():
@@ -480,7 +417,6 @@ def test_agentic_audit_reports_configured_modes_usage_and_seconds(agentic, monke
         step.duration_seconds is not None and step.duration_seconds >= 0 for step in result.steps
     )
     assert next(s for s in result.steps if s.name == "retrieve").input_tokens == 0
-    # Facts and figures are read inside the synthesize node, so its step names them.
     synthesize = next(s for s in result.steps if s.name == "synthesize")
     assert {t["phase"] for t in synthesize.fanout_timings} >= {"facts", "figures"}
 
@@ -509,7 +445,6 @@ def test_agentic_marks_unreported_provider_usage_unknown(agentic, monkeypatch) -
 
 
 def test_agentic_verifies_citations(agentic) -> None:
-    """A model citing a passage it was never given must not reach the UI."""
     llm = _ScriptedLLM(
         [
             ("plan retrieval", json.dumps({"queries": ["hash"], "modes": ["hybrid"]})),
@@ -542,7 +477,6 @@ def test_agentic_uses_the_graph_walk(agentic) -> None:
 
 
 def test_agentic_works_with_no_model_at_all(agentic) -> None:
-    """Offline: no planner, no grader, still a grounded extractive answer."""
     result = agentic.run(WorkflowRequest(question="hash"), _retriever(), None)
 
     assert result.mode == "extractive"
@@ -551,8 +485,6 @@ def test_agentic_works_with_no_model_at_all(agentic) -> None:
 
 
 def test_agentic_survives_an_unreachable_planner(agentic, monkeypatch) -> None:
-    """A planner outage degrades the plan, it does not fail the question."""
-
     class FlakyLLM(_ScriptedLLM):
         def complete(self, system, prompt, **kwargs):
             if "research assistant" in system:
@@ -576,7 +508,6 @@ def test_agentic_json_parsing_tolerates_code_fences() -> None:
 
 
 def test_nodes_are_replaceable(agentic) -> None:
-    """Full customization: swap a node, keep the rest of the graph."""
     pytest.importorskip("langgraph")
     from pheasant.assistant.workflows.agentic import NODES, AgenticWorkflow
 
@@ -592,9 +523,6 @@ def test_nodes_are_replaceable(agentic) -> None:
 
     assert seen.get("called") is True
     assert "docs/skip.md" in {c["title"] for c in result.citations}
-
-
-# ----------------------------------------------------------------- HTTP/MCP
 
 
 def test_workflows_route_describes_the_deployment(loaded_config) -> None:
@@ -647,35 +575,24 @@ def test_ask_knowledge_base_is_exposed_over_mcp(loaded_config) -> None:
     client = TestClient(create_app(config=loaded_config))
     names = {tool["name"] for tool in client.get("/mcp/info").json()["tools"]}
     assert "ask_knowledge_base" in names
-    # Rule 8: the pre-existing tool surface is additive-only.
     assert {"search_context", "sync_source", "get_graph_neighbors"} <= names
 
 
 def test_default_topology_is_compiled_once() -> None:
-    """Recompiling per request buys nothing and hides a 4s import.
-
-    The topology does not depend on `options`, and a compiled graph carries no
-    per-invocation state, so the stock graph is built once per process. A
-    caller that swaps a node still gets its own compile.
-    """
-
     pytest.importorskip("langgraph")
     from pheasant.assistant.workflows import agentic
 
-    agentic._DEFAULT_GRAPH = None  # start from a cold process
+    agentic._DEFAULT_GRAPH = None
     first = agentic.build_graph(agentic.DEFAULTS)
     second = agentic.build_graph({**agentic.DEFAULTS, "max_rounds": 5})
     assert first is second, "the stock graph was recompiled"
 
     custom = agentic.build_graph(agentic.DEFAULTS, nodes={**agentic.NODES})
     assert custom is not first, "a custom node set must not reuse the cached graph"
-    # ...and must not have replaced the cached one either.
     assert agentic.build_graph(agentic.DEFAULTS) is first
 
 
 def test_warm_reports_whether_the_agent_extra_is_available() -> None:
-    """Startup warming is best-effort and never raises."""
-
     from pheasant.assistant.workflows import agentic
 
     agentic._DEFAULT_GRAPH = None

@@ -1,5 +1,3 @@
-"""Register and inspect managed GTM sources from HTTP or MCP."""
-
 from __future__ import annotations
 
 import json
@@ -28,20 +26,13 @@ from pheasant_gtm.sources import url
 SourceName = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$")]
 CompanyId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
 Segment = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)]
-# A web collection already registered, named as the sources list shows it: a
-# pooled knowledge base's carry ``<kb>~``, and older ones may hold dots or
-# spaces, so the check is that it exists (``_input_source``), not its spelling.
 InputSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 
 
-# The catalog a registration that names no source files its company in: one
-# source holding many companies, each in its own folder, is what lets them be
-# compared, filtered and described with one set of cached searches.
 DEFAULT_CATALOG = "gtm-research"
 
 
 def company_folder(target: Request) -> str | None:
-    """The folder a company takes in a catalog: its name, else its website's host."""
     text = target.company or ""
     if not text and target.website:
         text = (urlsplit(str(target.website)).hostname or "").removeprefix("www.")
@@ -62,9 +53,6 @@ class CollectionRequest(Model):
 
     @model_validator(mode="after")
     def file_in_the_default_catalog(self) -> CollectionRequest:
-        # Naming no source means the general catalog, so the company needs a
-        # folder there. A named source without a company id is still a
-        # single-company source, as it always was.
         if "name" not in self.model_fields_set and self.company_id is None:
             self.company_id = company_folder(self.target)
         return self
@@ -105,7 +93,6 @@ def register(
             "input_source": _input_source(context, kb_id, request.input_source),
         }
         resolved = effective_target(context.state, settings, seeds)
-        # Exercise the same identity and URL rules without fetching anything.
         from pheasant_gtm.workflow import initialize
 
         initialize(resolved)
@@ -124,9 +111,6 @@ def register(
             "path": PLACEHOLDER_SOURCE_PATH,
             "description": "Curated GTM company context",
             "sync": {
-                # On demand unless the request names a refresh interval:
-                # registration, Sync now and refresh requests start their own
-                # sync, so nothing here needs the scheduler.
                 "schedule": "manual",
                 "min_interval_seconds": 900 if catalog else 86400,
                 "on_startup": False,
@@ -144,8 +128,6 @@ def register(
     if existing:
         payload["enabled"] = bool(existing["enabled"])
     if request.refresh_interval_seconds is not None:
-        # An interval is a request for automatic refresh. A catalog's beat
-        # checks every 15 minutes for companies whose own interval is due.
         payload["sync"] = {**payload.get("sync", {}), "schedule": "auto"}
         if not catalog:
             payload["sync"]["min_interval_seconds"] = request.refresh_interval_seconds
@@ -195,14 +177,11 @@ def register(
 
 
 def _input_source(context: ServiceContext, kb_id: str, name: str | None) -> str | None:
-    """The input web collection's stored name, refused when it is another knowledge base's."""
-
     if not name:
         return None
     configured = context.config.knowledge_base_id
     if owner_of(name, configured) not in {configured, kb_id}:
         raise InvalidRequest("GTM input source must be a web collection in this knowledge base")
-    # A bare name in a pooled knowledge base is that knowledge base's source.
     return qualify(kb_id, name, configured)
 
 

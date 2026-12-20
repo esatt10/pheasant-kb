@@ -1,24 +1,3 @@
-"""A deterministic stand-in for the OpenAI API, for fleet smoke runs.
-
-The shipped fleet (`deploy/compose/fleet.yaml`) talks to OpenAI for four
-things: embeddings, image captions, the assistant's answers, and the agentic
-planner/grader. A smoke run cannot hold a real key and must not depend on a
-model's mood, so this answers the same wire formats — `POST
-/v1/chat/completions` and `POST /v1/embeddings` — with replies chosen by which
-of pheasant's prompts arrived. That keeps the fleet's config exactly as
-shipped, provider settings included, with one `base_url` swapped.
-
-Every reply is grounded in the prompt it answers (it only ever cites passage
-numbers the prompt contains), so a run exercises the real validation paths:
-citation verification, figure markers, long-form outlines and diagram specs.
-
-`GET /stats` reports calls by kind, which is how a smoke run asserts that, say,
-a long answer really did outline and write sections, or that a follow-up was
-rewritten.
-
-Standard library only: it runs in a slim container or next to a process fleet.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -39,7 +18,6 @@ def count(kind: str) -> None:
 
 
 def passages(prompt: str) -> list[tuple[int, str]]:
-    """``[n] title (path)`` headers and outline lines ``[n] path: preview``."""
     found = []
     for match in re.finditer(r"^\[(\d{1,2})\] ([^\n]+)$", prompt, re.MULTILINE):
         found.append((int(match.group(1)), match.group(2).split(":")[0].strip()))
@@ -60,8 +38,6 @@ def reply_for(system: str, prompt: str) -> tuple[str, str]:
         question = prompt.rsplit("Question:", 1)[-1].splitlines()[0].strip()
         plan = {"queries": [], "modes": ["hybrid"], "reasoning": "stub plan"}
         if "rollback" in question.lower():
-            # No length rule fires on "rollback", so a medium answer here can
-            # only be the planner overruling the rule's "short".
             plan["depth"] = "medium"
         return "planner", json.dumps(plan)
     if "judge whether" in system:
@@ -94,7 +70,6 @@ def reply_for(system: str, prompt: str) -> tuple[str, str]:
             {"from": f"n{i}", "to": f"n{i + 1}", "label": "then", "cites": [found[i][0]]}
             for i in range(len(found) - 1)
         ]
-        # One element nothing supports: must come back marked inferred.
         nodes.append({"id": "extra", "label": "Unsourced step", "cites": [99]})
         spec = {
             "kind": "flow",
@@ -112,8 +87,6 @@ def reply_for(system: str, prompt: str) -> tuple[str, str]:
         shown = figures(prompt)
         if shown:
             parts.append(f"[fig:{shown[0]}]")
-        # A marker naming no passage and one naming no figure: both must be
-        # dropped by verification before a reader sees them.
         parts.append("An invented citation [42] and figure [fig:9].")
         return "answer", "\n\n".join(parts)
     return "other", "ok"
@@ -129,7 +102,7 @@ def embedding(text: str, dimensions: int) -> list[float]:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args) -> None:  # quiet
+    def log_message(self, *args) -> None:
         return
 
     def _send(self, status: int, body: dict) -> None:
@@ -173,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
             messages = body.get("messages") or []
             system = next((m["content"] for m in messages if m.get("role") == "system"), "")
             user = next((m["content"] for m in messages if m.get("role") == "user"), "")
-            if isinstance(user, list):  # the vision captioner
+            if isinstance(user, list):
                 count("caption")
                 text = "A network architecture diagram: a router fans out to three regions."
             else:

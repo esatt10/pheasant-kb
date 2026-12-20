@@ -1,13 +1,3 @@
-"""A live source asked over several turns, by the answer's depth.
-
-A server whose search tool takes a cursor and answers with ``nextCursor`` is
-asked again with that cursor, unchanged, while its pages add items, and each
-source stops on its own rule: no cursor (``complete``), two pages adding
-nothing (``no_new_evidence``), its turns (``budget``) or a page that failed
-(``failed``, keeping the pages before it). A plain search asks once, and one
-answer asks a (source, query) pair once.
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -34,8 +24,6 @@ def _paging_server(calls: list[dict], mode: dict) -> Any:
 
     @server.tool()
     def search_pages(query: str, limit: int = 3, cursor: str | None = None) -> dict:
-        """Search pages by text."""
-
         calls.append({"query": query, "cursor": cursor})
         start = int(cursor or 0)
         if mode.get("fail_after") is not None and start >= mode["fail_after"]:
@@ -163,7 +151,7 @@ def test_one_answer_asks_a_source_the_same_words_once(region: dict) -> None:
     first, _ = query.run("failover runbook", 3)
     again, report = query.run("Failover   RUNBOOK", 3)
 
-    assert len(region["calls"]) == 2  # the first search's two turns, nothing more
+    assert len(region["calls"]) == 2
     assert [hit["item_id"] for hit in again] == [hit["item_id"] for hit in first]
     assert report[0]["cached"] is True
     summary = query.summary()["sources"][0]

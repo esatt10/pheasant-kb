@@ -1,14 +1,3 @@
-"""The web in a plain search: ``web`` on ``search_context`` and ``POST /search``.
-
-A search that does not ask is the search it always was, with no ``web`` key.
-One that asks gets a web arm beside the index (and any live sources), at low
-effort unless it names one, and a ``web`` block saying what was searched and
-read, or why nothing was: the region's web research switch is the operator's
-consent, and no search service connected is said the same way. Both are
-answers from the index, never refusals. The search service and the page
-reader are fixtures, so nothing reaches the network.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -111,7 +100,7 @@ def test_a_search_that_asks_gets_web_pages_beside_the_index(
     block = payload["web"]
     assert block["asked"] is True and block["ran"] is True
     assert block["effort"] == "low" and block["queries"] == [QUESTION]
-    assert len(block["read"]) == 2  # low effort: one search, two pages
+    assert len(block["read"]) == 2
     web_hits = [hit for hit in payload["results"] if hit.get("origin") == "web"]
     assert {hit["url"] for hit in web_hits} == set(PAGES)
     assert any(hit.get("origin") != "web" for hit in payload["results"]), "the index answered too"
@@ -186,15 +175,10 @@ def test_http_and_mcp_search_the_web_alike(tmp_path: Path, wired: FakeSearch) ->
 def test_a_scoped_agentic_answer_cites_the_pages_its_search_read(
     tmp_path: Path, wired: FakeSearch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Found on the hosted region: in a pooled knowledge base, whose scope is
-    its own sources, an agentic answer read four pages and cited none, because
-    the answer's retriever dropped every hit outside those sources, the web's
-    included."""
-
     from pheasant.services import web_research
 
     kept: list[list[str]] = []
-    monkeypatch.setattr(  # keeping a cited page would sync it from the network
+    monkeypatch.setattr(
         web_research,
         "keep_pages",
         lambda _c, urls, knowledge_base=None: kept.append(list(urls)) or {"sync": None},

@@ -1,5 +1,3 @@
-"""Read-only inventory, overview, and graph view projections over a resolved cut."""
-
 from __future__ import annotations
 
 import time
@@ -10,8 +8,6 @@ from typing import Any
 
 
 class CutSearcher:
-    """A searcher that answers only from a union's members."""
-
     def __init__(self, inner: Any, context: Any, union: Any) -> None:
         self._inner = inner
         self._context = context
@@ -143,8 +139,6 @@ def _chunk_key(hit: dict[str, Any]) -> str:
 
 
 def exact_rows(context: Any, cut: Any, query: str, limit: int) -> list[dict[str, Any]]:
-    """Lexical matches over exactly the cut's revisions (any word of the question)."""
-
     keys = sorted(
         (str(d["id"]), str(p["source"]), str(p["path"]), str(p.get("sha256") or ""))
         for d in cut.documents
@@ -205,8 +199,6 @@ def _row_hit(cut: Any, row: dict[str, Any]) -> dict[str, Any]:
 
 
 def search(context: Any, request: Any) -> dict[str, Any]:
-    """`retrieval.search` for a request naming a composed or task knowledge base."""
-
     from pheasant.services import fluid_cut, retrieval
 
     union = fluid_cut.union_for(
@@ -287,8 +279,6 @@ def search_batch(context: Any, request: Any, queries: tuple[str, ...]) -> dict[s
 
 
 def documents(context: Any, cut: Any, request: Any) -> dict[str, Any]:
-    """`inventory.documents` over exactly the cut's documents."""
-
     from pheasant.services import inventory
     from pheasant.services.errors import InvalidRequest, SourceNotFound
 
@@ -342,8 +332,6 @@ def documents(context: Any, cut: Any, request: Any) -> dict[str, Any]:
 
 
 def overview(context: Any, cut: Any) -> dict[str, Any]:
-    """`inventory.overview` over exactly the cut's documents."""
-
     from pheasant.services import inventory
 
     rows = artifact_rows(context, cut)
@@ -402,8 +390,6 @@ def artifact_rows(context: Any, cut: Any) -> list[dict[str, Any]]:
 
 
 def cut_for(context: Any, knowledge_base: str | None) -> Any:
-    """The cut a listing or graph view addresses, or None for a native knowledge base."""
-
     from pheasant.services import fluid_cut, kb_scope
 
     if not fluid_cut.involves_virtual(context, knowledge_base, None):

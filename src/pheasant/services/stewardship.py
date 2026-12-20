@@ -1,17 +1,3 @@
-"""Who added, keeps and answers for each document: the stewardship half of Team ready.
-
-The records are written by the sync (``sync/provenance.py``): one stewardship
-row per document (who added it, who last synced it and how, and what the
-system of origin says about its owner), one append-only contribution per
-version, and a *suggested* steward when one origin owner holds most of a
-source. This module reads them and lets a source's owner (or an Admin)
-confirm or dismiss a suggestion.
-
-A steward is who a source's questions, gaps and stale documents are routed to,
-like a source's owner. Confirming one grants nothing: access is still the
-document's sharing and the person's role.
-"""
-
 from __future__ import annotations
 
 import json
@@ -80,13 +66,6 @@ def document(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """One document's stewardship row and its newest contributions.
-
-    The document must be one the caller may open: under ACL enforcement a
-    document they cannot read is answered as unknown, so its existence and
-    its owner's name do not leak.
-    """
-
     require_permission("knowledge.use")
     name = _source(context, source_name, knowledge_base)
     path = str(relative_path or "").strip().lstrip("/")
@@ -113,8 +92,6 @@ def document(
 
 
 def block(context: ServiceContext, source_name: str, relative_path: str) -> dict[str, Any]:
-    """``stewardship`` and ``contributions`` for a document, as describe_document carries them."""
-
     rows = context.state.rows(
         "SELECT * FROM document_stewardship WHERE source_name=? AND relative_path=?",
         (source_name, relative_path),
@@ -151,8 +128,6 @@ def block(context: ServiceContext, source_name: str, relative_path: str) -> dict
 
 
 def source_summary(context: ServiceContext, source_name: str) -> dict[str, Any]:
-    """Counts and the leading origin owners for one source: one aggregate."""
-
     rows = context.state.rows(
         """SELECT origin_owner, added_via, COUNT(*) AS n FROM document_stewardship
            WHERE source_name=? GROUP BY origin_owner, added_via""",
@@ -235,13 +210,6 @@ def decide(
     action: str,
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
-    """Confirm or dismiss a suggested steward.
-
-    The source's owner decides; an Admin may decide any. Deciding twice the
-    same way is a no-op that answers the same; a decided suggestion can be
-    changed by deciding the other way.
-    """
-
     require_permission("sources.manage")
     wanted = DECISIONS.get(str(action or "").lower())
     if wanted is None:

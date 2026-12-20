@@ -1,13 +1,3 @@
-"""Open Knowledge Format bundles: per-file parsing, bundle detection, graph.
-
-OKF (Google's knowledge-catalog spec, v0.2) is "a directory of Markdown files
-with YAML frontmatter". Nothing here registers a bundle: a bundle is
-*detected* inside whatever document collection holds it, so most of what is
-tested is the two directions detection can go wrong — a bundle that is not
-seen, and a folder of ordinary Markdown (a Hugo site, a docs tree) that is
-mistaken for one. The fixture bundle follows the spec's own Appendix A.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -225,35 +215,25 @@ def _art(relative: str) -> str:
     return f"file:kb:{relative}:branch=none"
 
 
-# -- per-file parsing --------------------------------------------------------
-
-
 def test_concept_frontmatter_families_are_read_as_written() -> None:
     okf = parse_okf("computations/revenue.md", REVENUE)
     assert okf is not None
     assert okf["role"] == "concept"
     assert okf["type"] == "Attested Computation"
-    # Timestamps keep the author's spelling. PyYAML's safe loader would make
-    # this a datetime that re-renders as "+00:00" -- a different string in a
-    # graph whose generation id digests what it stores.
     assert okf["generated"] == {
         "by": "reference_agent/gemini-2.5-pro",
         "at": "2026-06-28T14:00:00Z",
     }
-    # A bare `verified` mapping is a one-element list (OKF §5.2).
     assert okf["verified"] == [{"by": "human:ahormati", "at": "2026-06-25T09:00:00Z"}]
     assert okf["trust_tier"] == "human-reviewed"
     assert okf["status"] == "stable" and okf["status_declared"] is False
     sources = {source["id"]: source for source in okf["sources"]}
     assert sources["exec-rev-dash"]["usage_count"] == 5000
-    # The sibling `usage_window` frames every entry that has none of its own.
     assert sources["exec-rev-dash"]["usage_window"] == {
         "from": "2026-06-01T00:00:00Z",
         "to": "2026-06-30T00:00:00Z",
     }
-    # Footnote references are counted by label; definitions are not.
     assert okf["citations"] == {"exec-rev-dash": 1, "rev-policy": 2}
-    # A link inside a fenced block is code, not a relationship.
     assert [link["target"] for link in okf["links"]] == ["/tables/orders.md"]
     computation = okf["computation"]
     assert computation["runtime"] == "bigquery"
@@ -270,7 +250,6 @@ def test_trust_tiers_and_legacy_timestamp() -> None:
     )
     okf = parse_okf("m.md", "---\ntype: Metric\ntimestamp: '2026-05-28T22:53:05+00:00'\n---\n")
     assert okf is not None
-    # OKF §13.1: a v0.1 `timestamp` stands in for `generated.at`.
     assert okf["generated"] == {"by": None, "at": "2026-05-28T22:53:05+00:00"}
     assert okf["trust_tier"] == "unverified"
 
@@ -283,8 +262,6 @@ def test_trust_tiers_and_legacy_timestamp() -> None:
         ("notes/empty-type.md", "---\ntype: ''\n---\nBody\n"),
         ("notes/list.md", "---\n- not\n- a mapping\n---\nBody\n"),
         ("notes/broken.md", "---\ntype: [unclosed\n---\nBody\n"),
-        # Hugo leaf bundles are `index.md` *with* frontmatter; an OKF index
-        # has none unless it declares `okf_version` (§8, §12).
         ("posts/hello/index.md", "---\ntitle: Hello\n---\n* [x](y.md) - z\n"),
         ("log.md", "# Changes\n\n* nothing dated here\n"),
         ("notes/code.py", "type = 'Metric'\n"),
@@ -322,9 +299,6 @@ def test_frontmatter_is_bounded() -> None:
     assert len(okf["sources"]) == 200
 
 
-# -- bundle detection --------------------------------------------------------
-
-
 def _artifacts(files: dict[str, str]) -> list[SourceArtifact]:
     return [
         SourceArtifact(_art(relative), relative, parse_okf(relative, text))
@@ -351,8 +325,6 @@ def test_shallowest_index_is_the_bundle_and_sub_indexes_are_listings() -> None:
         "bundles/b/u.md": CONCEPT,
     }
     bundles = detect_bundles(_artifacts(files))
-    # Two sibling bundles, not one `bundles/` bundle holding both, and not
-    # the repository root, whose spec and prompts are ordinary Markdown.
     assert [(b.root, b.detection) for b in bundles] == [
         ("bundles/a", "index"),
         ("bundles/b", "index"),
@@ -360,8 +332,6 @@ def test_shallowest_index_is_the_bundle_and_sub_indexes_are_listings() -> None:
 
 
 def test_type_frontmatter_alone_is_not_a_bundle() -> None:
-    # A Hugo content tree routes pages with `type:` too. With no OKF listing,
-    # log, or producer key, it stays ordinary Markdown.
     hugo = {f"content/post-{i}.md": CONCEPT for i in range(5)}
     assert detect_bundles(_artifacts(hugo)) == []
     corroborated = {**hugo, "content/post-0.md": SIGNALLED}
@@ -375,7 +345,6 @@ def test_explicit_version_and_conformance_share() -> None:
     assert [(b.root, b.detection, b.okf_version) for b in detect_bundles(_artifacts(explicit))] == [
         ("kb", "explicit", "0.2")
     ]
-    # Mostly prose with two typed files is a docs site, not a bundle.
     mixed = {
         "docs/index.md": "* [a](a.md) - a\n",
         "docs/a.md": CONCEPT,
@@ -399,13 +368,8 @@ def test_supersedes_is_inferred_only_from_a_single_successor() -> None:
     assert supersedes({"a.md": CONCEPT, "b.md": CONCEPT, "old.md": legacy}) == {
         (_art("a.md"), _art("old.md"))
     }
-    # Two current metrics named: related work, not a successor.
     assert supersedes({"a.md": CONCEPT, "b.md": CONCEPT, "old.md": ambiguous}) == set()
-    # A successor has to be the same kind of thing.
     assert supersedes({"a.md": other_type, "b.md": CONCEPT, "old.md": legacy}) == set()
-
-
-# -- the graph ---------------------------------------------------------------
 
 
 @pytest.fixture
@@ -449,18 +413,13 @@ def test_bundle_graph_carries_every_relationship_the_spec_names(synced) -> None:
         (metric_hub, income, "contains"),
         ("okf_bundle:kb:.", _art("index.md"), "contains"),
         ("okf_bundle:kb:.", _art("log.md"), "contains"),
-        # Body links, relative and bundle-absolute (§6.1).
         (income, revenue, "links_to"),
         (income, profit, "links_to"),
         (revenue, _art("tables/orders.md"), "links_to"),
-        # Provenance into the bundle, written bundle-root-relative from inside
-        # `computations/` exactly as the spec's own examples do.
         (revenue, _art("tables/orders.md"), "derived_from"),
-        # Attested computation contract.
         (revenue, _art("references/skills/run-on-bq.md"), "executed_by"),
         (revenue, _art("references/attesters/sql-equality.py"), "attested_by"),
         (profit, _art("references/skills/run-on-bq.md"), "executed_by"),
-        # Listings: a directory target resolves to its index.md.
         (_art("index.md"), _art("metrics/index.md"), "links_to"),
         (_art("metrics/index.md"), _art("metrics/margin-legacy.md"), "links_to"),
         (_art("log.md"), revenue, "links_to"),
@@ -469,7 +428,6 @@ def test_bundle_graph_carries_every_relationship_the_spec_names(synced) -> None:
         (_art("metrics/margin.md"), _art("metrics/margin-legacy.md"), "supersedes"),
     }
     assert expected <= edges
-    # The README is the repository's, not a concept, and joins nothing.
     assert not any(_art("README.md") in (s, t) for s, t, _ in edges)
 
 
@@ -504,14 +462,12 @@ def test_edge_attributes_carry_the_spec_metadata(synced) -> None:
     assert log["relation"] == "log_entry"
     assert [entry["date"] for entry in log["entries"]] == ["2026-06-30", "2026-04-15"]
     assert log["last_date"] == "2026-06-30"
-    # A scope descriptor is provenance nothing can follow -- still a node.
     scope = [
         graph.nodes[target]
         for source, target, kind in _okf_edges(engine)
         if source == _art("tables/orders.md") and kind == "derived_from"
     ]
     assert [node["resource_kind"] for node in scope] == ["scope"]
-    # `computation:` names a .sql file this source does not index.
     computed = [t for s, t, k in _okf_edges(engine) if s == _art("computations/profit.md")]
     assert any("profit.sql" in target for target in computed)
 
@@ -547,7 +503,6 @@ def test_a_file_that_stops_being_okf_leaves_its_bundle(synced) -> None:
     graph = engine.graph_builder.graph
     assert graph.nodes[skill].get("okf") is None
     assert "okf_type:kb:.:skill" not in graph
-    # Still a link target of the computations, just no longer a concept.
     assert (_art("computations/revenue.md"), skill, "executed_by") in _okf_edges(engine)
 
 
@@ -562,7 +517,6 @@ def test_turning_detection_off_retracts_only_okf_edges(tmp_path: Path) -> None:
             data["type"]
             for data in engine.graph_builder.graph.get_edge_data(income, revenue).values()
         }
-        # The reference resolver and the OKF pass both draw this pair.
         assert {"references", "links_to"} <= kinds
         engine.config.graph.okf_bundles = False
         report = apply_source(engine.graph_builder, "kb")
@@ -589,7 +543,6 @@ def test_turning_detection_off_survives_a_restart(tmp_path: Path) -> None:
         assert _okf_edges(engine) == set()
     finally:
         engine.close()
-    # The rows, not just the working set: a restart reads what was committed.
     engine = SyncEngine(_config(tmp_path, corpus, okf_bundles=False))
     try:
         assert _okf_edges(engine) == set()
@@ -647,9 +600,6 @@ def _okf_edges_unpatched(graph: Any) -> set[tuple[str, str, str]]:
         }
 
 
-# -- the worker boundary -----------------------------------------------------
-
-
 def _parsed(relative: str, okf: dict[str, Any] | None) -> ParsedArtifact:
     return ParsedArtifact(
         id=_art(relative),
@@ -671,9 +621,6 @@ def _parsed(relative: str, okf: dict[str, Any] | None) -> ParsedArtifact:
 def test_okf_reading_crosses_the_worker_wire() -> None:
     okf = parse_okf("metrics/margin.md", MARGIN)
     assert parsed_from_wire(parsed_to_wire(_parsed("metrics/margin.md", okf))).okf == okf
-    # A worker from before OKF parsing omits the key; for Markdown that is an
-    # answer the indexer must not commit, since it would decide bundle
-    # membership by which replica happened to prepare the file.
     old = parsed_to_wire(_parsed("metrics/margin.md", okf))
     old.pop("okf")
     with pytest.raises(IncompatibleResult):

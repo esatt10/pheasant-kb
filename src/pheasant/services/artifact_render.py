@@ -1,20 +1,3 @@
-"""One renderer for a kept artifact, whichever surface shows it.
-
-The web UI's artifact viewer, ``GET /artifacts/{id}/view``, MCP's
-``export_artifact`` and the downloads all show an artifact through these
-functions, so a report looks the same in a browser tab, in Claude and in the
-file somebody saved -- and a fix lands in all of them. Pheasant's own palette
-and its syntax colours (``ui/src/styles.css``), light and dark.
-
-What an artifact holds was written by a model, so every document starts with
-:data:`DOCUMENT_POLICY`: it may run its own inline scripts (an HTML report
-draws its charts, a saved visual draws itself) and it may not reach the
-network, load anything from anywhere, or submit a form. Markdown is rendered
-with raw HTML off; code goes through pygments, which escapes it; only an HTML
-*file*, shown as a preview, is its author's markup, and it runs under the same
-policy inside whatever sandbox shows it.
-"""
-
 from __future__ import annotations
 
 import html
@@ -33,17 +16,13 @@ from pygments.util import ClassNotFound
 
 from pheasant.services import artifact_binary
 
-#: Inline scripts and styles, data: images and fonts, and nothing fetched.
 DOCUMENT_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
     "img-src data: blob:; font-src data:; media-src data: blob:; frame-src 'self' data: blob:; "
     "form-action 'none'; base-uri 'none'"
 )
-#: The same policy as a response header, in an opaque origin, for a document
-#: opened directly: never the API's origin.
 VIEW_HEADER_POLICY = "sandbox allow-scripts; " + DOCUMENT_POLICY
 
-#: Files a reader can see drawn rather than as source.
 PREVIEWABLE = {".html", ".htm", ".md", ".markdown", ".svg"}
 
 KIND_LABELS = {
@@ -52,7 +31,6 @@ KIND_LABELS = {
     "thread": "Conversation",
     "question": "Watched question",
 }
-#: Kinds whose body is the payload's ``answer`` rather than a files summary.
 ANSWER_KINDS = ("report", "thread", "question")
 
 _MARKDOWN = (
@@ -60,15 +38,11 @@ _MARKDOWN = (
     .enable("table")
     .enable("strikethrough")
 )
-#: ``[n]``, not already a link's text. Adjacent ones ("[11][7]") are each a
-#: citation: answers cite in runs, and a lookahead for ``[`` left the first unlinked.
 _CITATION = re.compile(r"\[(\d{1,3})\](?!\()")
 _KNOWLEDGE_VIEW = (
     Path(__file__).resolve().parents[1] / "mcp_server" / "apps" / "knowledge_view.html"
 )
 
-# Pygments' token classes onto pheasant's syntax colours, so code here reads
-# exactly as it does in the UI's source viewer.
 _SYNTAX = {
     "keyword": ".k,.kc,.kd,.kn,.kp,.kr,.ow",
     "type": ".kt,.nb,.bp,.ne",
@@ -157,9 +131,6 @@ footer{{margin-top:3rem;color:var(--muted);font-size:.8rem}}
 {_SYNTAX_CSS}
 """
 
-# A saved report's visual is drawn by pheasant's own MCP App view, hosted
-# here exactly as the web UI and an MCP host host it: initialize, then the
-# result. Nothing is fetched; "Redraw as" has no region to ask and says so.
 _VISUAL_HOST = """
 (() => {
   const frame = document.getElementById("visual");
@@ -205,8 +176,6 @@ def lexer_for(name: str, language: str | None = None) -> Any:
 
 
 def highlighted(code: str, name: str = "", language: str | None = None) -> str:
-    """``code`` as pheasant-coloured HTML in a ``<pre>``."""
-
     body = highlight(code, lexer_for(name, language), HtmlFormatter(nowrap=True))
     return f'<pre class="hl"><code>{body}</code></pre>'
 
@@ -219,8 +188,6 @@ _MARKDOWN.options["highlight"] = _fence
 
 
 def markdown_html(text: str, citations: set[int] | None = None) -> str:
-    """Markdown with raw HTML off, its ``[n]`` linked to the sources list."""
-
     if citations:
         from pheasant.services.artifact_evidence import remap
 
@@ -256,8 +223,6 @@ def _header(artifact: dict[str, Any]) -> str:
 
 
 def _turns(citation: dict[str, Any]) -> str:
-    """A thread's source: which turns cited it, numbered as the thread shows them."""
-
     turns = [str(t) for t in citation.get("turns") or []]
     return ("turn " if len(turns) == 1 else "turns ") + ", ".join(turns)
 
@@ -288,13 +253,11 @@ def _sources(citations: list[dict[str, Any]]) -> str:
 
 def _visual(payload: dict[str, Any]) -> tuple[str, str]:
     visual = payload.get("visual")
-    # A drawn diagram. An image gallery is not kept: each picture is fetched
-    # from the region by node, and a saved report has no region to ask.
     if not isinstance(visual, dict) or visual.get("status") != "ok" or not visual.get("diagram"):
         return "", ""
     try:
         view = _KNOWLEDGE_VIEW.read_text(encoding="utf-8")
-    except OSError:  # an install without the view's asset: the report stands without it
+    except OSError:
         return "", ""
     data = json.dumps(
         {
@@ -312,8 +275,6 @@ def _visual(payload: dict[str, Any]) -> tuple[str, str]:
 
 
 def has_visual(payload: dict[str, Any]) -> bool:
-    """Whether a saved document draws a diagram (see :func:`_visual`)."""
-
     visual = payload.get("visual")
     return isinstance(visual, dict) and visual.get("status") == "ok" and bool(visual.get("diagram"))
 
@@ -331,14 +292,6 @@ def _binary_body(file: dict[str, Any]) -> str:
 
 
 def _file_section(file: dict[str, Any], payload: dict[str, Any]) -> str:
-    """One file in the whole-artifact page: drawn when it is a picture or a page.
-
-    An HTML file is its page, running in a frame sandboxed to scripts alone
-    under :data:`DOCUMENT_POLICY` (its charts draw; it reaches nothing), and an
-    SVG is a picture. Either keeps its source one click away; everything else
-    is its source.
-    """
-
     name = str(file.get("name") or "file")
     content = str(file.get("content") or "")
     suffix = suffix_of(name, file.get("language"))
@@ -369,8 +322,6 @@ def _file_section(file: dict[str, Any], payload: dict[str, Any]) -> str:
 
 
 def overview(artifact: dict[str, Any], *, theme: str | None = None) -> str:
-    """The whole artifact as one document: the report, or every file in order."""
-
     from pheasant.services.artifact_evidence import normalize
 
     payload = normalize(artifact.get("payload") or {})
@@ -423,8 +374,6 @@ def find_file(artifact: dict[str, Any], name: str) -> dict[str, Any] | None:
 
 
 def suffix_of(name: str, language: str | None = None) -> str:
-    """A file's kind: its extension, or for one with none, what its language implies."""
-
     from pheasant.assistant.artifact_files import extension_for
 
     return PurePosixPath(name).suffix.lower() or extension_for(language)
@@ -435,8 +384,6 @@ def previewable(name: str, language: str | None = None) -> bool:
 
 
 def with_policy(document: str) -> str:
-    """An HTML file with :data:`DOCUMENT_POLICY` ahead of everything it says."""
-
     meta = f'<meta http-equiv="Content-Security-Policy" content="{DOCUMENT_POLICY}">'
     head = re.search(r"<head[^>]*>", document, re.I)
     if head:
@@ -447,8 +394,6 @@ def with_policy(document: str) -> str:
 def file_document(
     artifact: dict[str, Any], file: dict[str, Any], *, mode: str = "code", theme: str | None = None
 ) -> str:
-    """One file: its source, pheasant-coloured, or drawn as what it is."""
-
     name = str(file.get("name") or "file")
     if "content_base64" in file:
         return _page(name, f"<h1>{_esc(name)}</h1>" + _binary_body(file), theme=theme)
@@ -470,7 +415,6 @@ def file_document(
         import base64
 
         encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
-        # As an image: an SVG drawn by <img> runs none of its scripts.
         return _page(
             name,
             f'<img class="svg-preview" alt="{_esc(name)}" '
@@ -503,8 +447,6 @@ def _file_citations(payload: dict, name: str) -> str:
 
 
 def markdown_export(artifact: dict[str, Any]) -> str:
-    """The artifact as one Markdown file: what a reader pastes elsewhere."""
-
     from pheasant.services.artifact_evidence import normalize, remap
 
     payload = normalize(artifact.get("payload") or {})
@@ -567,8 +509,6 @@ def markdown_export(artifact: dict[str, Any]) -> str:
 
 
 def safe_name(name: str, fallback: str) -> str:
-    """A path inside the archive: relative, no ``..``, never empty."""
-
     parts = [
         part
         for part in PurePosixPath(str(name).replace("\\", "/")).parts
@@ -585,8 +525,6 @@ def slug(title: str) -> str:
 
 
 def zip_export(artifact: dict[str, Any]) -> bytes:
-    """Every file at its own path, the whole artifact as HTML, and a README."""
-
     payload = artifact.get("payload") or {}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

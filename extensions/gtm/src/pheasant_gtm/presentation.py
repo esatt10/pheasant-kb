@@ -1,9 +1,3 @@
-"""Projection for clients that can take actions.
-
-Build this surface by allowlisting fields. Never copy publisher strings,
-links, quotes, model context, or exception messages into an agent response.
-"""
-
 from __future__ import annotations
 
 from collections import Counter

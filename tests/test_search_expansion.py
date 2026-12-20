@@ -1,22 +1,3 @@
-"""Raw retrieval plus graph structure: `search_context(expand=...)`.
-
-The pattern this protects is an agent harness that runs its own evaluation:
-it wants the region's hybrid retrieval and the graph around each hit, and it
-does not want the region's answering workflow deciding for it which evidence
-matters. So expansion is a walk, never a judgement — and four things about it
-are contracts:
-
-* **Off by default, and off means byte-identical.** A caller that does not ask
-  receives exactly the payload it always did.
-* **One implementation, two surfaces.** `POST /search` and the MCP tool expand
-  identically and refuse a malformed value with one text.
-* **It adds structure, it does not change retrieval.** The hits, their order
-  and the query id are the same with and without it.
-* **It cannot leak past ACLs.** A chunk node carries the opening of its text,
-  so a walk from a hit the caller may read must not surface a neighbour they
-  may not — nor anything reached *through* one.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -82,7 +63,6 @@ def region(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     )
     tools = PheasantTools(config)
     tools.engine.sync_source("code", "full")
-    # Both surfaces serve the published graph; see test_surface_conformance.
     tools.engine.reload_graph()
     client = TestClient(create_app(config, config_path=str(root / "pheasant.yaml")))
     return {"tools": tools, "client": client, "kb": config.knowledge_base_id}
@@ -104,11 +84,6 @@ def _neighbor_ids(hit: dict[str, Any]) -> list[str]:
     return [item["node_id"] for item in hit["graph"]["neighbors"]]
 
 
-# ---------------------------------------------------------------------------
-# Off by default
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("off", [None, False, 0])
 def test_no_expansion_is_the_payload_it_always_was(region: dict[str, Any], off: Any) -> None:
     plain = _search(region)
@@ -122,19 +97,10 @@ def test_no_expansion_is_the_payload_it_always_was(region: dict[str, Any], off: 
 
 
 def test_the_dead_flags_still_do_nothing(region: dict[str, Any]) -> None:
-    """`include_graph_neighbors` was accepted and never read. It stays inert —
-    turning on a walk for every caller that passes its default would change
-    every deployed agent's payload — and `expand` is the switch."""
-
     payload = region["tools"].search_context(
         region["kb"], QUERY, "hybrid", 5, include_chunks=True, include_graph_neighbors=True
     )
     assert not any("graph" in item for item in payload["results"])
-
-
-# ---------------------------------------------------------------------------
-# What an expansion holds
-# ---------------------------------------------------------------------------
 
 
 def test_a_hit_reaches_the_file_its_import_resolves_to(region: dict[str, Any]) -> None:
@@ -177,7 +143,6 @@ def test_a_files_own_passages_are_skipped_unless_asked_for(region: dict[str, Any
 def test_edge_types_walk_only_those(region: dict[str, Any]) -> None:
     main = _hit(_search(region, expand={"edge_types": ["imports"]}), MAIN)
 
-    # The resolved file and the import stubs, and nothing reached any other way.
     assert UTIL in _neighbor_ids(main)
     assert all(item["edge_types"] == ["imports"] for item in main["graph"]["neighbors"])
 
@@ -190,7 +155,6 @@ def test_max_neighbors_bounds_and_reports_truncation(region: dict[str, Any]) -> 
     assert roomy["graph"]["truncated"] is False
     assert len(tight["graph"]["neighbors"]) == 1
     assert tight["graph"]["truncated"] is True
-    # Truncation is in walk order, so the bounded list is a prefix.
     assert _neighbor_ids(tight) == _neighbor_ids(roomy)[:1]
 
 
@@ -206,8 +170,6 @@ def test_a_deeper_walk_names_how_each_node_was_reached(region: dict[str, Any]) -
 
 
 def test_hits_sharing_a_seed_share_one_walk(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two passages of one file have one seed, and are walked once."""
-
     from pheasant.graph import traversal
     from pheasant.graph.simple import SimpleMultiDiGraph
 
@@ -228,11 +190,6 @@ def test_hits_sharing_a_seed_share_one_walk(monkeypatch: pytest.MonkeyPatch) -> 
     assert walks == ["file:a", "file:b"]
     assert [n["node_id"] for n in expanded["file:a"]["neighbors"]] == ["file:b"]
     assert expanded["file:b"]["neighbors"] == []
-
-
-# ---------------------------------------------------------------------------
-# Refusals
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -261,11 +218,6 @@ def test_a_malformed_expansion_is_refused_with_one_text(
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == str(refused.value)
     assert response.json()["code"] == "INVALID_REQUEST"
-
-
-# ---------------------------------------------------------------------------
-# Both surfaces, and the batch
-# ---------------------------------------------------------------------------
 
 
 def test_http_and_mcp_expand_identically(region: dict[str, Any]) -> None:
@@ -336,8 +288,6 @@ def test_the_mcp_server_publishes_expansion_and_the_slice_tool(tmp_path: Path) -
     pytest.importorskip("mcp")
     from pheasant.mcp_server.server import create_mcp_server
 
-    # Paths under tmp_path: the default state_path is /state, which only a
-    # root test runner can create.
     config = PheasantConfig.model_validate(
         {
             "pheasant": {
@@ -362,11 +312,6 @@ def test_the_mcp_server_publishes_expansion_and_the_slice_tool(tmp_path: Path) -
     assert "use_pheasant_for_raw_retrieval" in prompts
 
 
-# ---------------------------------------------------------------------------
-# ACLs
-# ---------------------------------------------------------------------------
-
-#: A public file that imports a file only alice may read.
 ACL_DOCS = {
     "app/main.py": (
         "from app.secret import launch\n\n\ndef run():\n    '''Rotation entry point.'''\n"
@@ -471,8 +416,6 @@ def test_an_expansion_withholds_what_the_caller_may_not_read(
 
     hidden = {item["node_id"] for item in anonymous}
     assert SECRET not in hidden
-    # Nothing that came from the secret file — its symbols, its chunks — and
-    # nothing reached *through* it, whose `via` would name it.
     for item in anonymous:
         assert item.get("artifact_id") != SECRET
         assert item.get("relative_path") != "app/secret.py"
@@ -483,13 +426,6 @@ def test_an_expansion_withholds_what_the_caller_may_not_read(
 
 
 def test_a_node_reached_only_through_a_hidden_one_is_hidden_too() -> None:
-    """Its `via` would name the hidden node — and a node id carries a path.
-
-    Ownership alone does not cover it: `c` here is readable in its own right
-    and still must not appear, because the only way the walk reached it is
-    through `b`.
-    """
-
     from pheasant.graph.simple import SimpleMultiDiGraph
     from pheasant.graph.traversal import expand
 

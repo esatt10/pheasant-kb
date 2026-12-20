@@ -1,12 +1,3 @@
-"""The merge rule behind `search_batch`, on inputs that can tell orderings apart.
-
-The surface tests in `test_surface_conformance.py` run real batches, but a
-three-document corpus puts every hit at rank one, so it cannot distinguish
-rank-major order from query-major order — a mutant swapping them survived
-there. These cases are built so that every plausible wrong ordering gives a
-different answer.
-"""
-
 from __future__ import annotations
 
 from pheasant.services.retrieval import _merge_batch
@@ -23,12 +14,6 @@ def _order(merged: list[dict]) -> list[str | None]:
 
 
 def test_every_querys_best_hit_leads_before_any_second_hit() -> None:
-    """Rank-major: truncating the merged list keeps coverage of every query.
-
-    Query-major would give A B C D E, letting the first query's tail crowd
-    out the other two queries' best answers.
-    """
-
     merged = _merge_batch([_hits("A", "B", "C"), _hits("D", "A"), _hits("E")])
 
     assert _order(merged) == ["A", "D", "E", "B", "C"]
@@ -39,8 +24,6 @@ def test_a_hit_takes_its_best_rank_across_queries() -> None:
     by_id = {hit["chunk_id"]: hit["batch"] for hit in merged}
 
     assert by_id["A"] == {"best_rank": 1, "matched_queries": [0, 1]}
-    # A reached rank one through the second query, so it ties X on rank and
-    # wins the tie on agreement; Y, a rank-two hit, follows both.
     assert _order(merged) == ["A", "X", "Y"]
 
 

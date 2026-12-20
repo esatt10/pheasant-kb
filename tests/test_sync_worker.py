@@ -1,12 +1,3 @@
-"""Indexing runs in a child process, so it cannot starve the server.
-
-The GIL made this an architectural problem rather than a tuning one: while a
-sync ran in the serving process, request threads barely got scheduled (a model
-call measured 0.57s idle and 107s during a sync). The fix is to stop sharing
-an interpreter — the server spawns `python -m pheasant sync` and adopts the
-graph it produces.
-"""
-
 from __future__ import annotations
 
 import json
@@ -47,8 +38,6 @@ def test_worker_indexes_and_reports(tmp_path, workspace_copy) -> None:
 
 
 def test_the_serving_process_adopts_what_the_worker_built(tmp_path, workspace_copy) -> None:
-    """The parent never indexes, yet ends up serving the indexed graph."""
-
     config_file = _render_config(tmp_path, "adopt", workspace_copy)
     engine = SyncEngine(load_config(config_file))
     try:
@@ -58,19 +47,15 @@ def test_the_serving_process_adopts_what_the_worker_built(tmp_path, workspace_co
         result = worker.sync_source("pheasant-repo", "full")
 
         assert result.indexed_artifacts > 0
-        # The parent's in-memory graph now holds what the child produced.
         assert engine.graph_builder.graph.number_of_nodes() > 1
         assert engine.graph_builder.graph.number_of_nodes() == result.graph_nodes
 
-        # And the node index the child wrote is usable from here.
         assert engine.node_index.candidates(["sync"]), "worker did not leave a usable index"
     finally:
         engine.close()
 
 
 def test_a_failing_worker_is_reported_not_raised(tmp_path, workspace_copy) -> None:
-    """A broken sync must not take down the process that is serving queries."""
-
     config_file = _render_config(tmp_path, "broken", workspace_copy)
     report = run_sync(config_file, "no-such-source", "full")
     assert report["status"] in {"failed", "ok"}
@@ -83,8 +68,6 @@ def test_a_failing_worker_is_reported_not_raised(tmp_path, workspace_copy) -> No
 
 
 def test_report_parsing_ignores_noise_on_stdout() -> None:
-    """A stray log line must not turn a good sync into a failed one."""
-
     from pheasant.sync.worker import _parse_report
 
     payload = {"status": "ok", "results": [{"source_id": "x", "indexed_artifacts": 3}]}

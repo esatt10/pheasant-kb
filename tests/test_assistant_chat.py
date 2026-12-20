@@ -1,19 +1,3 @@
-"""Grounded chat over the knowledge base (UI chat layer).
-
-Acceptance:
-
-1. With no provider configured the answer is *extractive* and offline —
-   real citations, no network call. This is the default the offline test
-   suite and any air-gapped deployment run in.
-2. With a provider, the request carries the right wire shape per vendor
-   (OpenAI / Anthropic / Gemini) and the answer's ``[n]`` markers are
-   reflected back onto the citations.
-3. Facts come off the graph, are one hop from a cited node, and skip
-   structural edges.
-4. Session-supplied keys live in memory only, expire, and are never echoed.
-5. Chat never runs during indexing — the indexing path is untouched.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,8 +14,6 @@ from pheasant.graph.simple import SimpleMultiDiGraph
 
 
 class _FakeSearch:
-    """Stands in for HybridSearch with a fixed, inspectable result set."""
-
     def __init__(self, results):
         self.results = results
         self.calls = []
@@ -75,7 +57,6 @@ def _graph() -> SimpleMultiDiGraph:
     graph.add_node("dir:kb:docs", id="d", type="directory", label="docs")
     graph.add_node("chunk:kb:docs/sync.md:0", id="ch", type="chunk", label="chunk 0")
     graph.add_edge("file:kb:docs/sync.md:branch=none", "concept:kb:idempotency", type="mentions")
-    # Structural edges must never surface as "facts".
     graph.add_edge("file:kb:docs/sync.md:branch=none", "dir:kb:docs", type="contains")
     graph.add_edge("file:kb:docs/sync.md:branch=none", "chunk:kb:docs/sync.md:0", type="has_chunk")
     return graph
@@ -106,7 +87,7 @@ def test_no_provider_yields_offline_extractive_answer_with_citations() -> None:
         knowledge_base="kb",
         config=_Config(),
         graph=_graph(),
-        env={},  # no provider keys anywhere
+        env={},
     )
 
     assert payload["mode"] == "extractive"
@@ -114,7 +95,6 @@ def test_no_provider_yields_offline_extractive_answer_with_citations() -> None:
     assert "hashed" in payload["answer"]
     assert [c["index"] for c in payload["citations"]] == [1, 2]
     assert payload["citations"][0]["title"] == "docs/sync.md"
-    # The extractive answer cites what it quotes.
     assert payload["citations"][0]["used"] is True
 
 
@@ -135,11 +115,9 @@ def test_facts_are_deterministic_across_repeated_calls() -> None:
 
 
 def test_facts_are_spread_across_cited_nodes_not_drained_from_the_first() -> None:
-    """A hub document must not consume the whole fact budget."""
     graph = SimpleMultiDiGraph()
     for doc in ("hub", "other"):
         graph.add_node(f"file:{doc}", id=doc, type="file", label=f"{doc}.md")
-    # The hub mentions five concepts; the other document mentions one.
     for i in range(5):
         graph.add_node(f"concept:h{i}", id=f"h{i}", type="concept", label=f"hub-concept-{i}")
         graph.add_edge("file:hub", f"concept:h{i}", type="mentions")
@@ -182,9 +160,6 @@ def test_each_provider_is_called_with_its_own_wire_shape(
     seen: dict = {}
 
     def fake_http(url, payload, headers, timeout):
-        # With an OpenAI key the default `assistant.decisions` mode also asks
-        # `/decisions` (its own wire is held by test_decisions_api.py); this
-        # test is about the chat call, so that is the one it keeps.
         if not url.endswith("/decisions"):
             seen.update(url=url, payload=payload, headers=headers)
         return response
@@ -205,24 +180,21 @@ def test_each_provider_is_called_with_its_own_wire_shape(
     assert payload["mode"] == "llm"
     assert payload["provider"] == provider
     assert seen["url"].endswith(expected_url_tail)
-    # The citation the model used is flagged; the other is not.
     assert payload["citations"][0]["used"] is True
     assert payload["citations"][1]["used"] is False
-    # Grounding actually reached the prompt.
     body = str(seen["payload"])
     assert "docs/sync.md" in body and "idempotency" in body
 
     if provider == "anthropic":
         assert seen["headers"]["x-api-key"] == "test-key"
         assert seen["headers"]["anthropic-version"] == "2023-06-01"
-        # Current Anthropic models reject sampling parameters with a 400.
         assert "temperature" not in seen["payload"]
     elif provider == "openai":
         assert seen["headers"]["authorization"] == "Bearer test-key"
     else:
         assert seen["headers"]["x-goog-api-key"] == "test-key"
 
-    config.assistant.provider = "auto"  # restore the shared class attribute
+    config.assistant.provider = "auto"
 
 
 def test_gpt_6_luna_uses_supported_chat_completion_cap(
@@ -288,8 +260,6 @@ def test_provider_failure_degrades_to_extractive_rather_than_erroring(
     assert payload["mode"] == "extractive"
     assert "rate limited" in payload["error"]
     assert payload["citations"], "retrieval results survive a provider outage"
-    # A configured-but-failing model must not be reported as "no model
-    # connected" — that sends the user to re-enter a working key.
     assert "could not be reached" in payload["answer"]
     assert "No chat model is connected" not in payload["answer"]
     config.assistant.provider = "auto"
@@ -318,7 +288,6 @@ def test_session_keys_are_memory_only_and_never_echoed() -> None:
 def test_session_keys_expire() -> None:
     store = SessionKeyStore(ttl_minutes=1)
     token, _ = store.put("openai", "sk-x")
-    # Force expiry rather than sleeping.
     from datetime import UTC, datetime, timedelta
 
     entry = store._entries[token]
@@ -345,7 +314,7 @@ def test_chat_http_round_trip_and_key_lifecycle(loaded_config, workspace_copy: P
     chat = client.post("/assistant/chat", json={"question": "sync engine"})
     assert chat.status_code == 200
     body = chat.json()
-    assert body["mode"] == "extractive"  # offline by default
+    assert body["mode"] == "extractive"
     assert "citations" in body and "facts" in body
 
     stored = client.post(
@@ -372,7 +341,6 @@ def test_empty_question_is_rejected(loaded_config) -> None:
 def test_status_ready_requires_a_resolvable_credential_not_just_a_provider_name(
     loaded_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A named provider with no key must not report "model connected"."""
     for spec in providers_module.PROVIDERS.values():
         monkeypatch.delenv(spec.api_key_env, raising=False)
     loaded_config.assistant.provider = "openai"
@@ -390,13 +358,6 @@ def test_status_ready_requires_a_resolvable_credential_not_just_a_provider_name(
 
 
 def test_chat_stream_reports_steps_before_the_answer(loaded_config) -> None:
-    """Progress must arrive as work happens, not bundled with the answer.
-
-    Without a model configured the workflow is extractive, which still walks
-    retrieve → synthesize — enough to assert the stream's shape: one or more
-    `step` frames, then exactly one `answer`, then close.
-    """
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app
@@ -419,7 +380,6 @@ def test_chat_stream_reports_steps_before_the_answer(loaded_config) -> None:
     assert kinds.count("answer") == 1, kinds
     assert kinds[-1] == "answer", "the answer must be the last frame"
     assert "step" in kinds, "no progress was reported"
-    # Every step frame names a stage and carries a human-readable detail.
     for event in events:
         if event["type"] == "step":
             assert event["name"]
@@ -472,26 +432,6 @@ def test_chat_stream_delivers_provisional_text_before_verified_answer(
 def test_chat_stream_uses_an_async_generator_not_a_threadpool_wrapped_one(
     loaded_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Regression for the old sync ``def publish()`` generator.
-
-    Starlette's ``StreamingResponse`` wraps a *sync* generator in
-    ``iterate_in_threadpool`` (``isinstance(content, AsyncIterable)`` is
-    ``False`` for a plain generator object) — which dispatches each
-    ``next()`` call through anyio's thread pool and holds a worker-thread
-    token for as long as that call blocks (``events.get()`` in the old
-    code, i.e. until the workflow finishes or the client gives up). An
-    *async* generator is already an ``AsyncIterable`` and passes straight
-    through, never touching the pool.
-
-    Checked directly against that dispatch decision rather than by timing:
-    a timing-based test here would need to actually hold a real streaming
-    connection open while inspecting anyio's thread-pool state from the
-    same event loop the app runs requests on — fragile through several
-    layers of test-client plumbing — where this is a two-line, deterministic
-    check of the exact fork in the road that decides whether the pool gets
-    touched at all.
-    """
-
     from collections.abc import AsyncIterable
 
     from fastapi.testclient import TestClient
@@ -517,7 +457,7 @@ def test_chat_stream_uses_an_async_generator_not_a_threadpool_wrapped_one(
     ) as response:
         assert response.status_code == 200
         for _ in response.iter_lines():
-            pass  # drain so the connection closes cleanly
+            pass
 
     assert captured.get("content_was_already_async") is True, (
         "publish() is a sync generator, so Starlette wraps it in "

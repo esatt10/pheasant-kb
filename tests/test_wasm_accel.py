@@ -1,12 +1,3 @@
-"""Step 34.5 acceptance: WASM-accelerated hot loops match their Python
-originals exactly.
-
-Every fixture here is asserted against the pure-Python function before
-being trusted for anything else — the whole reason 34.4 didn't hand-author
-this in raw WAT was the risk of a silent wrong-answer bug, so parity is
-the load-bearing property, not an afterthought.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -69,14 +60,11 @@ def test_document_link_parity_direct_and_suffix_and_wiki_style() -> None:
             "file:b:notes/readme.md",
             {"type": "markdown_note", "relative_path": "notes/readme.md", "source_id": "b"},
         ),
-        # direct relative link
         (
             "ext:a:link:0",
             {"type": "external_reference", "source_id": "a", "reference": "./docs/readme.md"},
         ),
-        # wiki-style link without extension -> .md fallback
         ("ext:a:link:1", {"type": "external_reference", "source_id": "a", "reference": "readme"}),
-        # fragment + query stripped
         (
             "ext:a:link:2",
             {
@@ -85,12 +73,10 @@ def test_document_link_parity_direct_and_suffix_and_wiki_style() -> None:
                 "reference": "docs/readme.md#section?x=1",
             },
         ),
-        # relative ../ prefix (Python lstrip("./") strips the whole char-set, not one "./" literal)
         (
             "ext:a:link:3",
             {"type": "external_reference", "source_id": "a", "reference": "../../docs/readme.md"},
         ),
-        # skipped: http/https/mailto
         (
             "ext:a:link:4",
             {
@@ -139,7 +125,7 @@ def test_unresolvable_and_unknown_reference_types_parity() -> None:
     ]
     edges = [
         ("file:a:x.py", "ext:a:link:0", "references", "document_link"),
-        ("file:a:x.py", "ext:a:link:1", "imports", None),  # no reference_type at all
+        ("file:a:x.py", "ext:a:link:1", "imports", None),
     ]
     _assert_cross_source_parity(nodes, edges)
 
@@ -194,7 +180,6 @@ def test_scan_edges_parity_basic_query() -> None:
     assert py_sorted == wasm_sorted
     assert len(py_hits) == len(wasm_hits) > 0
 
-    # Full payload shape must match too, not just the score.
     py_by_pair = {(p["source"], p["target"]): p for _s, p in py_hits}
     wasm_by_pair = {(p["source"], p["target"]): p for _s, p in wasm_hits}
     assert py_by_pair == wasm_by_pair

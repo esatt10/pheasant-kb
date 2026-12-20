@@ -1,5 +1,3 @@
-"""Durable metadata for private fluid compositions."""
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS builder_canvases (
   owner TEXT NOT NULL, kind TEXT NOT NULL, kb TEXT NOT NULL,
@@ -20,12 +18,9 @@ CREATE TABLE IF NOT EXISTS fluid_operations (
 
 def initialize(state):
     with state.backend.conn as conn:
-        # Parallel first visits can otherwise race on PostgreSQL's type catalog,
-        # even for CREATE TABLE IF NOT EXISTS.
         lock(conn)
         conn.executescript(SCHEMA)
 
 
 def lock(conn):
-    # Serialize metadata operations across replicas, including initially absent heads.
     conn.execute("SELECT pg_advisory_xact_lock(721119860)")

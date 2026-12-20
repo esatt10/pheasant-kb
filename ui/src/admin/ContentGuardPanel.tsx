@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, type SettingScope } from "../api/client";
 import type { GuardAction, GuardDocument, GuardPolicy } from "../api/types";
 import { usePermissions } from "../state/permissions";
+import { Button, Checkbox, Select } from "../components/form";
 
 const CATEGORY_LABEL: Record<string, string> = {
   secrets: "Secrets (keys, passwords, tokens)",
@@ -19,14 +20,6 @@ const ACTION_LABEL: Record<GuardAction, string> = {
   allow: "Allow, record only",
 };
 
-/**
- * Content guard: what the region does when a document holds a secret, an
- * identifier or personal details, the GTM business-contact exception, and the
- * documents it found. The same operations as MCP `get_guard_policy`,
- * `set_guard_policy`, `list_sensitive_findings`, `resolve_finding` and
- * `scan_for_sensitive_content`, and `/guard/*` over HTTP. No value is ever
- * shown: a finding is a detector, a line and a short salted hash.
- */
 export function ContentGuardPanel({ scope }: { scope?: SettingScope } = {}) {
   return (
     <>
@@ -73,8 +66,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
       {change.isError ? <div className="banner banner--error">{(change.error as Error).message}</div> : null}
       <fieldset className="controls-card__form" disabled={change.isPending}>
         <label className="small">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={data.enabled}
             onChange={(event) => {
               if (!event.target.checked && !window.confirm("Turn the content guard off? This is recorded in the audit trail."))
@@ -88,7 +80,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
         {Object.entries(data.categories).map(([category, info]) => (
           <label key={category} className="small">
             {CATEGORY_LABEL[category] ?? category}{" "}
-            <select
+            <Select plain
               value={info.action}
               onChange={(event) => change.mutate({ actions: { [category]: event.target.value as GuardAction } })}
             >
@@ -99,7 +91,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
                     {ACTION_LABEL[action]}
                   </option>
                 ))}
-            </select>
+            </Select>
           </label>
         ))}
       </fieldset>
@@ -117,8 +109,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
           wide; changing it is recorded in the audit trail.
         </p>
         <label className="small">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={data.exception.enabled}
             disabled={change.isPending || Boolean(scope?.knowledgeBase)}
             onChange={(event) => change.mutate({ business_contact_exception: event.target.checked })}
@@ -130,8 +121,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
         <summary>Detectors ({data.detectors.filter((d) => d.enabled).length} of {data.detectors.length} on)</summary>
         {data.detectors.map((detector) => (
           <label key={detector.name} className="small" style={{ display: "block" }}>
-            <input
-              type="checkbox"
+            <Checkbox
               checked={detector.enabled}
               disabled={change.isPending}
               onChange={(event) => toggleDetector(detector.name, event.target.checked)}
@@ -174,23 +164,22 @@ function FindingsPanel() {
         <h2 className="section__title" id="guard-findings-title">
           What the guard found
         </h2>
-        <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+        <Select plain aria-label="Show findings" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
           <option value="open">Open</option>
           <option value="released">Released</option>
           <option value="dismissed">Dismissed</option>
           <option value="all">All</option>
-        </select>
+        </Select>
       </div>
       <p className="small">
-        <button
-          type="button"
-          className="btn btn--small"
+        <Button
+          size="small"
           disabled={scan.isPending}
           onClick={() => scan.mutate()}
           title="Record findings in documents indexed before the guard was on (changes nothing)"
         >
           Scan indexed documents
-        </button>
+        </Button>
         {scan.data ? (
           <span className="muted"> Scanned {String(scan.data.scanned)}, flagged {String(scan.data.flagged)}.</span>
         ) : null}
@@ -229,19 +218,19 @@ function FindingsPanel() {
                 <td>{doc.meaning}</td>
                 <td>
                   {doc.status === "open" && (doc.outcome === "hold" || doc.outcome === "block") ? (
-                    <button type="button" className="btn btn--small" onClick={() => decide(doc, "release")}>
+                    <Button size="small" onClick={() => decide(doc, "release")}>
                       Release
-                    </button>
+                    </Button>
                   ) : null}
                   {doc.status === "open" ? (
-                    <button type="button" className="btn btn--small" onClick={() => decide(doc, "dismiss")}>
+                    <Button size="small" onClick={() => decide(doc, "dismiss")}>
                       Dismiss
-                    </button>
+                    </Button>
                   ) : null}
                   {can("sources.manage") ? (
-                    <button type="button" className="btn btn--small btn--danger" onClick={() => decide(doc, "erase")}>
+                    <Button variant="danger" size="small" onClick={() => decide(doc, "erase")}>
                       Erase
-                    </button>
+                    </Button>
                   ) : null}
                 </td>
               </tr>

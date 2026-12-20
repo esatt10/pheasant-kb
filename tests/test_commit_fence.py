@@ -1,12 +1,3 @@
-"""Fenced, sequenced commits (`persistence/commit_fence.py`).
-
-The proposal's largest risk is two writers on one partition during failover.
-These hold the mitigation on a real Postgres: a takeover bumps the epoch,
-every commit transaction re-reads it and aborts when stale, the takeover
-waits for a commit already in flight, and the watermark a reader trusts moves
-with the manifest, forward only.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -76,11 +67,9 @@ def test_a_writer_whose_partition_was_taken_over_cannot_commit(state):
     with _holding(first), pytest.raises(FencedOut):
         commit_fence.finish_source(state, "kb", "docs", {"artifacts": {}})
 
-    # Nothing the stale writer tried reached the store.
     assert not state.rows("SELECT 1 FROM artifacts WHERE id='b.md'")
     assert rows.get_node("kb", "file:docs:b.md") is None
     assert not state.rows("SELECT 1 FROM manifests WHERE source_name='docs'")
-    # The new owner commits.
     with _holding(second):
         _chunk_write(state, "b.md")
         rows.apply_delta("kb", node_upserts=[("file:docs:b.md", {"type": "file"})])
@@ -134,7 +123,6 @@ def test_a_takeover_waits_for_a_commit_already_in_flight(state):
 
 
 def test_first_graph_write_rechecks_empty_after_competing_commit(state, monkeypatch):
-    """Another writer publishes the shared root just before we take the KB lock."""
     rows = GraphRowStore(state)
     write = rows._write
     root = "knowledge_base:kb"
@@ -155,8 +143,6 @@ def test_first_graph_write_rechecks_empty_after_competing_commit(state, monkeypa
 
 
 def test_concurrent_writers_keep_the_generation_fold_exact(state):
-    """Two writers replacing one shared row must not fold it out twice."""
-
     rows = GraphRowStore(state)
     rows.apply_delta("kb", node_upserts=[("knowledge_base:kb", {"type": "knowledge_base"})])
     barrier = threading.Barrier(4)
@@ -195,7 +181,7 @@ def test_concurrent_writers_keep_the_generation_fold_exact(state):
 
 
 def test_the_watermark_moves_with_the_manifest_and_never_back(state):
-    state.rows("SELECT 1")  # migrated
+    state.rows("SELECT 1")
     GraphRowStore(state).apply_delta("kb", node_upserts=[("knowledge_base:kb", {"type": "kb"})])
     assert commit_fence.watermark(state, "kb", "docs") is None
     for seq in (5, 3, 9):
@@ -206,11 +192,8 @@ def test_the_watermark_moves_with_the_manifest_and_never_back(state):
             commit_fence.MARK.reset(token)
     mark = commit_fence.watermark(state, "kb", "docs")
     assert (mark["seq"], mark["stream_seq"], mark["lance_version"]) == (9, 90, 9)
-    # The generation row records it too: a knowledge base's watermark is the
-    # set of its sources'.
     seqs = state.rows("SELECT source_seqs FROM graph_generations WHERE kb_id='kb'")[0]
     assert '"docs": 9' in str(seqs["source_seqs"])
-    # A mid-sync checkpoint and a pass nobody marked move nothing.
     token = commit_fence.MARK.set(Mark(50))
     try:
         commit_fence.finish_source(state, "kb", "docs", {"n": 50}, visible=False)
@@ -251,7 +234,7 @@ def test_an_in_process_sync_covers_every_token_issued_before_it(tmp_path):
         mark = commit_fence.watermark(engine.state, engine.config.knowledge_base_id, "docs")
         assert mark is not None and mark["seq"] >= token
         later = commit_fence.issue(engine.state)
-        assert mark["seq"] < later  # a write after the sync is not yet covered
+        assert mark["seq"] < later
     finally:
         engine.close()
 

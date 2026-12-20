@@ -1,5 +1,3 @@
-"""Tests for graph-aware search across nodes, relationships and attributes."""
-
 from __future__ import annotations
 
 from pheasant.graph.simple import SimpleMultiDiGraph
@@ -67,7 +65,6 @@ def test_graph_search_matches_node_label() -> None:
 
 
 def test_graph_search_matches_attribute_value() -> None:
-    # 'httpx' lives only in an attribute (reference), not the chunk text.
     results = search_graph(_sample_graph(), "httpx", max_results=5)
     node_ids = {r["node_id"] for r in results if r["kind"] == "node"}
     assert "external_reference:repo:httpx" in node_ids
@@ -112,19 +109,9 @@ def test_hybrid_without_graph_falls_back_to_text() -> None:
 
 
 def test_fast_reject_never_changes_results() -> None:
-    """The blob pre-filter is an optimization, so it must be invisible.
-
-    Scoring every node is the reference behaviour; the pre-filter only skips
-    nodes that provably cannot score. Any divergence is a lost search hit, so
-    this compares the two over queries that hit labels, paths, types,
-    attribute values and nothing at all.
-    """
-
     import pheasant.search.graph_search as gs
 
     graph = _sample_graph()
-    # Add bulk the queries must not accidentally match, so the filter is
-    # actually doing work rather than passing everything through.
     for i in range(200):
         graph.add_node(
             f"concept:noise:{i}",
@@ -150,7 +137,7 @@ def test_fast_reject_never_changes_results() -> None:
     try:
         for query in queries:
             filtered = search_graph(graph, query, max_results=25)
-            gs._may_match = lambda *_args, **_kwargs: True  # score everything
+            gs._may_match = lambda *_args, **_kwargs: True
             unfiltered = search_graph(graph, query, max_results=25)
             assert filtered == unfiltered, f"fast reject changed results for {query!r}"
     finally:
@@ -158,13 +145,10 @@ def test_fast_reject_never_changes_results() -> None:
 
 
 def test_search_blob_tracks_node_updates() -> None:
-    """A stale blob would silently hide a node from search."""
-
     graph = SimpleMultiDiGraph()
     graph.add_node("n1", id="n1", type="file", label="alpha.py", source_id="repo")
     assert [hit["node_id"] for hit in search_graph(graph, "alpha")] == ["n1"]
 
-    # Rename: the old term stops matching, the new one starts.
     graph.add_node("n1", id="n1", type="file", label="beta.py", source_id="repo")
     assert search_graph(graph, "alpha") == []
     assert [hit["node_id"] for hit in search_graph(graph, "beta")] == ["n1"]
@@ -177,7 +161,6 @@ def test_framing_words_are_not_search_terms() -> None:
     from pheasant.search.graph_search import _tokens
 
     assert _tokens("how does the vector index get rebuilt") == ["index", "rebuilt", "vector"]
-    # A question made only of framing words keeps them rather than matching nothing.
     assert _tokens("what is it") == ["is", "it", "what"]
 
 

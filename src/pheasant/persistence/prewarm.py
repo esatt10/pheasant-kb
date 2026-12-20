@@ -1,30 +1,3 @@
-"""Read the tables a search reads into the database's cache, once, at wake.
-
-A region that scales to zero wakes with a cold database. Postgres's own
-``autoprewarm`` worker reloads what was in ``shared_buffers`` when it last
-dumped -- 128 MB by default -- and every other page a search touches is a read
-from the volume the first time any query touches it. On the Azure region that
-volume is NFS-backed Azure Files, so the graph arm's candidate fetch (up to
-2,000 node rows, each on its own page) took 3-7 s for every *new* query and
-~100 ms once its pages were cached, and the first search after a wake took
-11.9 s. The vector arm was never the cost: its matrix is resident before the
-api accepts a request (`search/vector_resident.py`).
-
-So a serving process reads the search path's relations -- every page, in
-order, which a network volume serves at its sequential rate rather than per
-page -- before people do (`search/keep_warm.py` calls this at boot, off the
-request path). ``pg_prewarm`` does the reading: into ``shared_buffers`` when
-the relations fit in half of it, otherwise into the operating system's cache
-(``read`` mode), which holds them for as long as the container has memory.
-
-Best-effort and bounded: without the extension (a managed server that does
-not allow it) nothing happens and nothing fails; relations are read in the
-order a search needs them and stop at :data:`MAX_BYTES`; a relation that does
-not exist yet is skipped. Each statement carries :data:`MARKER`, so
-``services/region_status.py`` reports the database as warming while one runs,
-on any replica.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -33,9 +6,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: In the order a search reads them: the lexical arm's index and chunk rows,
-#: the graph arm's node index and nodes, then the edges walks and expansion
-#: read. Each comes with its indexes.
 SEARCH_RELATIONS: tuple[str, ...] = (
     "chunks_fts",
     "chunks",
@@ -45,11 +15,8 @@ SEARCH_RELATIONS: tuple[str, ...] = (
     "graph_edges",
 )
 
-#: Read no more than this. The search path of a 20k-chunk region is ~500 MB;
-#: past this the cache would evict what it read first.
 MAX_BYTES = 1536 * 1024 * 1024
 
-#: In every prewarm statement, so a status check can see one running.
 MARKER = "pheasant-prewarm"
 
 
@@ -59,13 +26,6 @@ def warm_search_relations(
     relations: tuple[str, ...] = SEARCH_RELATIONS,
     max_bytes: int = MAX_BYTES,
 ) -> dict[str, Any]:
-    """Read ``relations`` and their indexes into cache. Never raises.
-
-    Returns what it did: ``{"available": False, "reason": ...}`` when it could
-    not, else the mode, how many relations, bytes and blocks were read, what
-    was left out over ``max_bytes``, and how long it took.
-    """
-
     began = time.monotonic()
     try:
         if not _extension(state):
@@ -82,7 +42,7 @@ def warm_search_relations(
     total = 0
     for name, size in targets:
         if size <= 0:
-            continue  # empty: nothing to read
+            continue
         if total + size > max_bytes:
             skipped.append(name)
             continue
@@ -122,8 +82,6 @@ def warm_search_relations(
 
 
 def _extension(state: Any) -> bool:
-    """Whether ``pg_prewarm()`` can be called here, creating it if allowed."""
-
     if state.rows("SELECT 1 AS ok FROM pg_extension WHERE extname = 'pg_prewarm'"):
         return True
     if not state.rows("SELECT 1 AS ok FROM pg_available_extensions WHERE name = 'pg_prewarm'"):
@@ -137,8 +95,6 @@ def _extension(state: Any) -> bool:
 
 
 def _targets(state: Any, relations: tuple[str, ...]) -> list[tuple[str, int]]:
-    """Each relation that exists, then its indexes, as ``(name, bytes)``."""
-
     out: list[tuple[str, int]] = []
     for relation in relations:
         rows = state.rows(

@@ -1,17 +1,3 @@
-"""A fetched web page can be shown as the parser read it, beside its text.
-
-A web collection's artifact path is a URL, so once a page's text was
-extracted nothing held what the extractor had read, and the taxonomy view
-could show only the text — a reader checking an extraction had nothing to
-check it against. The indexer now keeps the page's HTML in the media store
-under the artifact's own sha256, and ``/documents/page`` serves it.
-
-The properties held here: the snapshot is the *indexed* page, not the live
-one; it is served so that it can never run on pheasant's origin; and nothing
-else changes — a local ``.html`` file has no snapshot, and the page is never
-served as an image.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -125,8 +111,6 @@ def test_a_fetched_page_is_held_and_served_beside_its_text(
         body = read.json()
         assert body["page"]["available"] is True
         assert body["page"]["url"].startswith(base)
-        # The text is what was extracted, said as such, and never drawn as
-        # markup: an `.html` URL's extracted text is not HTML.
         assert body["content_origin"] == "extracted"
         assert body["viewer"] == "text"
         assert "quokkaplatform" in body["content"] and "scriptmarker" not in body["content"]
@@ -147,8 +131,6 @@ def test_the_snapshot_is_the_page_that_was_indexed(tmp_path: Path, site: tuple[s
     relative = _relative(engine, "post.txt")
     client = TestClient(create_app(config=config))
 
-    # The site moves on; until the region re-reads it, the view shows what
-    # the chunks were extracted from.
     state.page = SECOND
     params = {"path": relative, "source_name": "web"}
     assert client.get("/documents/page", params=params).content == FIRST
@@ -157,7 +139,6 @@ def test_the_snapshot_is_the_page_that_was_indexed(tmp_path: Path, site: tuple[s
     assert client.get("/documents/page", params=params).content == SECOND
     assert "second edition" in client.get("/documents/content", params=params).json()["content"]
     store = media_store_for_config(config)
-    # Content-addressed, and user data: the earlier snapshot is not deleted.
     for body in (FIRST, SECOND):
         assert store.get(hashlib.sha256(body).hexdigest(), PAGE_SUFFIX) == body
 
@@ -168,7 +149,6 @@ def test_a_page_indexed_without_a_snapshot_says_so(tmp_path: Path, site: tuple[s
     engine = SyncEngine(config)
     engine.sync_source("web", "full")
     relative = _relative(engine, "post.txt")
-    # As a region upgraded from before snapshots were kept would hold it.
     for stored in (Path(config.pheasant.state_path) / "media").rglob(f"*{PAGE_SUFFIX}"):
         stored.unlink()
     client = TestClient(create_app(config=config))

@@ -72,30 +72,13 @@ def test_release_options_are_incremented_from_highest_existing_tag(monkeypatch) 
     }
 
 
-# --------------------------------------------------------------------------
-# The increment is anchored to whichever is further ahead
-# --------------------------------------------------------------------------
-
-
 def test_the_base_version_follows_the_registry_when_it_is_ahead() -> None:
-    """A published image main never recorded must not be handed out twice.
-
-    This is the direction that happens when the release commit fails after the
-    images are pushed — the order the publish workflow deliberately runs in.
-    """
-
     ahead = _bumped_major(project_version())
     assert release_base_version({ahead, "latest"}) == ahead
     assert ahead not in set(release_options({ahead, "latest"}).values())
 
 
 def test_the_base_version_follows_pyproject_when_it_is_ahead() -> None:
-    """And this is the direction a partially-failed older release left behind.
-
-    pyproject ahead of the registry means a version was recorded but never
-    published; the next release must step past it rather than reissue it.
-    """
-
     behind = "0.0.1"
     assert release_base_version({behind, "latest"}) == project_version()
 
@@ -110,11 +93,6 @@ def _bumped_major(version: str) -> str:
     return f"{int(major) + 1}.0.0"
 
 
-# --------------------------------------------------------------------------
-# The increment covers everything the release makes newly live
-# --------------------------------------------------------------------------
-
-
 def test_the_strongest_increment_wins() -> None:
     assert strongest_bump(["patch", "minor", "patch"]) == "minor"
     assert strongest_bump(["patch", "major", "minor"]) == "major"
@@ -124,8 +102,6 @@ def test_the_strongest_increment_wins() -> None:
 
 
 def _fake_github(monkeypatch, commits: dict[str, int | None], comments: dict[int, str]) -> None:
-    """A repo where `commits` maps sha -> PR number (None for a release commit)."""
-
     def merged_pr_for_commit(_repo, sha, _token, _api):
         number = commits.get(sha)
         return None if number is None else {"number": number}
@@ -139,8 +115,6 @@ def _fake_github(monkeypatch, commits: dict[str, int | None], comments: dict[int
 
 
 def test_selections_skip_release_commits_and_deduplicate(monkeypatch) -> None:
-    """`chore: release` commits carry no PR, and one PR can span two commits."""
-
     _fake_github(
         monkeypatch,
         commits={"a": 53, "b": 53, "c": None, "d": 52},
@@ -158,13 +132,6 @@ def test_a_pr_with_no_comment_falls_back_to_patch(monkeypatch) -> None:
 
 
 def test_an_unpublished_minor_is_not_demoted_by_a_later_patch(monkeypatch, tmp_path) -> None:
-    """The case this exists for.
-
-    A red CI left #52 on main unpublished. #53 merges asking for the default
-    patch, and the image it builds contains #52 as well — so the release must
-    be the minor #52 asked for, not the patch #53 did.
-    """
-
     monkeypatch.setattr(release_version, "project_version", lambda: "1.2.0")
 
     _fake_github(
@@ -199,15 +166,6 @@ def test_an_unpublished_minor_is_not_demoted_by_a_later_patch(monkeypatch, tmp_p
 
 
 def test_a_later_major_is_not_demoted_by_an_older_patch(monkeypatch, tmp_path) -> None:
-    """The same rule in the other direction.
-
-    Paired with the test above deliberately: commits arrive newest-first, so a
-    rule of "first wins" and a rule of "last wins" each get one of these two
-    cases right by accident. Only "strongest wins" gets both.
-    """
-
-    # Pinned like the test above: unpinned, the base was the repository's own
-    # version, and the expectation broke the day it reached 2.0.0.
     monkeypatch.setattr(release_version, "project_version", lambda: "1.2.0")
     _fake_github(
         monkeypatch,

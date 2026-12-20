@@ -1,5 +1,3 @@
-"""Resolve earlier evidence gaps against a freshly synthesized web answer."""
-
 WEB_RULE = (
     "Some passages are public web pages, marked as such. Prefer the knowledge base "
     "where the two agree, say when a claim rests only on a web page, and cite every "
@@ -38,7 +36,6 @@ def parse(answer: str) -> tuple[str, bool]:
 def reconcile(
     payload: dict, block: dict, used: set[int], citations: list[dict], web_citations: list[dict]
 ) -> None:
-    # Only a fresh verdict with real, in-scope web references supersedes the KB grade.
     if used <= {c["index"] for c in citations} and any(c["used"] for c in web_citations):
         block["kb_termination_reason"] = payload.get("termination_reason")
         payload["counts"] = {**(payload.get("counts") or {}), "insufficient_evidence": False}

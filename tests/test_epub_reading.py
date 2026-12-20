@@ -1,15 +1,3 @@
-"""EPUB is read by the builtin reader under every provider.
-
-It was MuPDF under ``native`` and ``auto``, which laid the book out. MuPDF
-left with its licence, and the builtin reader (:mod:`pheasant.ingestion.office`)
-takes its place. Measured against MuPDF before it was removed, on the books
-below: the committed ``primer.epub`` reads word for word the same; a book read
-in spine order reads in the same order; and every malformed package -- no
-container, a missing OPF, a broken OPF, no spine -- yields its chapters, where
-MuPDF failed to open five of them and returned nothing for a missing spine.
-A chapter's ``<head>`` is not read, as MuPDF never showed it.
-"""
-
 from __future__ import annotations
 
 import io

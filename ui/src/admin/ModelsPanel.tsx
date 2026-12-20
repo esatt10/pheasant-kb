@@ -2,22 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { CatalogModel } from "../api/types";
 import { PricesSection } from "./PricesSection";
+import { Button } from "../components/form";
 
-/**
- * The models this region offers, and what an Admin decides about them.
- *
- * Which models exist is the operator's decision (the deployment's `models`
- * section). An Admin chooses which answering and judgement model is everyone's
- * default (people can still pick another in the composer's model dialog), and
- * which embedding model indexes the region: one at a time, and changing it
- * re-embeds everything already indexed.
- */
 export function ModelsPanel() {
   const queryClient = useQueryClient();
   const catalog = useQuery({
     queryKey: ["models"],
     queryFn: api.models,
-    // A re-embed in progress is worth watching; otherwise this hardly moves.
     refetchInterval: (query) => (query.state.data?.embedding.state === "reindex_pending" ? 5000 : false),
   });
   const select = useMutation({
@@ -81,8 +72,8 @@ export function ModelsPanel() {
                     </td>
                     <td className="admin-actions">
                       {!model.active && data.embedding.can_change ? (
-                        <button
-                          className="btn btn--small"
+                        <Button
+                          size="small"
                           disabled={select.isPending || pending || !model.available}
                           onClick={() => {
                             if (
@@ -94,7 +85,7 @@ export function ModelsPanel() {
                           }}
                         >
                           Switch to this
-                        </button>
+                        </Button>
                       ) : null}
                     </td>
                   </tr>
@@ -136,7 +127,6 @@ export function ModelsPanel() {
   );
 }
 
-/** Whether an error is the server saying this caller is not the operator. */
 export function operatorOnly(error: unknown): boolean {
   return error instanceof ApiError && error.code === "OPERATOR_REQUIRED";
 }
@@ -182,13 +172,13 @@ function ModelList({
             <strong>{label(provisioned)}</strong>.
           </span>
           {canSet ? (
-            <button
-              className="btn btn--small"
+            <Button
+              size="small"
               disabled={choose.isPending}
               onClick={() => choose.mutate(null)}
             >
               Restore deployment default
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -220,8 +210,8 @@ function ModelList({
                 {canSet ? (
                   <td className="admin-actions">
                     {!model.default ? (
-                      <button
-                        className="btn btn--small"
+                      <Button
+                        size="small"
                         disabled={choose.isPending || !model.available}
                         title={
                           model.available
@@ -231,7 +221,7 @@ function ModelList({
                         onClick={() => choose.mutate(model.id)}
                       >
                         Make default
-                      </button>
+                      </Button>
                     ) : null}
                   </td>
                 ) : null}

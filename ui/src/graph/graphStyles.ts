@@ -2,22 +2,10 @@ import type { GraphLink, GraphNode } from "../api/types";
 import type { Theme } from "../hooks/useTheme";
 import { COLUMN_EDGE_COLORS, type ColumnPlan, STRUCTURAL_EDGE_TYPES } from "./columnsLayout";
 
-// Cytoscape's exported stylesheet type name varies across @types versions, so we
-// keep the stylesheet array loosely typed and let Cytoscape validate at runtime.
 type CyStylesheet = Record<string, unknown>;
 
-/**
- * Node colours, tuned for a light canvas.
- *
- * The old palette was picked for a near-black background and washed out on
- * paper; these are the same hue families at a darker, higher-contrast value so
- * type is still readable as colour at a glance on either theme.
- */
 export const NODE_COLORS: Record<string, string> = {
   knowledge_base: "#8a6a2a",
-  // A hub grouping every source of one kind. Same family as `source` but a
-  // step cooler, so the two read as related without the hub competing with
-  // the sources hanging off it.
   source_type: "#3f7f86",
   source: "#4a6a70",
   repository: "#4a6a70",
@@ -31,9 +19,6 @@ export const NODE_COLORS: Record<string, string> = {
   entity: "#9a5a58",
   concept: "#7c5d84",
   external_reference: "#7c776b",
-  // Open Knowledge Format: a detected bundle, its concept-type hubs and tags.
-  // The bundle shares the hub family with `source_type` (it groups); types
-  // and tags are warm so a bundle's classification reads apart from content.
   okf_bundle: "#2f6f7a",
   okf_type: "#b5832e",
   tag: "#9c7a3c",
@@ -43,7 +28,6 @@ export const EDGE_COLORS: Record<string, string> = {
   contains: "#9e998c",
   indexes: "#7f8b9e",
   has_chunk: "#8b81a6",
-  // A document's own order: the chunk family, quieter.
   next_chunk: "#a59cbd",
   section_has_chunk: "#8b81a6",
   next_heading: "#9e998c",
@@ -73,30 +57,12 @@ export function registerExtensionGraphColors(colors: Readonly<Record<string, str
   }
 }
 
-/**
- * Types hidden by default.
- *
- * A real index produces far more `concept` nodes than anything else — on the
- * sample workspace they are ~80% of the graph — and drawn all at once they bury
- * the structure the user actually came to navigate. They stay one click away in
- * the legend rather than being the first thing you see.
- */
 export const NOISY_NODE_TYPES = ["concept", "chunk", "entity", "external_reference"];
 
 export type ShapeAlgorithm = "node_type" | "degree" | "uniform";
 
-/**
- * Four shapes, not twelve.
- *
- * Cytoscape offers stars, vees and tags, and using all of them made the canvas
- * read as decoration rather than structure. The vocabulary here is deliberately
- * small: containers are rounded rectangles, documents are rectangles, ideas are
- * circles, and code symbols are diamonds. Colour carries the finer distinction.
- */
 export const NODE_TYPE_SHAPES: Record<string, string> = {
   knowledge_base: "round-rectangle",
-  // Hexagon: the one hub shape in the graph, so a grouping node is
-  // distinguishable from the sources it groups at a glance.
   source_type: "hexagon",
   source: "round-rectangle",
   repository: "round-rectangle",
@@ -115,10 +81,8 @@ export const NODE_TYPE_SHAPES: Record<string, string> = {
   tag: "ellipse",
 };
 
-/** Base radius per type, so the graph has a visual hierarchy at rest. */
 const NODE_SIZES: Record<string, number> = {
   knowledge_base: 46,
-  // Between the root and a source: it sits under one and groups the other.
   source_type: 40,
   source: 36,
   repository: 36,
@@ -141,13 +105,6 @@ export function colorForNode(type?: string): string {
   return (type && NODE_COLORS[type]) || "#7c776b";
 }
 
-/**
- * Canvas colours resolved per theme.
- *
- * Cytoscape draws to a `<canvas>` and never resolves CSS custom properties, so
- * anything handed to it has to be a concrete value — `var(--graph-label, …)`
- * silently used its light-theme fallback in dark mode.
- */
 const CANVAS_COLORS = {
   light: {
     node: "#7c776b",
@@ -182,10 +139,8 @@ export interface CyElement {
   grabbable?: boolean;
 }
 
-/** Rings beyond this share the outermost styling. */
 export const MAX_STYLED_RING = 4;
 
-// Convert a node-link graph into Cytoscape elements, deduplicating ids.
 export function toElements(
   nodes: GraphNode[],
   links: GraphLink[],
@@ -208,24 +163,11 @@ export function toElements(
     elements.push({
       data: {
         id: node.id,
-        // Columns gives every label its own row, so it can afford the longer
-        // path a document is usually named by.
         label: shorten(node.label ?? node.id, columns ? 44 : 26),
         ntype: node.type ?? "unknown",
         shape: shapeForNode(node.type, connections, shapeAlgorithm),
-        // Well-connected nodes grow a little so hubs stand out without a
-        // separate "importance" legend.
         size: sizeForNode(node.type, connections, shapeAlgorithm),
       },
-      // Distance from the center reads as depth on the canvas: the center is
-      // solid, each ring out a little quieter, so "how far is this from what I
-      // asked about" is answerable at a glance.
-      //
-      // Always a string, never `undefined`: react-cytoscapejs patches a kept
-      // element with `ele.json({ classes })`, and Cytoscape ignores an
-      // undefined there -- so a class could be added but never taken away
-      // (a ring kept after "Show all", Columns styling kept after switching
-      // layout). An empty string clears.
       classes: [
         hop === undefined ? "" : `ring-${Math.min(hop, MAX_STYLED_RING)}`,
         columns ? "col-node" : "",
@@ -250,9 +192,6 @@ export function toElements(
       classes: columns ? columnEdgeClasses(columns, link.source, link.target, etype) : "",
     });
   }
-  // Column titles are canvas nodes so they pan and zoom with the graph, but
-  // they are not part of it: unselectable, ungrabbable, and invisible to taps
-  // (`events: no` in the stylesheet).
   for (const header of columns?.headers ?? []) {
     elements.push({
       data: { id: header.id, label: header.label, ntype: "__column_header" },
@@ -264,16 +203,6 @@ export function toElements(
   return elements;
 }
 
-/**
- * In the Columns layout, an edge that only says where something sits is
- * drawn quiet and one that carries meaning is drawn bold, and an edge between
- * two nodes of one column arcs out to the side instead of running through
- * every node between them.
- */
-/**
- * How far a same-column edge bows out, in px: wider for a longer hop, so the
- * arcs of one column nest instead of piling onto the same curve.
- */
 function columnArc(columns: ColumnPlan, source: string, target: string): number {
   const a = columns.positions[source];
   const b = columns.positions[target];
@@ -331,7 +260,6 @@ export function buildStylesheet(theme: Theme = "light"): CyStylesheet[] {
         shape: "data(shape)",
         "border-width": 0,
         label: "data(label)",
-        // Read against the canvas, not against the node — labels sit below.
         color: canvas.label,
         "font-size": 9.5,
         "font-weight": 500,
@@ -347,8 +275,6 @@ export function buildStylesheet(theme: Theme = "light"): CyStylesheet[] {
         "transition-duration": 120,
       },
     },
-    // Only the structural spine is labelled at rest; labelling every concept
-    // turns the canvas into a word cloud.
     {
       selector: 'node[ntype = "concept"], node[ntype = "chunk"]',
       style: { "font-size": 8.5, opacity: 0.8 },
@@ -382,7 +308,6 @@ export function buildStylesheet(theme: Theme = "light"): CyStylesheet[] {
       },
     },
     {
-      // Nodes the current answer cited — the link from prose back to graph.
       selector: "node.cited",
       style: {
         "border-width": 3,
@@ -391,9 +316,6 @@ export function buildStylesheet(theme: Theme = "light"): CyStylesheet[] {
         "z-index": 15,
       },
     },
-    // Rings: the center is emphatic, each layer out recedes. This is what
-    // makes a deeper horizon read as "near / middle / far" instead of as a
-    // flat blob of equally-loud nodes.
     {
       selector: "node.ring-0",
       style: {
@@ -409,19 +331,13 @@ export function buildStylesheet(theme: Theme = "light"): CyStylesheet[] {
     { selector: "node.ring-2", style: { opacity: 0.85, "font-size": 9 } },
     { selector: "node.ring-3", style: { opacity: 0.65, "font-size": 8.5 } },
     { selector: "node.ring-4", style: { opacity: 0.5, label: "" } },
-    // Faded, not erased: the surrounding structure is still the context that
-    // makes a focused neighbourhood legible.
     { selector: ".faded", style: { opacity: 0.18 } },
     {
       selector: "node.focus",
       style: { "border-width": 2, "border-color": canvas.accent, "z-index": 10 },
     },
     { selector: "edge.focus", style: { opacity: 0.9, width: 1.6 } },
-    // Columns layout. Only elements that layout builds carry these classes,
-    // so every other layout looks exactly as it did.
     {
-      // Labels beside the node rather than under it, so a column of rows
-      // stays legible at the pitch `planColumns` spaces them by.
       selector: "node.col-node",
       style: {
         "text-valign": "center",
@@ -430,8 +346,6 @@ export function buildStylesheet(theme: Theme = "light"): CyStylesheet[] {
         "text-margin-y": 0,
         "text-max-width": "260px",
         "font-size": 11,
-        // A chip behind the text, because in this layout edges fan out of a
-        // column straight through the labels beside it.
         "text-background-color": canvas.labelBackground,
         "text-background-opacity": 0.85,
         "text-background-padding": "2px",

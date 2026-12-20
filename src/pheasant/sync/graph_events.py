@@ -1,46 +1,3 @@
-"""Announcing a graph commit, so a replica need not go looking (Phase 35.8).
-
-The graph is a file on a shared volume. An indexer writes it; every serving
-process polls for it and swaps generations atomically. That is
-shared-storage integration between services — the coupling style the whole
-microservice literature exists to discourage — and it carries three costs:
-a ReadWriteMany requirement that rules out most default StorageClasses, a
-window in which replicas disagree about what the region contains, and a
-failure mode (a stale graph) that is silent by construction.
-
-The storage question is a larger design decision and is not this module. The
-*window* is, and it collapses to commit latency with one message on the broker
-the topology already runs:
-
-    indexer  --publish--> pheasant.graph.committed.<kb>  --> every replica
-                                                             reloads at once
-
-Three properties this deliberately has, each of which is why it is core NATS
-rather than JetStream:
-
-**Fan-out, not work-sharing.** Every replica must reload; a work queue would
-hand the message to exactly one of them, which is the opposite. JetStream is
-right for `index_tasks` — the task must be done once — and wrong here.
-
-**At-most-once, on purpose.** A dropped notification costs one poll interval,
-because the poll is *kept* as a backstop rather than replaced. So this needs
-no durable consumer, no acks, no per-replica state in the broker, and no
-cleanup when a pod goes away. A design that had to guarantee delivery would
-have to own all four.
-
-**Fail-soft in both directions.** A publish failure is logged and swallowed —
-a commit that has already reached disk must not be undone by a broker being
-down — and a region with no broker at all keeps the polling refresher it has
-always had, unchanged. Rule 7: the no-infrastructure path is the default and
-stays the default.
-
-The payload is small and content-addressed: the generation id from the
-publication record, its counts, and the knowledge base it belongs to. A
-subscriber uses it as a *hint to look*, never as data — it re-reads the
-record from `/state` before deciding anything, so a forged or stale message
-can cost a wasted stat and nothing else.
-"""
-
 from __future__ import annotations
 
 import json
@@ -51,37 +8,21 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: Subject prefix. The kb id is appended so two regions sharing a broker do
-#: not wake each other — a wasted reload is cheap, but a fleet-wide one on
-#: every neighbour's commit is not.
 DEFAULT_SUBJECT = "pheasant.graph.committed"
 
 
 def subject_for(base: str, kb_id: str) -> str:
-    """One subject per knowledge base, sanitized for NATS' token grammar."""
-
     safe = "".join(character if character.isalnum() else "-" for character in str(kb_id))
     return f"{(base or DEFAULT_SUBJECT).rstrip('.')}.{safe or 'default'}"
 
 
 class GraphCommitNotifier:
-    """The seam. The null implementation *is* the standalone behavior."""
-
     enabled = False
 
     def publish(self, kb_id: str, record: dict[str, Any]) -> bool:
-        """Announce a committed generation. Never raises."""
-
         return False
 
     def subscribe(self, kb_id: str, handler: Callable[[], None]) -> bool:
-        """Call ``handler`` when a generation is committed. Never raises.
-
-        ``handler`` must be cheap and non-blocking — setting an event is the
-        intended shape. The reload it triggers takes seconds on a large graph
-        and belongs on the refresher's own thread, not on the broker client's.
-        """
-
         return False
 
     def close(self) -> None:
@@ -89,8 +30,6 @@ class GraphCommitNotifier:
 
 
 class NatsGraphNotifier(GraphCommitNotifier):
-    """Core NATS pub/sub over the fleet's existing broker."""
-
     enabled = True
 
     def __init__(
@@ -114,10 +53,6 @@ class NatsGraphNotifier(GraphCommitNotifier):
         self._client: Any = None
         self._lock = threading.RLock()
 
-    # One private event loop on a daemon thread, driven continuously — the
-    # same shape and the same reason as `NatsQueue._run`: nats-py's socket
-    # reader and keepalive coroutine only run while something drives the loop,
-    # and a client that is idle between publishes is exactly this one.
     def _run(self, coroutine: Any) -> Any:
         import asyncio
 
@@ -163,9 +98,6 @@ class NatsGraphNotifier(GraphCommitNotifier):
 
     def subscribe(self, kb_id: str, handler: Callable[[], None]) -> bool:
         async def on_message(_message: Any) -> None:
-            # Deliberately ignores the payload: the subscriber re-reads the
-            # publication record from /state, so a message is a hint to look
-            # rather than a fact to trust.
             try:
                 handler()
             except Exception:  # noqa: BLE001 - a bad handler must not kill the client
@@ -206,14 +138,6 @@ NULL_NOTIFIER = GraphCommitNotifier()
 
 
 def notifier_from_config(config: Any) -> GraphCommitNotifier:
-    """The configured notifier, or the null one — which is the default.
-
-    Tied to `sync.queue`: the broker it publishes on is the broker the index
-    queue already runs, and a region with the queue off has no broker to
-    announce anything over. That is not a gap: such a region is one process,
-    which reloads its own graph in-process.
-    """
-
     settings = getattr(getattr(config, "sync", None), "queue", None)
     if settings is None or not getattr(settings, "enabled", False):
         return NULL_NOTIFIER
@@ -225,7 +149,5 @@ def notifier_from_config(config: Any) -> GraphCommitNotifier:
             subject=str(getattr(settings, "nats_graph_subject", DEFAULT_SUBJECT)),
         )
     except RuntimeError:
-        # The [queue] extra is missing. The queue itself would have refused
-        # already; this is a notification, so it degrades to the poll instead.
         logger.warning("graph commit events are unavailable; polling only")
         return NULL_NOTIFIER

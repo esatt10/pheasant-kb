@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useState } from "react";
 import { api } from "../api/client";
 import type {
@@ -7,22 +8,10 @@ import type {
   InventoryPage,
 } from "../api/types";
 
-/** Rows a "Load all" may pull into one answer before it stops and says so. */
 const LOAD_ALL_CAP = 5000;
 
 type Inventory = NonNullable<ChatAnswer["inventory"]>;
 
-/**
- * A paged inventory listing (documents, recent documents, document links),
- * drawn as a table that scrolls inside the answer and grows in place.
- *
- * The answer's Markdown already holds the first page — that is what an agent
- * over MCP reads, with the question that asks for the next page. Here the
- * same rows come from `inventory.result`, and "Load more" calls the endpoint
- * the answer named (`GET /documents` or `GET /documents/links`, with the same
- * filters) rather than asking a new question, so paging through a thousand
- * documents does not fill the conversation with a thousand-row history.
- */
 export function InventoryListing({
   inventory,
   lead,
@@ -32,7 +21,6 @@ export function InventoryListing({
   inventory: Inventory;
   lead: string;
   onSelect: (nodeId: string | undefined) => void;
-  /** Open a listed document in the viewer beside the chat. */
   onOpen?: (doc: { source: string; path: string }) => void;
 }) {
   const page = inventory.page as InventoryPage;
@@ -42,7 +30,6 @@ export function InventoryListing({
     pagination?: { offset?: number };
   };
   const isLinks = page.endpoint === "/documents/links";
-  // Sources whose cross-source links are still being drawn (`catching_up`).
   const catchingUp = new Set((inventory.result as { catching_up?: string[] }).catching_up ?? []);
   const [documents, setDocuments] = useState<InventoryDocument[]>(first.documents ?? []);
   const [links, setLinks] = useState<InventoryLink[]>(first.links ?? []);
@@ -137,23 +124,21 @@ export function InventoryListing({
       <div className="inv__controls">
         {remaining > 0 ? (
           <>
-            <button
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               disabled={loading}
               onClick={() => fetchMore(false)}
             >
               {loading ? "Loading…" : `Load ${Math.min(page.size, remaining)} more`}
-            </button>
-            <button
+            </Button>
+            <Button size="small"
               type="button"
-              className="btn btn--small"
               disabled={loading}
               onClick={() => fetchMore(true)}
               title={`Pull the remaining rows into this table (up to ${LOAD_ALL_CAP})`}
             >
               Load all {remaining > LOAD_ALL_CAP ? `(first ${LOAD_ALL_CAP})` : remaining}
-            </button>
+            </Button>
           </>
         ) : (
           <span className="inv__done">All {page.total} shown.</span>
@@ -177,16 +162,16 @@ function PathButton({
 }) {
   return (
     <>
-      <button
+      <Button variant="plain"
         type="button"
         className="inv__path"
         onClick={() => onSelect(doc.id)}
         title="Show this document in the graph"
       >
         {bare ? doc.path : `${doc.source}/${doc.path}`}
-      </button>
+      </Button>
       {onOpen ? (
-        <button
+        <Button variant="plain"
           type="button"
           className="source-chip__visualize inv__open"
           onClick={() => onOpen({ source: doc.source, path: doc.path })}
@@ -194,7 +179,7 @@ function PathButton({
           aria-label={`Open ${doc.path}`}
         >
           ↗
-        </button>
+        </Button>
       ) : null}
     </>
   );
@@ -209,12 +194,6 @@ function size(bytes: number | null | undefined): string {
   return `${value.toFixed(1)} GB`;
 }
 
-/**
- * The answer's Markdown, split around the table the listing draws itself: the
- * lead sentence (without its "showing 1–50", which loading more makes stale),
- * the blocks before the rows (a links summary), and the footer notes. The
- * first page's rows and the "Page 1 of N" line are dropped.
- */
 export function listingText(answer: string): { lead: string; body: string; footer: string } {
   const blocks = answer.split("\n\n");
   const lead = (blocks[0] ?? "")

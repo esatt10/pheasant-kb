@@ -1,3 +1,4 @@
+import { Button } from "./form";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -5,32 +6,15 @@ import { Link } from "react-router-dom";
 export interface OverflowItem {
   id: string;
   label: string;
-  /** Hidden from a person without it, as the matching page button was. */
   permission?: string;
   danger?: boolean;
-  /** A page to open instead of something to run. */
   to?: string;
   onSelect?: () => void;
-  /**
-   * Ask twice: the first choice turns the item into this label, the second
-   * runs it, and the item disarms itself after four seconds. For removals.
-   */
   confirm?: string;
   disabled?: boolean;
-  /** A rule above the item, to group what follows. */
   separated?: boolean;
 }
 
-/**
- * The ⋯ button that holds a row's secondary actions.
- *
- * A source row used to carry up to eleven buttons side by side; on a phone
- * they wrapped into a wall above the next row. The row now shows one primary
- * action and this. It is a menu button: Enter, Space or ↓ opens it on the
- * first item, the arrows move, Home and End jump, Escape closes and returns
- * focus to the button, and choosing an item closes it (a confirm item stays
- * open to be chosen again).
- */
 export function OverflowMenu({ label, items }: { label: string; items: readonly OverflowItem[] }) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -60,8 +44,6 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
       const viewportY = viewport?.offsetTop ?? 0;
       const left = viewportX + 8;
       const right = viewportX + (viewport?.width ?? document.documentElement.clientWidth) - 8;
-      // The page ends at the bottom navigation on a phone. The portal keeps
-      // the menu out of the table's scroll container, but inside that space.
       const top = Math.max(viewportY, content?.top ?? 0) + 8;
       const bottom = Math.min(viewportY + (viewport?.height ?? window.innerHeight), content?.bottom ?? Infinity) - 8;
       if (anchor.bottom <= top || anchor.top >= bottom) {
@@ -70,8 +52,6 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
         return;
       }
 
-      // Permissions, fonts, or a status banner can shift the row while the
-      // menu is open, without the scroll container itself changing size.
       const geometry = [anchor.right, anchor.top, anchor.bottom, left, right, top, bottom, popup.offsetWidth, popup.scrollHeight];
       if (geometry.some((value, index) => value !== previous[index])) {
         previous = geometry;
@@ -86,8 +66,6 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
         const maxHeight = openBelow ? below : above;
         popup.style.maxHeight = `${maxHeight}px`;
         popup.style.left = `${Math.min(Math.max(anchor.right - width, left), right - width)}px`;
-        // Measure after clamping. Wrapped actions and fractional line heights
-        // can make the rendered menu shorter than its integer scrollHeight.
         const renderedHeight = popup.getBoundingClientRect().height;
         popup.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - renderedHeight}px`;
       }
@@ -140,10 +118,9 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
 
   return (
     <span className="overflow">
-      <button
+      <Button variant="icon" size="small"
         ref={button}
-        type="button"
-        className="btn btn--small btn--icon overflow__button"
+        type="button" className="overflow__button"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -157,7 +134,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
         }}
       >
         <span aria-hidden="true">⋯</span>
-      </button>
+      </Button>
       {open ? createPortal(
         <div ref={menu} id={id} className="menu overflow__menu" role="menu" aria-label={label} onKeyDown={onMenuKey}>
           {items.map((item) => {
@@ -168,7 +145,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
                 {text}
               </Link>
             ) : (
-              <button
+              <Button variant="plain"
                 key={item.id}
                 type="button"
                 role="menuitem"
@@ -179,7 +156,7 @@ export function OverflowMenu({ label, items }: { label: string; items: readonly 
                 onClick={() => choose(item)}
               >
                 {text}
-              </button>
+              </Button>
             );
           })}
         </div>, document.body

@@ -1,19 +1,3 @@
-"""Mathematics in answers: the prompt asks for TeX when it applies, and only then.
-
-The UI typesets TeX (`ui/src/util/math.ts`), so an answer about an equation
-should write one in the delimiters it reads. Three things are held here:
-
-1. ``needs_math`` reads a question or a passage as mathematical by narrow
-   rules — a TeX delimiter or command, or a question asking for an equation —
-   and prose with dollar amounts is not mathematics.
-2. The rule reaches the answering prompt when it applies and is absent
-   otherwise, so every non-mathematical prompt stays byte-identical; a
-   diagram's prompt never carries it, because its labels are not typeset.
-3. TeX that crossed a JSON reply with single backslashes (``"\\alpha"``, not
-   valid JSON) is read as the TeX the model meant rather than discarding the
-   reply.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -29,10 +13,6 @@ from pheasant.config.schema import PheasantConfig
 from pheasant.mcp_server.tools import PheasantTools
 
 pytestmark = pytest.mark.module_database
-
-# ---------------------------------------------------------------------------
-# 1. Reading a question or a passage as mathematical
-# ---------------------------------------------------------------------------
 
 
 def _passage(text: str) -> list[dict[str, Any]]:
@@ -90,11 +70,6 @@ def test_a_question_asking_for_an_equation_needs_math(question: str, expected: b
     assert needs_math(question, []) is expected
 
 
-# ---------------------------------------------------------------------------
-# 2. The prompt
-# ---------------------------------------------------------------------------
-
-
 def test_the_rule_precedes_the_question_only_when_it_applies() -> None:
     tex = _passage(r"The loss is $\frac{1}{n} \sum_i x_i$.")
     for citations in (tex, _passage("No mathematics here.")):
@@ -106,7 +81,6 @@ def test_the_rule_precedes_the_question_only_when_it_applies() -> None:
     plain = _passage("No mathematics here.")
     plain[0]["title"] = "notes.md"
     assert MATH_RULE not in build_prompt("what is the loss?", plain, [])
-    # A diagram's labels are not typeset, so its prompt never asks for TeX.
     assert MATH_RULE not in build_prompt("what is the loss?", tex, [], math_notation=False)
 
 
@@ -121,8 +95,6 @@ CORPUS = {
 
 @dataclass
 class _Model(LLM):
-    """A connected model that records what it is sent."""
-
     sent: list[tuple[str, str]] = field(default_factory=list)
 
     def complete(self, system, prompt, **kwargs):  # type: ignore[override]
@@ -191,11 +163,6 @@ def test_a_question_without_math_sends_the_prompt_it_always_sent(
     assert "loss.md" not in prompt, "the fixture must keep the TeX passage out of this answer"
     assert MATH_RULE not in prompt
     assert system == system_prompt_for("knowledge", "short", figures=False)
-
-
-# ---------------------------------------------------------------------------
-# 3. TeX through a JSON reply
-# ---------------------------------------------------------------------------
 
 
 def test_single_backslash_tex_in_a_json_reply_is_read_as_tex() -> None:

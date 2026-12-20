@@ -1,5 +1,3 @@
-"""Company rows and revisioned publications for one GTM catalog source."""
-
 from __future__ import annotations
 
 import json
@@ -9,10 +7,6 @@ from pheasant_gtm.catalog import DEEP_PAGE_LIMIT
 
 DOCUMENT = "company-context.md"
 BATCH_SIZE = 20
-# A failed company is checked again this long after the failure, whether or not
-# it has an interval. Without one its interval is NULL, and the old arithmetic
-# (now - (NULL - 900)) left checked_at NULL, which reads as never checked: every
-# catalog sync, and the research service every few seconds, tried it again.
 FAILURE_RETRY_SECONDS = 900
 
 
@@ -21,9 +15,6 @@ def path(company_id: str) -> str:
 
 
 def register(state: Any, source: str, company: str, settings: dict, interval: int | None) -> bool:
-    """Add or update a company. ``interval`` None: a new company is researched
-    only when asked, and an existing one keeps the interval it has."""
-
     payload = json.dumps(settings, sort_keys=True, separators=(",", ":"))
     return bool(
         state.execute_returning(
@@ -42,7 +33,6 @@ def register(state: Any, source: str, company: str, settings: dict, interval: in
 
 
 def remove(state: Any, source: str, company: str) -> bool:
-    """Remove a company from sync listings while retaining its revisions and inputs."""
     return bool(
         state.execute_returning(
             "UPDATE gtm_catalog_companies SET removed_at=EXTRACT(EPOCH FROM clock_timestamp()), "
@@ -64,8 +54,6 @@ def add_cost(
     unpriced: int,
     day: str,
 ) -> None:
-    """Add one research or describe pass's model cost to the company's day."""
-
     state.execute(
         "INSERT INTO gtm_catalog_costs"
         "(source_id,company_id,day,kind,micros,model_calls,unpriced_calls) "
@@ -78,9 +66,6 @@ def add_cost(
 
 
 def company_costs(state: Any, kb_id: str, since_day: str) -> list[dict]:
-    """Each catalog company's cost from ``since_day`` on, research and
-    descriptions apart, most expensive first."""
-
     rows = state.rows(
         "SELECT k.source_id AS source, k.company_id AS company_id, k.kind AS kind, "
         "SUM(k.micros) AS micros, SUM(k.model_calls) AS calls, "
@@ -111,17 +96,10 @@ def company_costs(state: Any, kb_id: str, since_day: str) -> list[dict]:
     return sorted(companies.values(), key=lambda entry: (-entry["micros"], entry["company_id"]))
 
 
-#: Companies a collection's description lists, enough for any catalog run by hand.
 STATUS_LIMIT = 1000
 
 
 def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
-    """Each company's standing: published, waiting, collecting or failed, and why.
-
-    A failed company was never published (or keeps an earlier publication), so
-    the catalog's query does not list it; this is where its reason is read.
-    """
-
     rows = state.rows(
         "SELECT c.company_id,c.revision,c.checked_at,c.requested_at,a.sha256 AS indexed_revision,"
         "jsonb_exists(c.state_json::jsonb,'failed') AS failed,"
@@ -155,7 +133,6 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         failure = json.loads(failure) if isinstance(failure, str) else failure
         entry = {
             "company_id": row["company_id"],
-            # A stopped run keeps its checkpoint and resumes when asked again.
             "status": "failed"
             if row["failed"]
             else "stopped"
@@ -192,15 +169,12 @@ def statuses(state: Any, source: str) -> tuple[list[dict], bool]:
         superseded = row["superseded"]
         superseded = json.loads(superseded) if isinstance(superseded, str) else superseded
         if superseded:
-            # A refresh replaced these manual values; each can be restored.
             entry["superseded_fields"] = superseded
         companies.append(entry)
     return companies, len(rows) > STATUS_LIMIT
 
 
 def failure_summary(failure: dict) -> dict:
-    """Why a company failed, without the run's whole error log."""
-
     errors = [error for error in failure.get("errors") or [] if isinstance(error, dict)]
     return {
         key: value
@@ -225,9 +199,6 @@ def failure_summary(failure: dict) -> dict:
     }
 
 
-#: Which companies are due for research: one rule for `due`, the activity's
-#: count of what is waiting, and a stop that skips them (`catalog_activity`).
-#: Takes ``refresh_all, now, FAILURE_RETRY_SECONDS, now``.
 DUE = (
     "(? OR checked_at IS NULL OR checked_at+refresh_seconds<=? OR "
     "(refresh_seconds IS NULL AND jsonb_exists(state_json::jsonb,'failed') "
@@ -250,10 +221,6 @@ def due(state: Any, source: str, now: float, *, refresh_all: bool = False) -> li
     )
 
 
-# An operator's field values live in the company's state row under
-# ``overrides`` (field -> {value, note, set_at, set_by}). Every checkpoint keeps
-# them, and a publication records the ones it applied, so a change is
-# republished by the next incremental sync without collecting anything.
 _KEPT_OVERRIDES = (
     "CASE WHEN jsonb_exists(state_json::jsonb,'overrides') "
     "THEN jsonb_build_object('overrides',state_json::jsonb->'overrides') ELSE '{}'::jsonb END"
@@ -282,8 +249,6 @@ def outdated_reports(state: Any, source: str, version: str) -> list[dict]:
 
 
 def describe_pending(state: Any, source: str) -> list[dict]:
-    """Companies whose descriptions wait on pages an earlier pass indexed."""
-
     return state.rows(
         "SELECT company_id,settings_json,state_json,requested_at "
         "FROM gtm_catalog_companies WHERE source_id=? AND removed_at IS NULL "
@@ -299,8 +264,6 @@ def describe_pending(state: Any, source: str) -> list[dict]:
 
 
 def indexed(state: Any, source: str, company: str) -> bool:
-    """Whether the company's current publication, and so its pages, is indexed."""
-
     return bool(
         state.rows(
             "SELECT 1 FROM gtm_catalog_companies c JOIN artifacts a ON a.source_id=c.source_id "
@@ -312,7 +275,6 @@ def indexed(state: Any, source: str, company: str) -> bool:
 
 
 def unindexed_publication(state: Any, source: str) -> bool:
-    """Whether a staged profile still needs to be committed by the indexer."""
     return bool(
         state.rows(
             "SELECT 1 FROM gtm_catalog_companies c WHERE c.source_id=? AND c.revision IS NOT NULL "
@@ -378,10 +340,6 @@ def checked(state: Any, source: str, row: dict, now: float, *, failed: bool = Fa
 
 
 def request_all(state: Any, source: str) -> int:
-    """Ask for every company of ``source`` to be researched again: what a
-    ``full`` or ``repair`` sync means when the research service collects
-    (`research_service`). An earlier request keeps its place in line."""
-
     return len(
         state.execute_returning(
             "UPDATE gtm_catalog_companies SET checked_at=NULL, "
@@ -429,7 +387,6 @@ def request_refresh(
             settings = f"jsonb_set({settings},'{{target,{key}}}',to_jsonb(CAST(? AS int)))"
             args = (*args, value)
     if enrichment is not None:
-        # The expression contains the earlier arguments, so bind the new value last.
         settings = f"jsonb_set({settings},'{{target,enrichment}}',CAST(? AS jsonb))"
         args = (*args, json.dumps(enrichment))
     if (
@@ -438,8 +395,6 @@ def request_refresh(
         and (excerpt_limit is not None or (enrichment is not None and not deep))
     ):
         settings = f"({settings} || '{{\"enrichment_refresh\":true}}'::jsonb)"
-    # Repeating an identical in-flight request keeps its place and lease.
-    # Only a changed request or one made after completion starts another pass.
     return bool(
         state.execute_returning(
             "UPDATE gtm_catalog_companies SET "
@@ -466,8 +421,6 @@ def prepare(
     snapshot: dict,
 ) -> bool:
     company = row["company_id"]
-    # The old published revision is still readable until the ordinary writer
-    # commits the replacement artifact. Keep both through a crash or cancel.
     staged = state.execute_returning(
         "WITH staged AS (UPDATE gtm_catalog_companies SET revision=?, "
         f"state_json=(CAST(? AS jsonb) || {_KEPT_OVERRIDES})::text "
@@ -503,7 +456,6 @@ def prepare(
 
 
 def settings(state: Any, source: str, company: str) -> dict | None:
-    """The company's registered settings, or None when it is not in the catalog."""
     rows = state.rows(
         "SELECT settings_json FROM gtm_catalog_companies WHERE source_id=? AND company_id=? "
         "AND removed_at IS NULL",
@@ -513,7 +465,6 @@ def settings(state: Any, source: str, company: str) -> dict | None:
 
 
 def overrides(state: Any, source: str, company: str) -> dict | None:
-    """The company's manual field values, or None when it is not in the catalog."""
     rows = state.rows(
         "SELECT COALESCE(state_json::jsonb->'overrides','{}'::jsonb) AS overrides "
         "FROM gtm_catalog_companies WHERE source_id=? AND company_id=? AND removed_at IS NULL",
@@ -525,8 +476,6 @@ def overrides(state: Any, source: str, company: str) -> dict | None:
 def set_overrides(
     state: Any, source: str, company: str, values: dict[str, dict], cleared: list[str]
 ) -> dict | None:
-    """Set and clear manual field values in one statement. The merge reads the
-    row it updates, so two operators' edits to different fields both land."""
     merged = (
         "((COALESCE(state_json::jsonb->'overrides','{}'::jsonb) || CAST(? AS jsonb)) "
         "- CAST(? AS text[]))"
@@ -543,8 +492,6 @@ def set_overrides(
 
 
 def listings(state: Any, source: str) -> list[dict]:
-    # The sources file's digest is read out of the publication's compact JSON
-    # text rather than parsed, so listing a large catalog parses nothing.
     return state.rows(
         "SELECT c.company_id,c.revision,(SELECT substring(p.evidence_json FROM "
         '\'"sources_sha256":"([0-9a-f]{64})"\') FROM gtm_catalog_publications p '

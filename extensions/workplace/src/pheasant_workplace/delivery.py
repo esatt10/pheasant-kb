@@ -1,15 +1,3 @@
-"""Watch and gap notices sent as chat messages.
-
-The region already records the facts: a watched question's answer changed
-(``watch_changes``), a watched artifact left or came back (``watch_notices``),
-a knowledge gap was assigned to someone (``knowledge_gap_events``). This
-service reads those tables from a cursor per feed, turns each fact into one
-row per destination in ``workplace_deliveries`` (its primary key is what makes
-a notice go once, however many replicas read the feed), and sends the pending
-rows. Nothing here decides who is told: watchers and owners are the region's
-own, and each person chooses where their notices go.
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,9 +12,7 @@ from pheasant_workplace import store
 
 logger = logging.getLogger(__name__)
 
-#: Seconds between passes.
 INTERVAL_SECONDS = 30.0
-#: Facts read from each feed per pass, and notices sent per pass.
 BATCH = 100
 SNIPPET_CHARS = 400
 FEEDS = ("watch_changes", "watch_notices", "gap_events")
@@ -50,15 +36,6 @@ def _title(services: Any, artifact_id: str) -> str:
 
 
 class _Cursor:
-    """Where one feed stands: the last position read and the ids already read there.
-
-    A timestamp ties (two rows written in one second share it), and a row can
-    arrive later with a time already passed, so the feed is re-read from the
-    position itself (``>=``) and the ids seen at that position are skipped.
-    Delivery keys dedupe anything read twice. On first sight it starts at the
-    end, so nothing written before delivery existed is sent.
-    """
-
     def __init__(self, services: Any, feed: str, column: str, table: str) -> None:
         self.services, self.feed = services, feed
         self.fresh = False
@@ -96,8 +73,6 @@ class _Cursor:
 
 
 def collect(services: Any, base_url: str = "") -> int:
-    """Turn new facts into pending deliveries; the number of deliveries recorded."""
-
     recorded = 0
     kb = services.config.knowledge_base_id
 
@@ -181,8 +156,6 @@ def _record(services: Any, key: str, principals: list[str], kind: str, text: str
 
 
 def quiet(destination: dict[str, Any], now: datetime | None = None) -> bool:
-    """Whether ``now`` falls in the destination's quiet hours (they may span midnight)."""
-
     start, end = destination.get("quiet_start"), destination.get("quiet_end")
     if not start or not end:
         return False
@@ -212,8 +185,6 @@ def send(services: Any, row: dict[str, Any], destination: dict[str, Any]) -> Non
 
 
 def deliver(services: Any, now: datetime | None = None) -> dict[str, int]:
-    """Send pending notices once each; a failure is recorded on its row, not retried."""
-
     sent = failed = held = 0
     for row in store.pending(services, BATCH):
         destination = next(
@@ -254,8 +225,6 @@ def run_once(services: Any, base_url: str = "") -> dict[str, int]:
 
 
 class DeliveryService:
-    """The background loop, one per serving process (``Extension.background``)."""
-
     def __init__(self, services: Any, interval: float = INTERVAL_SECONDS) -> None:
         self.services = services
         self.interval = interval

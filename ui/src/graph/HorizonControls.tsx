@@ -1,6 +1,7 @@
 import { GRAPH_LAYOUTS, MAX_DEPTH, MIN_DEPTH } from "../state/session";
 import type { GraphLayout } from "../state/session";
 import type { HorizonMode } from "./useHorizonGraph";
+import { Button, Select } from "../components/form";
 
 interface HorizonControlsProps {
   mode: HorizonMode;
@@ -10,7 +11,6 @@ interface HorizonControlsProps {
   nodeCount: number;
   truncated: boolean;
   busy: boolean;
-  /** Anything the user has narrowed to: a selection, a center, an answer. */
   dirty: boolean;
   layout: GraphLayout;
   onLayout: (layout: GraphLayout) => void;
@@ -20,12 +20,6 @@ interface HorizonControlsProps {
   onClear: () => void;
 }
 
-/**
- * The horizon controls: how far out from the center the canvas draws, and what
- * the center currently is. Depth is the primary readability lever on a graph
- * with thousands of nodes, so it is a first-class control on the canvas rather
- * than a setting buried in a menu.
- */
 export function HorizonControls({
   mode,
   depth,
@@ -57,22 +51,22 @@ export function HorizonControls({
         ) : null}
         {busy ? <span className="graph-badge">loading…</span> : null}
         {mode === "answer" ? (
-          <button
+          <Button variant="plain"
             className="graph-badge graph-badge--action"
             onClick={onClearAnswerFilter}
             title="Stop filtering to the last answer and go back to the full horizon"
           >
             {surfacedCount} from answer ✕
-          </button>
+          </Button>
         ) : null}
         {dirty ? (
-          <button
+          <Button variant="plain"
             className="graph-badge graph-badge--action"
             onClick={onClear}
             title="Clear the selected node, the answer filter and the center — back to the plain view"
           >
             Clear ✕
-          </button>
+          </Button>
         ) : null}
       </div>
 
@@ -80,40 +74,38 @@ export function HorizonControls({
         {bounded ? (
           <>
             <span className="horizon__label">Depth</span>
-            <button
-              className="btn btn--icon btn--small"
+            <Button variant="icon" size="small"
               onClick={() => onDepth(depth - 1)}
               disabled={depth <= MIN_DEPTH || busy}
               aria-label="Show one layer less"
               title="One layer less"
             >
               −
-            </button>
+            </Button>
             <span className="horizon__value" aria-live="polite">
               {depth}
             </span>
-            <button
-              className="btn btn--icon btn--small"
+            <Button variant="icon" size="small"
               onClick={() => onDepth(depth + 1)}
               disabled={depth >= MAX_DEPTH || busy}
               aria-label="Show one layer more"
               title="One layer more"
             >
               +
-            </button>
-            <button className="btn btn--small" onClick={() => onShowAll(true)} disabled={busy}>
+            </Button>
+            <Button size="small" onClick={() => onShowAll(true)} disabled={busy}>
               Show all
-            </button>
+            </Button>
           </>
         ) : (
           <>
             <span className="horizon__label">Whole graph</span>
-            <button className="btn btn--small" onClick={() => onShowAll(false)} disabled={busy}>
+            <Button size="small" onClick={() => onShowAll(false)} disabled={busy}>
               Back to {depth} layers
-            </button>
+            </Button>
           </>
         )}
-        <select
+        <Select plain
           className="btn btn--small"
           value={layout}
           onChange={(event) => onLayout(event.target.value as GraphLayout)}
@@ -126,7 +118,7 @@ export function HorizonControls({
               {option.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {bounded && centerLabel ? (

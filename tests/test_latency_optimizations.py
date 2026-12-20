@@ -1,5 +1,3 @@
-"""Focused correctness tests for the assistant latency candidate."""
-
 from __future__ import annotations
 
 import io
@@ -555,9 +553,6 @@ def _admission_context(limit: int, wait: float):
 
 
 def test_a_full_process_makes_an_answer_wait_for_the_next_free_slot() -> None:
-    """Found on the hosted region: a fifth asker beside four answers was
-    refused at once, for an answer that would have started seconds later."""
-
     from pheasant.services.assistant import acquire
 
     context = _admission_context(1, 5.0)
@@ -606,7 +601,6 @@ def test_waiting_on_the_event_loop_blocks_nothing_and_leaks_nothing() -> None:
         asyncio.get_running_loop().call_later(0.2, held.release)
         admitted = await acquire_waiting(context)
         assert ticks >= 5, "the loop kept running while the request waited"
-        # A request cancelled while waiting (its client left) holds nothing.
         waiting = asyncio.ensure_future(acquire_waiting(context))
         await asyncio.sleep(0.05)
         waiting.cancel()
@@ -616,7 +610,7 @@ def test_waiting_on_the_event_loop_blocks_nothing_and_leaks_nothing() -> None:
         beat.cancel()
 
     asyncio.run(scenario())
-    acquire(context, wait=0).release()  # the one slot is free again
+    acquire(context, wait=0).release()
 
 
 def test_a_limit_changed_at_runtime_strands_no_permit() -> None:
@@ -625,7 +619,7 @@ def test_a_limit_changed_at_runtime_strands_no_permit() -> None:
     context = _admission_context(1, 0.0)
     first = acquire(context)
     context.config.assistant.latency.max_concurrent_answers = 2
-    second = acquire(context)  # admitted at once under the raised limit
+    second = acquire(context)
     first.release()
     second.release()
     context.config.assistant.latency.max_concurrent_answers = 1

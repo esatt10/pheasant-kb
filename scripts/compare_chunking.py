@@ -1,34 +1,3 @@
-"""Compare chunking strategies on real corpora: cost, and what retrieval gets.
-
-`chunking.strategy: auto` is opt-in until a comparison like this says it
-should not be. This builds one throwaway region per strategy over the same
-corpora, indexes them, and reports two things side by side.
-
-**Cost** -- the latency the planner was supposed to keep in check: index time,
-chunk count, and characters indexed (what the embedder is billed for, overlap
-included).
-
-**Retrieval** -- two query sets, and they are not equally trustworthy:
-
-* ``--judgements``: expert-judged queries (`scripts/fetch_benchmark_corpus.py`
-  writes SciFact's). Document-level MRR@10 and recall@5/@10. This is the
-  number to believe; nobody here wrote the answers.
-* ``--section-queries N``: per corpus, N headings drawn with a fixed seed; the
-  query is the heading's *title* and a hit is a result chunk whose text
-  contains that heading's line. It measures "can I find section X", which is
-  what structured documents are for -- and it favours any strategy that puts
-  headings into chunk labels, so read it as a statement about findability of
-  sections, not about retrieval in general.
-
-Offline once a corpus is on disk; the stub embedder is a bag-of-words hasher,
-so the ``hybrid`` mode here is lexical twice over and says nothing semantic.
-
-    python scripts/fetch_benchmark_corpus.py --out /tmp/bench/scifact
-    python scripts/compare_chunking.py \\
-        --corpus scifact=/tmp/bench/scifact --judgements /tmp/bench/benchmark.json \\
-        --corpus docs=docs --section-queries 60
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -92,9 +61,6 @@ def _section_queries(corpora: dict[str, Path], per_corpus: int) -> list[dict[str
         for path in sorted(root.rglob("*.md")) + sorted(root.rglob("*.txt")):
             text = path.read_text(encoding="utf-8", errors="replace")
             lines = text.splitlines()
-            # A Markdown file's outline is its `#` lines; anything else gets the
-            # rules a contract or a procedure uses. Never `numbered` on
-            # Markdown, where it reads list items as sections.
             rules = ("markdown",) if path.suffix == ".md" else ("keyword", "numbered")
             for heading in detect_headings(text, rules=rules):
                 title = heading.title.strip()
@@ -160,7 +126,40 @@ def _measure(tools: PheasantTools, kb: str, args: Any, judged: Any, sections: An
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Compare chunking strategies on real corpora: cost, and what retrieval gets.\n"
+            "\n"
+            "`chunking.strategy: auto` is opt-in until a comparison like this says it\n"
+            "should not be. This builds one throwaway region per strategy over the same\n"
+            "corpora, indexes them, and reports two things side by side.\n"
+            "\n"
+            "**Cost** -- the latency the planner was supposed to keep in check: index time,\n"
+            "chunk count, and characters indexed (what the embedder is billed for, overlap\n"
+            "included).\n"
+            "\n"
+            "**Retrieval** -- two query sets, and they are not equally trustworthy:\n"
+            "\n"
+            "* ``--judgements``: expert-judged queries (`scripts/fetch_benchmark_corpus.py`\n"
+            "  writes SciFact's). Document-level MRR@10 and recall@5/@10. This is the\n"
+            "  number to believe; nobody here wrote the answers.\n"
+            "* ``--section-queries N``: per corpus, N headings drawn with a fixed seed; the\n"
+            "  query is the heading's *title* and a hit is a result chunk whose text\n"
+            '  contains that heading\'s line. It measures "can I find section X", which is\n'
+            "  what structured documents are for -- and it favours any strategy that puts\n"
+            "  headings into chunk labels, so read it as a statement about findability of\n"
+            "  sections, not about retrieval in general.\n"
+            "\n"
+            "Offline once a corpus is on disk; the stub embedder is a bag-of-words hasher,\n"
+            "so the ``hybrid`` mode here is lexical twice over and says nothing semantic.\n"
+            "\n"
+            "    python scripts/fetch_benchmark_corpus.py --out /tmp/bench/scifact\n"
+            "    python scripts/compare_chunking.py \\\n"
+            "        --corpus scifact=/tmp/bench/scifact --judgements "
+            "/tmp/bench/benchmark.json \\\n"
+            "        --corpus docs=docs --section-queries 60\n"
+        )
+    )
     parser.add_argument("--corpus", action="append", required=True, help="name=path")
     parser.add_argument("--judgements", type=Path)
     parser.add_argument("--section-queries", type=int, default=0)

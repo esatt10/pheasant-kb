@@ -1,6 +1,3 @@
-"""Keeping is opt-in, indexed on a schedule, filed by date then person, traceable,
-deletable in bulk and archived by retention (`services/artifact_*.py`)."""
-
 from __future__ import annotations
 
 import json
@@ -54,12 +51,10 @@ def test_keeping_is_opt_in_and_the_switch_reaches_every_surface(
     tools = PheasantTools(loaded_config)
     kb = loaded_config.pheasant.name
 
-    # Off by default: an answer is not kept unless somebody asks.
     assert "artifact" not in client.post("/assistant/chat", json={"question": "@compose c"}).json()
     asked = client.post(
         "/assistant/chat",
         json={"question": "@compose c", "save": True, "conversation_id": "conv-7"},
-        # What a browser sends: a `ui` claim alone is an API caller.
         headers={"X-Pheasant-Modality": "ui", "Sec-Fetch-Mode": "cors"},
     ).json()
     kept = artifacts.get(_context(app), asked["artifact"]["id"])
@@ -70,7 +65,6 @@ def test_keeping_is_opt_in_and_the_switch_reaches_every_surface(
     assert trace["steps"][0]["name"] == "plan" and kept["index_status"] == "pending"
     assert trace["steps"][0]["model"] == "gpt-6-luna", "a kept trace says which model ran"
 
-    # The switch, set over HTTP, is read by MCP -- and the other way round.
     assert client.put("/artifacts/settings", json={"auto_save": True}).json()["settings"][
         "auto_save"
     ]
@@ -91,13 +85,9 @@ def test_keeping_is_opt_in_and_the_switch_reaches_every_surface(
 
 
 def test_saving_starts_the_sync_unless_told_to_wait_for_the_schedule(loaded_config) -> None:
-    """``index_on_save`` (the default) starts the artifacts sync; off, the schedule indexes it."""
-
     from pheasant.config.schema import ArtifactsSettings
 
     assert ArtifactsSettings().index_on_save is True
-    # The suite's config turns it off (no real background syncs); this test
-    # turns it back on, with a stub that records the sync instead of running it.
     loaded_config.artifacts.index_on_save = True
     app = create_app(config=loaded_config)
     started: list[str] = []
@@ -117,7 +107,6 @@ def test_saving_starts_the_sync_unless_told_to_wait_for_the_schedule(loaded_conf
     source = next(s for s in loaded_config.sources if s.name == "artifacts")
     assert source.sync.yield_to_content and source.sync.min_interval_seconds == 1800
     assert source.sync.on_startup is False
-    # A change to the schedule reaches the registered source.
     from pheasant.services import artifact_settings
 
     artifact_settings.update(context, {"index_interval_seconds": 600}, "ops")
@@ -203,7 +192,6 @@ def test_bulk_delete_says_what_it_would_take_then_takes_it(loaded_config) -> Non
 
     nothing = client.post("/artifacts/delete", json={})
     assert nothing.status_code == 422 and "name the artifacts" in nothing.text
-    # MCP's bulk delete is a dry run unless told otherwise.
     tools = PheasantTools(loaded_config)
     kb = loaded_config.pheasant.name
     assert tools.artifacts_lifecycle(kb, "delete", dry_run=True, owner="grace")["dry_run"]
@@ -242,7 +230,6 @@ def test_retention_archives_old_work_out_of_the_index_and_restore_brings_it_back
         assert [a["id"] for a in live] == [new["id"]]
         archived = artifacts.list_artifacts(context, archived=True)["artifacts"]
         assert [a["id"] for a in archived] == [old["id"]]
-        # Out of the index, and still held: removing its index page did not retire it.
         engine.sync_source("artifacts", "incremental")
         paths = {
             r["relative_path"]
@@ -295,17 +282,11 @@ def test_the_beat_holds_a_paced_source_to_its_interval_and_lets_content_go_first
         state = _State(indexed, running)
         return [s.name for s in pipeline.beat_sources([paced, content], state, now=now)]
 
-    # Never indexed: due, and after the content.
     assert due({}, []) == ["docs", "artifacts"]
-    # Inside its interval: held.
     assert due({"artifacts": ago(60)}, []) == ["docs"]
-    # Due, but content is syncing: it gives way...
     assert due({"artifacts": ago(2000)}, ["docs"]) == ["docs"]
-    # ...until it has waited four intervals.
     assert due({"artifacts": ago(4 * 1800)}, ["docs"]) == ["docs", "artifacts"]
-    # Its own heartbeat is not content.
     assert due({"artifacts": ago(2000)}, ["artifacts"]) == ["docs", "artifacts"]
-    # An unpaced region is untouched.
     assert [s.name for s in pipeline.beat_sources([content], _State({}, []), now=now)] == ["docs"]
 
 
@@ -356,8 +337,6 @@ DRAWN = {
 
 
 def test_a_diagram_drawn_after_the_answer_is_the_one_kept(loaded_config) -> None:
-    """A redraw (MCP Apps "Redraw as", create_visual) saved is drawn in the report."""
-
     from pheasant.services import artifact_files
 
     app = create_app(config=loaded_config)
@@ -379,7 +358,6 @@ def test_a_diagram_drawn_after_the_answer_is_the_one_kept(loaded_config) -> None
     page = client.get(f"/artifacts/{saved['id']}/view").text
     assert 'id="visual-data"' in page and "Redrawn" in page
 
-    # Over MCP too, and a thread turn keeps the diagram drawn for it.
     tools = PheasantTools(loaded_config)
     kb = loaded_config.pheasant.name
     assert tools.save_artifact(kb, title="v", visual=DRAWN)["has_visual"]
@@ -393,8 +371,6 @@ def test_a_diagram_drawn_after_the_answer_is_the_one_kept(loaded_config) -> None
 
 
 def test_the_app_view_saves_its_diagram_through_the_host() -> None:
-    """The view's Save asks the host for save_artifact; the web UI's host answers it."""
-
     from pathlib import Path
 
     view = Path("src/pheasant/mcp_server/apps/knowledge_view.html").read_text(encoding="utf-8")
@@ -404,8 +380,6 @@ def test_the_app_view_saves_its_diagram_through_the_host() -> None:
 
 
 def test_a_folder_is_removed_and_reinstated_on_both_surfaces(loaded_config) -> None:
-    """Every document beneath a folder, by one name; an artifacts folder retires its artifacts."""
-
     from pheasant.services import archive
     from pheasant.sync.engine import SyncEngine
 
@@ -431,7 +405,7 @@ def test_a_folder_is_removed_and_reinstated_on_both_surfaces(loaded_config) -> N
             context, artifacts.SaveRequest(title="g", markdown="# y", principal="grace")
         )
         engine.sync_source("artifacts", "incremental")
-        day_person = kept[0]["folder"].rsplit("/", 2)[0]  # <yyyy>/<mm>/<dd>/ada
+        day_person = kept[0]["folder"].rsplit("/", 2)[0]
 
         refused = archive.ArchiveRequest(folders=["artifacts"])
         with pytest.raises(ValueError, match="whole source"):
@@ -442,13 +416,12 @@ def test_a_folder_is_removed_and_reinstated_on_both_surfaces(loaded_config) -> N
         removed = archive.archive_documents(
             context, archive.ArchiveRequest(folders=[f"artifacts/{day_person}"])
         )
-        assert removed["documents_total"] == 2  # two README.md files
+        assert removed["documents_total"] == 2
         remaining = [a["id"] for a in artifacts.list_artifacts(context)["artifacts"]]
         assert remaining == [other["id"]]
     finally:
         engine.close()
 
-    # The same folder removal over HTTP and MCP, on an ordinary source.
     from pheasant.mcp_server.tools import PheasantTools
 
     app = create_app(config=loaded_config)
@@ -487,8 +460,8 @@ def test_each_source_runs_on_its_own_cadence_or_the_regions(loaded_config) -> No
             [hourly_by_default, daily], state, now=now, default_interval=default
         )
     ]
-    assert due(None) == ["docs"]  # every beat for docs; wiki waits for its day
-    assert due(3600) == []  # docs ran 20 minutes ago: not due hourly
+    assert due(None) == ["docs"]
+    assert due(3600) == []
     assert pipeline.interval_of(daily, 3600) == 86400
 
     app = create_app(config=loaded_config)
@@ -540,13 +513,10 @@ def _turn(question: str, answer: str, cites: list[tuple[int, str]], **extra: Any
 def test_a_thread_numbers_its_evidence_once_so_every_marker_names_one_source(
     loaded_config,
 ) -> None:
-    """Each answer numbers from [1]; the thread gives each source one number."""
-
     app = create_app(config=loaded_config)
     client = TestClient(app)
     turns = [
         _turn("first", "Sync reads files [1] and hashes them [2].", [(1, "a.md"), (2, "b.md")]),
-        # Its [1] is c.md and its [2] is a.md: overlapping numbers, one shared source.
         _turn(
             "second",
             "Chunks are cut [1]; reads are skipped when unchanged [2]. `x[1]` is code.",
@@ -563,13 +533,11 @@ def test_a_thread_numbers_its_evidence_once_so_every_marker_names_one_source(
     second = payload["turns"][1]
     assert second["citation_map"] == {"1": 3, "2": 1}
     assert [(c["turn_index"], c["index"]) for c in second["citations"]] == [(1, 3), (2, 1)]
-    # The transcript speaks the thread's numbers; code keeps its own brackets.
     assert (
         "Chunks are cut [3]; reads are skipped when unchanged [1]. `x[1]` is code."
         in (payload["answer"])
     )
     assert "Sync reads files [1] and hashes them [2]." in payload["answer"]
-    # As written, kept: a turn's own text and numbers stay recoverable.
     assert second["answer"].startswith("Chunks are cut [1]")
     record = artifacts._load(_context(app), saved["id"])
     from pheasant.services import artifact_files
@@ -595,7 +563,6 @@ def test_a_thread_saved_before_one_numbering_is_renumbered_once(loaded_config) -
         _turn("second", "Other [1].", [(1, "b.md")]),
     ]
     saved = client.post("/artifacts", json={"kind": "thread", "turns": turns}).json()
-    # As it was kept before: each turn's own numbers, listed side by side.
     record = artifacts._load(_context(app), saved["id"])
     old = record["payload"]
     for turn in old["turns"]:

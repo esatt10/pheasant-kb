@@ -1,19 +1,3 @@
-"""Write ``naics_2022_descriptions.tsv`` from the Census Bureau's 2022 workbook.
-
-usage: python build_naics_descriptions.py 2022_NAICS_Descriptions.xlsx
-
-The workbook is https://www.census.gov/naics/2022NAICS/2022_NAICS_Descriptions.xlsx,
-a work of the U.S. Government (public domain). Each code keeps the opening of
-its definition (what the code comprises, and what it excludes when the
-definition says so in its first paragraphs) and its illustrative examples,
-because a judge choosing among sibling codes reads the boundary between them
-there and not in the titles: Software Publishers "may publish and distribute
-software through subscriptions"; Computing Infrastructure Providers is "except
-software publishing". Codes the workbook leaves NULL (most industry groups)
-are omitted; the reader describes those by their industries' titles.
-Standard library only, so it runs anywhere the extension does.
-"""
-
 import re
 import sys
 import zipfile
@@ -23,7 +7,6 @@ from xml.etree import ElementTree as ET
 SOURCE = "https://www.census.gov/naics/2022NAICS/2022_NAICS_Descriptions.xlsx"
 OUT = Path(__file__).resolve().parents[1] / "src" / "pheasant_gtm" / "naics_2022_descriptions.tsv"
 MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-#: Characters of definition and of examples kept per code.
 DEFINITION_CHARS = 520
 EXAMPLE_CHARS = 220
 

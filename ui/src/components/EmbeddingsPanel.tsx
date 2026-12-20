@@ -1,36 +1,19 @@
+import { Button, Checkbox, Select, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { EmbeddingsStatus } from "../api/types";
 
-/**
- * Semantic search, configured without touching YAML.
- *
- * Two things make this more than a form over `search.embeddings`:
- *
- * - **Coverage.** Turning embeddings on only affects *future* syncs; content
- *   already indexed has no vector until something embeds it. The bar makes
- *   that visible, and "Build vectors" fixes it without re-reading a single
- *   source file.
- * - **Invalidation.** Changing the model or dimension puts old vectors in a
- *   different space, where similarity is meaningless. The server flags it and
- *   the rebuild can drop them rather than quietly mixing two spaces.
- */
 export function EmbeddingsPanel() {
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: ["embeddings"], queryFn: api.embeddings });
   const [draft, setDraft] = useState<Partial<EmbeddingsStatus>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Re-seed the form whenever the server's view changes.
   useEffect(() => {
     if (status.data) setDraft({});
   }, [status.dataUpdatedAt, status.data]);
 
-  // Keyed on presence in `draft`, not `??` — a field the user explicitly
-  // cleared back to "unset" (e.g. dimensions, to fall back to the model's
-  // own default) has a real `null` in draft, which `??` would otherwise
-  // skip past to the server's last value.
   const value = <K extends keyof EmbeddingsStatus>(key: K): EmbeddingsStatus[K] | undefined =>
     (key in draft ? draft[key] : status.data?.[key]) as EmbeddingsStatus[K] | undefined;
 
@@ -82,13 +65,9 @@ export function EmbeddingsPanel() {
   const coverage = Math.round((data.coverage ?? 0) * 100);
   const dirty = Object.keys(draft).length > 0;
 
-  // Backends whose optional dependency is missing cannot be chosen — offering
-  // them would only produce a store that builds and then fails on first use.
   const usableStores = data.store_providers.filter((entry) => entry.available);
   const unavailableStores = data.store_providers.filter((entry) => !entry.available);
   const currentStore = String(value("store_provider") ?? "");
-  // Switching on has to land on a backend that works, whatever the config's
-  // default happens to be in this deployment.
   const storeForEnable = usableStores.some((entry) => entry.id === currentStore)
     ? currentStore
     : (usableStores[0]?.id ?? currentStore);
@@ -105,8 +84,7 @@ export function EmbeddingsPanel() {
       </div>
 
       <label className="checkbox">
-        <input data-permission="security.manage"
-          type="checkbox"
+        <Checkbox data-permission="security.manage"
           checked={Boolean(value("enabled"))}
           onChange={(event) =>
             save.mutate({
@@ -164,22 +142,22 @@ export function EmbeddingsPanel() {
         <span>Provider</span>
         <div className="radio-cards">
           {data.providers.map((entry) => (
-            <button
+            <Button variant="plain"
               key={entry.id}
               className={`radio-card${value("provider") === entry.id ? " active" : ""}`}
               onClick={() => setDraft((prev) => ({ ...prev, provider: entry.id }))}
             >
               <span className="radio-card__title">{entry.label}</span>
               <span className="radio-card__sub">{entry.description}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       <label className="field">
         <span>Model</span>
-        <input
-          className="text-input"
+        <TextInput
+         
           value={String(value("model") ?? "")}
           onChange={(event) => setDraft((prev) => ({ ...prev, model: event.target.value }))}
         />
@@ -188,8 +166,8 @@ export function EmbeddingsPanel() {
       <div className="field-row">
         <label className="field">
           <span>Dimensions</span>
-          <input
-            className="text-input"
+          <TextInput
+           
             type="number"
             min={16}
             max={4096}
@@ -198,9 +176,6 @@ export function EmbeddingsPanel() {
             onChange={(event) =>
               setDraft((prev) => ({
                 ...prev,
-                // Blank = unset = let the model use its own native size;
-                // do not fall back to a fixed number here, it would defeat
-                // the point of leaving this blank.
                 dimensions: event.target.value === "" ? null : Number(event.target.value),
               }))
             }
@@ -213,8 +188,8 @@ export function EmbeddingsPanel() {
         </label>
         <label className="field">
           <span>Batch size</span>
-          <input
-            className="text-input"
+          <TextInput
+           
             type="number"
             min={1}
             max={512}
@@ -226,8 +201,8 @@ export function EmbeddingsPanel() {
         </label>
         <label className="field">
           <span>Vector store</span>
-          <select
-            className="text-input"
+          <Select
+           
             value={currentStore || storeForEnable}
             onChange={(event) =>
               setDraft((prev) => ({ ...prev, store_provider: event.target.value }))
@@ -238,13 +213,10 @@ export function EmbeddingsPanel() {
                 {entry.label}
               </option>
             ))}
-            {/* Keep the configured backend selectable even when its extra is
-                missing, so the form shows the truth rather than silently
-                reassigning it. */}
             {usableStores.some((entry) => entry.id === currentStore) ? null : (
               <option value={currentStore}>{currentStore} (not installed)</option>
             )}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -252,16 +224,16 @@ export function EmbeddingsPanel() {
         <>
           <label className="field">
             <span>Endpoint</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               value={String(value("base_url") ?? "")}
               onChange={(event) => setDraft((prev) => ({ ...prev, base_url: event.target.value }))}
             />
           </label>
           <label className="field">
             <span>API key environment variable</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               value={String(value("api_key_env") ?? "")}
               onChange={(event) =>
                 setDraft((prev) => ({ ...prev, api_key_env: event.target.value }))
@@ -297,8 +269,7 @@ export function EmbeddingsPanel() {
       ) : null}
 
       <div className="button-row">
-        <button data-permission="security.manage"
-          className="btn btn--primary"
+        <Button variant="primary" data-permission="security.manage"
           disabled={!dirty || save.isPending}
           onClick={() =>
             save.mutate({
@@ -313,23 +284,21 @@ export function EmbeddingsPanel() {
           }
         >
           {save.isPending ? "Saving…" : "Save"}
-        </button>
-        <button data-permission="security.manage"
-          className="btn"
+        </Button>
+        <Button data-permission="security.manage"
           disabled={!data.active || rebuild.isPending}
           onClick={() => rebuild.mutate(false)}
           title="Embed indexed passages that have no vector yet"
         >
           {rebuild.isPending ? "Building…" : "Build missing vectors"}
-        </button>
-        <button data-permission="security.manage"
-          className="btn"
+        </Button>
+        <Button data-permission="security.manage"
           disabled={!data.active || rebuild.isPending}
           onClick={() => rebuild.mutate(true)}
           title="Discard every vector and embed from scratch"
         >
           Rebuild from scratch
-        </button>
+        </Button>
       </div>
     </div>
   );

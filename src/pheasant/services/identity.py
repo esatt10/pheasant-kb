@@ -1,38 +1,3 @@
-"""Who is calling: every credential this region accepts, resolved one way.
-
-One implementation behind both surfaces (rule 13). The HTTP middleware and the
-MCP mount it fronts both ask :meth:`IdentityService.authenticate` and get the
-same :class:`~pheasant.security.identity.Identity` -- or ``None`` -- for the
-same bearer value. Five credentials resolve, in this order:
-
-1. the shared token (``security.api_auth.token_env``), unchanged since 35.8:
-   principal ``shared-token``, method ``api_token``;
-2. a credential the region issued (``pht_…``): a browser session, a personal
-   key, or an MCP OAuth access token, looked up in ``auth_tokens``;
-3. an Entra access token for this app (``az account get-access-token``),
-   verified against the tenant's keys.
-
-(The internal boundaries' credentials are not here: ``/internal/*`` never
-passes through this, see ``security/service_auth.py``.)
-
-A signed-in identity must carry one of ``security.entra.allowed_roles`` --
-the app registration's "assignment required" is the gate that decides who
-can sign in at all, and the role is this region's own check that it held.
-
-With ``security.entra.delegated_access`` the gate moves into the region: a
-role comes from a grant somebody made while it runs
-(``persistence/access_grants.py``, ``services/access.py``) or from the
-operator's own ``role_assignments``, whichever is higher, and never from a
-token's claims. A customer's Entra tenant an Admin connected is then a second
-place people can sign in from: its tokens are verified against *its* keys and
-issuer, and a person names it at sign-in (``/auth/login?org=``).
-
-The sign-in itself is the OpenID Connect code flow with PKCE against the
-tenant, with the region as a confidential client: its managed identity's
-token is the client assertion (a federated credential on the app
-registration), so no client secret exists anywhere.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -69,23 +34,17 @@ from pheasant.services.identity_delegation import DelegatedAccess, higher_role
 
 logger = logging.getLogger(__name__)
 
-#: Kinds of issued credential that authenticate a request, and how each was proven.
 _BEARER_KINDS = {
     "session": ENTRA_SSO,
     "personal": PERSONAL_KEY,
     "oauth_access": MCP_OAUTH,
     "local_session": LOCAL_SESSION,
 }
-#: How long a resolved credential is trusted before it is looked up again.
-#: Revoking a key takes at most this long to reach a replica that cached it.
 CACHE_SECONDS = 60.0
-#: ``last_used_at`` is written at most this often per credential: a request
-#: path that writes on every call is the thing the observation plane avoids.
 TOUCH_SECONDS = 300.0
 LOGIN_SCOPE = "openid profile email"
 LOGIN_TTL = timedelta(minutes=10)
 CODE_TTL = timedelta(minutes=5)
-#: A personal key's name, as shown in the key list.
 MAX_KEY_NAME = 80
 
 
@@ -103,8 +62,6 @@ class LoginResult:
 
 
 class IdentityService(DelegatedAccess):
-    """The region's credentials, for one config and one state store."""
-
     def __init__(self, config: Any, state: Any) -> None:
         self.config = config
         self.state = state
@@ -117,8 +74,6 @@ class IdentityService(DelegatedAccess):
                     raise ValueError(
                         "Entra role_assignments needs an object id and a valid app role"
                     )
-        # Read once: rotating the shared token is a restart, the same contract
-        # as every other credential here, none of which is read out of YAML.
         token_env = str(getattr(config.security.api_auth, "token_env", "") or "")
         self._shared = os.environ.get(token_env, "").strip() if token_env else ""
         self._role_tokens = []
@@ -144,14 +99,11 @@ class IdentityService(DelegatedAccess):
         audiences = [self.settings.client_id, *self.settings.audiences]
         self.verifier = entra.EntraVerifier(self.settings.tenant_id, audiences)
         self.kb_id = str(getattr(config, "knowledge_base_id", "") or "")
-        #: Verifiers for connected customer tenants, made on first use.
         self._verifiers: dict[tuple[str, bool], entra.EntraVerifier] = {}
         self._cache: dict[str, tuple[Identity, float]] = {}
         self._withdrawals: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
         self._touched: dict[str, float] = {}
         self._lock = threading.Lock()
-
-    # -- configuration -----------------------------------------------------
 
     @property
     def entra_enabled(self) -> bool:
@@ -164,8 +116,6 @@ class IdentityService(DelegatedAccess):
 
     @property
     def enforcing(self) -> bool:
-        """Whether any credential is required at all."""
-
         from pheasant.services.local_account import enabled as local_enabled
 
         return (
@@ -179,8 +129,6 @@ class IdentityService(DelegatedAccess):
         return (str(self.settings.public_url or "") or fallback).rstrip("/")
 
     def describe(self) -> dict[str, Any]:
-        """What a client may know before it holds a credential."""
-
         return {
             "telemetry": {
                 "ui_enabled": self.config.observability.ui_events,
@@ -194,14 +142,10 @@ class IdentityService(DelegatedAccess):
             "client_id": self.settings.client_id if self.entra_enabled else None,
             "scope": self.api_scope() if self.entra_enabled else None,
             "delegated_access": self.delegated,
-            # Whether a person may sign in from an organization other than the
-            # operator's. Which ones is not said to a caller with no credential.
             "organizations": bool(self.admitted_tenants()),
         }
 
     def api_scope(self) -> str:
-        """The delegated scope a client asks Entra for to call this API."""
-
         return f"api://{self.settings.client_id}/access"
 
     def _require_entra(self) -> None:
@@ -212,11 +156,7 @@ class IdentityService(DelegatedAccess):
         allowed = [r for r in self.settings.allowed_roles or [] if r]
         return not allowed or any(role in allowed for role in roles)
 
-    # -- authenticating a request ------------------------------------------
-
     def authenticate(self, bearer: str) -> Identity | None:
-        """The identity a bearer value proves, or ``None``."""
-
         bearer = (bearer or "").strip()
         if not bearer:
             return None
@@ -249,22 +189,13 @@ class IdentityService(DelegatedAccess):
         return self._current_grant(identity) if identity is not None else None
 
     def _current_grant(self, identity: Identity) -> Identity | None:
-        """The current assignment caps every credential, including old keys.
-
-        Permission intersection preserves explicit key restrictions through a
-        role change; removing the subject denies sessions and OAuth refreshes.
-        The assignment is Terraform's map, a runtime grant (delegated access),
-        or the higher of the two. No directory call is added to the cached
-        request path, and at most one grants read per
-        ``access_grants.SNAPSHOT_SECONDS``.
-        """
         from pheasant.security.authorization import ROLE_PERMISSIONS, permissions
         from pheasant.services import local_account
 
         if identity.tenant_id == local_account.TENANT:
             return identity if local_account.enabled() else None
         if self._withdrawn(identity):
-            return None  # disabled by an Admin or the identity provider
+            return None
         assignments = self.settings.role_assignments
         delegated = self.delegated
         if not identity.is_person or (assignments is None and not delegated):
@@ -278,8 +209,6 @@ class IdentityService(DelegatedAccess):
         if role not in ROLE_PERMISSIONS:
             return None
         if delegated and identity.method in {ENTRA_SSO, ENTRA_TOKEN}:
-            # The person themself rather than a key they chose to restrict:
-            # their session follows their grant up as well as down.
             ceiling = ROLE_PERMISSIONS[role]
         else:
             ceiling = permissions(identity)
@@ -352,13 +281,6 @@ class IdentityService(DelegatedAccess):
             logger.debug("could not record last use of %s", token_id, exc_info=True)
 
     def _follow_withdrawals(self) -> None:
-        """Drop cached resolutions when the set of disabled people changes.
-
-        A disable revokes the person's credentials in the database, and the
-        cache would otherwise keep a revoked key working for up to
-        ``CACHE_SECONDS`` once the person is enabled again.
-        """
-
         try:
             grants = self.grants()
         except Exception:  # noqa: BLE001 -- the grant check on this request reports it
@@ -370,25 +292,12 @@ class IdentityService(DelegatedAccess):
                 self._cache.clear()
 
     def forget(self) -> None:
-        """Drop every cached resolution (after a revoke in this process)."""
-
         with self._lock:
             self._cache.clear()
-
-    # -- signing in through Entra ------------------------------------------
 
     def begin_login(
         self, *, flow: str, base_url: str, data: dict[str, Any], org: str | None = None
     ) -> str:
-        """Start a sign-in and return the URL to send the browser to.
-
-        That is Entra, for the operator's tenant or for the connected
-        organization ``org`` names (its tenant id or one of its domains). With
-        organizations connected and none named, it is this region's own page
-        asking which (``/auth/choose``): an MCP client's authorization request
-        has no place to say.
-        """
-
         self._require_entra()
         tenant = self.settings.tenant_id
         orgs = self.admitted_tenants()
@@ -424,8 +333,6 @@ class IdentityService(DelegatedAccess):
         return f"{self.public_url(base_url)}/auth/callback"
 
     def complete_login(self, *, code: str, state: str, base_url: str) -> LoginResult:
-        """Redeem Entra's code and return who signed in."""
-
         self._require_entra()
         login = auth_tokens.consume(self.state, state, kind="login")
         if login is None:
@@ -447,8 +354,6 @@ class IdentityService(DelegatedAccess):
             logger.warning("Entra refused the sign-in code: %s", exc)
             raise SignInFailed("the identity provider did not accept the sign-in code") from exc
         id_token = str(reply.get("id_token") or "")
-        # The tenant the sign-in was sent to is the only one whose token is
-        # accepted back: a code from another directory proves nothing here.
         verifier = self._verifier_for(tenant, id_token=True)
         claims = (
             verifier.verify(id_token, nonce=str(data.pop("nonce", "")))
@@ -474,8 +379,6 @@ class IdentityService(DelegatedAccess):
             raise SignInFailed("this account's access to this region has been withdrawn")
         granted = self._current_grant(identity)
         if granted is None:
-            # Said in the log, or a refused sign-in is a bare 401 an operator
-            # cannot tell from an expired code: the names a grant could match.
             logger.warning(
                 "sign-in refused: no grant or role for subject=%s tenant=%s names=%s",
                 identity.subject,
@@ -488,8 +391,6 @@ class IdentityService(DelegatedAccess):
         return LoginResult(identity=identity, flow=str(data.pop("flow", "ui")), data=data)
 
     def _client_credential(self) -> dict[str, str]:
-        """How the region proves it is the app registration when redeeming."""
-
         federated = str(self.settings.federated_identity_client_id or "").strip()
         if federated:
             assertion = entra.managed_identity_token("api://AzureADTokenExchange", federated)
@@ -504,8 +405,6 @@ class IdentityService(DelegatedAccess):
                 f"{self.settings.client_secret_env})"
             )
         return {"client_secret": secret}
-
-    # -- what a signed-in person holds ---------------------------------------
 
     def issue_session(self, identity: Identity) -> str:
         credential, _ = auth_tokens.issue(
@@ -617,16 +516,6 @@ class IdentityService(DelegatedAccess):
             auth_tokens.revoke(self.state, identity.token_id)
             self.forget()
 
-    # -- the MCP OAuth authorization server ----------------------------------
-    #
-    # An MCP client (Claude Code, Claude's connectors, VS Code) registers
-    # itself, sends the person here, and receives a region-issued token. The
-    # person proves who they are to Entra; the region then asks them, on its
-    # own page, whether *this client* may act for them. That consent step is
-    # not decoration: registration is open to anyone, and without it a client
-    # registered with an attacker's redirect URI would receive the code of
-    # anyone whose browser is already signed in.
-
     def begin_consent(self, identity: Identity, request: dict[str, Any]) -> str:
         credential, _ = auth_tokens.issue(
             self.state,
@@ -649,8 +538,6 @@ class IdentityService(DelegatedAccess):
         return auth_tokens.lookup(self.state, credential, kinds=("consent",))
 
     def decide_consent(self, credential: str, *, allow: bool) -> tuple[dict[str, Any], str | None]:
-        """Settle a consent: the request it answered, and a code when allowed."""
-
         record = auth_tokens.consume(self.state, credential, kind="consent")
         if record is None:
             raise SignInFailed("the approval expired or was already used; connect again")

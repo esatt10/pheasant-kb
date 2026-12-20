@@ -1,16 +1,3 @@
-"""Step 33.5 — structured memory index, clean text, and write identity.
-
-Acceptance: a v1 record on disk still loads and still hashes to the same id;
-record frontmatter stops being indexed as prose without lying about line
-numbers; every record is selectable by scope/subject/validity in SQL;
-`valid_until` is derived from supersession rather than stored twice; the
-projection rebuilds idempotently while preserving counters that are earned
-rather than derived; and the two write protocols agree.
-
-`tests/test_memory_region.py` keeps the 33.1/33.2 acceptance; this file is the
-33.5 surface.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -61,15 +48,6 @@ sources:
     return config_path
 
 
-# ---------------------------------------------------------------------------
-# Backward compatibility with schema 1
-# ---------------------------------------------------------------------------
-
-#: A schema-1 record exactly as Step 33.1 wrote it, byte for byte. Hand-authored
-#: on purpose: the pre-33.5 tests interpolated MEMORY_RECORD_VERSION, so they
-#: would have passed at *any* version and pinned nothing about the on-disk
-#: format. Records already on disk in real deployments look like this and have
-#: to keep loading forever (CLAUDE.md rule 2).
 V1_RECORD = """---
 schema_version: 1
 record_id: mem-20260716T120000Z-9f2a1c3d4e5f6a7b
@@ -94,8 +72,6 @@ def test_a_schema_1_record_still_loads_with_v1_meanings(tmp_path: Path) -> None:
     assert loaded.subject == "infra"
     assert loaded.tags == ("deploy", "aws")
     assert loaded.text == "The staging cluster lives in us-east-2."
-    # The v2 fields take their v1 meanings, and the record keeps *reporting*
-    # v1 — a reader must be able to tell an absent valid_until from a real one.
     assert loaded.schema_version == 1
     assert loaded.kind == DEFAULT_KIND
     assert loaded.written_by is None
@@ -104,12 +80,6 @@ def test_a_schema_1_record_still_loads_with_v1_meanings(tmp_path: Path) -> None:
 
 
 def test_v1_record_ids_are_reproduced_byte_identically() -> None:
-    """The v2 digest still hashes exactly `scope|subject|text` for a v1 write.
-
-    If this drifts, every record already on disk hashes to a different id than
-    the one written in its own frontmatter, and append-only dedup turns into
-    silent duplication.
-    """
     for scope, subject, text in [
         ("org", None, "apples"),
         ("user", "deploy", "we deploy on fridays"),
@@ -123,13 +93,7 @@ def test_v1_record_ids_are_reproduced_byte_identically() -> None:
         assert v1 == v2, f"v1 id changed for {scope}/{subject}"
 
 
-# ---------------------------------------------------------------------------
-# Write identity
-# ---------------------------------------------------------------------------
-
-
 def test_kind_and_writer_make_genuinely_different_records(tmp_path: Path) -> None:
-    """Two principals asserting the same sentence must not collide into one file."""
     store = MemoryStore(tmp_path / "memory")
     alice, _ = store.append(
         "shared sentence", scope="user", now=PINNED_NOW, written_by="user:alice"
@@ -144,12 +108,6 @@ def test_kind_and_writer_make_genuinely_different_records(tmp_path: Path) -> Non
 
 
 def test_identical_reassertion_deduplicates_however_much_later(tmp_path: Path) -> None:
-    """Identity is the digest, not the timestamp.
-
-    Before 33.5 this held only when both writes landed in the same wall-clock
-    second, which is what made the read-your-writes test flaky: the intervening
-    sync decided whether the same assertion deduplicated or duplicated.
-    """
     store = MemoryStore(tmp_path / "memory")
     first, created_first = store.append("an unchanging fact", scope="org", now=PINNED_NOW)
     later = datetime(2026, 9, 1, 3, 42, 17, tzinfo=UTC)
@@ -165,11 +123,6 @@ def test_an_invalid_kind_is_refused(tmp_path: Path) -> None:
     store = MemoryStore(tmp_path / "memory")
     with pytest.raises(ValueError, match="memory kind"):
         store.append("anything", scope="org", kind="opinion", now=PINNED_NOW)
-
-
-# ---------------------------------------------------------------------------
-# Clean indexed text
-# ---------------------------------------------------------------------------
 
 
 def test_frontmatter_is_not_indexed_as_prose_and_line_numbers_stay_honest(
@@ -196,9 +149,6 @@ def test_frontmatter_is_not_indexed_as_prose_and_line_numbers_stay_honest(
             assert bookkeeping not in body
         assert "Kestrel deployments" in body
 
-        # Provenance must still point at the real file: the body starts well
-        # below line 1, which is why stripping returns a line offset instead of
-        # silently renumbering.
         raw = Path(str(written["record"]["path"])).read_text(encoding="utf-8").splitlines()
         expected = next(
             index for index, line in enumerate(raw, start=1) if line.startswith("Kestrel")
@@ -210,7 +160,6 @@ def test_frontmatter_is_not_indexed_as_prose_and_line_numbers_stay_honest(
 
 
 def test_a_non_memory_markdown_source_keeps_its_frontmatter(tmp_path: Path) -> None:
-    """Stripping is scoped to memory; no existing vault or docs index shifts."""
     config_path = _write_config(tmp_path)
     (tmp_path / "docs" / "note.md").write_text(
         "---\ntitle: Ordinary Note\n---\n\nBody text here.\n", encoding="utf-8"
@@ -225,11 +174,6 @@ def test_a_non_memory_markdown_source_keeps_its_frontmatter(tmp_path: Path) -> N
         assert "title: Ordinary Note" in body
     finally:
         tools.engine.close()
-
-
-# ---------------------------------------------------------------------------
-# The projection
-# ---------------------------------------------------------------------------
 
 
 def test_projection_is_queryable_by_scope_subject_and_validity(tmp_path: Path) -> None:
@@ -253,8 +197,6 @@ def test_projection_is_queryable_by_scope_subject_and_validity(tmp_path: Path) -
         assert rows[0]["valid_until"] is None
         assert rows[0]["valid_from"]
 
-        # Every projected row joins to a real artifact: the id grammar the
-        # projection reproduces has to match what indexing actually wrote.
         orphans = tools.engine.state.rows(
             "SELECT m.record_id FROM memory_records m "
             "LEFT JOIN artifacts a ON a.id = m.artifact_id WHERE a.id IS NULL"
@@ -280,8 +222,6 @@ def test_valid_until_is_derived_from_the_superseding_record(tmp_path: Path) -> N
             str(row["record_id"]): row
             for row in tools.engine.state.rows("SELECT record_id, valid_until FROM memory_records")
         }
-        # The correction ends the original's validity at the moment it was
-        # asserted — derived on projection, never stored twice.
         assert (
             rows[str(first["record"]["record_id"])]["valid_until"]
             == (second["record"]["asserted_at"])
@@ -305,10 +245,8 @@ def test_the_earlier_of_declared_and_superseded_expiry_wins() -> None:
         path=Path("mem-x.md"),
         valid_until="2026-03-01T00:00:00Z",
     )
-    # Declared good until March, corrected in June -> stale from March.
     corrected_late = effective_valid_until(record, {"mem-x": "2026-06-01T00:00:00Z"})
     assert corrected_late == "2026-03-01T00:00:00Z"
-    # Corrected in February, before its own expiry -> the correction wins.
     corrected_early = effective_valid_until(record, {"mem-x": "2026-02-01T00:00:00Z"})
     assert corrected_early == "2026-02-01T00:00:00Z"
     assert effective_valid_until(record, {}) == "2026-03-01T00:00:00Z"
@@ -349,9 +287,6 @@ def test_projection_rebuild_is_idempotent_and_keeps_earned_counters(tmp_path: Pa
         before = [tuple(r) for r in state.rows(f"SELECT {columns} FROM memory_records ORDER BY 1")]
         assert before
 
-        # Salience and use counts are earned by retrieval (Step 33.9) and are
-        # the one thing here not derivable from the file, so a rebuild must not
-        # quietly reset them.
         state.conn.execute("UPDATE memory_records SET uses=7, salience=2.5")
         state.conn.commit()
 
@@ -369,13 +304,6 @@ def test_projection_rebuild_is_idempotent_and_keeps_earned_counters(tmp_path: Pa
 def test_removing_the_source_clears_its_projection_but_a_full_sync_does_not(
     tmp_path: Path,
 ) -> None:
-    """Two different operations that must not be conflated.
-
-    `delete_source_artifacts` runs on every *full* sync — the path consolidation
-    takes after each archive — so clearing the projection there would reset
-    `uses`/`salience` on a routine maintenance pass. Only genuine removal
-    (`delete_source`) drops the rows.
-    """
     config = load_config(_write_config(tmp_path))
     tools = PheasantTools(config)
     try:
@@ -395,29 +323,20 @@ def test_removing_the_source_clears_its_projection_but_a_full_sync_does_not(
 
 
 def test_an_unreadable_record_does_not_abort_the_sync(tmp_path: Path) -> None:
-    """One malformed file must not cost the whole sync, as with documents."""
     config = load_config(_write_config(tmp_path))
     tools = PheasantTools(config)
     try:
         good = tools.memory_write("memory-test", "a good record", scope="org")
-        # A file that matches the glob but carries no frontmatter at all.
         (tmp_path / "memory" / "org" / "mem-20260101T000000Z-notarecord.md").write_text(
             "no frontmatter here\n", encoding="utf-8"
         )
 
-        # Emptying the table first is what makes this test mean anything. The
-        # earlier write already projected the good record, so without this the
-        # assertion below passes on *stale* rows even when the projection
-        # aborts outright — which is exactly what mutation testing caught.
         state = tools.engine.state
         state.conn.execute("DELETE FROM memory_records")
         state.conn.commit()
 
         tools.sync_source("memory-test", "agent-memory", "full")
 
-        # The sync completes and the *readable* record still gets its row.
-        # Abandoning the whole projection over one stray file would have
-        # punished every other record in the store.
         projected = [
             str(row["record_id"]) for row in state.rows("SELECT record_id FROM memory_records")
         ]
@@ -426,17 +345,7 @@ def test_an_unreadable_record_does_not_abort_the_sync(tmp_path: Path) -> None:
         tools.engine.close()
 
 
-# ---------------------------------------------------------------------------
-# Migration scoping and protocol parity
-# ---------------------------------------------------------------------------
-
-
 def test_only_memory_sources_are_re_read_by_the_33_5_migration(tmp_path: Path) -> None:
-    """The text pipeline changed for memory only; nobody else may re-index.
-
-    Adding the marker unconditionally would invalidate every fingerprint in
-    every deployment — re-reading a 2,000-file repository to fix agent memory.
-    """
     from dataclasses import replace as dc_replace
 
     from pheasant.sync.fingerprint import source_fingerprint
@@ -447,17 +356,13 @@ def test_only_memory_sources_are_re_read_by_the_33_5_migration(tmp_path: Path) -
     memory_source_cfg = by_name["agent-memory"]
     notes_cfg = by_name["notes"]
 
-    # The marker is load-bearing: the same source seen as a document_folder
-    # (i.e. without the memory text pipeline) fingerprints differently.
     as_documents = dc_replace(memory_source_cfg, type=notes_cfg.type)
     assert source_fingerprint(memory_source_cfg) != source_fingerprint(as_documents)
 
-    # ... and an ordinary source's fingerprint does not depend on it at all.
     assert source_fingerprint(notes_cfg) == source_fingerprint(notes_cfg)
 
 
 def test_http_consolidate_without_a_source_matches_the_mcp_tool(tmp_path: Path) -> None:
-    """Same condition, same answer, whichever protocol asked."""
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
 
@@ -497,8 +402,6 @@ def test_written_by_is_recorded_and_audited_over_http(tmp_path: Path) -> None:
         assert resp.status_code == 200, resp.text
         assert resp.json()["record"]["written_by"] == "user:alice"
 
-        # The MCP path always audited a memory write; the HTTP one silently did
-        # not, so the same action was traceable or not depending on protocol.
         rows = app.state.engine.state.rows(
             "SELECT details_json FROM source_audit_events WHERE action='artifact_record_write'"
         )
@@ -508,13 +411,7 @@ def test_written_by_is_recorded_and_audited_over_http(tmp_path: Path) -> None:
         app.state.engine.close()
 
 
-# ---------------------------------------------------------------------------
-# Provisioning and the bridge's configuration surface
-# ---------------------------------------------------------------------------
-
-
 def test_the_memory_mcp_resource_returns_current_records(tmp_path: Path) -> None:
-    """Context an agent can read directly, without spending a search on it."""
     tools = PheasantTools(load_config(_write_config(tmp_path)))
     try:
         first = tools.memory_write("memory-test", "the old answer", scope="org")
@@ -526,8 +423,6 @@ def test_the_memory_mcp_resource_returns_current_records(tmp_path: Path) -> None
         )
         listing = tools.memory_list("memory-test")
         assert listing["enabled"] is True
-        # current_only defaults True here: handing an agent corrected records
-        # without the chain to interpret them is worse than handing it none.
         assert [record["text"] for record in listing["records"]] == ["the corrected answer"]
     finally:
         tools.engine.close()
@@ -542,7 +437,6 @@ def test_the_resource_reports_disabled_rather_than_raising(tmp_path: Path) -> No
 
 
 def test_bridging_can_be_switched_off(tmp_path: Path) -> None:
-    """A config knob that changes nothing is worse than no knob."""
     config_path = _write_config(tmp_path)
     config_path.write_text(
         config_path.read_text(encoding="utf-8").replace(
@@ -571,13 +465,6 @@ def test_bridging_can_be_switched_off(tmp_path: Path) -> None:
 
 
 def test_about_max_targets_is_read_by_the_engine(tmp_path: Path) -> None:
-    """Driven through a real sync, not by handing the value to the bridge.
-
-    Passing `config.memory.about_max_targets` straight into `add_memory_edges`
-    proves the *bridge* honours a cap and says nothing about whether the engine
-    ever reads the setting — mutation testing caught exactly that. A cap of 0 is
-    the unambiguous end-to-end signal, since this fixture otherwise draws edges.
-    """
     config_path = _write_config(tmp_path)
     config_path.write_text(
         config_path.read_text(encoding="utf-8").replace(
@@ -608,14 +495,6 @@ def test_about_max_targets_is_read_by_the_engine(tmp_path: Path) -> None:
 def test_a_runtime_registered_memory_source_is_visible_to_a_new_process(
     tmp_path: Path,
 ) -> None:
-    """Enabling from the API must not be invisible to everything else.
-
-    A source created through `POST /artifacts/records/enable` lives in the state registry
-    and only reaches `config.sources` in the process that created it. Without a
-    registry fallback, a fresh MCP server, the sync worker, or the container
-    after a restart all report no memory at all — which is what a live run saw
-    from `describe_retrieval` immediately after enabling successfully.
-    """
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
     from pheasant.artifacts.store import memory_source
@@ -628,8 +507,6 @@ def test_a_runtime_registered_memory_source_is_visible_to_a_new_process(
     finally:
         app.state.engine.close()
 
-    # A *different* process: config re-read from the file, which never mentions
-    # the source.
     fresh = load_config(config_path)
     assert memory_source(fresh) is None, "the YAML genuinely does not declare it"
 

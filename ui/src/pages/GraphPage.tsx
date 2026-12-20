@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button, TextInput } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -12,26 +13,6 @@ import { useHorizonGraph } from "../graph/useHorizonGraph";
 import { colorForNode } from "../graph/graphStyles";
 import { DEFAULT_DEPTH, useSession } from "../state/session";
 
-/**
- * The graph at full width, with the diagnostics the Notebook's side panel has
- * no room for.
- *
- * The canvas in the Notebook is deliberately small — it sits beside a
- * conversation and answers "what did this answer touch". This page answers a
- * different set of questions, the ones a picture alone cannot:
- *
- *  - *What is this graph made of?* — node and edge type histograms.
- *  - *What is load-bearing?* — hubs ranked by degree; clicking one centres it.
- *  - *What is wrong with it?* — orphan count. On a healthy index this is near
- *    zero; a large number means enrichment did not run or a source indexed
- *    content nothing links to.
- *  - *How are these two things related?* — a shortest-path finder, which is
- *    the one question a canvas structurally cannot answer, because two nodes
- *    six hops apart are never on screen together.
- *
- * It shares the session store with the Notebook, so the centre, depth and
- * hidden types you set here are the ones you come back to there.
- */
 export function GraphPage() {
   const { state, dispatch } = useSession();
   const navigate = useNavigate();
@@ -50,8 +31,15 @@ export function GraphPage() {
     setSearchParams(params, { replace: true });
   };
   const [tab, setTab] = useState<"overview" | "path" | "node">("overview");
-  // The side panel folds to a spine so the canvas can take the whole width;
-  // remembered for the tab, like the Notebook's panes.
+  const centerParam = searchParams.get("center");
+  useEffect(() => {
+    if (!centerParam) return;
+    dispatch({ type: "center-node", nodeId: centerParam });
+    setTab("node");
+    const params = new URLSearchParams(searchParams);
+    params.delete("center");
+    setSearchParams(params, { replace: true });
+  }, [centerParam]);
   const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem("pheasant.graph.sideCollapsed") === "1";
@@ -64,7 +52,6 @@ export function GraphPage() {
       try {
         sessionStorage.setItem("pheasant.graph.sideCollapsed", value ? "0" : "1");
       } catch {
-        /* storage unavailable */
       }
       return !value;
     });
@@ -76,8 +63,6 @@ export function GraphPage() {
   const diagnostics = useQuery({
     queryKey: ["graph-diagnostics"],
     queryFn: () => api.graphDiagnostics(20),
-    // This walks the whole graph, so it is not something to poll. One read
-    // per visit, refreshed on demand.
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -127,17 +112,17 @@ export function GraphPage() {
           }}
         >
           {fromAsk ? (
-            <button type="button" className="btn btn--small btn--ghost" onClick={() => navigate("/")}>
+            <Button variant="ghost" size="small" onClick={() => navigate("/")}>
               ← Back to Ask
-            </button>
+            </Button>
           ) : null}
           <div role="tablist" aria-label="View mode" style={{ display: "inline-flex", gap: 4 }}>
-            <button type="button" role="tab" aria-selected={false} className="btn btn--small btn--ghost" onClick={() => setGraphMode("explore")}>
+            <Button variant="ghost" size="small" role="tab" aria-selected={false} onClick={() => setGraphMode("explore")}>
               Explore
-            </button>
-            <button type="button" role="tab" aria-selected={true} className="btn btn--small btn--primary" onClick={() => setGraphMode("canvas")}>
+            </Button>
+            <Button variant="primary" size="small" role="tab" aria-selected={true} onClick={() => setGraphMode("canvas")}>
               Canvas
-            </button>
+            </Button>
           </div>
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
@@ -156,17 +141,17 @@ export function GraphPage() {
       <section className="graph-page__canvas">
         <div className="graph-overlay" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           {fromAsk ? (
-            <button type="button" className="btn btn--small btn--ghost" onClick={() => navigate("/")}>
+            <Button variant="ghost" size="small" onClick={() => navigate("/")}>
               ← Back to Ask
-            </button>
+            </Button>
           ) : null}
           <div role="tablist" aria-label="View mode" style={{ display: "inline-flex", gap: 4 }}>
-            <button type="button" role="tab" aria-selected={true} className="btn btn--small btn--primary" onClick={() => setGraphMode("explore")}>
+            <Button variant="primary" size="small" role="tab" aria-selected={true} onClick={() => setGraphMode("explore")}>
               Explore
-            </button>
-            <button type="button" role="tab" aria-selected={false} className="btn btn--small btn--ghost" onClick={() => setGraphMode("canvas")}>
+            </Button>
+            <Button variant="ghost" size="small" role="tab" aria-selected={false} onClick={() => setGraphMode("canvas")}>
               Canvas
-            </button>
+            </Button>
           </div>
           <HorizonControls
             mode={mode}
@@ -212,7 +197,6 @@ export function GraphPage() {
             shapeAlgorithm="node_type"
             onSelect={(id) => {
               dispatch({ type: "select-node", nodeId: id });
-              // Show what was selected; a background tap only deselects.
               if (id) {
                 setTab("node");
                 if (sideCollapsed) toggleSide();
@@ -231,40 +215,40 @@ export function GraphPage() {
       {sideCollapsed ? (
         <aside className="graph-page__side">
           <div className="rail-collapsed__body">
-            <button
+            <Button variant="plain"
               className="btn btn--small btn--icon"
               onClick={toggleSide}
               title="Show diagnostics and path"
               aria-label="Show graph side panel"
             >
               ‹
-            </button>
+            </Button>
             <span className="rail-collapsed__label">Diagnostics · Path</span>
           </div>
         </aside>
       ) : (
       <aside className="graph-page__side">
         <div className="tabs graph-page__tabs">
-          <button
+          <Button variant="plain"
             className={tab === "overview" ? "tab active" : "tab"}
             onClick={() => setTab("overview")}
           >
             Diagnostics
-          </button>
-          <button className={tab === "path" ? "tab active" : "tab"} onClick={() => setTab("path")}>
+          </Button>
+          <Button variant="plain" className={tab === "path" ? "tab active" : "tab"} onClick={() => setTab("path")}>
             Path
-          </button>
-          <button className={tab === "node" ? "tab active" : "tab"} onClick={() => setTab("node")}>
+          </Button>
+          <Button variant="plain" className={tab === "node" ? "tab active" : "tab"} onClick={() => setTab("node")}>
             Node
-          </button>
-          <button
+          </Button>
+          <Button variant="plain"
             className="btn btn--small btn--icon"
             onClick={toggleSide}
             title="Collapse the side panel to give the graph the whole width"
             aria-label="Collapse graph side panel"
           >
             ›
-          </button>
+          </Button>
         </div>
 
         {tab === "overview" ? (
@@ -313,13 +297,12 @@ export function GraphPage() {
                 <h3 className="side__heading">Node types</h3>
                 <Histogram counts={diagnostics.data.node_types} colorize />
 
-                <button
-                  className="btn btn--small"
+                <Button size="small"
                   onClick={() => diagnostics.refetch()}
                   disabled={diagnostics.isFetching}
                 >
                   {diagnostics.isFetching ? "Refreshing…" : "Refresh"}
-                </button>
+                </Button>
               </>
             ) : null}
           </div>
@@ -334,37 +317,33 @@ export function GraphPage() {
             </p>
             <label className="field">
               <span>From node id</span>
-              <input
-                className="text-input"
+              <TextInput
                 spellCheck={false}
                 value={pathFrom}
                 onChange={(event) => setPathFrom(event.target.value)}
                 placeholder={state.selectedId ?? "file:docs:README.md:branch=main"}
               />
             </label>
-            <button
-              className="btn btn--small"
+            <Button size="small"
               disabled={!state.selectedId}
               onClick={() => setPathFrom(state.selectedId ?? "")}
             >
               Use selected node
-            </button>
+            </Button>
             <label className="field">
               <span>To node id</span>
-              <input
-                className="text-input"
+              <TextInput
                 spellCheck={false}
                 value={pathTo}
                 onChange={(event) => setPathTo(event.target.value)}
               />
             </label>
-            <button
-              className="btn btn--primary btn--small"
+            <Button variant="primary" size="small"
               disabled={!pathFrom.trim() || !pathTo.trim()}
               onClick={() => setPathQuery({ from: pathFrom.trim(), to: pathTo.trim() })}
             >
               Find path
-            </button>
+            </Button>
 
             {path.isFetching ? <p className="muted small">Searching…</p> : null}
             {path.isError ? (
@@ -383,7 +362,7 @@ export function GraphPage() {
                 <ol className="path-list">
                   {path.data.path.map((node) => (
                     <li key={node.node_id}>
-                      <button
+                      <Button variant="plain"
                         className="fact__object"
                         onClick={() =>
                           dispatch({ type: "center-node", nodeId: node.node_id })
@@ -398,7 +377,7 @@ export function GraphPage() {
                           }}
                         />
                         {node.label ?? node.node_id}
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ol>
@@ -421,7 +400,6 @@ export function GraphPage() {
                 dispatch({ type: "center-node", nodeId });
               }}
               onPivot={(nodeId) => nodeId && dispatch({ type: "select-node", nodeId })}
-              // The taxonomy view lives in the Notebook, so opening a file goes there.
               onOpenFile={(source, path) => {
                 dispatch({ type: "open-file", file: { source, path } });
                 navigate("/");
@@ -446,18 +424,17 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function HubRow({ hub, onSelect }: { hub: GraphHub; onSelect: () => void }) {
   return (
-    <button className="hub" onClick={onSelect} title={hub.node_id}>
+    <Button variant="plain" className="hub" onClick={onSelect} title={hub.node_id}>
       <span
         className="source-dot"
         style={{ background: colorForNode(hub.type ?? undefined), borderRadius: "50%" }}
       />
       <span className="hub__label">{hub.label ?? hub.node_id}</span>
       <span className="hub__degree">{hub.degree}</span>
-    </button>
+    </Button>
   );
 }
 
-/** A count table that shows proportion, so one dominant type is obvious. */
 function Histogram({
   counts,
   colorize = false,

@@ -1,5 +1,3 @@
-"""One inventory for saved files, typed knowledge and durable run outputs."""
-
 from __future__ import annotations
 
 import json
@@ -11,8 +9,6 @@ from pheasant.services.artifact_scope import ARTIFACTS_SOURCE, source_of
 
 
 def mark_indexed(context: ServiceContext, records: list[dict[str, Any]]) -> None:
-    """``index_status`` for each record: whether the source holds its index page yet."""
-
     paths = {
         f"{r['payload']['folder']}/{INDEX_FILE}": r
         for r in records
@@ -46,19 +42,15 @@ def list_artifacts(
     conversation_id: str | None = None,
     kind: str | None = None,
     archived: bool = False,
+    q: str | None = None,
 ) -> dict[str, Any]:
-    """The bound knowledge base's artifacts without contents: newest day first,
-    then person, then time.
-
-    ``owner_name``, ``conversation_id`` and ``kind`` narrow it; ``archived``
-    lists what retention (or a person) archived instead of what is live. What
-    was kept in one knowledge base is listed there and in no other; typed
-    records and evaluation outputs are the configured knowledge base's.
-    """
-
+    from pheasant.services import artifact_search
     from pheasant.services.artifacts import COLUMNS, _record, owner, summary_of
 
     limit = max(1, min(int(limit or 50), 200))
+    query = artifact_search.normalize(q)
+    compiled = artifact_search.pattern(query) if query else None
+    fetch = artifact_search.SCAN_LIMIT if compiled else limit
     clauses = ["kb_id=?", "archived_at IS NOT NULL" if archived else "archived_at IS NULL"]
     kb_id = context.knowledge_base()
     configured = kb_id == context.config.knowledge_base_id
@@ -71,7 +63,7 @@ def list_artifacts(
         f"SELECT {COLUMNS} FROM saved_artifacts WHERE {' AND '.join(clauses)} "
         "ORDER BY substr(created_at, 1, 10) DESC, COALESCE(owner, '') ASC, "
         "created_at DESC, id DESC LIMIT ?",
-        (*params, limit),
+        (*params, fetch),
     )
     records = [_record(row) for row in rows]
     records = [
@@ -86,7 +78,7 @@ def list_artifacts(
     from pheasant.services import artifact_outputs, artifact_records
 
     if configured and not owner_name and not conversation_id and kind in (None, "report"):
-        records += artifact_outputs.listing(context, archived=archived, limit=limit)
+        records += artifact_outputs.listing(context, archived=archived, limit=fetch)
 
     if configured and not archived and kind in (None, "record"):
         typed = artifact_records.list_records(context, principal)["records"]
@@ -103,7 +95,8 @@ def list_artifacts(
                     record=SimpleNamespace(**item, as_dict=lambda data=item: data),
                 )
             )
-    # Preserve the date/person/time contract, including across typed outputs.
+    if compiled:
+        records = [r for r in records if artifact_search.matches(compiled, r)]
     records = sorted(records, key=lambda r: str(r["created_at"]), reverse=True)
     records = sorted(records, key=lambda r: str(r.get("owner") or ""))
     records = sorted(records, key=lambda r: str(r["created_at"])[:10], reverse=True)[:limit]
@@ -113,6 +106,7 @@ def list_artifacts(
         "source": source_of(context),
         "knowledge_base": kb_id,
         "order": ["day desc", "owner", "time desc"],
+        **({"q": query} if query else {}),
     }
 
 
@@ -132,8 +126,6 @@ def record(row: Any) -> dict[str, Any]:
 
 
 def summary_of(record: dict[str, Any]) -> dict[str, Any]:
-    """What a listing shows: no file contents."""
-
     from pheasant.services import artifact_render as render
     from pheasant.services.artifact_trace import trace_summary as _trace_summary
 
@@ -168,8 +160,6 @@ def summary_of(record: dict[str, Any]) -> dict[str, Any]:
         "conversation_id": record.get("conversation_id"),
         "channel": record.get("channel"),
         "archived_at": record.get("archived_at"),
-        # `indexed` once the artifacts source has it, `pending` until the beat
-        # reaches it; a record read without the check says nothing.
         "index_status": record.get("index_status"),
         "trace": _trace_summary(payload),
     }

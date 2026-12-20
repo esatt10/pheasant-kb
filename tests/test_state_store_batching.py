@@ -1,17 +1,3 @@
-"""The artifact commit writes the same rows now that it batches them.
-
-`replace_artifact_chunks` and `replace_artifact_enrichment` issue one
-``executemany`` per table instead of one ``execute`` per row, because on
-Postgres every row was its own round trip under the sole commit authority's
-mutex (measured on loopback: 57ms → 25ms per artifact of 30 chunks, 40 terms
-and 8 symbols). Batching is only an optimization if nothing it writes moves,
-so these tests pin the rows themselves: ids, order, the FTS title/path split,
-the term de-duplication and its index-based ids.
-
-Both backends run where one is available; Postgres skips without
-``PHEASANT_TEST_POSTGRES_DSN``, exactly as the parity suite does.
-"""
-
 from __future__ import annotations
 
 import os
@@ -116,7 +102,6 @@ def test_a_replace_writes_exactly_the_rows_it_always_did(kind: str, tmp_path: Pa
     store = _store(kind, tmp_path)
     try:
         store.replace_artifact_chunks(_artifact(), _chunks(3, "old"))
-        # Re-indexing replaces rather than appends: two chunks now, new ids.
         store.replace_artifact_chunks(_artifact(), _chunks(2, "new"))
 
         chunks = store.rows(
@@ -146,8 +131,6 @@ def test_a_replace_writes_exactly_the_rows_it_always_did(kind: str, tmp_path: Pa
         assert [dict(row) for row in fts] == [
             {
                 "chunk_id": "chunk:docs:guide/setup.md:sha256=new0:chunk=0000",
-                # Basename and full path stay two distinct BM25 signals, and a
-                # chunk with no heading indexes an empty string, not NULL.
                 "title": "setup.md",
                 "path": "guide/setup.md",
                 "heading_path": "",
@@ -172,7 +155,6 @@ def test_enrichment_keeps_its_dedup_and_its_index_based_ids(kind: str, tmp_path:
         store.replace_artifact_chunks(_artifact(), _chunks(1, "g"))
         terms = [_term("n1", "Alpha"), _term("n1", "ALPHA"), _term("n2", "Beta")]
         store.replace_artifact_enrichment(ARTIFACT_ID, "docs", terms, [_symbol("run")])
-        # A second pass replaces both tables rather than accumulating.
         store.replace_artifact_enrichment(
             ARTIFACT_ID, "docs", terms, [_symbol("run"), _symbol("stop")]
         )
@@ -182,8 +164,6 @@ def test_enrichment_keeps_its_dedup_and_its_index_based_ids(kind: str, tmp_path:
             "FROM artifact_terms WHERE artifact_id=? ORDER BY id",
             (ARTIFACT_ID,),
         )
-        # The duplicate (same node, type and normalized term) is dropped, and
-        # the survivor after it keeps its *original* index: 0000 and 0002.
         assert [dict(row) for row in rows] == [
             {
                 "id": f"{ARTIFACT_ID}:term:0000",
@@ -218,8 +198,6 @@ def test_enrichment_keeps_its_dedup_and_its_index_based_ids(kind: str, tmp_path:
 def test_an_artifact_with_no_chunks_or_enrichment_is_still_written(
     kind: str, tmp_path: Path
 ) -> None:
-    """`executemany` over nothing is skipped, and the artifact row still lands."""
-
     store = _store(kind, tmp_path)
     try:
         store.replace_artifact_chunks(_artifact(), _chunks(2, "g"))
@@ -235,19 +213,6 @@ def test_an_artifact_with_no_chunks_or_enrichment_is_still_written(
 
 @postgres
 def test_a_standalone_read_leaves_the_write_path_transactional(tmp_path: Path) -> None:
-    """Reads outside a transaction run in autocommit; writes must not.
-
-    A standalone read used to cost `BEGIN` + the statement + `ROLLBACK`. It
-    now runs with autocommit on, and the flag has to be back off before the
-    next write, or `replace_artifact_chunks`' delete-then-insert would commit
-    each half separately. Read-your-writes inside a pending transaction must
-    also survive: that read is *not* standalone.
-    """
-
-    # One connection, so the write below is guaranteed to reuse the very
-    # connection the read ran on. With two, the pool can hand back the other
-    # one and the test passes whether or not the flag was restored -- which
-    # is exactly what it did when the restore was deleted to check it.
     store = _store("postgres", tmp_path, pool_size=1)
     try:
         backend = store.backend
@@ -259,17 +224,13 @@ def test_a_standalone_read_leaves_the_write_path_transactional(tmp_path: Path) -
             "INSERT INTO sync_fingerprints(scope, fingerprint, updated_at) VALUES(?,?,?)",
             ("probe", "uncommitted", "now"),
         )
-        # Inside pending work: sees its own uncommitted row.
         seen = store.rows("SELECT fingerprint FROM sync_fingerprints WHERE scope=?", ("probe",))
         assert [row["fingerprint"] for row in seen] == ["uncommitted"]
-        # Discarding the unit of work discards the row: it was never
-        # autocommitted.
         backend._abort()
         assert (
             store.rows("SELECT fingerprint FROM sync_fingerprints WHERE scope=?", ("probe",)) == []
         )
 
-        # And a failed standalone read returns the connection transactional.
         from pheasant.persistence import pg_driver
 
         with pytest.raises(pg_driver.ProgrammingError) as missing:
@@ -292,8 +253,6 @@ def test_a_standalone_read_leaves_the_write_path_transactional(tmp_path: Path) -
 
 @postgres
 def test_a_standalone_read_sends_no_transaction_statements(tmp_path: Path) -> None:
-    """The round trips themselves, where the server can count them."""
-
     from pheasant.persistence import pg_driver
 
     store = _store("postgres", tmp_path)

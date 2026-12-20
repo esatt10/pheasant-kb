@@ -1,6 +1,7 @@
-import type { AnswerReceipt, ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan } from "../api/types";
+import { Button } from "../components/form";
+import type { ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan, WorkflowStep } from "../api/types";
+import { receiptHeader } from "./trustModel";
 
-/** "3 minutes", "2 hours": how long ago a kept answer was written. */
 export function ageText(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))} seconds`;
   const minutes = Math.round(seconds / 60);
@@ -21,11 +22,6 @@ export function sideName(side: ConflictSide): string {
   return path.split("/").pop() || path;
 }
 
-/**
- * The cited sources that disagree, both sides with their dates. Checked by the
- * region after the answer was written (`services.conflicts`); decided in
- * Admin → Answers, over MCP `conflicts` or `POST /conflicts/{id}/resolve`.
- */
 export function ConflictCard({
   pairs,
   onCite,
@@ -48,9 +44,9 @@ export function ConflictCard({
               return (
                 <li key={key}>
                   {side.index != null ? (
-                    <button type="button" className="link-button" onClick={() => onCite(side.index as number)}>
+                    <Button variant="plain" type="button" className="link-button" onClick={() => onCite(side.index as number)}>
                       [{side.index}]
-                    </button>
+                    </Button>
                   ) : null}{" "}
                   {sideName(side)}, {sideDate(side)}{" "}
                   {pair.newer === key ? <span className="pill pill--accent">newer</span> : null}
@@ -70,7 +66,6 @@ export function ConflictCard({
   );
 }
 
-/** "Reused · same 4 sources as 3 minutes ago", with a way to ask anew. */
 export function ReuseNote({ answer, onAsk }: { answer: ChatAnswer; onAsk: (text: string) => void }) {
   const reuse = answer.reuse;
   if (!reuse?.hit) return null;
@@ -79,49 +74,87 @@ export function ReuseNote({ answer, onAsk }: { answer: ChatAnswer; onAsk: (text:
     <p className="msg__hint">
       Reused · same {sources} source{sources === 1 ? "" : "s"} as {ageText(reuse.age_seconds ?? 0)} ago{" "}
       {answer.question ? (
-        <button
+        <Button size="small"
           type="button"
-          className="btn btn--small"
           onClick={() => onAsk(`@fresh ${answer.question}`)}
           title="Ask this again without the kept answer (reuse: off)"
         >
           Ask fresh
-        </button>
+        </Button>
       ) : null}
     </p>
   );
 }
 
-/** What this answer took; cost appears only for an operator (the server decides). */
-export function ReceiptPopover({ receipt }: { receipt?: AnswerReceipt }) {
-  if (!receipt) return null;
-  const tokens = receipt.input_tokens + receipt.output_tokens;
+function AgentTrace({ steps }: { steps: NonNullable<ChatAnswer["steps"]> }) {
   return (
-    <details className="msg__receipt small">
-      <summary className="muted">
-        {receipt.seconds.toFixed(1)} s · {receipt.model_calls} model call
-        {receipt.model_calls === 1 ? "" : "s"}
-        {tokens ? ` · ${tokens.toLocaleString()} tokens` : ""}
-        {receipt.cost ? ` · $${receipt.cost.usd.toFixed(4)}` : ""}
-      </summary>
-      <dl className="msg__receipt-body">
-        <dt>Input tokens</dt>
-        <dd>
-          {receipt.input_tokens.toLocaleString()}
-          {receipt.cached_share != null
-            ? ` (${Math.round(receipt.cached_share * 100)}% from the provider's cache)`
-            : ""}
-        </dd>
-        <dt>Output tokens</dt>
-        <dd>{receipt.output_tokens.toLocaleString()}</dd>
-        {receipt.cost?.unpriced_models.length ? (
-          <>
-            <dt>Not priced</dt>
-            <dd>{receipt.cost.unpriced_models.join(", ")}</dd>
-          </>
-        ) : null}
-      </dl>
-      {receipt.steps.length ? (
+    <div className="trace">
+      <ol className="trace__list">
+        {steps.map((step, index) => (
+          <li key={`${step.name}-${index}`}>
+            <span className="trace__name">{step.name}</span>
+            <div className="trace__detail">
+              <div>
+                {step.detail}
+                {step.model ? (
+                  <span className="trace__model" title="Model this step used">
+                    {step.model}
+                  </span>
+                ) : null}
+              </div>
+              <FanoutBreakdown timings={step.fanout_timings} />
+            </div>
+            <span className="trace__metrics">
+              {step.passages > 0 ? (
+                <span>{step.passages} {step.name === "read" ? "files" : "passages"}</span>
+              ) : null}
+              <span>in {step.input_tokens == null ? "—" : step.input_tokens} tokens</span>
+              <span>out {step.output_tokens == null ? "—" : step.output_tokens} tokens</span>
+              <span>
+                {step.duration_seconds == null ? "—" : `${step.duration_seconds.toFixed(3)}s`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function FanoutBreakdown({ timings }: { timings?: WorkflowStep["fanout_timings"] }) {
+  if (!timings?.length) return null;
+  return (
+    <div className="trace__fanouts">
+      {timings.map((timing, index) => {
+        const evidence = timing.phase === "facts" || timing.phase === "figures";
+        const label =
+          timing.phase === "embedding"
+            ? `${timing.mode} embeddings · ${timing.query_count ?? 0} queries`
+            : evidence
+              ? `${timing.mode} · ${timing.phase}`
+              : `${timing.mode} · ${timing.query_label ?? `query ${(timing.query_index ?? 0) + 1}`}`;
+        return (
+          <span className="trace__fanout" key={`${timing.mode}-${timing.phase}-${index}`}>
+            <span>{label}</span>
+            {timing.passages == null ? null : <span>{timing.passages} passages</span>}
+            {evidence && timing.items != null ? <span>{timing.items} found</span> : null}
+            <span className="trace__fanout-time">{timing.duration_seconds.toFixed(3)}s</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TraceCard({ answer }: { answer: ChatAnswer }) {
+  const receipt = answer.receipt;
+  const steps = answer.steps ?? [];
+  if (!receipt && steps.length < 2) return null;
+  return (
+    <div className="trace-card">
+      {receipt ? <p className="trace-card__header">{receiptHeader(receipt, answer.citations ?? [])}</p> : null}
+      {steps.length > 1 ? <AgentTrace steps={steps} /> : null}
+      {!steps.length && receipt?.steps.length ? (
         <ol className="msg__receipt-steps">
           {receipt.steps.map((step, index) => (
             <li key={index}>
@@ -132,7 +165,10 @@ export function ReceiptPopover({ receipt }: { receipt?: AnswerReceipt }) {
           ))}
         </ol>
       ) : null}
-    </details>
+      {receipt?.cost?.unpriced_models.length ? (
+        <p className="msg__hint">Not priced: {receipt.cost.unpriced_models.join(", ")}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -147,12 +183,6 @@ function counted(entries: Record<string, number>): string {
     .join(", ");
 }
 
-/**
- * The answer's research in one expandable line: the searches and pages the web
- * gave it, the live sources asked, each step's time and calls, and anything
- * held back or cooling off. Shown only when the web was searched inside the
- * answer; the same object is `research_plan` over HTTP and MCP.
- */
 export function ResearchPlanCard({ plan }: { plan?: ResearchPlan }) {
   if (!plan) return null;
   const liveCalls = plan.live.reduce((sum, source) => sum + source.calls, 0);

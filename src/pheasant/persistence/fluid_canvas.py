@@ -1,5 +1,3 @@
-"""Private board history and ephemeral task metadata."""
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fluid_boards (
  owner TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,

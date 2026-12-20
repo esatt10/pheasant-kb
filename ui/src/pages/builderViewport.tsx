@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../components/form";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -28,21 +29,14 @@ export interface BuilderViewportProps {
 }
 
 export interface BuilderViewport {
-  /** Attach to the `.builder-tree` scroll container. */
   viewportRef: RefObject<HTMLDivElement>;
-  /** Attach to the wrapper around all root catalog nodes. */
   worldRef: RefObject<HTMLDivElement>;
-  /** Accessible Fit, zoom out/in, percentage, and Reset controls. */
   toolbar: ReactNode;
-  /** Spread onto `.builder-tree` alongside `ref={viewportRef}`. */
   viewportProps: BuilderViewportProps;
-  /** Apply to the world wrapper; CSS zoom preserves scroll and hit testing. */
   worldStyle: CSSProperties;
   fit: () => void;
   reset: () => void;
-  /** Current zoom scale. */
   scale: number;
-  /** Add a relative zoom delta: 0.1 zooms in 10%, -0.1 zooms out 10%. */
   zoom: (delta: number) => void;
 }
 
@@ -61,11 +55,6 @@ function isInteractive(target: EventTarget | null) {
     Boolean(target.closest(".builder-card, .builder-port, .builder-target, button, input, select, textarea, a, summary, [data-builder-no-pan]"));
 }
 
-/**
- * Scrollable and pannable catalog canvas. Node and port gestures stay theirs:
- * mouse panning starts on blank tree background; Space or middle-drag can
- * pan over nodes without changing selection, and touch keeps native scrolling.
- */
 export function useBuilderViewport(): BuilderViewport {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -79,8 +68,6 @@ export function useBuilderViewport(): BuilderViewport {
   const notifyLinks = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    // The Knowledge Builder's SVG connector layout subscribes to scrolling.
-    // A zoom or fit can move the content without changing the scroll offset.
     viewport.dispatchEvent(new Event("scroll"));
   }, []);
 
@@ -127,8 +114,6 @@ export function useBuilderViewport(): BuilderViewport {
     if (!viewport || !world) return;
     const bounds = world.getBoundingClientRect();
     const previous = scaleRef.current;
-    // Transforms do not change the world's layout box. Measure the rendered
-    // cards and floating target as well so Fit includes manually moved nodes.
     const items = Array.from(world.querySelectorAll<HTMLElement>(".builder-card, .builder-target"));
     const boxes = items.map(item => item.getBoundingClientRect());
     const left = boxes.length ? Math.min(...boxes.map(box => box.left)) : bounds.left;
@@ -339,11 +324,11 @@ export function useBuilderViewport(): BuilderViewport {
 
   const toolbar = (
     <div className="builder-viewport-toolbar" role="group" aria-label="Catalog view controls">
-      <button type="button" onClick={fit} title="Fit the catalog to this view">Fit</button>
-      <button type="button" onClick={() => zoom(-0.1)} aria-label="Zoom out" title="Zoom out">−</button>
+      <Button variant="plain" onClick={fit} title="Fit the catalog to this view">Fit</Button>
+      <Button variant="plain" onClick={() => zoom(-0.1)} aria-label="Zoom out" title="Zoom out">−</Button>
       <output aria-label={`Zoom ${Math.round(scale * 100)} percent`}>{Math.round(scale * 100)}%</output>
-      <button type="button" onClick={() => zoom(0.1)} aria-label="Zoom in" title="Zoom in">+</button>
-      <button type="button" onClick={reset} title="Return to 100% and the top left">Reset</button>
+      <Button variant="plain" onClick={() => zoom(0.1)} aria-label="Zoom in" title="Zoom in">+</Button>
+      <Button variant="plain" onClick={reset} title="Return to 100% and the top left">Reset</Button>
     </div>
   );
 

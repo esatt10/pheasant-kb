@@ -1,11 +1,3 @@
-"""Refusals of the pooled knowledge bases (``services/knowledge_bases.py``).
-
-Their own module because ``services/errors.py`` sits at its size budget. That
-module re-exports them at its end, so the readiness contract's refusal-code
-table, derived from it, still lists every one. Import them from
-``pheasant.services.errors``, never from here: this module imports that one.
-"""
-
 from __future__ import annotations
 
 from pheasant.services.errors import ServiceError
@@ -89,14 +81,6 @@ class ConfiguredKnowledgeBase(ServiceError):
 
 
 class KnowledgeBaseScopeUnsupported(ServiceError):
-    """A whole-graph surface asked about a pooled knowledge base.
-
-    The graph views (``/graph``, its neighbours, slices, paths and
-    diagnostics) are scoped to a pooled knowledge base's sources. The whole
-    graph exports and an outline of every source are not, so they answer for
-    the configured knowledge base only.
-    """
-
     status = 409
     code = "KNOWLEDGE_BASE_SCOPE_UNSUPPORTED"
 
@@ -109,12 +93,6 @@ class KnowledgeBaseScopeUnsupported(ServiceError):
 
 
 class RemovalConfirmationRequired(ServiceError):
-    """Removing a knowledge base now, without the grace period, names it twice.
-
-    The grace period is what makes a removal reversible, so skipping it asks
-    the caller to type the knowledge base's id again as ``confirm``.
-    """
-
     status = 422
     code = "REMOVAL_CONFIRMATION_REQUIRED"
 
@@ -126,13 +104,6 @@ class RemovalConfirmationRequired(ServiceError):
 
 
 class KnowledgeBaseRequired(ServiceError):
-    """A call on the workspace MCP URL that did not say which knowledge base.
-
-    ``/mcp/workspace`` serves every knowledge base the caller can see (or a
-    selection), so a tool that acts on one has to name it: guessing the
-    configured one there is how an agent's write lands somewhere it never meant.
-    """
-
     status = 422
     code = "KNOWLEDGE_BASE_REQUIRED"
 
@@ -145,8 +116,6 @@ class KnowledgeBaseRequired(ServiceError):
 
 
 class KnowledgeBaseNotServedHere(ServiceError):
-    """A call naming a knowledge base its MCP URL does not serve."""
-
     status = 403
     code = "KNOWLEDGE_BASE_NOT_SERVED_HERE"
 
@@ -158,13 +127,6 @@ class KnowledgeBaseNotServedHere(ServiceError):
 
 
 class CompositionUnsupported(ServiceError):
-    """A composed or task knowledge base named by a client that did not opt in.
-
-    Composed knowledge bases are virtual: they have no sources of their own
-    and refuse writes. A client written before them would misread one as an
-    ordinary knowledge base, so it has to say ``composition_v1`` first.
-    """
-
     status = 422
     code = "COMPOSITION_UNSUPPORTED"
 
@@ -176,8 +138,6 @@ class CompositionUnsupported(ServiceError):
 
 
 class ReadOnlyComposition(ServiceError):
-    """A write, or a view compositions do not answer, aimed at a virtual knowledge base."""
-
     status = 422
     code = "READ_ONLY_COMPOSITION"
 
@@ -190,8 +150,6 @@ class ReadOnlyComposition(ServiceError):
 
 
 class TaskExpired(ServiceError):
-    """A task knowledge base whose lease has run out or that was ended."""
-
     status = 410
     code = "TASK_EXPIRED"
 
@@ -208,8 +166,6 @@ class ScopeLimitExceeded(ServiceError):
 
 
 class CompositionChanged(ServiceError):
-    """The selection, an origin's access or a revision changed during the call."""
-
     status = 409
     code = "COMPOSITION_CHANGED"
     retryable = True

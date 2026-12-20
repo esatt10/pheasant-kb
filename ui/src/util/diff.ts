@@ -1,10 +1,8 @@
-// Minimal line-level diff for previewing config changes before applying.
 export interface DiffLine {
   kind: "same" | "add" | "del";
   text: string;
 }
 
-/** Show nearby context without rendering thousands of unchanged URL rows. */
 export function diffContext(lines: DiffLine[], context = 3): DiffLine[] {
   const visible = new Set<number>();
   lines.forEach((line, index) => {
@@ -28,8 +26,6 @@ export function diffContext(lines: DiffLine[], context = 3): DiffLine[] {
 export function lineDiff(before: string, after: string): DiffLine[] {
   const original = before.split("\n");
   const updated = after.split("\n");
-  // Large source URL lists are normal. Trim unchanged context before the
-  // quadratic step, and cap that step when both sides really changed.
   let start = 0;
   while (start < original.length && start < updated.length && original[start] === updated[start]) start++;
   let end = 0;
@@ -43,7 +39,6 @@ export function lineDiff(before: string, after: string): DiffLine[] {
     return [...prefix, ...a.map((text): DiffLine => ({ kind: "del", text })),
       ...b.map((text): DiffLine => ({ kind: "add", text })), ...suffix];
   }
-  // Longest common subsequence table.
   const lcs: number[][] = Array.from({ length: a.length + 1 }, () =>
     new Array<number>(b.length + 1).fill(0),
   );

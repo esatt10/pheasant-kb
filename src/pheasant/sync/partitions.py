@@ -1,36 +1,3 @@
-"""Index work in 256 partitions, each owned by one indexer at a time.
-
-**Which partition.** A task's partition is a hash of its knowledge base and
-source (FNV-1a, the function NATS's own ``partition()`` subject transform
-uses), so every task of a source lands in one partition and is applied in
-order by one owner. 256 is fixed; partitions 0-239 take sources, 240-255 are
-reserved for document-scoped work of a very large source (a task whose
-payload sets ``large_source`` and ``partition_document``; `partition_of`'s
-``document``), so its per-document tasks can spread instead of queueing behind
-its syncs. Nothing publishes such a task yet: the range is held so adding one
-moves no existing source. Whole-source syncs stay in the source's own
-partition, and the source's write lease still keeps two writers off one
-source. To grow, double: a key in bucket b moves to b or b + N, one bucket
-drained and fenced at a time.
-
-The publisher computes the partition rather than a stream transform because
-the fence needs it too: a claim records the partition's epoch, and a commit
-is checked against it (`persistence/commit_fence.py`).
-
-**Who owns it.** Every indexer heartbeats a row in ``indexer_members``.
-Partitions are assigned to the live members by rendezvous hashing, so a
-member joining or leaving moves only the partitions it gains or loses --
-whole partitions, never part of one. A member takes a partition only when it
-is free or its owner's heartbeat lapsed, bumping the epoch as it does; a
-member that is no longer a partition's target stops claiming from it, lets
-what it is running finish, and releases it. A process that stops releases
-everything, so a restart does not wait out a lease.
-
-On NATS 2.11+ each partition's consumer is a ``pinned_client`` priority group,
-so the broker also delivers a partition to one client at a time. The epoch is
-the authority either way: a pinned client that was fenced cannot commit.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -46,20 +13,15 @@ from pheasant.persistence.commit_fence import PARTITIONS, Fence
 
 logger = logging.getLogger(__name__)
 
-#: Partitions 0..SOURCE_PARTITIONS-1 take sources; the rest are reserved.
 SOURCE_PARTITIONS = 240
 RESERVED = range(SOURCE_PARTITIONS, PARTITIONS)
 
-#: How often a member heartbeats and rebalances, and when it is presumed dead.
 HEARTBEAT_SECONDS = 5.0
 LEASE_SECONDS = 30.0
-#: Leases a member may be silent before its row is forgotten.
 PRUNE_LEASES = 10
 
 
 def fnv1a(text: str) -> int:
-    """32-bit FNV-1a, as NATS's ``partition()`` transform hashes a token."""
-
     value = 0x811C9DC5
     for byte in text.encode("utf-8"):
         value ^= byte
@@ -68,20 +30,12 @@ def fnv1a(text: str) -> int:
 
 
 def partition_of(kb_id: str, source_id: str, document: str | None = None) -> int:
-    """The partition a task belongs to.
-
-    ``document`` is given only for document-scoped work of a source large
-    enough to split; everything else hashes by source alone.
-    """
-
     if document:
         return SOURCE_PARTITIONS + fnv1a(f"{kb_id}\0{source_id}\0{document}") % len(RESERVED)
     return fnv1a(f"{kb_id}\0{source_id}") % SOURCE_PARTITIONS
 
 
 def task_partition(task: Any, default_kb: str) -> int:
-    """The partition for a queued task, from its source and payload."""
-
     payload = getattr(task, "payload", None) or {}
     kb = str(payload.get("knowledge_base_id") or payload.get("kb_id") or default_kb)
     document = payload.get("partition_document") if payload.get("large_source") else None
@@ -94,8 +48,6 @@ def _weight(owner: str, partition: int) -> int:
 
 
 def assignment(members: list[str]) -> dict[int, str]:
-    """Each partition's target owner among ``members`` (rendezvous hashing)."""
-
     if not members:
         return {}
     return {p: max(members, key=lambda owner: _weight(owner, p)) for p in range(PARTITIONS)}
@@ -106,8 +58,6 @@ def _now() -> datetime:
 
 
 def stale(stamp: Any, now: datetime, seconds: float) -> bool:
-    """Whether a heartbeat stamp is older than ``seconds`` (or missing)."""
-
     if not stamp:
         return True
     try:
@@ -118,13 +68,6 @@ def stale(stamp: Any, now: datetime, seconds: float) -> bool:
 
 
 class PartitionOwnership:
-    """This indexer's share of the partitions, kept current on a thread.
-
-    ``busy(partition)`` says whether a task of that partition is running here,
-    so a partition handed to another member is released only once it is idle:
-    drain, then fence.
-    """
-
     def __init__(
         self,
         state: Any,
@@ -140,7 +83,6 @@ class PartitionOwnership:
         self.heartbeat_seconds = float(heartbeat_seconds)
         self.lease_seconds = float(lease_seconds)
         self.busy = busy or (lambda _partition: False)
-        #: Told which partitions were released, so the broker can unpin them.
         self.on_release = on_release
         self._held: dict[int, Fence] = {}
         self._releasing: set[int] = set()
@@ -149,19 +91,13 @@ class PartitionOwnership:
         self._thread: threading.Thread | None = None
         self._started_at = _now().isoformat()
 
-    # -- what the queue asks -------------------------------------------
-
     def held(self) -> set[int]:
-        """Partitions this member may claim from now (not those it is handing off)."""
-
         with self._lock:
             return set(self._held) - self._releasing
 
     def fence(self, partition: int) -> Fence | None:
         with self._lock:
             return self._held.get(partition)
-
-    # -- the loop --------------------------------------------------------
 
     def start(self) -> None:
         self.step()
@@ -204,16 +140,12 @@ class PartitionOwnership:
                     logger.warning("partition ownership step failed", exc_info=True)
 
     def step(self) -> dict[str, Any]:
-        """Heartbeat, drop what was lost, release what moved, take what is due."""
-
         now = _now()
         self.state.conn.execute(
             "INSERT INTO indexer_members(owner,started_at,heartbeat_at) VALUES(?,?,?)"
             " ON CONFLICT(owner) DO UPDATE SET heartbeat_at=excluded.heartbeat_at",
             (self.owner, self._started_at, now.isoformat()),
         )
-        # Every restart is a new owner, and a killed one releases nothing: forget
-        # members silent for ten leases, so the table is the live fleet.
         self.state.conn.execute(
             "DELETE FROM indexer_members WHERE heartbeat_at < ?",
             ((now - timedelta(seconds=self.lease_seconds * PRUNE_LEASES)).isoformat(),),
@@ -257,7 +189,7 @@ class PartitionOwnership:
             current = row["owner"] if row else None
             if current and current != self.owner and current in members:
                 if not stale(row["updated_at"], now, self.lease_seconds):
-                    continue  # its live owner hands it over when idle
+                    continue
             taken.append(partition)
         if taken:
             fences = commit_fence.take_over_many(self.state, taken, self.owner)

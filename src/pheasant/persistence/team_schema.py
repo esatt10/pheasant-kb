@@ -1,13 +1,3 @@
-"""DDL for Team ready: source owners, verified answers, stewardship and the audit trail.
-
-Kept beside `live_schema` rather than in `schema.py`, which the module ratchet
-wants split; it joins ``CORE_SCHEMA`` there, and ``REQUIRED_COLUMNS`` joins
-`_migrate_postgres`'s map so an upgraded region gets the tables (CLAUDE.md §6,
-the first trap). :func:`protect` makes ``audit_events`` and
-``document_contributions`` append-only the way
-`usage_ledger.protect` does ``usage_daily``, on every boot.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -117,7 +107,6 @@ CREATE INDEX IF NOT EXISTS idx_steward_suggestions_scope
   ON steward_suggestions(scope_kind, scope, status);
 """
 
-#: The newest column of each table, for `_migrate_postgres`'s `required` map.
 REQUIRED_COLUMNS = {
     "source_owners": "assigned_at",
     "answer_verifications": "reason",
@@ -128,7 +117,6 @@ REQUIRED_COLUMNS = {
 }
 
 APPEND_ONLY = "audit_events is append-only"
-#: Each append-only table and the message its trigger raises.
 _APPEND_ONLY_TABLES = {
     "audit_events": APPEND_ONLY,
     "document_contributions": "document_contributions is append-only",
@@ -159,12 +147,6 @@ def _triggers(table: str) -> dict[str, str]:
 
 
 def protect(store: Any) -> None:
-    """Make the append-only tables so. Idempotent; every boot, like the usage ledger.
-
-    Checked rather than marked done, so a trigger somebody dropped comes back
-    on the next start.
-    """
-
     for table in _APPEND_ONLY_TABLES:
         if not store.backend.table_columns(table):
             continue

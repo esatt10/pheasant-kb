@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 319 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 322 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -366,7 +366,20 @@ sync, and its job reads `succeeded` before anything is indexed.
 4. **Idempotency tests are the spine.** `tests/test_sync_idempotency.py` must
    stay green; any sync change adds cases there.
 5. **Keep house style:** argparse CLI, dataclass config schema, ruff
-   format + lint, pytest, Python ≥ 3.11, type hints.
+   format + lint, pytest, Python ≥ 3.11, type hints. **Code carries no
+   comments and no docstrings** (`tests/test_no_comments.py`,
+   `ui/tests/no-comments.test.mjs`): the one exception is a tool directive
+   (`# noqa`, `# type:`, `# pragma`, `// @ts-expect-error`, `// eslint-disable`
+   and the like). Rationale lives in `docs/`, in this file, in the commit
+   message and in tests that fail when it is broken. Text a program reads at
+   runtime (MCP tool, resource and prompt descriptions, FastAPI route
+   descriptions, pydantic schema descriptions, argparse help) is an explicit
+   string (`mcp_server/descriptions.py` and its extension twins, `description=`
+   on a route, `json_schema_extra`), never a docstring.
+   `tests/test_mcp_surface_snapshot.py` holds the MCP surface.
+   The comments and docstrings were removed in one commit (the strip; its
+   parent, `95cfd69c`, is the last tree that has them). To recover why a line
+   is the way it is: `git show 95cfd69c:<path>`, or `git log -S<text>`.
 6. **PostgreSQL and NATS are the only state store and queue.** Do not add a
    second backend behind a switch: every one this repo had (SQLite, the
    database `local` queue, the graph file) doubled the test surface and hid
@@ -828,7 +841,8 @@ partial pass (`partial_checkpoint_from_items`; the web connector does, for the
 pages it finished and never for ones it merely read ahead).
 
 **Ending a sync is layered, because no one layer survives every failure**
-(`sync/cancellation.py`'s docstring; `tests/test_sync_cancel_fault_tolerance.py`).
+(`sync/cancellation.py`, whose module docstring laid the layers out, is in
+`git show 95cfd69c:src/pheasant/sync/cancellation.py`; `tests/test_sync_cancel_fault_tolerance.py`).
 *Queued:* JetStream can count a message but neither list it nor take it back,
 so every published sync is a `sync_requests` row (`sync/request_ledger.py`,
 opened by `NatsQueue.publish`, closed by `ack`/`nack`), and every delivery is
@@ -1287,8 +1301,8 @@ walk tools (`get_graph_neighbors`, `get_graph_slice`, `/graph/*`) still apply
 no ACL — the canvas depends on directory nodes a node-level rule would hide.
 
 Concept extraction was **retired**: it was 87% of nodes and 98.6% of edges and
-failed every test set for it. `graph.enrichment._add_concept` is a no-op whose
-docstring carries the measurements.
+failed every test set for it. `graph.enrichment._add_concept` is a no-op; the
+measurements were in its docstring (`git show 95cfd69c:src/pheasant/graph/enrichment.py`).
 
 ### Artifact records (memory, before 2.0)
 
@@ -1504,8 +1518,8 @@ harness may trust either answer — whether every submitted write reconciles,
 whether a result names the exact place it came from, whether an isolation
 boundary holds, and whether the region will say so in a form a machine can read
 **before** an experiment starts rather than after it has produced numbers
-nobody can defend. `decision.py`'s docstring predicted a third plane; this is
-it, and it uses `GateSet` rather than shipping a fourth copy of the `all([])`
+nobody can defend. `decision.py` predicted a third plane in its module
+docstring (`git show 95cfd69c:src/pheasant/decision.py`); this is it, and it uses `GateSet` rather than shipping a fourth copy of the `all([])`
 guard.
 
 - **The contract is derived, not written down.** Every capability names live
@@ -2930,7 +2944,7 @@ they stay for the lesson, not as a description of the code.
   leaves Python running the mutated bytecode, producing a false CAUGHT.
 - **A mutant that survives is a question, not a score.** Most survivors here
   turned out to be real test gaps or vacuous tests. One was correct to survive
-  and is recorded as uncovered in its module docstring.
+  and was recorded as uncovered in its module's docstring at `95cfd69c`.
 - **Test the parser you ship.** A hand-rolled `yaml.py` at the repo root
   shadowed the declared PyYAML for anything run from a checkout, so the suite
   validated against a different parser than the image used. It concealed four
@@ -3488,7 +3502,7 @@ they stay for the lesson, not as a description of the code.
   the right change rather than the toll: the receipt ledger out of
   `state_store.py`, the readiness tools out of `mcp_server/tools.py`, and the
   readiness routes out of `api/app.py` — the last being the "one router per
-  plane" that file's own ceiling comment names as its fix.
+  plane" that the ceiling comment in `tests/test_module_budget.py` (at `95cfd69c`) names as its fix.
 - **A control enforced at one of several doors is a door with a sign on it.**
   `readiness.corpus_denylist` refuses content that may never become
   retrievable — a benchmark answer key an experiment scores against. It was

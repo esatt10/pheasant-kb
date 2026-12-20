@@ -1,4 +1,3 @@
-// One prewarmed child serves exactly one request, then dies with its data.
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -44,7 +43,6 @@ function warm() {
     }
     if (slot === current) slot = null;
     if (!current.ready) warmFailures += 1;
-    // Never overlap two calculation processes in the 512 MiB worker container.
     setTimeout(warm, code === 0 ? 0 : 1000);
   });
 }

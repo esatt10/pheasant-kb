@@ -1,19 +1,3 @@
-"""Exporting a whole source as one file (`services.source_export`).
-
-Four things are held here:
-
-1. **Everything comes back.** Every document of the source, once each, with
-   the text `read_document` gives for it, in all three formats; a zip carries
-   a binary document's own bytes while they are the ones indexed.
-2. **Paging by size loses nothing.** Following ``next_offset`` from the first
-   part to the last visits every document exactly once, and a part always
-   makes progress, even past the size budget.
-3. **Both surfaces, one implementation**, refusal text included; HTTP's
-   ``download=true`` sends the same bytes the JSON answer encodes.
-4. **The listing's scope.** An archived document is not exported, for the
-   same reason it is not listed.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -35,7 +19,6 @@ from pheasant.services.errors import InvalidRequest, ServiceError, SourceNotFoun
 
 pytestmark = pytest.mark.module_database
 
-#: A 1x1 PNG: a document whose original bytes a zip should carry as-is.
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 )
@@ -143,7 +126,6 @@ def test_zip_carries_files_at_their_paths_originals_included(region: dict[str, A
     chunks = [json.loads(line) for line in archive.read("chunks.jsonl").splitlines()]
     ids = {m["id"] for m in manifest}
     assert chunks and {c["document_id"] for c in chunks} <= ids
-    # The long file was cut into overlapping chunks: all of them are there.
     long_id = next(m["id"] for m in manifest if m["path"] == "schema/workorder.md")
     assert len([c for c in chunks if c["document_id"] == long_id]) > 1
 
@@ -176,8 +158,6 @@ def test_parquet_reads_back_as_the_jsonl_rows(region: dict[str, Any], tmp_path: 
 def test_following_next_offset_visits_every_document_once(
     region: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A budget smaller than any document: one document per part, which is the
-    # hardest case for an off-by-one, and proves a part always makes progress.
     monkeypatch.setattr(source_export, "MAX_PART_BYTES", 1)
     seen: list[str] = []
     offset: int | None = 0
@@ -208,7 +188,6 @@ def test_http_answers_as_mcp_does_and_downloads_the_same_bytes(region: dict[str,
     assert 'filename="reference.zip"' in download.headers["content-disposition"]
     assert download.headers["x-pheasant-has-more"] == "false"
     assert "x-pheasant-next-offset" not in download.headers
-    # Deflate is deterministic over the same members in the same order.
     assert download.content == _decode(zipped)
 
 
@@ -255,13 +234,7 @@ def test_an_archived_document_is_not_exported(region: dict[str, Any]) -> None:
 
 
 def test_a_folder_exports_alone_on_both_surfaces(region: dict[str, Any]) -> None:
-    """The taxonomy view exports where the reader is: one folder, or one file.
-    Inside a folder it used to offer nothing, so a reader in an uploaded
-    archive's folder could only export the whole source, in parts."""
-
     tools = region["tools"]
-    # The archive test above reinstates records/customer.md with a sync that can
-    # still be running; comparing two surfaces across it compares two corpora.
     deadline = time.monotonic() + 60
     while "records/customer.md" not in _listed(region) and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -272,7 +245,6 @@ def test_a_folder_exports_alone_on_both_surfaces(region: dict[str, Any]) -> None
     assert expected and paths == expected
     assert part["total"] == len(expected) and part["filename"] == "reference-records.jsonl"
 
-    # A trailing slash names the same folder; a file names itself.
     again = tools.export_source(region["kb"], "reference", "jsonl", path_prefix="/records/")
     assert again["content"] == part["content"]
     one = tools.export_source(
@@ -281,7 +253,6 @@ def test_a_folder_exports_alone_on_both_surfaces(region: dict[str, Any]) -> None
     assert [json.loads(line)["path"] for line in one["content"].splitlines()] == [
         "records/salesorder.md"
     ]
-    # A folder is a path segment: "rec" is not a prefix of "records/...".
     with pytest.raises(InvalidRequest, match="No document under 'rec'"):
         tools.export_source(region["kb"], "reference", "jsonl", path_prefix="rec")
 
@@ -308,11 +279,6 @@ def test_a_folder_exports_alone_on_both_surfaces(region: dict[str, Any]) -> None
 def test_a_download_is_one_archive_of_the_whole_tree(
     region: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Exporting an uploads source of 48 documents came back as seven zips, each
-    holding a slice of the tree, because the download used the JSON answer's
-    32 MB pages. A download is one file: here MCP would need a part per
-    document, and the download is still one archive with the source's tree."""
-
     monkeypatch.setattr(source_export, "MAX_PART_BYTES", 1)
     paged = region["tools"].export_source(region["kb"], "reference", "zip")
     assert paged["has_more"] and paged["documents"] == 1
@@ -335,7 +301,6 @@ def test_a_download_is_one_archive_of_the_whole_tree(
     } <= names
     manifest = zipfile.ZipFile(io.BytesIO(download.content)).read("manifest.jsonl").splitlines()
     assert len(manifest) == int(download.headers["x-pheasant-total"]) == len(_listed(region))
-    # The file it was written to is gone once it has been sent.
     assert not list(tmp_path.glob("pheasant-export-*"))
 
 

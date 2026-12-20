@@ -1,22 +1,3 @@
-"""What each model costs, set at runtime by the operator, applying from then on.
-
-One implementation behind ``GET``/``PUT /models/prices`` and MCP
-``get_model_prices`` / ``set_model_prices`` (rule 13). The deployment's catalog
-states a price per model (``models.*.input_price`` ...); a cloud provider's
-prices change now and then, and an operator should not need a redeploy to
-follow. An override is a ``region_settings`` row (``telemetry.spend.PRICES_SECTION``)
-laid over the catalog by every process within seconds.
-
-**A change applies to calls made after it.** Each call is costed when it is
-made and the cost stored with its tokens (``usage_daily.cost_micros``), so the
-spend limit, the Usage tab and every export keep what was already spent at the
-price it was charged at. The row keeps a history of who changed which price,
-when, from what to what.
-
-Prices are the operator's, like cost: reading and changing them both need an
-operator admin (``OPERATOR_REQUIRED`` for anyone else).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -32,9 +13,7 @@ from pheasant.telemetry import spend
 
 logger = logging.getLogger(__name__)
 
-#: The highest price per million tokens an operator may set: a typo guard.
 MAX_PRICE = 100_000.0
-#: History entries a reply lists, newest first.
 SHOWN_HISTORY = 50
 
 
@@ -72,8 +51,6 @@ def _as_price(value: tuple[Any, ...] | None) -> dict[str, float | None] | None:
 
 
 def describe(context: ServiceContext) -> dict[str, Any]:
-    """Each catalog model's price: the catalog's, any override, and the one in force."""
-
     _require_operator(context, "see the model prices")
     config = context.config
     saved = spend.read_price_overrides(config, context.state)
@@ -121,13 +98,6 @@ def _price_field(model: str, name: str, value: Any) -> float:
 
 
 def update(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
-    """Set or clear prices by catalog id, from now on (operator admin).
-
-    ``changes`` is ``{"prices": {id: {"input": 2.5, "output": 10, "cached_input":
-    0.25} | null}}``: the fields given replace the catalog's, the rest keep it,
-    and ``null`` returns the model to the catalog's price.
-    """
-
     _require_operator(context, "change the model prices")
     prices = changes.get("prices") if isinstance(changes, dict) else None
     if not isinstance(prices, dict) or not prices:

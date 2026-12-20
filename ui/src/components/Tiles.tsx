@@ -1,37 +1,21 @@
+import { Button } from "./form";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { DragHandle } from "../browser/DragHandle";
 import type { TileColumn, TileId } from "../state/session";
 import { TILE_COLUMNS } from "../state/session";
 
-/**
- * The Notebook's tiles: sections that can be dragged between and within the
- * four columns, and folded to their header wherever they are.
- *
- * Each tile's content is rendered once, through a portal, into a host element
- * that is *moved* to wherever the tile currently sits. Moving a tile therefore
- * never remounts what is in it: an answer still streaming into the chat keeps
- * streaming, and the graph keeps its layout. That is also why drag-and-drop
- * listens with native listeners — React delivers a portal's events along the
- * React tree, not along the DOM the column is part of.
- */
-
 const DRAG_TYPE = "application/x-pheasant-tile";
 
 export interface TileSpec {
   id: TileId;
   title: string;
-  /** False while a tile has nothing to show (the taxonomy view while closed). */
   visible: boolean;
   collapsed: boolean;
   onToggle: () => void;
-  /** The host its content is portalled into. */
   host: HTMLElement;
-  /** A line beside the title on the folded strip. */
   subtitle?: string;
-  /** Actions on the folded strip (the taxonomy view's close). */
   stripActions?: ReactNode;
-  /** Put a panel tab that is a tile of its own back in the panel. */
   onDock?: () => void;
 }
 
@@ -50,7 +34,6 @@ interface TileDragValue {
   setDragging: (tile: TileId | null) => void;
   move: (tile: TileId, column: TileColumn, before: TileId | null) => void;
   reset: () => void;
-  /** Where each visible tile is, for keyboard moves. */
   columns: Record<TileColumn, TileId[]>;
 }
 
@@ -60,15 +43,10 @@ export function TileDragProvider({ value, children }: { value: TileDragValue; ch
   return <TileDragContext.Provider value={value}>{children}</TileDragContext.Provider>;
 }
 
-/** The drag in progress, for a drop target outside a column (the panel's tab bar). */
 export function useTileDrag(): TileDragValue | null {
   return useContext(TileDragContext);
 }
 
-/**
- * Props that make an element drag `id` the way a tile grip does -- so a
- * panel tab dropped on a column becomes a tile there.
- */
 export function tileDragProps(id: TileId, drag: TileDragValue | null, dragImage?: () => HTMLElement | null) {
   return {
     draggable: true,
@@ -77,19 +55,16 @@ export function tileDragProps(id: TileId, drag: TileDragValue | null, dragImage?
       event.dataTransfer.effectAllowed = "move";
       const image = dragImage?.();
       if (image) event.dataTransfer.setDragImage(image, 16, 16);
-      // Deferred: changing layout during dragstart cancels the drag in Chrome.
       window.setTimeout(() => drag?.setDragging(id), 0);
     },
     onDragEnd: () => drag?.setDragging(null),
   };
 }
 
-/** Whether a drag over an element is carrying a tile. */
 export function isTileDrag(event: ReactDragEvent<HTMLElement>): boolean {
   return event.dataTransfer.types.includes(DRAG_TYPE);
 }
 
-/** Wraps a tile's content so its header controls know which tile they belong to. */
 export function TileScope({ spec, children }: { spec: TileSpec; children: ReactNode }) {
   return (
     <TileContext.Provider
@@ -100,7 +75,6 @@ export function TileScope({ spec, children }: { spec: TileSpec; children: ReactN
   );
 }
 
-/** One fresh element per tile, created once for the life of the page. */
 export function useTileHosts(): Record<TileId, HTMLElement> {
   const [hosts] = useState(() => {
     const make = (id: TileId) => {
@@ -113,16 +87,13 @@ export function useTileHosts(): Record<TileId, HTMLElement> {
       sources: make("sources"),
       chat: make("chat"),
       panel: make("panel"),
-      graph: make("graph"),
       node: make("node"),
-      artifacts: make("artifacts"),
       taxonomy: make("taxonomy"),
     };
   });
   return hosts;
 }
 
-/** The grip a tile is dragged by; arrow keys move it, double-click resets the layout. */
 export function TileGrip() {
   const tile = useContext(TileContext);
   const drag = useContext(TileDragContext);
@@ -144,7 +115,6 @@ export function TileGrip() {
     else moved = false;
     if (moved) {
       event.preventDefault();
-      // The grip moved with its tile; keep the keyboard on it.
       window.setTimeout(() => document.querySelector<HTMLElement>(`[data-tile-grip="${id}"]`)?.focus(), 0);
     }
   };
@@ -163,7 +133,6 @@ export function TileGrip() {
         event.dataTransfer.effectAllowed = "move";
         const tileElement = event.currentTarget.closest<HTMLElement>("[data-tile]");
         if (tileElement) event.dataTransfer.setDragImage(tileElement, 16, 16);
-        // Deferred: changing layout during dragstart cancels the drag in Chrome.
         window.setTimeout(() => drag.setDragging(id), 0);
       }}
       onDragEnd={() => drag.setDragging(null)}
@@ -175,42 +144,37 @@ export function TileGrip() {
   );
 }
 
-/** The fold button every tile has. */
 export function TileFold() {
   const tile = useContext(TileContext);
   if (!tile) return null;
   return (
-    <button
-      type="button"
-      className="btn btn--small btn--icon tile-fold"
+    <Button variant="icon" size="small"
+      type="button" className="tile-fold"
       onClick={tile.onToggle}
       aria-label={tile.collapsed ? `Expand ${tile.title}` : `Collapse ${tile.title}`}
       aria-expanded={!tile.collapsed}
       title={tile.collapsed ? `Expand ${tile.title}` : `Collapse ${tile.title} to its header`}
     >
       {tile.collapsed ? "▸" : "▾"}
-    </button>
+    </Button>
   );
 }
 
-/** The button that puts a panel tab, while it is a tile, back in the panel. */
 export function TileDock() {
   const tile = useContext(TileContext);
   if (!tile?.onDock) return null;
   return (
-    <button
-      type="button"
-      className="btn btn--small btn--icon btn--ghost tile-dock"
+    <Button variant="ghost" size="small"
+      type="button" className="tile-dock"
       onClick={tile.onDock}
       aria-label={`Put ${tile.title} back in the panel`}
       title={`Put ${tile.title} back in the panel (or drag it onto the panel's tabs)`}
     >
       ⇲
-    </button>
+    </Button>
   );
 }
 
-/** Moves a tile's host element into the slot it is shown in. */
 export function TileSlot({ host, className = "tile__slot" }: { host: HTMLElement; className?: string }) {
   const slotRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -218,19 +182,12 @@ export function TileSlot({ host, className = "tile__slot" }: { host: HTMLElement
     if (!slot) return;
     slot.appendChild(host);
     return () => {
-      // Only if it is still here: a tile moved to another column has already
-      // been taken by the slot that shows it now.
       if (host.parentNode === slot) slot.removeChild(host);
     };
   }, [host]);
   return <div className={className} ref={slotRef} />;
 }
 
-/**
- * One column of tiles. Unfolded tiles share its height; while two or more
- * are unfolded, a handle sizes the first of them. A side column whose tiles
- * are all folded narrows to a spine.
- */
 export function TileColumnView({
   column,
   tiles,
@@ -245,9 +202,7 @@ export function TileColumnView({
   stackHeight: number;
   defaultStackHeight: number;
   onStackHeight: (height: number) => void;
-  /** Draw folded tiles as vertical spines (a side column with nothing unfolded). */
   spine: boolean;
-  /** The column element, for a caller that measures it (the inner column's resizer). */
   columnRef?: RefObject<HTMLDivElement>;
 }) {
   const drag = useContext(TileDragContext);
@@ -259,7 +214,6 @@ export function TileColumnView({
   const open = visible.filter((tile) => !tile.collapsed);
   const sized = open.length >= 2 ? open[0].id : null;
 
-  // Native listeners: a drag over a tile's content starts inside a portal.
   const visibleKey = visible.map((tile) => tile.id).join(",");
   useEffect(() => {
     const element = columnRef.current;
@@ -272,8 +226,6 @@ export function TileColumnView({
       }
       return null;
     };
-    // The panel's tab bar is a drop target of its own (docking a tab), inside
-    // a column; a drop there belongs to it, not to the column around it.
     const onDockTarget = (event: DragEvent) =>
       event.target instanceof Element && event.target.closest("[data-dock-target]") !== null;
     const over = (event: DragEvent) => {
@@ -389,7 +341,6 @@ function TileFrame({
   );
 }
 
-/** A folded tile in a column that still has room across: its header, and nothing else. */
 function TileStrip({ tile }: { tile: TileSpec }) {
   return (
     <section className="pane tile-strip" aria-label={`${tile.title} (collapsed)`}>
@@ -409,7 +360,6 @@ function TileStrip({ tile }: { tile: TileSpec }) {
   );
 }
 
-/** A folded tile in a side column narrowed to a spine. */
 function TileSpine({ tile }: { tile: TileSpec }) {
   return (
     <section className="pane tile-spine" aria-label={`${tile.title} (collapsed)`}>
@@ -420,7 +370,6 @@ function TileSpine({ tile }: { tile: TileSpec }) {
   );
 }
 
-/** Whether a media query matches, kept current. */
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
     typeof window !== "undefined" && "matchMedia" in window ? window.matchMedia(query).matches : false,

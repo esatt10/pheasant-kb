@@ -1,11 +1,3 @@
-"""Watched questions: `services/watches.py` and the change feed it reads.
-
-A question someone watches is a ``question`` artifact with one watcher row per
-person. After a sync it is re-checked by its evidence fingerprint and asked
-again only when that moved; whoever watches it is told before it is deleted,
-archived or retired, in the transaction that removes it.
-"""
-
 from __future__ import annotations
 
 import json
@@ -29,8 +21,6 @@ from pheasant.sync import change_feed
 
 @pytest.fixture()
 def answering(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The workflow answers with whatever ``box['answer']`` holds, and counts calls."""
-
     from pheasant.assistant import chat
 
     box: dict[str, Any] = {"answer": "Refunds take 5 days [1].", "calls": 0}
@@ -53,8 +43,6 @@ def answering(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 @pytest.fixture()
 def evidence(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The fingerprint search returns ``box['entries']``; no index needed."""
-
     box: dict[str, Any] = {
         "entries": [
             {
@@ -170,7 +158,6 @@ def test_over_the_cap_a_question_waits_for_the_next_pass(context, answering, evi
     assert artifacts.get(context, watch["id"])["payload"]["watch"]["dirty"] is True
 
     context.config.artifacts.watch_reanswers_per_pass = 8
-    # Dirty questions are due whatever synced.
     assert watch_recheck.recheck(context, {"elsewhere"})["changed"] == 1
 
 
@@ -320,7 +307,7 @@ def test_a_failing_consumer_keeps_its_cursor(context) -> None:
         raise RuntimeError("down")
 
     feed.register("broken", broken)
-    feed.tick()  # starts now
+    feed.tick()
     later = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
     _event(context, "000009", "docs", later, indexed_artifacts=1)
     feed.tick()
@@ -375,7 +362,6 @@ def test_http_and_mcp_are_one_operation(loaded_config, answering, evidence) -> N
     paused = tools.update_watch(kb, watch_id, state="paused", principal="bo@x.com")
     assert paused["state"] == "paused"
 
-    # The same refusal, spelled once.
     missing_http = client.get("/watches/nope", params={"principal": "bo@x.com"})
     assert missing_http.status_code == 404
     with pytest.raises(Exception) as missing_mcp:
@@ -430,12 +416,10 @@ def test_at_watch_in_the_chat_keeps_the_answer_as_a_watched_question(
     kept = asked.json()["watch"]
     assert kept["question"] == "How long do refunds take?"
     assert kept["created_question"] is True
-    # The answer just written is the first version: no second model call.
     assert answering["calls"] == 1
     listed = client.get("/watches").json()
     assert [w["id"] for w in listed["watches"]] == [kept["id"]]
 
-    # `@watch` alone watches the previous question, answering it once.
     again = client.post(
         "/assistant/chat",
         json={

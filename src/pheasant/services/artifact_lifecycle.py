@@ -1,18 +1,3 @@
-"""Archive, restore, retention and bulk deletion of kept artifacts.
-
-The row is the artifact; its files in the ``artifacts`` source are a
-projection of it. That is what makes archiving reversible without a second
-copy, the way a memory record's TTL archive is (`memory/maintenance.py`
-renames a record rather than deleting it): **archiving** stamps the row and
-takes its files out of the index, **restoring** clears the stamp and lands the
-files again from the row. Only a **delete** forgets the row.
-
-Retention is the memory plane's TTL, for generated work: every scheduler beat
-archives what is older than ``retention_days`` (of ``retention_kinds``, or of
-every kind), bounded per beat so a first pass over a large region costs
-several beats rather than one long one, and never under ``sync_lock``.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,30 +9,23 @@ from pheasant.services import ServiceContext
 from pheasant.services import artifacts as store
 from pheasant.services.errors import InvalidRequest
 
-#: The most artifacts one bulk call, or one retention pass, touches.
 MAX_BULK = 500
 RETENTION_PER_BEAT = 200
 
 
 @dataclass(frozen=True)
 class Selection:
-    """Which artifacts a bulk call means: ids, or a filter. Never nothing."""
-
     ids: list[str] | None = None
     owner: str | None = None
     conversation_id: str | None = None
     kind: str | None = None
-    #: Saved before this instant (an ISO date or timestamp).
     before: str | None = None
-    #: ``True`` archived only, ``False`` live only, ``None`` either.
     archived: bool | None = None
 
 
 def select(
     context: ServiceContext, selection: Selection, *, unpublished_only: bool = False
 ) -> list[dict[str, Any]]:
-    """The artifacts a selection names, oldest first; refused if it names nothing."""
-
     if not (
         selection.ids
         or selection.owner
@@ -103,8 +81,6 @@ def delete_many(
     principal: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Delete every artifact the selection names, or say which it would (``dry_run``)."""
-
     chosen = select(context, selection)
     for record in chosen:
         store._load(context, record["id"], principal)
@@ -113,7 +89,6 @@ def delete_many(
 
     ids = [record["id"] for record in chosen]
     actor = store.owner(principal) or watches.ANONYMOUS
-    # The confirm says whose watches end, before anything is deleted.
     watching = watches.watcher_count(context, ids, excluding=actor)
     if dry_run:
         return {
@@ -138,21 +113,14 @@ def archive(
     principal: str | None = None,
     _system: bool = False,
 ) -> dict[str, Any]:
-    """Archive the selected live artifacts: stamped, and out of the index."""
-
     chosen = select(context, Selection(**{**selection.__dict__, "archived": False}))
     now = _now()
     for record in chosen:
         if not _system:
             store._load(context, record["id"], principal)
         from pheasant.artifacts.publications import deprecate
-
-        # Stamped first: removing its index page must not retire it
-        # (`artifacts.forget_removed` keeps an archived row).
         from pheasant.services import watch_notices, watches
 
-        # Stamped and its watches paused together: a watcher is told it was
-        # archived, and its watch resumes on restore.
         with context.state.conn:
             context.state.conn.execute(
                 "UPDATE saved_artifacts SET archived_at=?, updated_at=? WHERE id=? AND kb_id=?",
@@ -175,13 +143,6 @@ def archive(
 def restore(
     context: ServiceContext, selection: Selection, *, principal: str | None = None
 ) -> dict[str, Any]:
-    """Restore archived artifacts: unstamped, and landed again from their rows.
-
-    Refused while an archived copy's removal is still waiting for the indexer:
-    landing the files then would have the indexer delete the new bytes as it
-    finishes removing the old ones.
-    """
-
     chosen = select(context, Selection(**{**selection.__dict__, "archived": True}))
     restored, waiting = [], []
     for record in chosen:
@@ -232,13 +193,6 @@ def restore(
 
 
 def run_retention(context: ServiceContext, *, now: datetime | None = None) -> dict[str, Any]:
-    """One beat's retention, in every knowledge base, each by its own settings.
-
-    A pooled knowledge base keeps its own artifacts (``<kb>~artifacts``), so
-    its retention is its own too. The configured knowledge base's result is
-    the answer; the others' are under ``knowledge_bases``.
-    """
-
     from pheasant.services import kb_scope
 
     result = _retain(context, now=now)
@@ -252,8 +206,6 @@ def run_retention(context: ServiceContext, *, now: datetime | None = None) -> di
 
 
 def _retain(context: ServiceContext, *, now: datetime | None = None) -> dict[str, Any]:
-    """One knowledge base's retention: archive what is older than ``retention_days``."""
-
     from pheasant.services import artifact_settings
 
     settings = artifact_settings.current(context)
@@ -289,25 +241,15 @@ def _retain(context: ServiceContext, *, now: datetime | None = None) -> dict[str
 
 
 def file_legacy(context: ServiceContext, records: list[dict[str, Any]]) -> None:
-    """Bring artifacts kept under an older layout up to date, as a listing shows them."""
-
     _name_unnamed(context, records)
     _renumber_threads(context, records)
     _file_unfiled(context, records)
 
 
-#: Artifacts filed into the source per listing, for those kept before they were knowledge.
 FILE_PER_LISTING = 20
 
 
 def _renumber_threads(context: ServiceContext, records: list[dict[str, Any]]) -> None:
-    """Give a thread saved before threads had one numbering its thread numbers.
-
-    Rebuilt from what each turn kept as written, so nothing is guessed; the
-    row is rewritten (the next listing finds nothing to do) and the folder
-    landed again, its README listing each source once.
-    """
-
     from pheasant.services.artifact_trace import THREAD_NUMBERING, renumbered
 
     for record in records:
@@ -321,16 +263,6 @@ def _renumber_threads(context: ServiceContext, records: list[dict[str, Any]]) ->
 
 
 def _file_unfiled(context: ServiceContext, records: list[dict[str, Any]]) -> None:
-    """File an artifact kept before the date-first directory where it belongs now.
-
-    One with no folder (kept before artifacts were knowledge) or an
-    ``<owner>/<yyyy>/<mm>`` one gets its ``<yyyy>/<mm>/<dd>/<owner>/<session>``
-    folder: written to the row first, so the next listing finds it filed and
-    the removal of the old copy cannot retire it (`forget_removed` reads the
-    row's folder), then landed, then the old copy taken out of the index. The
-    beat indexes the new one.
-    """
-
     stale = [
         r
         for r in records
@@ -355,15 +287,6 @@ def _file_unfiled(context: ServiceContext, records: list[dict[str, Any]]) -> Non
 
 
 def _name_unnamed(context: ServiceContext, records: list[dict[str, Any]]) -> None:
-    """Give a file kept before unnamed blocks were named by language its extension.
-
-    An unnamed ```html block was kept as ``block-1``, and everything that
-    decides by name -- the taxonomy view, a download -- showed its source. It
-    becomes ``block-1.html``: the row is rewritten (so the next listing finds
-    nothing to do), the folder landed again, and the extensionless copy taken
-    out of the index. The artifact's evidence is untouched.
-    """
-
     from pheasant.assistant.artifact_files import extension_for
 
     for record in records:
@@ -378,6 +301,6 @@ def _name_unnamed(context: ServiceContext, records: list[dict[str, Any]]) -> Non
         if not renamed:
             continue
         store._save_payload(context, record["id"], payload)
-        if payload.get("folder"):  # an unfiled one lands under its new name
+        if payload.get("folder"):
             store._publish(context, record)
             store._remove(context, payload["folder"], renamed, record.get("owner"))

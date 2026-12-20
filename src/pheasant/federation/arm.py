@@ -1,26 +1,3 @@
-"""The live arm: ask each selected live source, in parallel, within a deadline.
-
-``LiveQuery`` is what ``search/hybrid.py`` receives: the sources to ask,
-whether the local arms run too, and the region's limits. ``run`` returns hits
-in the text arm's shape and a report (one entry per source: outcome, result
-count, milliseconds, the tool called, the span's ids), which the search payload
-carries as ``live`` so a caller can see what was asked and what
-answered. A source that fails or runs out of time is reported and skipped; it
-never fails the search.
-
-**Follow-up turns.** An answer's live query is paced by its depth
-(:data:`PACES`): a source whose page carries an opaque next cursor, and whose
-search tool takes one, is asked again with that cursor, unchanged, while its
-pages add items it had not returned yet. Each source stops on its own rules:
-``complete`` (no cursor, or a tool that pages nothing), ``no_new_evidence``
-(two pages in a row adding nothing), ``budget`` (its turns), ``deadline`` (its
-seconds) or ``failed`` (a later page failed; the earlier pages stand). Every
-turn is its own audit row and metric. A plain search asks once, as before.
-Within one answer a (source, query) pair is asked once: the loop searches the
-same words more than once, and a repeat is served from the first answer,
-reported ``cached`` and not counted as a call.
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -37,9 +14,7 @@ from pheasant.federation.hits import to_hits
 
 _RATE: dict[str, deque[float]] = {}
 _RATE_LOCK = threading.Lock()
-#: Argument names a search tool may take for how many results to return.
 LIMIT_ARGUMENTS = ("limit", "max_results", "first", "top_k", "count", "page_size", "pageSize")
-#: Argument names a search tool may take for the page to continue from.
 CURSOR_ARGUMENTS = (
     "cursor",
     "next_cursor",
@@ -49,23 +24,17 @@ CURSOR_ARGUMENTS = (
     "pageToken",
     "starting_after",
 )
-#: Fields an answer may carry its next page's cursor under.
 CURSOR_FIELDS = ("nextCursor", "next_cursor", "next_page_token", "nextPageToken", "next")
-#: Turns and seconds one source gets per search, by the answer's depth. A plain
-#: search is ``search`` (one turn: unchanged); ``long`` covers deep research.
 PACES: dict[str, tuple[int, float]] = {
     "search": (1, 0.0),
     "short": (2, 5.0),
     "medium": (6, 20.0),
     "long": (16, 120.0),
 }
-#: Pages in a row that add nothing new before a source is stopped.
 STALE_TURNS = 2
 
 
 def _admit(source: str, per_minute: int) -> bool:
-    """A per-process sliding window: at most ``per_minute`` calls to one source."""
-
     if per_minute <= 0:
         return True
     now = time.monotonic()
@@ -85,8 +54,6 @@ def reset_rate_limits() -> None:
 
 
 def search_tool(source: Any, timeout: float) -> dict[str, Any] | None:
-    """The read tool a live MCP source is searched with, or ``None``."""
-
     settings = client.settings_of(source)
     tools = client.list_tools(source, timeout)
     usable = [
@@ -111,9 +78,6 @@ def fetch_tool(source: Any, timeout: float) -> dict[str, Any] | None:
 
 
 def search_arguments(tool: dict[str, Any], query: str, limit: int, fixed: dict) -> dict:
-    """The arguments one search call sends: the query, a limit if it takes one,
-    and the source's fixed arguments (a team, a project)."""
-
     properties = (tool.get("input_schema") or {}).get("properties") or {}
     arguments = dict(fixed or {})
     arguments[policy.query_argument(tool)] = query
@@ -125,15 +89,11 @@ def search_arguments(tool: dict[str, Any], query: str, limit: int, fixed: dict) 
 
 
 def cursor_argument(tool: dict[str, Any] | None) -> str | None:
-    """The argument ``tool`` takes a page cursor under, or ``None``."""
-
     properties = ((tool or {}).get("input_schema") or {}).get("properties") or {}
     return next((name for name in CURSOR_ARGUMENTS if name in properties), None)
 
 
 def next_cursor(result: Any) -> str | None:
-    """The opaque cursor of the page after ``result``, if it says there is one."""
-
     if not isinstance(result, dict):
         return None
     for name in CURSOR_FIELDS:
@@ -159,25 +119,17 @@ def _cache_key(source: str, query: str, limit: int) -> tuple[str, str, str, int]
     return live_acl.caller_cache_scope(), source, " ".join(str(query).lower().split()), int(limit)
 
 
-#: A source's own failures, which count toward its breaker (a refusal by
-#: policy or a rate limit is not the source failing).
 TRANSIENT_OUTCOMES = frozenset({"timeout", "unreachable", "error"})
 
 
 @dataclass
 class LiveQuery:
-    """One search's live sources and limits (built by ``services/live_sources.plan``)."""
-
     sources: list[Any]
     settings: Any
     state: Any
     config: Any
     local: bool = True
-    #: Every call this query made, over every search of an answer (an answer's
-    #: loop searches many times, some at once, so each search's own report is
-    #: returned by `run` and this only accumulates, under a lock).
     calls: list[dict[str, Any]] = field(default_factory=list)
-    #: Turns and seconds each source gets per search (:meth:`pace`).
     max_turns: int = 1
     turn_seconds: float = 0.0
     _lock: Any = field(default_factory=threading.Lock, repr=False)
@@ -186,13 +138,10 @@ class LiveQuery:
     )
 
     def pace(self, depth: str | None) -> LiveQuery:
-        """Give each source the turns and seconds an answer of ``depth`` allows."""
-
         self.max_turns, self.turn_seconds = PACES.get(str(depth or ""), PACES["search"])
         return self
 
     def apply_profile(self, profile: str | None) -> LiveQuery:
-        """Apply fast-profile hard live deadline (900 ms) when requested."""
         if str(profile or "").lower() == "fast":
             from pheasant.federation.acl import FAST_LIVE_SECONDS
 
@@ -205,9 +154,6 @@ class LiveQuery:
         return [source.name for source in self.sources]
 
     def run(self, query: str, max_results: int) -> tuple[list[dict[str, Any]], list[dict]]:
-        """Every selected source's hits, interleaved by rank (the fusion reads
-        ranks), and what each source was asked and answered."""
-
         from pheasant.telemetry.spans import span
 
         if not self.sources or not str(query or "").strip():
@@ -243,7 +189,7 @@ class LiveQuery:
                 source = futures[future]
                 try:
                     results[source.name] = future.result()
-                except Exception as exc:  # _one reports its own failures; this is a bug
+                except Exception as exc:
                     results[source.name] = (
                         [],
                         {
@@ -276,9 +222,6 @@ class LiveQuery:
         return merged, report
 
     def summary(self) -> dict[str, Any]:
-        """Over every search so far: the sources asked, the calls each made, and
-        their outcomes, with each call's trace and audit ids."""
-
         with self._lock:
             calls = list(self.calls)
         per: dict[str, dict[str, Any]] = {}
@@ -306,8 +249,6 @@ class LiveQuery:
         return max(1, min(int(settings.max_results or self.settings.max_results), max_results))
 
     def _cached(self, source: Any, query: str, max_results: int) -> tuple[list[dict], dict] | None:
-        """This answer's earlier hits for the same source and words, or ``None``."""
-
         key = _cache_key(source.name, query, self._limit(source, max_results))
         with self._lock:
             held = self._cache.get(key)
@@ -332,16 +273,11 @@ class LiveQuery:
         cursor: str | None = None,
         pages: dict[str, Any] | None = None,
     ) -> tuple[str, Any]:
-        """One search call, through the source's breaker and cap
-        (:mod:`pheasant.outbound`): a source that keeps failing is skipped for a
-        cool-off instead of holding every answer that names it to its timeout,
-        and secrets never leave in a query (:mod:`pheasant.security.egress`)."""
-
         from pheasant import outbound
         from pheasant.security import egress
 
         decision = egress.check(query, destination=f"live:{source.name}", public=False)
-        if decision.held:  # a secret or identifier was cut; otherwise sent as asked
+        if decision.held:
             if not decision.allowed:
                 raise client.LiveCallFailed("nothing left to send", outcome="held")
             query = decision.query
@@ -379,7 +315,7 @@ class LiveQuery:
             if pages is not None:
                 pages["argument"] = paging
             if cursor is not None and paging:
-                arguments[paging] = cursor  # opaque: sent back exactly as it came
+                arguments[paging] = cursor
             return tool["name"], client.call_tool(source, tool["name"], arguments, remaining)
 
         try:
@@ -396,8 +332,6 @@ class LiveQuery:
             ) from refused
 
     def _one(self, source: Any, query: str, max_results: int) -> tuple[list[dict], dict]:
-        """One source's hits over its turns, and what it was asked and answered."""
-
         from pheasant.telemetry.spans import span
 
         settings = client.settings_of(source)
@@ -456,7 +390,7 @@ class LiveQuery:
                     cursor = next_cursor(result) if pages.get("argument") else None
                 except client.LiveCallFailed as exc:
                     turn_outcome, turn_error = exc.outcome, str(exc)
-                except Exception as exc:  # a malformed answer is the source's failure
+                except Exception as exc:
                     turn_outcome = "error"
                     turn_error = str(exc).splitlines()[0][:300] if str(exc) else "error"
                 turn_seconds = time.monotonic() - turn_started

@@ -1,19 +1,3 @@
-"""Documents that show images: finding the links, and resolving them.
-
-A Markdown or HTML document references images — ``![Architecture](img/arch.png)``,
-Obsidian's ``![[flow.png]]``, ``<img src alt>``. :func:`image_links` finds them
-during enrichment (each becomes an ``external_reference`` of type
-``image_link`` with the author's alt text), and :func:`resolve_image_edges`
-turns each into an ``embeds`` edge to the ``image`` artifact it names once
-both are indexed — the same two-phase shape document links have.
-
-Separate from ``enrichment`` on purpose, and not only for that module's size:
-image links resolve to ``image`` nodes, which the document resolver and its
-optional WASM twin were never specified or measured on, so they are resolved
-by their own pure-Python pass rather than by widening that one. Deterministic
-and rule-based throughout (CLAUDE.md rule 1).
-"""
-
 from __future__ import annotations
 
 import posixpath
@@ -36,24 +20,10 @@ MAX_IMAGE_LINKS = 50
 
 
 def strip_inline_media_data(text: str) -> str:
-    """Remove encoded media from enrichment text, including whitespace between chunks."""
     return _INLINE_MEDIA_DATA_RE.sub(" ", text)
 
 
 def image_links(text: str) -> tuple[list[tuple[str, str]], str]:
-    """Local image references in document order, and the text without them.
-
-    ``![alt](img/a.png)``, Obsidian's ``![[a.png]]`` and HTML ``<img src alt>``.
-    Only targets that name an image pheasant can index, and never a remote
-    URL or a ``data:`` URI: those are not in the corpus, so there is nothing to
-    resolve them to and nothing this region could show. Those stay in the text
-    for :func:`_markdown_links`, exactly as before.
-
-    The returned text has the *local* image syntax removed so the ordinary
-    link pass does not also record ``img/a.png`` as a ``document_link`` — one
-    reference, one edge type. Deterministic, like every rule here (rule 1).
-    """
-
     found: list[tuple[int, str, str]] = []
     spans: list[tuple[int, int]] = []
 
@@ -70,7 +40,6 @@ def image_links(text: str) -> tuple[list[tuple[str, str]], str]:
     for match in _MD_IMAGE_RE.finditer(text):
         keep(match.start(), match.span(), match.group(2), match.group(1))
     for match in _WIKI_IMAGE_RE.finditer(text):
-        # `![[a.png|300]]` / `|300x200` is Obsidian's size, not alt text.
         alt = match.group(2) or ""
         if re.fullmatch(r"\s*\d+(?:x\d+)?\s*", alt):
             alt = ""
@@ -95,11 +64,6 @@ def image_links(text: str) -> tuple[list[tuple[str, str]], str]:
     return links, remaining
 
 
-#: The node types an ``image_link`` may resolve to. Kept apart from
-#: ``ARTIFACT_TYPES`` on purpose: that set is what similarity, facts and the
-#: neighbour walk treat as a *document*, and a caption is not one (see
-#: ``content_types.ARTIFACT_TYPES``). An image is only ever the far end of an
-#: ``embeds`` edge.
 MEDIA_NODE_TYPES = frozenset({"image"})
 
 
@@ -109,20 +73,6 @@ def resolve_image_edges(
     ext_nodes: dict[str, dict[str, Any]],
     edges: list[tuple[str, str]],
 ) -> list[Any]:
-    """``embeds`` edges from documents to the images they show.
-
-    Pure Python and separate from :func:`resolve_cross_source_edges` so the
-    optional WASM twin of that function keeps exactly the inputs it was
-    measured on. ``edges`` is ``(artifact_id, external_reference_id)`` for
-    each ``image_link``. Resolution tries the path relative to the referring
-    document first — ``img/a.png`` from ``docs/guide.md`` is
-    ``docs/img/a.png`` — and falls back to the same longest-suffix match
-    document links use, preferring the referrer's own source on a tie.
-    Deterministic and idempotent: edges are upserted and sorted.
-    """
-
-    # Imported here: `enrichment` imports this module for `image_links`, and
-    # these are its path-matching primitives, shared rather than copied.
     from pheasant.graph.enrichment import EnrichmentEdge, _ArtifactRef, _match_suffix, _norm_rel
 
     by_path: dict[str, list[_ArtifactRef]] = {}

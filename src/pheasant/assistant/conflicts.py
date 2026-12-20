@@ -1,28 +1,3 @@
-"""Whether an answer's cited sources disagree, judged once per pair of passages.
-
-Every answer cites passages that a search ranked together, and nothing asked
-whether two of them say different things: an old runbook beside the new one,
-two teams' versions of a policy, a vendor page beside its own changelog. This
-asks, after the answer is written, about the pairs of cited documents:
-
-1. **Pairs.** The citations the answer used (all of them if it marked none),
-   one passage per document, skipping memory records, live results and
-   attachments, so at most ``max_pairs`` pairs.
-2. **Ledger.** A pair already judged is read from ``evidence_stances``, keyed
-   by both passages' text hashes, so it is judged once while both are
-   unchanged and an edit to either is simply a new pair. A repeated question
-   makes no call.
-3. **Judge.** The rest go to the answer's model in one JSON call, each typed
-   as one of :data:`STANCES` with a probability and the claim in dispute.
-4. **Say so.** A pair typed :data:`SHOWN` at ``threshold`` or above, and not
-   dismissed, is returned in a ``conflicts`` block with both dates and the
-   newer side named, and the answer gains one note that names both citations.
-
-The verdict is a model's, so it is a note and a queue entry, never a reason to
-drop or rewrite anything: resolving a conflict is a person's act
-(``services/conflicts.py``). The indexer never judges (rule 1).
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -34,12 +9,8 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: The kinds of relation one passage has to another (after the CONFLICTS
-#: benchmark's five types, with "complementary" for passages that add up).
 STANCES = ("none", "complementary", "conflicting", "opinions", "outdated", "misinformation")
-#: The kinds that are a disagreement a reader should see.
 SHOWN = ("conflicting", "opinions", "outdated", "misinformation")
-#: How each kind is named on the card and in the note.
 LABELS = {
     "conflicting": "conflicting information",
     "opinions": "differing opinions",
@@ -61,8 +32,6 @@ SYSTEM = (
 
 
 def pair_key(a_hash: str, b_hash: str) -> str:
-    """The ledger's key for two passages: order-free, content-addressed."""
-
     first, second = sorted((str(a_hash), str(b_hash)))
     return hashlib.sha256(f"{first}|{second}".encode()).hexdigest()
 
@@ -74,8 +43,6 @@ def _hash(row: dict[str, Any]) -> str:
 
 
 def _candidates(citations: list[dict[str, Any]], max_pairs: int) -> list[dict[str, Any]]:
-    """One citation per document, the used ones first, few enough for ``max_pairs``."""
-
     usable = [
         c
         for c in citations
@@ -136,8 +103,6 @@ def _quote(text: str, limit: int) -> str:
 def _judge(
     llm: Any, question: str, pairs: list[tuple[dict, dict, dict, dict]], settings: Any
 ) -> dict[int, dict[str, Any]]:
-    """One call over every unjudged pair; ``{pair number: verdict}``."""
-
     from pheasant.assistant import replies
 
     lines = [f"Question being answered: {question}", ""]
@@ -198,8 +163,6 @@ def _short_date(value: str | None) -> str:
 
 
 def date_citations(state: Any, citations: list[dict[str, Any]]) -> None:
-    """``modified_at`` and ``indexed_at`` on each citation of a file, in place."""
-
     chunk_ids = [str(c["chunk_id"]) for c in citations if isinstance(c, dict) and c.get("chunk_id")]
     rows = _chunks(state, sorted(set(chunk_ids)))
     for citation in citations:
@@ -217,8 +180,6 @@ def check(
     settings: Any,
     llm: Any,
 ) -> dict[str, Any]:
-    """The ``conflicts`` block for a finished answer; notes the answer in place."""
-
     started = time.monotonic()
     citations = [c for c in payload.get("citations") or [] if isinstance(c, dict)]
     date_citations(state, citations)
@@ -250,7 +211,7 @@ def check(
                 [(a, ar, b, br) for _k, a, ar, b, br in fresh],
                 settings,
             )
-        except Exception as exc:  # a failed judgement never costs the answer
+        except Exception as exc:
             logger.info("conflict check failed: %s", exc)
             verdicts = {}
             block["skipped"] = f"the judgement failed ({type(exc).__name__})"
@@ -318,8 +279,6 @@ _COLUMNS = (
 
 
 def _write(state: Any, rows: list[tuple[Any, ...]]) -> None:
-    """One batched insert: the only write this check makes."""
-
     if not rows:
         return
     columns = ", ".join(("kb_id", *_COLUMNS, "judged_at"))
@@ -331,7 +290,7 @@ def _write(state: Any, rows: list[tuple[Any, ...]]) -> None:
             rows,
         )
         state.backend.commit()
-    except Exception:  # the ledger is a cache: a lost write costs one more call
+    except Exception:
         logger.warning("could not keep conflict verdicts", exc_info=True)
 
 
@@ -379,8 +338,6 @@ def _shown(
 
 
 def _note(payload: dict[str, Any], shown: list[dict[str, Any]]) -> None:
-    """One sentence under the answer naming the first open disagreement."""
-
     open_pairs = [p for p in shown if p["status"] == "open"]
     if not open_pairs or not payload.get("answer"):
         return

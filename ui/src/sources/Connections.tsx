@@ -2,30 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ConnectionProvider, ConnectionRecord } from "../api/types";
-
-/**
- * Connected accounts: a row of toggles, one per service, each expanding the
- * entry that service needs.
- *
- * The catalog (`GET /connections`) says which fields each method takes, so a
- * provider added to the region appears here without a UI change, and the form
- * an agent fills over MCP (`connect_service`) is the form a person fills here.
- * A secret is sent once and never comes back: a saved connection shows the
- * account its service named and the last four characters.
- */
+import { Button, Field, Select, TextArea, TextInput } from "../components/form";
 
 export function useConnections() {
   return useQuery({ queryKey: ["connections"], queryFn: api.connections, staleTime: 10_000 });
 }
 
-/** The provider whose hosts serve `target`, when it is a repository URL. */
 const MICROSOFT_365_LINK =
   /^https?:\/\/([^/?#]+\.)?(sharepoint\.com|sharepoint\.us|1drv\.ms|onedrive\.live\.com)([/?#]|$)/i;
 
 export function providerForTarget(target: string, providers: ConnectionProvider[]): string | null {
   const trimmed = target.trim();
   if (/^gdrive:/i.test(trimmed)) return "google_drive";
-  // OneDrive and SharePoint by host: a site, a library, a list, a sharing link.
   if (MICROSOFT_365_LINK.test(trimmed)) return "microsoft_365";
   let host = "";
   try {
@@ -54,9 +42,8 @@ export function ProviderToggles({ providers, connections, active, onToggle, labe
         const connected = connections.some((c) => c.provider === provider.id);
         const pressed = active === provider.id;
         return (
-          <button
+          <Button variant="plain"
             key={provider.id}
-            type="button"
             className={`connect-toggle${pressed ? " connect-toggle--on" : ""}`}
             aria-pressed={pressed}
             aria-expanded={pressed}
@@ -68,7 +55,7 @@ export function ProviderToggles({ providers, connections, active, onToggle, labe
                 ✓
               </span>
             ) : null}
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -78,7 +65,6 @@ export function ProviderToggles({ providers, connections, active, onToggle, labe
 interface FormProps {
   provider: ConnectionProvider;
   onConnected: (record: ConnectionRecord) => void;
-  /** Where a browser sign-in returns to. */
   returnTo?: string;
   vaultReason?: string | null;
 }
@@ -127,8 +113,6 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
     onError: (err) => setError((err as Error).message),
   });
 
-  // A sign-in the region holds a client for is one button; without one, the
-  // form says what to register and takes the client for this sign-in.
   const signIn = method.browser ? method.oauth : null;
   const ready = Boolean(signIn?.client_configured);
   const fields = signIn && ready ? [] : method.fields;
@@ -159,16 +143,15 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
       {provider.methods.length > 1 ? (
         <div className="connect-methods" role="radiogroup" aria-label={`${provider.label} sign-in`}>
           {provider.methods.map((entry) => (
-            <button
+            <Button variant="plain"
               key={entry.id}
-              type="button"
               role="radio"
               aria-checked={entry.id === method.id}
               className={`connect-method${entry.id === method.id ? " connect-method--on" : ""}`}
               onClick={() => setMethodId(entry.id)}
             >
               {entry.label}
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}
@@ -196,18 +179,23 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
         </div>
       ) : null}
       {fields.map((field) => (
-        <label className="field" key={field.name}>
-          <span>
-            {field.label}
-            {field.required ||
-            (signIn &&
-              (field.name === "client_id" ||
-                (field.name === "client_secret" && signIn.secret_required)))
-              ? ""
-              : " (optional)"}
-          </span>
+        <Field
+          className="field"
+          key={field.name}
+          label={
+            <>
+              {field.label}
+              {field.required ||
+              (signIn &&
+                (field.name === "client_id" ||
+                  (field.name === "client_secret" && signIn.secret_required)))
+                ? ""
+                : " (optional)"}
+            </>
+          }
+        >
           {field.kind === "textarea" ? (
-            <textarea
+            <TextArea plain
               className="text-area text-area--code"
               value={values[field.name] ?? ""}
               placeholder={field.placeholder}
@@ -215,8 +203,7 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
               onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
             />
           ) : (
-            <input
-              className="text-input"
+            <TextInput
               type={field.secret ? "password" : field.kind === "url" ? "url" : "text"}
               autoComplete="off"
               spellCheck={false}
@@ -226,18 +213,16 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
             />
           )}
           {field.help ? <span className="muted small">{field.help}</span> : null}
-        </label>
+        </Field>
       ))}
-      <label className="field">
-        <span>Connection name (optional)</span>
-        <input
-          className="text-input"
+      <Field className="field" label="Connection name (optional)">
+        <TextInput
           value={name}
           placeholder={provider.id}
           spellCheck={false}
           onChange={(e) => setName(e.target.value)}
         />
-      </label>
+      </Field>
       {vaultReason ? <div className="banner banner--warn">{vaultReason}</div> : null}
       {error ? (
         <div className="banner banner--error" role="alert">
@@ -245,8 +230,7 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
         </div>
       ) : null}
       <div className="button-row">
-        <button
-          className="btn btn--primary"
+        <Button variant="primary"
           type="submit"
           disabled={missing || save.isPending || Boolean(vaultReason)}
         >
@@ -259,7 +243,7 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
             : signIn
               ? method.label
               : `Connect ${provider.label}`}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -287,11 +271,6 @@ export function ConnectionLine({ record }: { record: ConnectionRecord }) {
   );
 }
 
-/**
- * The QuickAdd half: "does this need a sign-in?" Toggling a service expands
- * either the account already connected (used as it is) or the form to connect
- * one. `onChange` reports the connection the new source will read with.
- */
 export function SourceSignIn({
   target,
   value,
@@ -313,9 +292,6 @@ export function SourceSignIn({
   const [replacing, setReplacing] = useState(false);
   const detected = providerForTarget(target, providers);
 
-  // A pasted URL on a host whose account is connected reads with it: say so
-  // by opening that toggle, rather than leaving the choice invisible. A
-  // SharePoint or OneDrive link is never public, so its toggle opens either way.
   useEffect(() => {
     if (
       detected &&
@@ -355,8 +331,7 @@ export function SourceSignIn({
                 Reading with <ConnectionLine record={chosen} />
               </span>
               {existing.length > 1 ? (
-                <select
-                  className="text-input"
+                <Select
                   aria-label={`${provider.label} connection`}
                   value={chosen.name}
                   onChange={(e) => onChange(e.target.value)}
@@ -366,11 +341,11 @@ export function SourceSignIn({
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               ) : null}
-              <button type="button" className="btn btn--small" onClick={() => setReplacing(true)}>
+              <Button size="small" onClick={() => setReplacing(true)}>
                 Use another account
-              </button>
+              </Button>
             </div>
           ) : (
             <ConnectForm
@@ -389,14 +364,12 @@ export function SourceSignIn({
   );
 }
 
-/** How a connection arrived, as the card says it. */
 const ADDED_VIA: Record<string, string> = {
   http: "in the UI or over the API",
   mcp: "by an agent over MCP",
   "sign-in": "by signing in",
 };
 
-/** The Sources page's list of connected accounts, and every service to connect. */
 export function ConnectionsPanel() {
   const queryClient = useQueryClient();
   const catalog = useConnections();
@@ -439,9 +412,9 @@ export function ConnectionsPanel() {
       {notice ? (
         <div className={`banner banner--${notice.kind === "ok" ? "info" : "error"}`} role="status">
           <span>{notice.text}</span>{" "}
-          <button className="btn btn--small btn--ghost" onClick={() => setNotice(null)}>
+          <Button variant="ghost" size="small" onClick={() => setNotice(null)}>
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
       {data && !data.vault.available ? (
@@ -463,15 +436,13 @@ export function ConnectionsPanel() {
                 {record.details.added_via ? ` · added ${ADDED_VIA[String(record.details.added_via)] ?? ""}` : ""}
               </span>
               <span className="button-row">
-                <button
-                  className="btn btn--small"
+                <Button size="small"
                   disabled={test.isPending}
                   onClick={() => test.mutate(record.name)}
                 >
                   Test
-                </button>
-                <button
-                  className="btn btn--small btn--ghost"
+                </Button>
+                <Button variant="ghost" size="small"
                   onClick={() => {
                     const also = record.used_by.length
                       ? ` ${record.used_by.join(", ")} will stop syncing until it is reconnected.`
@@ -480,7 +451,7 @@ export function ConnectionsPanel() {
                   }}
                 >
                   Remove
-                </button>
+                </Button>
               </span>
             </li>
           ))}

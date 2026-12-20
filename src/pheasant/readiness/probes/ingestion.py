@@ -1,12 +1,3 @@
-"""The write side: submission, receipt, barrier, reconciliation, refusal.
-
-Six probes covering the specification's Core ingestion boxes. They share a
-scratch source and are ordered so each leaves the next something to work with,
-but none of them depends on another's *result* — a failed `ingest_roundtrip`
-still lets `partial_failure` report, which is the point of running probes
-rather than one long test.
-"""
-
 from __future__ import annotations
 
 import time
@@ -50,14 +41,6 @@ def index_probe_source(context: ProbeContext) -> None:
 
 @probe("ingest_roundtrip")
 def _ingest_roundtrip(context: ProbeContext) -> ProbeResult:
-    """One document, from submission to receipt to a retrievable locator.
-
-    The specification's central Core box, and the reason it is one box rather
-    than three: a region can accept a write, can index *something*, and can
-    return *a* result, and still fail to connect them — which is exactly the
-    failure that makes an experiment's citations unverifiable.
-    """
-
     submission = ingest_service.submit(
         context.services,
         ingest_service.SubmissionRequest(
@@ -105,8 +88,6 @@ def _ingest_roundtrip(context: ProbeContext) -> ProbeResult:
 
 
 def _find_marker(context: ProbeContext, artifact_id: str | None) -> dict[str, Any] | None:
-    """Retrieve the probe's own document and return its exact locator."""
-
     payload = retrieval_service.search(
         context.services,
         retrieval_service.SearchRequest(
@@ -128,8 +109,6 @@ def _find_marker(context: ProbeContext, artifact_id: str | None) -> dict[str, An
 
 
 def _find_marker(context: ProbeContext, artifact_id: str | None) -> dict[str, Any] | None:
-    """Retrieve the probe's own document and return its exact locator."""
-
     payload = retrieval_service.search(
         context.services,
         retrieval_service.SearchRequest(
@@ -152,15 +131,6 @@ def _find_marker(context: ProbeContext, artifact_id: str | None) -> dict[str, An
 
 @probe("idempotent_write")
 def _idempotent_write(context: ProbeContext) -> ProbeResult:
-    """The same write, three times, under one key — one stored object.
-
-    Three rather than two because the specification says three, and because a
-    fold that is correct once and wrong on accumulation is a real shape: the
-    row's ``submissions`` counter has to reach 3 while the artifact count stays
-    at 1, and a check that only submitted twice could not tell an incrementing
-    counter from a boolean.
-    """
-
     item = probe_documents(1, prefix=f"idem-{context.run_id}")[0]
     receipts = []
     for _ in range(3):
@@ -202,14 +172,6 @@ def _idempotent_write(context: ProbeContext) -> ProbeResult:
 
 @probe("partial_failure")
 def _partial_failure(context: ProbeContext) -> ProbeResult:
-    """One bad item in a batch rejects itself and nothing beside it.
-
-    The shape this codebase has already been bitten by: a batch written in one
-    transaction makes a single malformed row cost every good row next to it,
-    and the fix was validating before the statement rather than rolling back
-    after it. Same lesson, one layer up.
-    """
-
     good = probe_documents(2, prefix=f"partial-{context.run_id}")
     empty = ingest_service.SubmissionItem(
         relative_path=f"partial-{context.run_id}-empty.md", content=b""
@@ -246,13 +208,6 @@ def _partial_failure(context: ProbeContext) -> ProbeResult:
 
 @probe("index_barrier")
 def _index_barrier(context: ProbeContext) -> ProbeResult:
-    """Acceptance and searchability are distinguishable, and the lag is bounded.
-
-    Two facts in one probe because they are the same fact seen twice: a region
-    that cannot tell them apart cannot report a lag either, and a harness that
-    queries on acceptance will record an empty result as a retrieval failure.
-    """
-
     settings = context.settings()
     budget = float(getattr(settings, "max_index_lag_ms", 0.0) or 0.0)
     if budget <= 0:
@@ -299,8 +254,6 @@ def _index_barrier(context: ProbeContext) -> ProbeResult:
 
 @probe("reconciliation")
 def _reconciliation(context: ProbeContext) -> ProbeResult:
-    """Every submitted item resolves to a receipt, and nothing is unaccounted."""
-
     report = ingest_service.reconcile(context.services, None)
     passed = report["silent_loss"] == 0 and report["duplicated"] == 0
     return ProbeResult(
@@ -317,28 +270,6 @@ def _reconciliation(context: ProbeContext) -> ProbeResult:
 
 @probe("contamination_refused")
 def _contamination_refused(context: ProbeContext) -> ProbeResult:
-    """A denylisted path is refused at every door, and the corpus is clean.
-
-    Three assertions, and the third is the one the specification's box actually
-    asks for.
-
-    **Refused at the submission door.** With its own error code, so a caller
-    cannot mistake it for a size limit and retry smaller.
-
-    **Refused at the indexing door.** The submission path is not the only way
-    in — a folder source, the UI drop zone, a git repository and every
-    connector reach the corpus without passing through it. The first version of
-    this probe checked only the first door and reported the boundary intact on
-    a region where the other four were open, which is exactly the overclaim the
-    control exists to prevent. So this writes a denylisted file *into a real
-    source's directory* and syncs, then asserts it did not land.
-
-    **And the corpus is clean.** Enforcement stops new arrivals; it says
-    nothing about content indexed before the denylist existed. Only a scan of
-    what the region actually holds can, so the gate reads `artifacts` — which
-    is what makes it a statement about this corpus rather than about this code.
-    """
-
     patterns = tuple(getattr(context.settings(), "corpus_denylist", ()) or ())
     if not patterns:
         raise NotRunnable(
@@ -363,8 +294,6 @@ def _contamination_refused(context: ProbeContext) -> ProbeResult:
         and not submission["accepted"]
     )
 
-    # The other door: bytes placed directly in the source directory, which is
-    # what a folder source, a git checkout or the UI drop zone all amount to.
     landed = _plant_in_source(context, probe_path, body)
     if landed is None:
         raise NotRunnable(
@@ -401,13 +330,6 @@ def _contamination_refused(context: ProbeContext) -> ProbeResult:
 
 
 def _plant_in_source(context: ProbeContext, relative: str, body: bytes) -> Path | None:
-    """Write bytes straight into the scratch source, bypassing submission.
-
-    Deliberately not through `submit`: the point is to exercise the door that
-    does *not* go through it. This is what a folder source watching a directory
-    somebody dropped a file into looks like from the engine's side.
-    """
-
     rows = context.state.rows("SELECT path FROM sources WHERE name=?", (PROBE_SOURCE,))
     if not rows:
         return None
@@ -418,14 +340,6 @@ def _plant_in_source(context: ProbeContext, relative: str, body: bytes) -> Path 
 
 
 def _denylisted_artifacts(context: ProbeContext, patterns: tuple[str, ...]) -> list[str]:
-    """Every artifact this region holds whose path the denylist forbids.
-
-    Matched in Python rather than in SQL because the patterns are fnmatch and
-    the two do not agree — `LIKE` has no character classes and `GLOB` has no
-    `**` — and a gate that quietly matched a *different* rule than the one the
-    write path enforces would report a boundary nobody has.
-    """
-
     held: list[str] = []
     for row in context.state.rows("SELECT relative_path FROM artifacts", ()):
         relative = str(row["relative_path"] or "")
@@ -435,28 +349,6 @@ def _denylisted_artifacts(context: ProbeContext, patterns: tuple[str, ...]) -> l
 
 
 def _first_matching_name(patterns: tuple[str, ...]) -> str:
-    """A path the configured denylist will actually reject.
-
-    Derived from the operator's own patterns rather than hardcoded: a probe
-    that submits ``benchmark/answers.md`` against a denylist of ``eval-*.json``
-    would be refused by nothing and report a boundary that does not exist —
-    a *false failure*, which is the worst thing a gate can produce, because
-    the region is behaving correctly and the check says it is not.
-
-    So a derived candidate is **verified against the same predicate the write
-    path uses** rather than assumed to match. Deriving a filename from a glob
-    is a guess: `**/*.json` un-globs to `readiness.json`, which `fnmatch` then
-    does *not* match, because `**` is not a path-aware operator there. Rather
-    than encode a second, subtly different glob semantics here, each candidate
-    is tried against `_check_denylist` and the first one that is genuinely
-    refused wins.
-
-    When no candidate matches — an exotic pattern, or one that only ever
-    matches a path this probe may not write — the probe reports ``skipped``
-    with the patterns it tried, which is honest. It is not evidence that the
-    boundary is broken; it is evidence that this check could not exercise it.
-    """
-
     for pattern in patterns:
         for candidate in _candidates(pattern):
             try:
@@ -471,8 +363,6 @@ def _first_matching_name(patterns: tuple[str, ...]) -> str:
 
 
 def _candidates(pattern: str) -> list[str]:
-    """Concrete paths a glob might have been written to describe."""
-
     stripped = pattern.strip("/")
     plain = stripped.replace("?", "x")
     filled = plain.replace("**/", "").replace("*", "readiness")

@@ -1,19 +1,3 @@
-"""Ask as you add: a file added with a question is read before it is indexed.
-
-The operation is `services.attachments`, over `services.ingestion.submit` (the
-one ingestion path) and the parser the indexer runs. These tests drive it
-through both surfaces and hold the promises the design makes:
-
-- a question names attachments by receipt id, and only the principal that
-  added them may (`UNKNOWN_ATTACHMENT`, same text on both surfaces);
-- before indexing, the attachment's passages are cited with
-  ``origin: "attachment"`` and the label the prompt carries;
-- once indexed, confirming costs no model call when the index finds what the
-  answer cited, and re-asks once when it does not;
-- the denylist and the size limit refuse before anything is read;
-- no model is needed: the standalone table answers.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -73,8 +57,6 @@ def _region(root: Path, **extra: Any) -> dict[str, Any]:
 
 @pytest.fixture()
 def held(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Hold indexing back, so the attachment is read before it is indexed."""
-
     started: list[str] = []
 
     def hold(context: Any, source: str) -> dict[str, Any]:
@@ -163,7 +145,6 @@ def test_confirmation_is_pending_then_confirmed_without_a_model_call(
     assert confirmed["attachments"][0]["state"] == "indexed"
     assert asked == []
 
-    # Indexed now: the same question reads it from the index, not the file.
     again = _ask(region, [receipt])
     assert again["confirmation"]["status"] == attachments.CONFIRMED
     assert again["attachments"][0]["state"] == "indexed"
@@ -241,7 +222,6 @@ def test_mcp_and_http_agree(tmp_path: Path, held: list[str]) -> None:
     refusals.append(response.json()["detail"] if isinstance(response.json(), dict) else "")
     assert all("Unknown attachment: missing" in str(text) for text in refusals), refusals
 
-    # No new MCP tool: an agent adds the file with submit_documents and asks.
     submitted = region["tools"].submit_documents(
         kb, [{"relative_path": "notes/kiwi.md", "text": "# Kiwi\n\nKiwi ships on Mondays.\n"}]
     )
@@ -266,7 +246,6 @@ def test_the_denylist_refuses_an_attachment_before_it_is_read(
             ]
         },
     )
-    # Refused by the one submission path, before a byte lands or is read.
     assert added.status_code == 200, added.text
     assert not added.json()["attachments"]
     assert added.json()["rejected"][0]["error_code"] == "CORPUS_DENYLISTED"
@@ -289,7 +268,7 @@ def test_reading_a_large_attachment_stays_within_budget(tmp_path: Path, held: li
     hits = reader.hits(QUESTION, limit=4)
     elapsed = time.perf_counter() - started
     assert hits and any("Fridays" in h["chunks"][0]["text_preview"] for h in hits)
-    assert elapsed < 10, elapsed  # the 2 s p95 target is measured on the image, not CI
+    assert elapsed < 10, elapsed
 
 
 def test_a_file_too_large_to_read_now_waits_for_indexing(

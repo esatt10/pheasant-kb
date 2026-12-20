@@ -1,19 +1,10 @@
 import { useState } from "react";
+import { Button, TextArea, TextInput } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { GapStatus, KnowledgeGap, KnowledgeGapDetail } from "../api/types";
 import { usePermissions } from "../state/permissions";
 import "./gaps.css";
-
-/**
- * The knowledge gaps queue: questions people keep asking that the knowledge
- * base does not answer, grouped, counted and given a likely cause.
- *
- * Everything here is the same service an agent reaches over MCP
- * (`list_gaps`, `describe_gap`, `update_gap`, `recheck_gap`), so what a
- * person sees and what an agent sees cannot drift. A gap closes only when a
- * re-ask finds a document that answers it, never because someone said so.
- */
 
 const STATUS_LABEL: Record<GapStatus | "working", string> = {
   working: "Open work",
@@ -102,50 +93,47 @@ export function GapsPage() {
         </div>
         <div className="segmented" role="tablist" aria-label="Sort">
           {(["demand", "recent", "oldest"] as const).map((value) => (
-            <button
+            <Button variant="plain"
               key={value}
-              type="button"
               role="tab"
               aria-selected={sort === value}
               className="segmented__item"
               onClick={() => setSort(value)}
             >
               {value === "demand" ? "Most asked" : value === "recent" ? "Latest" : "Oldest"}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       <div className="chip-row" role="group" aria-label="Status">
         {(["working", "open", "assigned", "fix_applied", "closed", "rejected"] as const).map((value) => (
-          <button
+          <Button variant="plain"
             key={value}
-            type="button"
             className="chip"
             aria-pressed={status === value}
             onClick={() => setStatus(value)}
           >
             {STATUS_LABEL[value]}
             <span className="chip__count">{value === "working" ? working : counts?.[value] ?? 0}</span>
-          </button>
+          </Button>
         ))}
       </div>
       {data?.open_causes && Object.keys(data.open_causes).length > 0 ? (
         <div className="chip-row" role="group" aria-label="Cause">
-          <button type="button" className="chip" aria-pressed={cause === null} onClick={() => setCause(null)}>
+          <Button variant="plain" className="chip" aria-pressed={cause === null} onClick={() => setCause(null)}>
             Any cause
-          </button>
+          </Button>
           {Object.entries(data.open_causes).map(([value, count]) => (
-            <button
+            <Button variant="plain"
               key={value}
-              type="button"
               className="chip"
               aria-pressed={cause === value}
               onClick={() => setCause(cause === value ? null : value)}
             >
               {CAUSE_LABEL[value] ?? value}
               <span className="chip__count">{count}</span>
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}
@@ -175,7 +163,7 @@ export function GapsPage() {
 function GapRow({ gap, open, onToggle }: { gap: KnowledgeGap; open: boolean; onToggle: () => void }) {
   return (
     <li className={`card gaps__row${open ? " gaps__row--open" : ""}`}>
-      <button type="button" className="gaps__summary" aria-expanded={open} onClick={onToggle}>
+      <Button variant="plain" className="gaps__summary" aria-expanded={open} onClick={onToggle}>
         <span className="gaps__question">{gap.question}</span>
         <span className="gaps__meta small muted">
           <span className={`badge gaps__status gaps__status--${gap.status}`}>{STATUS_LABEL[gap.status]}</span>{" "}
@@ -183,7 +171,7 @@ function GapRow({ gap, open, onToggle }: { gap: KnowledgeGap; open: boolean; onT
           {gap.demand.sessions > 1 ? ` in ${gap.demand.sessions} sessions` : ""}
           {gap.owner ? ` · ${gap.owner}` : ""}
         </span>
-      </button>
+      </Button>
       {open ? <GapDetail id={gap.id} /> : null}
     </li>
   );
@@ -262,26 +250,26 @@ function GapDetail({ id }: { id: string }) {
         <div className="gaps__actions">
           {working ? (
             <>
-              <button type="button" className="btn btn--small btn--primary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
+              <Button variant="primary" size="small" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
                 {recheck.isPending ? "Asking…" : "Ask again"}
-              </button>
-              <button type="button" className="btn btn--small" onClick={() => setForm("assign")}>Assign</button>
-              <button type="button" className="btn btn--small" onClick={() => setForm("add_source")}>Add a source</button>
-              <button type="button" className="btn btn--small" onClick={() => setForm("write_record")}>Write a record</button>
+              </Button>
+              <Button size="small" onClick={() => setForm("assign")}>Assign</Button>
+              <Button size="small" onClick={() => setForm("add_source")}>Add a source</Button>
+              <Button size="small" onClick={() => setForm("write_record")}>Write a record</Button>
               {proposedAlias ? (
-                <button type="button" className="btn btn--small" onClick={() => act.mutate({ action: "accept_alias", candidate_id: proposedAlias })}>
+                <Button size="small" onClick={() => act.mutate({ action: "accept_alias", candidate_id: proposedAlias })}>
                   Accept alias
-                </button>
+                </Button>
               ) : null}
               {gap.status !== "fix_applied" ? (
-                <button type="button" className="btn btn--small" onClick={() => act.mutate({ action: "fix_applied" })}>
+                <Button size="small" onClick={() => act.mutate({ action: "fix_applied" })}>
                   Mark fix applied
-                </button>
+                </Button>
               ) : null}
-              <button type="button" className="btn btn--small btn--ghost" onClick={() => setForm("reject")}>Won't fix</button>
+              <Button variant="ghost" size="small" onClick={() => setForm("reject")}>Won't fix</Button>
             </>
           ) : (
-            <button type="button" className="btn btn--small" onClick={() => act.mutate({ action: "reopen" })}>Reopen</button>
+            <Button size="small" onClick={() => act.mutate({ action: "reopen" })}>Reopen</Button>
           )}
         </div>
       ) : null}
@@ -297,16 +285,16 @@ function GapDetail({ id }: { id: string }) {
           <label>
             {FORM_LABEL[form]}
             {form === "write_record" ? (
-              <textarea rows={3} value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
+              <TextArea plain rows={3} value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
             ) : (
-              <input value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
+              <TextInput plain value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
             )}
           </label>
           <div className="gaps__actions">
-            <button type="submit" className="btn btn--small btn--primary" disabled={act.isPending || (form !== "assign" && !value.trim())}>
+            <Button variant="primary" size="small" type="submit" disabled={act.isPending || (form !== "assign" && !value.trim())}>
               {act.isPending ? "Saving…" : "Save"}
-            </button>
-            <button type="button" className="btn btn--small btn--ghost" onClick={() => setForm(null)}>Cancel</button>
+            </Button>
+            <Button variant="ghost" size="small" onClick={() => setForm(null)}>Cancel</Button>
           </div>
         </form>
       ) : null}

@@ -1,17 +1,3 @@
-"""``POST /render/robots``: load one HTTPS page in a browser and return its HTML.
-
-One page at a time per process (a second request is answered 429, retryable),
-each in a fresh browser context with service workers blocked, downloads off,
-images, media and fonts never requested, and every connection through the
-egress proxy. The page's own scripts run; that is the point, and it is why
-this process holds nothing worth taking. What comes back is the DOM serialized
-after load, which GTM's parser reads as untrusted HTML.
-
-The service refuses to start without its token, and refuses an unsigned
-request: on a shared container network every tier could otherwise use it as a
-browser.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -37,10 +23,7 @@ SETTLE_SECONDS = 5
 MAX_HTML = 3_000_000
 _BODY_LIMIT = ROBOTS_LIMIT * 6 + 8192
 _REDIRECTS = {301, 302, 303, 307, 308}
-#: What a page may request. Everything that only paints is skipped.
 BLOCKED_RESOURCES = frozenset({"image", "media", "font", "eventsource"})
-# Loopback is bypassed by default; `<-loopback>` sends it through the proxy,
-# which refuses it. WebRTC may not open UDP around the proxy.
 CHROMIUM_ARGS = (
     "--proxy-bypass-list=<-loopback>",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -56,8 +39,6 @@ CHROMIUM_ARGS = (
 
 
 class RenderRefused(Exception):
-    """This page cannot be rendered (not https, not public, not a 200, too large)."""
-
     def __init__(self, reason: str, *, publisher_status: int | None = None):
         super().__init__(reason)
         self.publisher_status = publisher_status
@@ -68,8 +49,6 @@ class Browser(Protocol):
 
 
 class PlaywrightBrowser:
-    """Chromium through Playwright, owned by one thread for its whole life."""
-
     def __init__(self, proxy: EgressProxy) -> None:
         self.proxy = proxy
         self._browser = None
@@ -144,7 +123,7 @@ class PlaywrightBrowser:
             try:
                 page.wait_for_load_state("networkidle", timeout=SETTLE_SECONDS * 1000)
             except PlaywrightTimeout:
-                pass  # a page that never goes quiet is read as it stands
+                pass
             if rate_limited:
                 raise RenderRefused("the publisher rate limited rendering", publisher_status=429)
             html = page.content()
@@ -171,8 +150,6 @@ def _guard(route, authority: str, robots: str) -> bool:
     ):
         route.abort("blockedbyclient")
         return False
-    # Chromium normally follows redirects without routing their destinations
-    # through the handler. Refuse redirects before handing responses to it.
     response = route.fetch(max_redirects=0, max_retries=0, timeout=10_000)
     try:
         if response.status in _REDIRECTS or response.status == 429:
@@ -189,7 +166,6 @@ def _first_line(text: str) -> str:
 
 
 def check_target(target: object) -> str:
-    """Refuse before the browser starts: https, a public host, port 443."""
     if not isinstance(target, str) or len(target) > 2048:
         raise RenderRefused("url must be a string of at most 2048 characters")
     parts = urlsplit(target)
@@ -205,8 +181,6 @@ def check_target(target: object) -> str:
 
 
 class RenderService:
-    """The HTTP surface around one browser; the browser runs on one thread."""
-
     def __init__(self, browser: Browser, token: str, *, check=check_target) -> None:
         if not token:
             raise ValueError(f"{TOKEN} is required")
@@ -285,7 +259,6 @@ def handler_for(service: RenderService) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
         def log_message(self, format: str, *args) -> None:  # noqa: A002
-            # One line per request, never the page or the token.
             sys.stderr.write(f"gtm-renderer {self.command} {self.path} {args[1:2]}\n")
 
     return Handler

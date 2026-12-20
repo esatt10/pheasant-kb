@@ -1,33 +1,3 @@
-"""Several knowledge bases on one operator's resources: claiming, asking, overseeing.
-
-One implementation behind ``/fleet*`` and MCP ``list_fleet`` /
-``create_knowledge_base`` / ``request_capacity`` / ``resolve_capacity_request``
-(rule 13). The directory itself is ``persistence/fleet_store.py``.
-
-**Who does what, and what each costs.**
-
-* The *operator* provisions slots: stacks with nothing in them. That is a
-  deployment and a cost, and nothing in this module can cause it.
-* An *Admin* of any knowledge base in the fleet claims a free slot for a new
-  one. That is one row changing: the slot gets a name, and the claimer (plus
-  anyone they name, from their own organization) becomes its Admin. The new
-  knowledge base starts with no Contributors and no Readers of its own; those
-  are granted inside it (``services/access.py``), so two knowledge bases of
-  one group share admins and nothing else.
-* When no slot is free, or one is filling up, an Admin files a **capacity
-  request**. It is a record of an ask. The operator answers it (approve,
-  decline, fulfilled) after deciding whether to provision; the answer is a
-  record too.
-
-A slot is never released from here. Giving one back means its database and
-files must be wiped first, which is the operator's to do, deliberately.
-
-What an Admin sees: the knowledge bases they administer, and how many slots
-are free. What the operator sees as well: every slot, and each one's usage
-over the last thirty days (``usage_daily``, which every stack mirrors into the
-directory), with cost at the operator's stated prices.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -68,8 +38,6 @@ class FleetUnavailable(ServiceError):
 
 
 class FleetNoCapacity(ServiceError):
-    """Every provisioned slot is in use. Not retryable: an operator must add one."""
-
     status = 409
     code = "FLEET_NO_CAPACITY"
 
@@ -103,8 +71,6 @@ def _store(context: ServiceContext) -> Any:
 
 
 def register(config: Any, state: Any = None) -> bool:
-    """Put this stack in the directory (at boot). Never raises; ``False`` if it could not."""
-
     fleet = getattr(config, "fleet", None)
     if fleet is None or not fleet.enabled:
         return False
@@ -169,8 +135,6 @@ def _administers(slot: dict[str, Any], caller: dict[str, str]) -> bool:
 
 
 def _slot_usage(store: Any, config: Any, operator: bool) -> dict[str, dict[str, Any]]:
-    """Thirty days of each knowledge base's totals, from the mirrored ledger."""
-
     from pheasant.services.usage import _cost, _latency, _prices
 
     today = datetime.now(UTC).date()
@@ -207,8 +171,6 @@ def _slot_usage(store: Any, config: Any, operator: bool) -> dict[str, dict[str, 
 
 
 def describe(context: ServiceContext) -> dict[str, Any]:
-    """The fleet as the caller may see it: knowledge bases, capacity, requests."""
-
     require_permission("security.manage")
     from pheasant.services.usage import is_operator
 
@@ -261,7 +223,6 @@ def describe(context: ServiceContext) -> dict[str, Any]:
         "slot": mine,
         "operator": operator,
         "currency": config.models.currency if operator else None,
-        # Slots exist because the operator provisioned them. Nothing here adds one.
         "capacity": {"slots": len(everything), "claimed": len(everything) - free, "free": free},
         "knowledge_bases": listed,
         "requests": [
@@ -285,8 +246,6 @@ def create_knowledge_base(
     description: str = "",
     admins: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Claim a free slot for a new knowledge base; the caller becomes its Admin."""
-
     require_permission("security.manage")
     config = context.config
     store = _store(context)
@@ -302,7 +261,7 @@ def create_knowledge_base(
         }
     ]
     if not current_identity() or not current_identity().is_person:
-        people = []  # a shared credential names no one; admins must be given
+        people = []
     for email in admins or []:
         email = str(email or "").strip().lower()
         if not _EMAIL.match(email):
@@ -342,7 +301,6 @@ def create_knowledge_base(
             "url": url or None,
             "admins": claimed["admins"],
         },
-        # A stack with nobody using it is asleep: its first page takes a minute.
         "sign_in_url": (
             f"{url}/auth/login"
             + ("" if caller["tenant_id"] == home else f"?org={caller['tenant_id']}")
@@ -358,8 +316,6 @@ def create_knowledge_base(
 def request_capacity(
     context: ServiceContext, *, quantity: int = 1, reason: str = "", kind: str = SLOTS
 ) -> dict[str, Any]:
-    """Ask the operator for more: knowledge-base slots, or room in this one."""
-
     require_permission("security.manage")
     config = context.config
     store = _store(context)
@@ -396,8 +352,6 @@ def request_capacity(
 def resolve_request(
     context: ServiceContext, request_id: str, *, status: str, note: str = ""
 ) -> dict[str, Any]:
-    """Record the operator's answer to a capacity request. Provisions nothing."""
-
     require_permission("security.manage")
     from pheasant.services.usage import is_operator
 

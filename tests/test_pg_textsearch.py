@@ -1,20 +1,3 @@
-"""``storage.lexical_index: pg_textsearch`` — the BM25 extension as the lexical arm.
-
-The Postgres default. Two halves. The offline half runs everywhere and holds
-the parts that need no server: the setting's refusals, SQLite ignoring it, the
-weights-to-repetition rule, the one shared index expression, and the literal
-the query inlines. The live half needs a Postgres with pg_textsearch loaded,
-and skips — loudly, with the reason — without one, unless
-``PHEASANT_REQUIRE_PG_TEXTSEARCH=1`` makes that a failure, which is how CI's
-backend-parity job stops it skipping silently.
-
-    PHEASANT_TEST_POSTGRES_DSN=postgresql://user@127.0.0.1:5433/scratch \\
-        pytest -q tests/test_pg_textsearch.py
-
-The DSN is the same one the parity suite uses, and like it these tests drop the
-``public`` schema of that database.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -43,15 +26,11 @@ from tests.test_backend_parity import DSN, GOLD, _config, _corpus
 
 
 def _lexical(index: str, path: str) -> float:
-    # Registered at server start; idempotent, and keeps recorded values.
     metrics.register_default_metrics("test")
     return metrics.REGISTRY.value("pheasant_retrieval_lexical_total", index=index, path=path) or 0.0
 
 
 DEFAULT_COUNTS = (8, 3, 2, 1)
-
-
-# --- offline -------------------------------------------------------------
 
 
 def test_postgres_ranks_with_pg_textsearch_by_default() -> None:
@@ -60,8 +39,6 @@ def test_postgres_ranks_with_pg_textsearch_by_default() -> None:
 
 
 def test_a_store_opened_without_config_never_manages_the_index(tmp_path: Path) -> None:
-    """A migration tool or a test must not drop what the region's config built."""
-
     store = StateStore()
     assert store.lexical_index is None
     assert store.bm25_counts is None
@@ -77,12 +54,6 @@ def test_weights_become_repetition_counts_or_are_refused() -> None:
 
 
 def test_the_index_and_the_query_spell_one_expression() -> None:
-    """pg_textsearch uses an expression index only for the identical expression.
-
-    Two spellings would leave every query on a standalone score over the whole
-    table, with nothing failing, so both sides are asserted to read one helper.
-    """
-
     ddl = postgres_bm25_ddl(DEFAULT_COUNTS)
     assert bm25_document_expression(DEFAULT_COUNTS) in ddl
     assert bm25_index_name(DEFAULT_COUNTS) == "idx_chunks_fts_bm25_w8_3_2_1"
@@ -100,27 +71,12 @@ def test_the_index_and_the_query_spell_one_expression() -> None:
     )
     qualified = bm25_document_expression(DEFAULT_COUNTS, table="chunks_fts")
     assert sql.count(qualified) == 2
-    # The score and the sort key must parse as different trees, or Postgres
-    # merges them and the score is recomputed per row — see the docstring.
     assert "to_bm25query('gateway restarts', 'idx_chunks_fts_bm25_w8_3_2_1')" in sql
     assert "'idx_chunks_fts_bm25_w8_3_2_1:gateway restarts'::bm25query" in sql
-    # Placeholder order is textual: the filters judged outside the scan come
-    # before the scan's own limit, then the candidate depth and the cut.
     assert params == ["docs", 50, 50, 10]
 
 
 def test_nothing_is_joined_beside_the_ordered_scan() -> None:
-    """The BM25 scan is fenced off from every join, which is what keeps its index.
-
-    With the memory policy's ``LEFT JOIN`` (or any filter needing a join) in
-    the same query as ``ORDER BY … <@>``, the planner was free to read every
-    passing row and sort them by ``<@>``, scoring each chunk standalone: 9 s
-    a search on a 53k-chunk region, the index never touched, while the SQL
-    still said BM25. So the subquery holding the ordered scan must name
-    ``chunks_fts`` alone, with only the scan's own filter, and the joined
-    filters must sit outside it.
-    """
-
     sql, params = pg_textsearch_sql(
         "gateway",
         DEFAULT_COUNTS,
@@ -138,7 +94,7 @@ def test_nothing_is_joined_beside_the_ordered_scan() -> None:
     scan = sql[sql.rindex("FROM chunks_fts", 0, order_by) : order_by]
     assert "JOIN" not in scan and "memory_records" not in scan and "artifacts" not in scan
     assert "chunks_fts.source_id = ?" in scan
-    assert "WITH" not in sql  # a CTE fence loses the score reuse; see the docstring
+    assert "WITH" not in sql
     assert params == ["notes.md", "docs", 200, 50, 10]
 
 
@@ -158,8 +114,6 @@ def test_a_zero_weight_column_is_left_out_of_the_document() -> None:
 
 
 def test_only_plain_terms_reach_the_inlined_literal() -> None:
-    """Alias expansions come from memory records, which anyone may write."""
-
     assert bm25_query_text(["heap_insert", "heap", "insert"]) == "heap insert"
     hostile = bm25_query_text(["x'); DROP TABLE chunks; --", "a?b", "50%", "idx:q"])
     assert set(hostile) <= set("abcdefghijklmnopqrstuvwxyz0123456789 ")
@@ -167,13 +121,6 @@ def test_only_plain_terms_reach_the_inlined_literal() -> None:
 
 
 def test_the_index_answers_only_for_the_weights_it_was_built_on() -> None:
-    """A bundle that moves a column weight must move the ranking.
-
-    The weights are inside the index expression, so a trial or bundle with
-    different ones is ranked by tsvector (which takes them per query) rather
-    than served a ranking that ignores the parameter it changed.
-    """
-
     state = SimpleNamespace(bm25_counts=DEFAULT_COUNTS)
     assert bm25_counts_for(state, RankingParameters()) == DEFAULT_COUNTS
     assert bm25_counts_for(state, RankingParameters(title_weight=4.0)) is None
@@ -181,17 +128,12 @@ def test_the_index_answers_only_for_the_weights_it_was_built_on() -> None:
     assert bm25_counts_for(object(), RankingParameters()) is None
 
 
-# --- live ----------------------------------------------------------------
-
-
 def _extension_available() -> str:
-    """``""`` when the DSN's server can load pg_textsearch, else the reason."""
-
     if not DSN:
         return "set PHEASANT_TEST_POSTGRES_DSN to a throwaway database"
     from pheasant.persistence import pg_driver
 
-    with pg_driver.connect(DSN, autocommit=True) as conn:  # server-wide: any database
+    with pg_driver.connect(DSN, autocommit=True) as conn:
         available = conn.query(
             "SELECT 1 FROM pg_available_extensions WHERE name = 'pg_textsearch'"
         ).fetchone()
@@ -261,15 +203,6 @@ def _capture_lexical_sql(monkeypatch, state) -> list[str]:
 
 
 def test_the_gold_set_ranks_correctly_including_the_tsvector_residual(indexed) -> None:
-    """Every gold query, ``deploy gateway`` included.
-
-    That one is ``POSTGRES_RANK_RESIDUAL`` in the parity suite: ``ts_rank_cd``
-    has one length normalization for the whole weighted vector, so a filename
-    match loses to a body that repeats the word. BM25 over the weighted
-    document normalizes the way FTS5 does, and the residual closes on this
-    backend — while staying pinned on the tsvector one.
-    """
-
     for query, expected in GOLD:
         ranked = _ranked(indexed, query)
         assert ranked[:1] == [expected], f"{query!r} ranked {ranked}"
@@ -281,13 +214,10 @@ def test_the_bm25_index_is_what_answers(indexed, monkeypatch) -> None:
     assert _ranked(indexed, "invoices generated monthly")[:1] == ["billing.md"]
     assert _lexical("pg_textsearch", "index") == before + 1
     assert any("<@>" in sql for sql in seen)
-    # And not the tsvector path's document-frequency round trip.
     assert not any("to_tsquery" in sql for sql in seen)
 
 
 def test_the_index_follows_the_config(tmp_path: Path, require_extension) -> None:
-    """Built when selected, rebuilt when the weights move, dropped when not."""
-
     workspace = _corpus(tmp_path)
     engine = _engine(tmp_path, workspace, "pg_textsearch")
     engine.sync_source("docs", "full")
@@ -297,7 +227,6 @@ def test_the_index_follows_the_config(tmp_path: Path, require_extension) -> None
     engine = _engine(tmp_path, workspace, "pg_textsearch", title_weight=4.0)
     try:
         assert _bm25_indexes() == {"idx_chunks_fts_bm25_w4_3_2_1"}
-        # Built over the rows already there: no re-index was needed.
         assert _ranked(engine, "invoices generated monthly")[:1] == ["billing.md"]
     finally:
         engine.close()
@@ -315,7 +244,6 @@ def test_filters_reach_inside_the_index_scan(indexed, monkeypatch) -> None:
     assert scoped and all(hit["provenance"]["source_id"] == "docs" for hit in scoped)
     assert store.search("gateway", source_name="elsewhere") == []
 
-    # The fixture indexes without a taxonomy, so give one chunk a section.
     from pheasant.persistence import pg_driver
 
     with pg_driver.connect(os.environ["PHEASANT_DATABASE_URL"], autocommit=True) as conn:
@@ -331,8 +259,6 @@ def test_filters_reach_inside_the_index_scan(indexed, monkeypatch) -> None:
     )
     excluded = store.search("gateway", steering=steering)
     assert excluded and "notes.md" not in {hit["relative_path"] for hit in excluded}
-    # A preference rule puts its LIKE params in the prior, ahead of the
-    # filters' in placeholder order; a swap would bind them to the wrong `?`.
     preferring = SimpleNamespace(
         exclusions=[], prefers=lambda tokens: ["runbook"], expand=lambda tokens: tokens
     )
@@ -343,25 +269,11 @@ def test_filters_reach_inside_the_index_scan(indexed, monkeypatch) -> None:
     plain = store.search("gateway", source_name="docs")
     preferred = store.search("gateway", source_name="docs", steering=preferring)
     assert runbook_score(preferred) > runbook_score(plain)
-    # Every answer above came from the BM25 index. The tsvector fallback
-    # applies the same filters, so without this a broken BM25 statement
-    # would pass every assertion here while ranking on the slow path.
     assert any("<@>" in sql for sql in seen)
     assert not any("ts_rank_cd" in sql for sql in seen)
 
 
 def test_the_reused_score_is_the_standalone_score(indexed) -> None:
-    """The planner hook's score swap must not change the answer.
-
-    With the index scan forced, the select-list score becomes the scan's own
-    (``bm25_get_current_score()``); with index scans off it is computed
-    standalone. Both must return the same chunks with the same scores — to
-    within the index's own rounding: it stores each document's length as a
-    one-byte fieldnorm, as Lucene does, so the scan's score differs from an
-    exact-length standalone one by about a percent. A stale or foreign score
-    from the swap would be off by far more, or attached to the wrong chunk.
-    """
-
     from pheasant.persistence import pg_driver
 
     sql, params = pg_textsearch_sql(
@@ -384,8 +296,6 @@ def test_the_reused_score_is_the_standalone_score(indexed) -> None:
                 for row in conn.query("EXPLAIN (VERBOSE) " + statement, params).fetchall()
             )
             rows = conn.query(statement, params).fetchall()
-        # Column 11 is `admits`: the statement keeps rows that did not match
-        # (sorted last, for its counts) and the caller drops them, as here.
         return plan, [(str(row[0]), float(row[10])) for row in rows if row[11]]
 
     reused_plan, reused = run("SET enable_seqscan = off")
@@ -396,14 +306,10 @@ def test_the_reused_score_is_the_standalone_score(indexed) -> None:
     exact = dict(standalone)
     for chunk, score in reused:
         assert score == pytest.approx(exact[chunk], rel=0.03), chunk
-    # Distinct documents score distinctly, so a swap that repeated one row's
-    # score down the list would fail above rather than pass on equal numbers.
     assert len({round(score, 6) for _, score in reused}) > 1
 
 
 def _unfenced(state, query: str, **kwargs) -> list[str]:
-    """What the statement before the fence returned, for the same search."""
-
     from pheasant.search import text_store
 
     def unfenced(state, text, counts, **parts):
@@ -428,14 +334,6 @@ def _unfenced(state, query: str, **kwargs) -> list[str]:
 
 
 def test_the_fenced_scan_returns_what_the_unfenced_statement_did(indexed, monkeypatch) -> None:
-    """Widening and the fallback change how the rows are found, not which.
-
-    The depths are shrunk so this corpus exercises every branch: a filter
-    the first read satisfies, one that needs the scan widened, and one so
-    selective that the widest scan still falls short and the unfenced
-    statement answers.
-    """
-
     from pheasant.artifacts.policy import MemoryPolicy
 
     monkeypatch.setattr(pg_textsearch, "_BM25_CANDIDATE_FLOOR", 1)
@@ -459,8 +357,6 @@ def test_the_fenced_scan_returns_what_the_unfenced_statement_did(indexed, monkey
         },
     ]
     store = SearchStore(indexed.state)
-    # The document BM25 ranks second: scoped to it, a one-row first read
-    # misses and the widened second read is what finds it.
     second = [hit["relative_path"] for hit in store.search("gateway", max_results=4)][1]
     cases.append({"max_results": 1, "path_prefix": second})
     seen = _capture_lexical_sql(monkeypatch, indexed.state)
@@ -472,8 +368,6 @@ def test_the_fenced_scan_returns_what_the_unfenced_statement_did(indexed, monkey
         statements.append([sql for sql in seen if "<@>" in sql])
         assert fenced == _unfenced(indexed.state, "gateway", **kwargs), kwargs
         assert not any("ts_rank_cd" in sql for sql in seen)
-    # Every branch ran: answered by the first read, widened, and fell back to
-    # the unfenced statement (the one without `admits`) — and said so.
     assert _lexical("pg_textsearch", "widened") > widened
     assert _lexical("pg_textsearch", "unfenced") > unfenced
     assert any(len(run) == 1 for run in statements)
@@ -486,7 +380,6 @@ def test_a_changed_column_weight_ranks_with_tsvector(indexed, monkeypatch) -> No
     store = SearchStore(indexed.state, ranking=RankingParameters(title_weight=4.0))
     before = _lexical("tsvector", "weights_differ")
     assert store.search("invoices generated monthly")[0]["relative_path"] == "billing.md"
-    # The slow path a tuning bundle can put a whole region on, made visible.
     assert _lexical("tsvector", "weights_differ") == before + 1
     assert not any("<@>" in sql for sql in seen)
     assert any("ts_rank_cd" in sql for sql in seen)
@@ -501,14 +394,11 @@ def test_a_missing_index_falls_back_to_tsvector_not_to_like(indexed, caplog) -> 
     with caplog.at_level(logging.WARNING, logger="pheasant.search.pg_textsearch"):
         hits = SearchStore(indexed.state).search("invoices generated monthly")
     assert hits[0]["relative_path"] == "billing.md"
-    # A ranked score, not the LIKE fallback's flat 1.0.
     assert hits[0]["score"] < 1.0
     assert "ranking with the tsvector index" in caplog.text
 
 
 def test_an_edit_and_a_deletion_reach_the_index(tmp_path: Path, require_extension) -> None:
-    """The index is maintained by the same per-artifact DELETE and INSERT."""
-
     workspace = _corpus(tmp_path)
     engine = _engine(tmp_path, workspace, "pg_textsearch")
     try:
@@ -527,8 +417,6 @@ def test_an_edit_and_a_deletion_reach_the_index(tmp_path: Path, require_extensio
 def test_a_server_without_the_extension_is_a_refusal(
     tmp_path: Path, require_extension, monkeypatch
 ) -> None:
-    """Not a quiet fallback that ranks differently from what the config says."""
-
     config = _config(tmp_path, _corpus(tmp_path), "postgres")
     config.storage.lexical_index = "pg_textsearch"
     store = StateStore.from_config(config)

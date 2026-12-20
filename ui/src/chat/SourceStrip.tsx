@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -6,32 +7,16 @@ import type { OpenFile } from "../state/browserNavigation";
 
 const SOURCE_PREVIEW_COUNT = 3;
 
-/**
- * The innermost section of a breadcrumb — "§ 12.3 Governing Law" out of
- * "MASTER SERVICES AGREEMENT > Article IV … > § 12.3 Governing Law".
- *
- * A chip has room for one short label, and the innermost crumb is the
- * informative one: the ancestors are mostly shared across every hit in the
- * document, so they distinguish nothing here. The full path goes in the
- * tooltip, where there is space for it.
- */
 export function sectionLabel(headingPath: string | undefined): string | undefined {
   if (!headingPath) return undefined;
   const crumbs = headingPath.split(">").map((crumb) => crumb.trim()).filter(Boolean);
   return crumbs.length ? crumbs[crumbs.length - 1] : undefined;
 }
 
-/** A citation the viewer can open: a document, not a remembered assertion. */
 export function openable(citation: Citation): boolean {
-  // A live result is not a file here; its link opens it where it lives.
   return Boolean(citation.relative_path && citation.source_id && citation.origin !== "live");
 }
 
-/**
- * Where a citation opens in the viewer. A page web research kept names the
- * document its sync is writing and no chunk, so it is opened at its cited
- * text and waits the seconds the sync takes.
- */
 export function citedFile(citation: Citation): OpenFile {
   const web = citation.type === "web_page";
   return {
@@ -43,7 +28,6 @@ export function citedFile(citation: Citation): OpenFile {
   };
 }
 
-/** A page web research read, linked where it lives: only http(s), never a script URL. */
 export function webLink(citation: Citation): string | undefined {
   if (citation.type !== "web_page" || !citation.url) return undefined;
   return /^https?:\/\//i.test(citation.url) ? citation.url : undefined;
@@ -54,17 +38,6 @@ function chipTooltip(citation: Citation): string {
   return citation.heading_path ? `${citation.heading_path}\n\n${snippet}` : snippet;
 }
 
-/**
- * The citation row under an answer.
- *
- * Cited passages come first and at full strength. A short preview keeps a
- * long retrieval from burying the answer; the rest remain one click away at
- * reduced emphasis when they were retrieved but not cited.
- *
- * For a source with a taxonomy the chip also names the section the passage came
- * from. On a long structured document — a contract, a standard — the file name
- * alone is nearly no information, since every citation carries the same one.
- */
 export function SourceStrip({
   citations,
   activeChunkId,
@@ -73,12 +46,9 @@ export function SourceStrip({
   onOpen,
 }: {
   citations: Citation[];
-  /** The passage open in the viewer, whose chip is marked as the selected one. */
   activeChunkId?: string | null;
   onSelect: (citation: Citation) => void;
-  /** "Visualize this passage": a diagram grounded in this one source. */
   onVisualize?: (citation: Citation) => void;
-  /** Open the cited file in the viewer beside the chat, at the cited passage. */
   onOpen?: (citation: Citation) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -101,7 +71,7 @@ export function SourceStrip({
           : " · coverage unknown";
         return (
           <span key={citation.index} className="source-chip-wrap">
-          <button
+          <Button variant="plain"
             className={`source-chip${citation.used ? "" : " source-chip--unused"}${
               activeChunkId && citation.chunk_id === activeChunkId ? " source-chip--active" : ""
             }`}
@@ -117,15 +87,11 @@ export function SourceStrip({
                   ? (citation.site ?? citation.title)
                   : (citation.relative_path ?? citation.title)}
             </span>
-            {/* A reader who cannot tell a remembered assertion from a document
-                cannot catch a bad memory — and the path a memory cites is
-                `org/mem-2026….md`, which says nothing. */}
             {knowledge ? (
               <span className="source-chip__memory" title={`asserted ${knowledge.asserted_at ?? "unknown"}`}>
                 {knowledge.scope ?? "artifact"}
               </span>
             ) : null}
-            {/* Read from a file added with the question, before it was indexed. */}
             {citation.origin === "attachment" ? (
               <span className="source-chip__memory" title="Added just now, not yet indexed">
                 just added
@@ -143,7 +109,7 @@ export function SourceStrip({
             ) : null}
             {section ? <span className="source-chip__section">{section}</span> : null}
             <span className="source-chip__section">{detection?.last_provider_check_at ? "source checked" : "check unknown"}</span>
-          </button>
+          </Button>
           {citation.origin === "live" ? <LiveActions citation={citation} /> : null}
           {web ? (
             <a
@@ -158,7 +124,7 @@ export function SourceStrip({
             </a>
           ) : null}
           {onOpen && openable(citation) ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="source-chip__visualize"
               onClick={() => onOpen(citation)}
@@ -166,10 +132,10 @@ export function SourceStrip({
               aria-label={`Open source ${citation.index}`}
             >
               ↗
-            </button>
+            </Button>
           ) : null}
           {onVisualize ? (
-            <button
+            <Button variant="plain"
               type="button"
               className="source-chip__visualize"
               onClick={() => onVisualize(citation)}
@@ -177,26 +143,25 @@ export function SourceStrip({
               aria-label={`Draw a diagram of source ${citation.index}`}
             >
               ◇
-            </button>
+            </Button>
           ) : null}
           </span>
         );
       })}
       {hiddenCount > 0 ? (
-        <button
+        <Button variant="plain"
           type="button"
           className="sources-strip__toggle"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? "▾" : "▸"} {expanded ? "Hide" : "Show"} {hiddenCount} more sources
-        </button>
+        </Button>
       ) : null}
     </div>
   );
 }
 
-/** A live result's link, and Keep: read it whole and index it here. */
 function LiveActions({ citation }: { citation: Citation }) {
   const queryClient = useQueryClient();
   const keep = useMutation({
@@ -218,7 +183,7 @@ function LiveActions({ citation }: { citation: Citation }) {
         </a>
       ) : null}
       {citation.item_id && citation.source_id ? (
-        <button
+        <Button variant="plain"
           type="button"
           className="source-chip__visualize"
           data-permission="sources.manage"
@@ -228,7 +193,7 @@ function LiveActions({ citation }: { citation: Citation }) {
           aria-label={`Keep source ${citation.index}`}
         >
           {keep.isSuccess ? "kept" : keep.isPending ? "…" : keep.isError ? "not kept" : "keep"}
-        </button>
+        </Button>
       ) : null}
     </>
   );

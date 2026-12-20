@@ -1,5 +1,3 @@
-"""Enrichment inputs from indexed rows rather than the resident corpus graph."""
-
 from __future__ import annotations
 
 from typing import Any

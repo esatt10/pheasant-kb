@@ -1,39 +1,3 @@
-"""UML in the visual grammar: class, activity, state machine and use case diagrams.
-
-These are four more kinds of ``assistant.visual_specs``, checked the same way
-— every class, action, state, use case, relationship and transition cites a
-passage or is marked ``inferred`` — with the notation each diagram needs:
-
-========== ==================================================================
-kind       nodes and edges carry
-========== ==================================================================
-class      node ``stereotype`` (interface, abstract, enumeration…),
-           ``attributes`` and ``operations`` (strings, or ``{text, cites}``);
-           edge ``relation`` (inheritance, realization, association,
-           aggregation, composition, dependency) and ``from_mult`` /
-           ``to_mult`` multiplicities
-activity   node ``type`` (action, initial, final, flow_final, decision, merge,
-           fork, join) and an optional partition ``group``; edge ``guard``
-state      node ``type`` (state, initial, final, choice) and ``entry`` /
-           ``do`` / ``exit`` activities; edge ``trigger``, ``guard``,
-           ``effect`` — drawn as ``trigger [guard] / effect``; self-transitions
-           are allowed
-usecase    node ``type`` (usecase, actor); ``groups`` is the system
-           boundary; edge ``relation`` (association, include, extend,
-           generalization)
-========== ==================================================================
-
-**Pseudo-nodes are notation, not claims.** A start dot, an end bullseye, a
-fork bar or a choice diamond states nothing a passage could support, so they
-need no label and no citation and are left out of the grounding share —
-counting them either way would let a diagram's punctuation decide whether its
-content was grounded.
-
-A class member given as a bare string belongs to its class and shares the
-class's citations; one given as ``{text, cites}`` is checked on its own and
-marked ``inferred`` when nothing supports it.
-"""
-
 from __future__ import annotations
 
 import re
@@ -46,7 +10,6 @@ NODE_TYPES = {
     "state": ("state", "initial", "final", "choice"),
     "usecase": ("usecase", "actor"),
 }
-#: Pseudo-nodes: notation with nothing to cite.
 STRUCTURAL = frozenset({"initial", "final", "flow_final", "merge", "fork", "join", "choice"})
 _DEFAULT_LABEL = {
     "initial": "start",
@@ -94,8 +57,6 @@ _MULT_RE = re.compile(r"^(?:\*|\d+(?:\.\.(?:\d+|\*|n))?|n)$")
 
 
 def default_label(kind: str, item: dict[str, Any]) -> str:
-    """The label a pseudo-node gets when the spec gives it none."""
-
     node_type = _node_type(kind, item)
     return _DEFAULT_LABEL.get(node_type, "") if node_type in STRUCTURAL else ""
 
@@ -109,13 +70,10 @@ def node_fields(
     label: Any,
     cites: Any,
 ) -> None:
-    """Add a UML node's notation to ``node`` (already holding id/label/cites)."""
-
     node_type = _node_type(kind, item)
     if node_type:
         node["type"] = node_type
     if node_type in STRUCTURAL:
-        # Notation, not a claim: it cites nothing and needs nothing.
         node["structural"] = True
         node["inferred"] = False
         node["cites"] = []
@@ -142,13 +100,6 @@ def edge_fields(
     label: Any,
     types: dict[str, str] | None = None,
 ) -> None:
-    """Add a UML edge's notation to ``edge`` (already holding from/to/label/cites).
-
-    ``types`` maps node id to UML node type. An edge out of the start dot or
-    into the end bullseye says where the flow begins or ends — notation, like
-    the pseudo-nodes themselves, so it is not a claim either.
-    """
-
     types = types or {}
     if types.get(edge["from"]) == "initial" or types.get(edge["to"]) in {"final", "flow_final"}:
         if not edge["cites"]:
@@ -178,8 +129,6 @@ def edge_fields(
 
 
 def transition_label(edge: dict[str, Any]) -> str:
-    """``trigger [guard] / effect``, UML's own spelling of a transition."""
-
     text = edge.get("trigger") or ""
     if edge.get("guard"):
         text += f" [{edge['guard']}]"
@@ -189,24 +138,14 @@ def transition_label(edge: dict[str, Any]) -> str:
 
 
 def allows_self_loops(kind: str) -> bool:
-    """A state may transition to itself (a retry, a timer); nothing else loops."""
-
     return kind == "state"
 
 
 def minimum(kind: str) -> tuple[str, int] | None:
-    """What a UML kind needs at least: one class is already a class diagram."""
-
     return ("nodes", 1) if kind == "class" else None
 
 
-# ------------------------------------------------------------------ export
-
-
 def to_mermaid(diagram: dict[str, Any], text: Any, plain: Any) -> str | None:
-    """Mermaid for a UML kind, or ``None`` for any other. ``text``/``plain``
-    are the export module's two escapers (bracketed and line grammars)."""
-
     kind = diagram.get("kind")
     if kind == "class":
         return _class_mermaid(diagram, text, plain)
@@ -220,7 +159,6 @@ def to_mermaid(diagram: dict[str, Any], text: Any, plain: Any) -> str | None:
 
 
 _CLASS_ARROWS = {
-    # (arrow, whether the arrow reads parent/whole first, i.e. "to" on the left)
     "inheritance": ("<|--", True),
     "realization": ("<|..", True),
     "composition": ("*--", False),
@@ -259,18 +197,12 @@ def _class_mermaid(diagram: dict[str, Any], text: Any, plain: Any) -> str:
 
 
 def _member(value: str, plain: Any) -> str:
-    # Parentheses are what make a member an operation in Mermaid; keep one
-    # empty pair when the source had any. A colon is how a member states its
-    # type and is plain text inside a class body, so it stays.
     operation = "(" in value
     name = _safe(re.sub(r"\(.*?\)", "", value), keep=":")
     return f"{name}()" if operation else name
 
 
 def _safe(value: Any, keep: str = "") -> str:
-    """Strip what is syntax in a Mermaid body line, keeping the characters
-    ``keep`` names — ``[]/`` for a transition's ``trigger [guard] / effect``."""
-
     syntax = "".join(c for c in '{}()<>|;`"#:[]' if c not in keep)
     text = re.sub("[" + re.escape(syntax) + "]", " ", str(value))
     return " ".join(text.split()) or " "
@@ -365,9 +297,6 @@ def _usecase_mermaid(diagram: dict[str, Any], text: Any) -> str:
         else:
             lines.append(f"    {edge['from']} --- {edge['to']}")
     return "\n".join(lines)
-
-
-# ------------------------------------------------------------------ parts
 
 
 def _node_type(kind: str, item: dict[str, Any]) -> str:

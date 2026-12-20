@@ -1,5 +1,3 @@
-"""The MCP transport must admit receipted batches beyond the SDK's 4 MiB default."""
-
 from __future__ import annotations
 
 import base64

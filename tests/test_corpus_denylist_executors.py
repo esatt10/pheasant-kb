@@ -1,13 +1,3 @@
-"""The corpus denylist holds whichever executor prepares the files.
-
-`readiness.corpus_denylist` is enforcement: a listed path must never become
-retrievable. The thread executor refused it before reading; the *process*
-executor's entry point skipped the check and went straight to the sha256
-test, so the same file under ``file_executor: process`` was indexed. The
-refusal is decided on the caller's thread now, before any executor is handed
-the item, and this runs every local executor against the same corpus.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -54,7 +44,6 @@ def test_a_denylisted_file_is_refused_by_every_executor(
             "SELECT relative_path FROM artifacts WHERE relative_path=?", ("answer_key.md",)
         )
         assert held == []
-        # Nor is its text reachable through the index.
         hits = engine.state.rows(
             "SELECT chunk_id FROM chunks_fts WHERE text LIKE ?", ("%ANSWERS%",)
         )

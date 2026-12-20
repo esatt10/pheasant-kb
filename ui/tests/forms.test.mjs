@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import test from "node:test";
+import ts from "typescript";
+
+const UI = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const ROOT = join(UI, "..");
+const FORM_DIR = join(UI, "src", "components", "form");
+const BARE = new Set(["input", "select", "textarea", "button"]);
+
+const ALLOWLIST = [];
+
+function walk(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === "node_modules" || entry.name === "dist") return [];
+    const full = join(dir, entry.name);
+    return entry.isDirectory() ? walk(full) : [full];
+  });
+}
+
+function rel(file) {
+  return relative(ROOT, file).split(sep).join("/");
+}
+
+function uiSources() {
+  const roots = [join(UI, "src")];
+  const extensions = join(ROOT, "extensions");
+  if (existsSync(extensions)) {
+    for (const entry of readdirSync(extensions, { withFileTypes: true })) {
+      const ui = join(extensions, entry.name, "ui");
+      if (entry.isDirectory() && existsSync(ui)) roots.push(ui);
+    }
+  }
+  return roots.flatMap(walk).filter((file) => /\.(tsx|jsx)$/.test(file));
+}
+
+function bareElements(file) {
+  const text = readFileSync(file, "utf8");
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2021, true, ts.ScriptKind.TSX);
+  const found = [];
+  const visit = (node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const name = node.tagName.getText(source);
+      if (BARE.has(name)) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+        found.push({ name, line: line + 1 });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+function commentTokens(file) {
+  const text = readFileSync(file, "utf8");
+  const scanner = ts.createScanner(ts.ScriptTarget.ES2021, false, ts.LanguageVariant.Standard, text);
+  let kind;
+  const hits = [];
+  while ((kind = scanner.scan()) !== ts.SyntaxKind.EndOfFileToken) {
+    if (kind === ts.SyntaxKind.SingleLineCommentTrivia || kind === ts.SyntaxKind.MultiLineCommentTrivia) hits.push(scanner.getTokenText());
+  }
+  return hits;
+}
+
+const allowed = new Map(ALLOWLIST);
+
+test("the allowlist is sorted, unique and positive", () => {
+  const paths = ALLOWLIST.map(([path]) => path);
+  assert.deepEqual(paths, [...paths].sort());
+  assert.equal(new Set(paths).size, paths.length);
+  for (const [, count] of ALLOWLIST) assert.ok(Number.isInteger(count) && count > 0);
+});
+
+test("no bare form element is used outside components/form", () => {
+  const offenders = [];
+  const stale = [];
+  const seen = new Set();
+  for (const file of uiSources()) {
+    if (file.startsWith(FORM_DIR + sep)) continue;
+    const path = rel(file);
+    const found = bareElements(file);
+    seen.add(path);
+    const limit = allowed.get(path) ?? 0;
+    if (found.length > limit) {
+      offenders.push(`${path}: ${found.length} bare elements, ${limit} allowed (${found.slice(0, 3).map((f) => `<${f.name}> line ${f.line}`).join(", ")})`);
+    } else if (found.length < limit) {
+      stale.push(`${path}: allowlist says ${limit}, found ${found.length}; lower it`);
+    }
+  }
+  for (const path of allowed.keys()) if (!seen.has(path)) stale.push(`${path}: in the allowlist but not a UI source file; remove it`);
+  assert.deepEqual(offenders, [], "use the primitives from @pheasant/ui/components/form");
+  assert.deepEqual(stale, [], "the allowlist only shrinks");
+});
+
+const PRIMITIVES = ["Button", "Checkbox", "Field", "Fieldset", "FormActions", "NumberInput", "SegmentedControl", "Select", "Switch", "TextArea", "TextInput"];
+
+test("every primitive is exported from the barrel and has its own module", () => {
+  const barrel = readFileSync(join(FORM_DIR, "index.ts"), "utf8");
+  for (const name of PRIMITIVES) {
+    assert.match(barrel, new RegExp(`export \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./${name}"`), `${name} is not exported`);
+    assert.ok(existsSync(join(FORM_DIR, `${name}.tsx`)), `${name}.tsx is missing`);
+  }
+  assert.match(barrel, /serviceErrorMessage/);
+  assert.match(barrel, /import "\.\/form\.css"/);
+});
+
+test("primitives forward refs and pass native props through", () => {
+  for (const name of PRIMITIVES.filter((n) => !["Field", "SegmentedControl", "FormActions", "Fieldset"].includes(n))) {
+    const text = readFileSync(join(FORM_DIR, `${name}.tsx`), "utf8");
+    assert.match(text, /forwardRef/, `${name} must forward its ref`);
+    assert.match(text, /\.\.\.rest/, `${name} must spread native props`);
+  }
+});
+
+test("semantics: switch, radiogroup, icon label, pending", () => {
+  const read = (name) => readFileSync(join(FORM_DIR, `${name}.tsx`), "utf8");
+  assert.match(read("Switch"), /role="switch"/);
+  assert.match(read("Switch"), /aria-checked/);
+  assert.match(read("SegmentedControl"), /role="radiogroup"/);
+  assert.match(read("SegmentedControl"), /role="radio"/);
+  for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) assert.match(read("SegmentedControl"), new RegExp(key));
+  const button = read("Button");
+  assert.match(button, /variant: "icon"/);
+  assert.match(button, /"aria-label": string/);
+  assert.match(button, /aria-busy/);
+  assert.match(button, /disabled=\{disabled \|\| pending\}/);
+  const field = read("Field");
+  for (const attr of ["htmlFor", "aria-hidden", 'role="alert"']) assert.ok(field.includes(attr), `Field lacks ${attr}`);
+  const context = readFileSync(join(FORM_DIR, "fieldContext.ts"), "utf8");
+  for (const attr of ["aria-describedby", "aria-invalid"]) assert.ok(context.includes(attr), `fieldContext lacks ${attr}`);
+});
+
+const css = readFileSync(join(FORM_DIR, "form.css"), "utf8");
+
+test("form.css uses design tokens only", () => {
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, "raw hex colour");
+  assert.doesNotMatch(css, /\b(rgb|rgba|hsl|hsla|oklch|oklab)\(/, "raw colour function");
+  const named = css.match(/(?:^|[;{\s])(?:color|background(?:-color)?|border(?:-[a-z]+)?-color|border|outline)\s*:\s*[^;{}]*\b(white|black|red|green|blue|gray|grey)\b/gm);
+  assert.equal(named, null, "named colour");
+  for (const match of css.matchAll(/border(?:-[a-z]+)*-radius\s*:\s*([^;]+);/g)) {
+    assert.match(match[1].trim(), /^(var\(--radius[a-z-]*\)|0|50%|inherit)(\s+(var\(--radius[a-z-]*\)|0|50%|inherit))*$/, `radius ${match[1]}`);
+  }
+  for (const match of css.matchAll(/(?<![-\w])font-size\s*:\s*([^;]+);/g)) {
+    const value = match[1].trim();
+    const ok = /^max\((12|13|14|15|16)(\.\d+)?px, calc\(\d+(\.\d+)?px \* var\(--fs\)\)\)$/.test(value) || /^(inherit|var\(--[a-z-]+\))$/.test(value);
+    assert.ok(ok, `font-size ${value}`);
+    const floor = value.match(/^max\((\d+(?:\.\d+)?)px/);
+    if (floor) assert.ok(Number(floor[1]) >= 12, `font-size floor ${value}`);
+  }
+  assert.doesNotMatch(css, /font-size\s*:\s*\d/, "bare px font size");
+});
+
+test("form.css sets target sizes, coarse-pointer sizes and the phone layout", () => {
+  assert.match(css, /min-height:\s*24px/);
+  assert.match(css, /@media \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
+  assert.match(css, /@media \(max-width: 860px\)[\s\S]*width:\s*100%/);
+  assert.match(css, /flex-direction:\s*column/);
+});
+
+test("primitives carry no comments, and the guidelines exist", () => {
+  for (const file of readdirSync(FORM_DIR).filter((name) => /\.(ts|tsx)$/.test(name))) {
+    assert.deepEqual(commentTokens(join(FORM_DIR, file)), [], `${file} has a comment`);
+  }
+  assert.doesNotMatch(css, /\/\*/, "form.css has a comment");
+  const docs = readFileSync(join(ROOT, "docs", "ui-guidelines.md"), "utf8");
+  for (const name of PRIMITIVES) assert.ok(docs.includes(name), `ui-guidelines.md never mentions ${name}`);
+  for (let n = 1; n <= 7; n++) assert.match(docs, new RegExp(`^## ${n}\\. `, "m"), `requirement ${n} is missing`);
+  assert.match(docs, /forms\.test\.mjs/);
+});
+
+test("extension UIs resolve the form barrel through the @pheasant/ui alias", () => {
+  const tsconfig = readFileSync(join(UI, "tsconfig.json"), "utf8");
+  assert.match(tsconfig, /"@pheasant\/ui\/\*":\s*\["\.\/src\/\*"\]/);
+  assert.match(tsconfig, /\.\.\/extensions\/\*\/ui/);
+  assert.match(readFileSync(join(UI, "vite.config.ts"), "utf8"), /"@pheasant\/ui":/);
+});

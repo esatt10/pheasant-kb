@@ -1,10 +1,3 @@
-"""compose_artifact: compose over MCP as a followable job with a compact result.
-
-The operation is `services.assistant.answer` with intent "compose" (driven in
-tests/test_compose_answers.py and tests/test_decisions_api.py); what is tested
-here is what the MCP tool adds — the job, the artifact payload, the refusals.
-"""
-
 from __future__ import annotations
 
 import time

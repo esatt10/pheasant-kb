@@ -1,21 +1,3 @@
-"""The source form must offer exactly what ``pheasant.yaml`` accepts.
-
-Connector plugins (Step 31.1) add source types by entry point, so the set of
-valid ``sources[].type`` strings is a property of the *deployment*, not of
-the built-in enum. Before this, YAML happily loaded ``type: notion`` while
-``POST /sources`` rejected it — the low-code path could not express what the
-config file could.
-
-Acceptance:
-
-1. ``GET /sources/types`` lists built-ins *and* installed plugins, and says
-   for each whether the schema's mandatory ``path`` is real.
-2. A plugin type registers through the API, with no local path invented.
-3. An unknown type is still rejected, with an error naming what *is*
-   available.
-4. Built-in types keep their existing path policy exactly.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -32,8 +14,6 @@ from pheasant.sync.connectors import SourceConnector
 
 
 class DemoConnector(SourceConnector):
-    """Minimal plugin connector: enough to be registerable, nothing more."""
-
     def list_items(self, *args, **kwargs):  # pragma: no cover - never synced here
         return []
 
@@ -62,12 +42,9 @@ def test_catalog_lists_builtins_with_their_path_role(client: TestClient) -> None
     by_id = {entry["id"]: entry for entry in body["types"]}
     assert by_id["document_folder"]["path_role"] == "required"
     assert by_id["document_folder"]["builtin"] is True
-    # Web/API carry a path only because the schema demands one.
     assert by_id["web_collection"]["path_role"] == "unused"
     assert by_id["api"]["path_role"] == "unused"
-    # Retired types are not offered.
     assert "s3" not in by_id and "obsidian_vault" not in by_id
-    # Agent-memory sources are owned by the memory store, never hand-made.
     assert "memory" not in by_id
     assert body["placeholder_path"]
 
@@ -81,7 +58,6 @@ def test_catalog_includes_installed_connector_plugins(plugin_client: TestClient)
 
 
 def test_a_plugin_type_registers_without_a_local_path(plugin_client: TestClient) -> None:
-    """The whole point: no directory has to exist for a SaaS source."""
     response = plugin_client.post(
         "/sources",
         json={
@@ -126,7 +102,6 @@ def test_an_unknown_type_is_rejected_and_says_what_is_available(client: TestClie
 
 
 def test_builtin_types_keep_their_path_policy(client: TestClient) -> None:
-    """The placeholder escape hatch is for plugins only."""
     response = client.post(
         "/sources", json={"name": "bad", "type": "document_folder", "path": "/unused"}
     )

@@ -1,4 +1,3 @@
-"""Technology breadth, per-category coverage, and parallel catalog research."""
 # ruff: noqa: E402
 
 from __future__ import annotations
@@ -176,17 +175,14 @@ def test_every_category_says_named_mentioned_absent_or_unscanned_with_sources():
     }
     assert rows["programming-languages"]["status"] == "named"
     assert {t["name"] for t in rows["programming-languages"]["technologies"]} == {"Python", "SQL"}
-    # Categories named without a product keep the passage and the page's digest.
     assert rows["optimization"]["status"] == "category_only"
     assert rows["optimization"]["mentions"][0]["content_sha256"] == "sha-operations"
     assert rows["wms"]["status"] == "category_only"
     assert rows["data-analytics"]["status"] == "category_only"
-    # A third party writing about someone else is not evidence about Acme.
     assert rows["machine-learning"]["status"] == "searched_not_found"
     assert rows["mes"]["status"] == "searched_not_found"
     assert rows["mes"]["searched"] == 3
 
-    # Found on real runs: a director's law degree and a bio's job function.
     bios = [
         _doc(
             SITE + "board",
@@ -206,8 +202,6 @@ def test_every_category_says_named_mentioned_absent_or_unscanned_with_sources():
     assert {row["status"] for row in unscanned["categories"]} == {"not_scanned"}
 
 
-# Each found by indexing 1,000 pages of a company's own site (2026-12-07): depth
-# turns every catalogued name that is also an English word into a false positive.
 @pytest.mark.parametrize(
     "text",
     [
@@ -221,7 +215,6 @@ def test_every_category_says_named_mentioned_absent_or_unscanned_with_sources():
         "Bridge lances are used for clip attachments, airflow and cable pass-throughs.",
         "Bulky angular designs are a great fit for CNC machining.",
         "DET chose to pursue developing a packer or plug system.",
-        # "statistics" satisfies R's own context rule; the ticker is what rules it out.
         "Ryder System, Inc. (NYSE: R) shared fleet statistics with investors.",
         "MISO and the Great Plains states received a DOE grant for transmission.",
         "Regression testing is part of every release.",
@@ -351,7 +344,6 @@ def test_practices_are_reported_beside_products_never_as_them():
     assert rows["data-architecture"]["kind"] == "practice"
     assert rows["data-architecture"]["status"] == "named"
     assert rows["genai-techniques"]["status"] == rows["ai-evaluation"]["status"] == "named"
-    # A data practice does not make Acme a named user of a data product.
     assert rows["data-analytics"]["status"] != "named"
     assert report["status_counts_by_kind"]["practice"]["named"] == 3
     concepts = {row["id"]: row for row in taxonomy()["concepts"]}
@@ -366,8 +358,6 @@ def test_spellings_that_differ_only_in_case_name_different_things():
 
 
 def test_indexed_matching_finds_what_one_alternation_of_every_alias_finds():
-    # The index replaced a single alternation over ~2,000 aliases that cost
-    # ~0.2 ms per character; it must stay the same answer.
     def pattern(index, alias):
         body = re.escape(alias)
         if alias not in technology._CASE_SENSITIVE:
@@ -388,7 +378,6 @@ def test_indexed_matching_finds_what_one_alternation_of_every_alias_finds():
     for text in texts:
         expected = [(m.start(), m.end(), int(m.lastgroup[1:])) for m in every.finditer(text)]
         assert technology._alias_matches(text) == expected, text
-    # A selection is the same alternation over the selected aliases only.
     kept = frozenset(i for i, (_, name) in enumerate(technology._ALIASES) if name != "Boomi")
     narrowed = re.compile(
         "|".join(pattern(i, a) for i, (a, _) in enumerate(technology._ALIASES) if i in kept)
@@ -430,8 +419,6 @@ def test_extended_tier_is_attributed_and_matched_as_written():
     found = _names("Experience with Autodesk Inventor and Adobe Illustrator is required.")
     assert {"Autodesk Inventor", "Adobe Illustrator"} <= found
     assert technology.TECHNOLOGY_TIER["Autodesk Inventor"] == "extended"
-    # Extended spellings are case-sensitive, and a one-word extended name needs
-    # software context; a word for a kind of software is not a product at all.
     assert technology.TECHNOLOGY_TIER["Clarizen"] == "extended"
     assert "Clarizen" not in _names("Clarizen was founded by two friends.", kind="official")
     assert "Clarizen" not in _names("clarizen software", kind="official")
@@ -439,8 +426,6 @@ def test_extended_tier_is_attributed_and_matched_as_written():
     for word in ("Concurrency", "Middleware", "Stormwater", "Debuggers", "Telephony", "Wiki"):
         assert word not in technology.TECHNOLOGY_CATEGORY
 
-    # The tiers never share a spelling: the curated entry owns it, so a rebuild
-    # is owed whenever the core catalog gains a name.
     def spellings(tier):
         return {
             spelling.casefold()
@@ -450,7 +435,6 @@ def test_extended_tier_is_attributed_and_matched_as_written():
         }
 
     assert not spellings("core") & spellings("extended")
-    # Social networks are where a company markets, not what it runs.
     for name in ("LinkedIn", "Facebook", "Instagram", "TikTok", "YouTube"):
         assert name not in technology.TECHNOLOGY_CATEGORY
 
@@ -472,7 +456,6 @@ def test_selection_narrows_families_and_names_and_refuses_unknowns():
     assert core.admits("Boomi") and not core.admits("Autodesk Inventor")
     products = resolve(TechnologySelection(kinds=["product"]))
     assert products.admits("Python") and not products.admits("Data mesh")
-    # A deselected longer spelling does not hide a selected shorter one.
     narrow = resolve(TechnologySelection(exclude=["Azure Machine Learning"]))
     found = linked_technologies(
         "Models train in Azure Machine Learning.",

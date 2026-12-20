@@ -1,5 +1,3 @@
-"""Artifact adoption, evidence identity, and outputs that outlive their jobs."""
-
 from __future__ import annotations
 
 import io
@@ -176,8 +174,6 @@ def test_jobs_survive_restart_and_deletion_never_changes_publication(context):
         jobs.finish(job.id, result={"artifact_id": kept["id"]})
         assert observer.get(job.id)["result"]["artifact_id"] == kept["id"]
         observer.clear(job.id)
-        # Cleared is dismissed: off every listing, still read by its id, so an
-        # agent holding the job id still gets its result.
         assert jobs.get(job.id)["result"]["artifact_id"] == kept["id"]
         assert job.id not in {entry["id"] for entry in jobs.list()}
         assert jobs.list() == []
@@ -229,8 +225,6 @@ def test_named_base_can_be_reenabled_after_reconfiguration(context):
 
 def test_active_or_wrong_region_pruning_cannot_delete_trials(context):
 
-    # A source with no evidence still records a finished experiment; use a
-    # real experiment row to test the parent's status guard transactionally.
     kb = context.config.knowledge_base_id
     experiment = Experiment(
         "guarded",
@@ -270,7 +264,6 @@ def test_evaluation_history_deletion_keeps_its_inspectable_output(context):
         gates_passed=True,
         report={"evidence": "self-contained report"},
     )
-    # Simulate an older deployment whose completed report predates publications.
     context.state.execute(
         "DELETE FROM artifact_publications WHERE artifact_id='evaluation:published-run'"
     )
@@ -488,7 +481,6 @@ def test_evaluation_baseline_excludes_typed_and_saved_artifact_content(context):
     before = replay.replay_query(baseline, query)
     after = replay.replay_query(content, query)
     assert not before.failed and not after.failed
-    # Global schema/group nodes may remain; no artifact content can enter B0.
     assert not before.memory_record_ids
     assert not any(
         "artifact-records" in identifier or "file:artifacts:" in identifier
@@ -518,7 +510,6 @@ def test_promotion_failure_preserves_the_previous_overlay_and_output(context, mo
 
 @pytest.mark.parametrize("marker", ["5", "current"])
 def test_existing_schema_marker_cannot_skip_artifact_upgrade(context, marker):
-    """An old fleet must migrate before source adoption or publication reads."""
     from pheasant.persistence.state_store import SCHEMA_VERSION
 
     saved = artifacts.save(context, artifacts.SaveRequest(markdown="# Preserved output"))
@@ -661,7 +652,6 @@ def test_readonly_notification_cleanup_does_not_fail_durable_deletion(
         assert store.clear_finished("done") == {"done"}
     assert store.get("done") is not None and migrated.exists(), "dismissed, not deleted"
     assert store.list() == []
-    # The notification is handled in another process after the row is gone.
     assert store.clear_finished("done") == set()
     assert not migrated.exists()
 
@@ -702,7 +692,7 @@ def test_retirement_is_hidden_while_the_fleet_writer_is_deferred(context):
     assert context.state.rows(
         "SELECT valid_until FROM memory_records WHERE record_id=?", (written["artifact_id"],)
     )[0]["valid_until"]
-    assert context.state.rows("SELECT id FROM artifacts")  # writer has not pruned yet
+    assert context.state.rows("SELECT id FROM artifacts")
     assert not replay.replay_query(variant, query).ranked_ids
     assert (
         publications.status(
@@ -712,11 +702,7 @@ def test_retirement_is_hidden_while_the_fleet_writer_is_deferred(context):
     )
 
 
-# ------------------------------------------------- records on a serving replica
-
-
 def _serving(context, monkeypatch):
-    """The api tier of a fleet: it does not index, and /state is the indexer's."""
     from dataclasses import replace
 
     from pheasant.services import artifact_dispatch
@@ -740,9 +726,6 @@ def _project(context):
 
 
 def test_a_serving_replica_hands_a_new_record_to_the_indexer(context, monkeypatch):
-    """No agent-memory source: the first record creates artifact-records under
-    /state, which a serving replica cannot write, so its file is written and
-    indexed by the indexer from the outbox, like a saved artifact."""
     from pheasant.persistence import artifact_outbox
 
     assert artifact_records.source(context) is None
@@ -766,7 +749,7 @@ def test_a_serving_replica_hands_a_new_record_to_the_indexer(context, monkeypatc
         (source.name, "%Quillfeather%"),
     )
     assert artifacts.get(serving, written["artifact_id"])["index_status"] == "indexed"
-    _project(context)  # an applied intent is gone; a second pass does nothing
+    _project(context)
     assert len(list((source.path / "org").glob("*.md"))) == 1
 
 
@@ -817,8 +800,6 @@ def test_a_serving_replica_retires_a_record_through_the_indexer(context, monkeyp
 def test_a_local_writer_and_an_existing_memory_mount_still_write_in_place(
     context, monkeypatch, tmp_path
 ):
-    """Standalone writes the file itself; so does a serving replica whose
-    region kept its agent-memory source outside /state (a writable /memory)."""
     from pheasant.config.schema import PheasantConfig
     from pheasant.persistence import artifact_outbox
     from pheasant.registry.source_registry import SourceRegistry
@@ -844,9 +825,6 @@ def test_a_local_writer_and_an_existing_memory_mount_still_write_in_place(
 
 
 def test_a_region_whose_config_no_longer_names_agent_memory_keeps_it(context, tmp_path):
-    """Dropping agent-memory from the defaults must not orphan a region's
-    records: the source stays registered, so it is still the record source
-    and still synced."""
     from pheasant.artifacts.store import artifact_source
     from pheasant.config.schema import PheasantConfig
     from pheasant.registry.source_registry import SourceRegistry

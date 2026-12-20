@@ -1,8 +1,3 @@
-/**
- * Things any part of the app can ask the shell to do. The dialogs and the
- * theme have one owner (`components/TopBar.tsx`), and the command bar, a
- * button deep in a page or an extension command ask it by name.
- */
 export const SHELL_EVENTS = {
   openCommands: "pheasant:open-commands",
   openAgent: "pheasant:open-agent",

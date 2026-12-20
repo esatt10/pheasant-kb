@@ -1,12 +1,6 @@
 import { ALL_NODE_TYPES, NODE_TYPE_SHAPES, colorForNode } from "./graphStyles";
+import { Button } from "../components/form";
 
-/**
- * Legend that doubles as the filter.
- *
- * Every entry is a toggle, so hiding the concept haze is one click and the
- * legend never claims to show something the canvas is filtering out. Types
- * absent from the current index are omitted entirely rather than listed dead.
- */
 export function GraphLegend({
   counts,
   hidden,
@@ -23,7 +17,7 @@ export function GraphLegend({
       {types.map((type) => {
         const off = hidden.includes(type);
         return (
-          <button
+          <Button variant="plain"
             key={type}
             className={`legend-entry${off ? " legend-entry--off" : ""}`}
             onClick={() => onToggle(type)}
@@ -35,7 +29,7 @@ export function GraphLegend({
             />
             {type.replace(/_/g, " ")}
             {counts[type] ? <span className="muted"> {counts[type]}</span> : null}
-          </button>
+          </Button>
         );
       })}
     </div>

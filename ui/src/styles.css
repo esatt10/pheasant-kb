@@ -1,19 +1,4 @@
-/* pheasant design tokens.
-   Light by default — this is a reading and research tool, and long sessions
-   over documents read better on paper-like surfaces. Dark is opt-in via
-   [data-theme="dark"] on <html>, set by the theme toggle and persisted. */
-
 :root {
-  /* The app's density, set in two places. Every font size in this file is
-     multiplied by --fs, and every padding, margin and gap by --sp, so the
-     whole interface scales the way browser zoom would -- without CSS `zoom`,
-     which leaves pointer coordinates in one space and layout in another and
-     puts the graph's hit targets and every resize handle off the cursor.
-     Widths, the graph canvas and icons are not scaled.
-
-     80% on a desktop: at 100% it read large enough that people zoomed the
-     browser out to work. A phone has its own values below, tuned for a
-     390px screen. */
   --fs: 0.8;
   --sp: 0.8;
   --topbar-h: calc(56px * var(--sp));
@@ -28,8 +13,6 @@
 
   --text: #1f1c17;
   --text-soft: #57524a;
-  /* 5.9:1 on white, 5.3:1 on --bg-sunken: AA for the small type it is used
-     for. #8a8377 was 3.8:1, below AA, on every secondary line in the app. */
   --muted: #6b655b;
 
   --accent: #5f6b45;
@@ -139,15 +122,10 @@ a {
   color: var(--accent-text);
 }
 
-/* ------------------------------------------------------------------ shell */
-
 .app {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  /* A phone's 100vh is the viewport with the browser's address bar *hidden*,
-     so with it showing, the bottom of the app -- the chat composer -- sat
-     under the browser chrome. `dvh` is the viewport as it is now. */
   height: 100dvh;
   background: var(--bg-sunken);
 }
@@ -156,11 +134,6 @@ a {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  /* A docked side panel takes its width from the page rather than sitting on
-     top of it: the whole reason to dock rather than overlay is that the row
-     under review has to stay visible beside the detail. `--side-panel` is set
-     on the document only while a panel is open, so this is 0 by default and
-     the shell is byte-identical to what it was without one. */
   padding-right: var(--side-panel, 0px);
   transition: padding-right 140ms ease;
 }
@@ -186,9 +159,6 @@ a {
   white-space: nowrap;
 }
 
-/* The mark is full-colour artwork on a transparent ground, so it sits directly
-   on the bar rather than in a tinted tile — a solid fill behind it would fight
-   the illustration's own greens and creams in both themes. */
 .topbar__logo {
   display: grid;
   place-items: center;
@@ -210,8 +180,6 @@ a {
   white-space: nowrap;
 }
 
-/* The knowledge base switcher keeps the name's look; it is a native select so
-   it works with a keyboard, a screen reader and a phone's picker. */
 .topbar__kb-switch {
   appearance: none;
   background: transparent;
@@ -223,7 +191,6 @@ a {
   color: var(--muted);
   cursor: pointer;
   padding-right: calc(14px * var(--sp));
-  /* A press target is at least 24px each way (WCAG 2.2 target size). */
   min-height: 24px;
 }
 
@@ -238,8 +205,6 @@ a {
   align-items: center;
   gap: calc(8px * var(--sp));
 }
-
-/* ----------------------------------------------------------------- atoms */
 
 .btn {
   display: inline-flex;
@@ -311,7 +276,6 @@ a {
   background: var(--danger-soft);
 }
 
-/* Armed: the next press removes (two-press destructive buttons). */
 .btn--danger.btn--armed {
   border-color: var(--danger);
   background: var(--danger-soft);
@@ -409,7 +373,6 @@ select.text-input {
   color: var(--danger);
 }
 
-/* A source that reads, with some items it could not: see SourceStatus.tsx. */
 .source-status--partial {
   color: var(--warn);
 }
@@ -439,11 +402,6 @@ select.text-input {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
 }
-
-.artifact-records { padding: 16px; margin-bottom: 16px; }
-.artifact-records__editor { min-height: 96px; resize: vertical; }
-.artifact-records__actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
-
 .checkbox,
 .legend-row {
   display: flex;
@@ -493,9 +451,6 @@ select.text-input {
   color: var(--text-soft);
 }
 
-/* Visible from every page (rendered once in TopBar) — a source registered
-   or synced from anywhere in the app stays visible as "in progress" even
-   after leaving the dialog that started it. */
 .sync-badge {
   display: inline-flex;
   align-items: center;
@@ -516,24 +471,8 @@ select.text-input {
   background: var(--danger);
 }
 
-/* --------------------------------------------------------------- notebook */
-
 .notebook {
   display: grid;
-  /* Panes are separated by drag handles, so the track list alternates
-     pane / resizer / pane / resizer / pane.
-
-     Every child is placed by *name*. Auto-placement put each child in the
-     next free track, so a collapsed pane (whose resizer is not rendered) or a
-     breakpoint that hid the rail shifted every later pane one track left:
-     the chat landed in an 8px column and the graph in the chat's. A named
-     area cannot be taken by a sibling.
-
-     The four columns hold the Notebook's tiles (`components/Tiles.tsx`).
-     Each side track is computed per render (`--nb-left`, `--nb-inner`,
-     `--nb-right`): the
-     column's width, a 44px spine when all its tiles are folded, a drop strip
-     while a tile is being dragged, or nothing when it is empty. */
   grid-template-columns:
     var(--nb-left, var(--rail, 280px)) var(--nb-lgrip, 8px)
     var(--nb-inner, 0px) var(--nb-igrip, 0px) minmax(0, 1fr)
@@ -545,8 +484,6 @@ select.text-input {
   background: var(--bg-sunken);
 }
 
-/* A hit area wider than the visible grip: a 2px line is precise to look at
-   and miserable to grab. */
 .resizer {
   align-self: stretch;
   display: flex;
@@ -620,8 +557,6 @@ select.text-input {
 .pane__body--pad {
   padding: calc(12px * var(--sp));
 }
-
-/* ------------------------------------------------------------ source rail */
 
 .source-list {
   display: flex;
@@ -723,19 +658,12 @@ select.text-input {
   flex: none;
 }
 
-/* ------------------------------------------------------------------- chat */
-
 .chat {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-width: 0;
   min-height: 0;
-  /* The reading column: on a wide pane the thread and the composer sit
-     centred in it, so a question and its answer read as one conversation
-     rather than an answer against the left edge and a bubble against the
-     right with the pane's width between them. A pane narrower than this
-     is used whole. */
   --chat-column: 48rem;
 }
 
@@ -800,8 +728,6 @@ select.text-input {
   color: var(--muted);
 }
 
-/* The composer's "+": add files. A quiet outline beside the text, the same
-   size as the send button so the row keeps one height. */
 .composer__attach {
   width: calc(34px * var(--sp));
   height: calc(34px * var(--sp));
@@ -858,8 +784,6 @@ select.text-input {
   cursor: not-allowed;
 }
 
-/* Dictation: off is an outline mic, on is a filled one on the danger colour,
-   pulsing while it listens, with the time left beside it. */
 .composer__mic {
   display: inline-flex;
   align-items: center;
@@ -949,8 +873,6 @@ select.text-input {
   flex-wrap: wrap;
 }
 
-/* The controls under the composer are used on every question: not below the
-   row's own 11px floor. */
 .composer__hint :is(.btn--small, select) {
   font-size: max(11.5px, calc(12.5px * var(--fs)));
 }
@@ -959,8 +881,6 @@ select.text-input {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--sp));
-  /* Fills its turn, which `.chat__scroll > *` centres in the reading
-     column; a message has no width of its own to get wrong. */
   max-width: 100%;
   min-width: 0;
   width: 100%;
@@ -982,9 +902,6 @@ select.text-input {
 }
 
 .msg__answer {
-  /* Reading text, not interface text: a step larger than the controls around
-     it, a generous line height, and a measure of about 72 characters, so a
-     wide pane does not turn a paragraph into lines too long to track. */
   font-size: calc(16px * var(--fs));
   line-height: 1.7;
   color: var(--text);
@@ -994,8 +911,6 @@ select.text-input {
   overflow-wrap: anywhere;
 }
 
-/* Markdown and nested flex content can otherwise keep their min-content width
-   (a long URL, identifier, or inline code token) and push the chat sideways. */
 .answer-markdown {
   max-width: 100%;
   min-width: 0;
@@ -1006,8 +921,6 @@ select.text-input {
   overflow-wrap: anywhere;
 }
 
-/* The answer's Markdown renders inside .answer-markdown, so the measure and
-   the lead paragraph are set on that wrapper's children. */
 :is(.msg__answer, .msg__answer .answer-markdown) > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, .math--display) {
   max-width: 72ch;
 }
@@ -1016,7 +929,6 @@ select.text-input {
   margin: 0 0 calc(14px * var(--sp));
 }
 
-/* The first paragraph is the answer; what follows supports it. */
 .msg__answer > .answer-markdown:first-child > p:first-child {
   font-size: 1.04em;
 }
@@ -1047,8 +959,6 @@ select.text-input {
 .msg__answer table {
   display: block;
   max-width: 100%;
-  /* A long table scrolls inside the answer instead of pushing the
-     conversation off screen; the header row stays in view. */
   max-height: 28rem;
   margin: 0 0 calc(12px * var(--sp));
   overflow: auto;
@@ -1074,8 +984,6 @@ select.text-input {
   font-weight: 650;
 }
 
-/* Rich text: headings step down from the answer's own size rather than the
-   document's, so a model emitting `##` does not shout. */
 .msg__answer h3,
 .msg__answer h4,
 .msg__answer h5,
@@ -1118,8 +1026,6 @@ select.text-input {
   text-underline-offset: 2px;
 }
 
-/* Code blocks scroll inside themselves — a long line must never widen the
-   chat pane and force the whole workspace to scroll sideways. */
 .answer-code {
   margin: 0 0 calc(12px * var(--sp));
   padding: calc(10px * var(--sp)) calc(12px * var(--sp));
@@ -1130,8 +1036,6 @@ select.text-input {
   max-width: 100%;
 }
 
-/* Typeset math (`util/math.ts`). A displayed equation scrolls inside itself
-   for the same reason a code block does. */
 .math--display {
   display: block;
   max-width: 100%;
@@ -1189,8 +1093,6 @@ select.text-input {
   padding: 0;
 }
 
-/* A section heading reads as one: larger than the text, more space above it
-   than below, so it groups with what it introduces. */
 .msg__answer h1,
 .msg__answer h2,
 .msg__answer h3 {
@@ -1199,8 +1101,6 @@ select.text-input {
   letter-spacing: -0.005em;
 }
 
-/* A question that read close to one about the knowledge base itself, but was
-   searched: how to ask it explicitly. */
 .msg__hint {
   margin: 0;
   padding: calc(6px * var(--sp)) calc(10px * var(--sp));
@@ -1313,8 +1213,6 @@ select.text-input {
   max-width: 220px;
 }
 
-/* The section a cited passage came from, for sources with a taxonomy. Set off
-   from the file name so the chip reads "file · section" at a glance. */
 .source-chip__section {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1337,9 +1235,6 @@ select.text-input {
   font-size: calc(13px * var(--fs));
 }
 
-/* Live workflow trace while an answer is being built. Completed steps stay
-   visible and recede; the current one stays legible — the point is to show
-   that work is happening and what kind, not to be read closely. */
 .progress {
   list-style: none;
   margin: calc(8px * var(--sp)) 0 0;
@@ -1416,8 +1311,6 @@ select.text-input {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-
-/* ------------------------------------------------------------------ graph */
 
 .graph-pane__body {
   position: relative;
@@ -1497,9 +1390,6 @@ select.text-input {
   border-color: var(--warn);
 }
 
-/* Horizon controls: depth is the main readability lever on a big graph, so it
-   sits on the canvas rather than in a menu. The overlay itself is
-   pointer-events:none so the canvas stays draggable; the controls opt back in. */
 .horizon {
   display: flex;
   flex-direction: column;
@@ -1565,9 +1455,6 @@ select.text-input {
   box-shadow: var(--shadow);
 }
 
-/* Relationship colours for the Columns layout (GraphCanvas `EdgeKey`). Keep
-   the key along the bottom edge, away from the horizon controls at the top
-   and the zoom controls at the bottom-right. */
 .graph-edge-key {
   position: absolute;
   left: 12px;
@@ -1623,12 +1510,6 @@ select.text-input {
   font-size: calc(11.5px * var(--fs));
   color: var(--text-soft);
   flex: none;
-  /* The canvas shell is `position: absolute` (it has to be, for Cytoscape to
-     size against the pane rather than its own content), so on the Graph page
-     the legend is the *only* in-flow child of the column and lands at the top
-     — under the overlay controls. Pushing it to the end restores the bottom
-     strip the border-top is drawn for; where a flexing sibling already does
-     that (the Notebook's graph pane), this changes nothing. */
   margin-top: auto;
 }
 
@@ -1673,20 +1554,15 @@ select.text-input {
   border-radius: 1px;
 }
 
-/* -------------------------------------------------------------- inspector */
-
 .inspector {
   display: flex;
   flex-direction: column;
   gap: calc(14px * var(--sp));
   padding: calc(14px * var(--sp));
-  /* Fill the pane so the content tab can hand its leftover space to
-     .content-block rather than stopping at an arbitrary height. */
   height: 100%;
   min-height: 0;
 }
 
-/* The tab body inside the inspector; also a column so content can stretch. */
 .inspector__tabbody {
   display: flex;
   flex-direction: column;
@@ -1700,7 +1576,6 @@ select.text-input {
   gap: calc(6px * var(--sp));
 }
 
-/* Rendered Markdown reads as prose, not as a code block. */
 .content-block--rich {
   font-family: inherit;
   font-size: calc(13px * var(--fs));
@@ -1723,8 +1598,6 @@ select.text-input {
   overflow-x: auto;
   border-collapse: collapse;
 }
-
-/* --------------------------------------------------- collapsible rail */
 
 .notebook > .tile-col--left { grid-area: left; }
 .notebook > .resizer--rail { grid-area: lgrip; }
@@ -1884,9 +1757,6 @@ select.text-input {
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  /* Was max-height: 460px, which cut long files off in the middle of a pane
-     that had room to spare. The inspector is a flex column, so the content
-     block claims what is left and scrolls inside itself. */
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -1901,8 +1771,6 @@ select.text-input {
   font-size: calc(12.5px * var(--fs));
   color: var(--accent-text);
 }
-
-/* ------------------------------------------------------------ empty state */
 
 .empty-state {
   max-width: 640px;
@@ -1975,8 +1843,6 @@ select.text-input {
   white-space: pre;
 }
 
-/* ------------------------------------------------------------------ pages */
-
 .page {
   max-width: 1000px;
   margin: 0 auto;
@@ -2017,8 +1883,6 @@ select.text-input {
   color: var(--text);
 }
 
-/* Wide tables scroll inside their own container rather than pushing the page
-   sideways — the actions column is the first thing to get clipped otherwise. */
 .table-scroll {
   overflow-x: auto;
   border: 1px solid var(--border);
@@ -2092,10 +1956,6 @@ select.text-input {
   align-items: center;
 }
 
-/* A table whose rows become cards on a phone (the Sources table). Its
-   actions column sat about 1,000px to the right behind two horizontal
-   scrollers, so a phone could not reach "remove" at all; as a card every
-   field is a line and the actions wrap underneath at a touch size. */
 @media (max-width: 860px) {
   .table-scroll.table-scroll--cards {
     overflow-x: visible;
@@ -2177,8 +2037,6 @@ select.text-input {
     min-height: 36px;
   }
 
-  /* Apart from the others, so it is not the button a thumb lands on by
-     reaching for "disable". */
   .data-table--cards .actions-cell .btn--danger {
     margin-left: auto;
   }
@@ -2234,8 +2092,6 @@ select.text-input {
   border: 1px solid var(--danger);
   color: var(--danger);
 }
-
-/* ----------------------------------------------------------------- modals */
 
 .modal-scrim {
   position: fixed;
@@ -2335,8 +2191,6 @@ select.text-input {
   color: var(--muted);
 }
 
-/* ----------------------------------------------------------- config page */
-
 .yaml-editor {
   width: 100%;
   min-height: 420px;
@@ -2389,22 +2243,11 @@ select.text-input {
   margin-bottom: calc(8px * var(--sp));
 }
 
-/* ------------------------------------------------------------ responsive */
-
-/* Narrow windows: the Notebook moves tiles into its middle column itself
-   (`pages/Notebook.tsx`), so its side tracks are already empty here.
-
-   The topbar's nav and actions fold behind a menu button. Left inline they
-   laid every page out ~1,075px wide on a 390px phone, and a mobile browser
-   answers that by zooming the whole app out until it fits -- which is what
-   made it unusable rather than merely cramped. */
 .topbar {
   position: relative;
 }
 
 @media (max-width: 860px) {
-  /* A table wider than a phone scrolls inside itself instead of widening the
-     page (`.table-scroll` already does this for the tables that opt in). */
   .data-table {
     display: block;
     overflow-x: auto;
@@ -2419,8 +2262,6 @@ select.text-input {
     padding: calc(16px * var(--sp)) calc(16px * var(--sp)) calc(40px * var(--sp));
   }
 
-  /* Title and lede take the row; the actions wrap underneath rather than
-     squeezing the lede into a column a few words wide. */
   .page__header {
     flex-wrap: wrap;
     align-items: flex-start;
@@ -2445,7 +2286,17 @@ select.text-input {
 
 }
 
-/* ---------------------------------------------------------- agent trace */
+.trace-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--sp));
+}
+
+.trace-card__header {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: max(12px, calc(12.5px * var(--fs)));
+}
 
 .trace {
   display: flex;
@@ -2490,8 +2341,6 @@ select.text-input {
   font-size: max(11px, calc(11.5px * var(--fs)));
 }
 
-/* The name column is set in em so it grows with the type; a name longer
-   than it wraps rather than running into the detail beside it. */
 .trace__name {
   overflow-wrap: anywhere;
   color: var(--accent-text);
@@ -2505,8 +2354,6 @@ select.text-input {
   overflow-wrap: anywhere;
 }
 
-/* Inline after the step's text, so naming a model widens no column: the
-   metrics keep their right-aligned seconds and the chip wraps with the text. */
 .trace__model {
   display: inline-block;
   margin-left: calc(6px * var(--sp));
@@ -2555,9 +2402,6 @@ select.text-input {
   white-space: nowrap;
 }
 
-/* By the trace's own width rather than the viewport's: on a desktop the chat
-   column sits between two panels and is often narrower than a phone is wide
-   in landscape, and three metrics beside the detail left it a sliver. */
 @container (max-width: 640px) {
   .trace__list li {
     grid-template-columns: 9.5em minmax(0, 1fr);
@@ -2579,8 +2423,6 @@ select.text-input {
     grid-column: 1;
   }
 }
-
-/* --------------------------------------------------------------- meters */
 
 .meter {
   height: 7px;
@@ -2622,7 +2464,6 @@ select.text-input {
   color: var(--text);
 }
 
-/* Cancel on a running or queued sync: small, and pushed to the row's end. */
 .job__cancel {
   margin-left: auto;
   padding: 0 calc(6px * var(--sp));
@@ -2679,9 +2520,6 @@ select.text-input {
   background: var(--danger);
 }
 
-/* An unknown total animates instead of sitting at 0% — a bar frozen at zero
-   for the whole listing phase reads as "stuck", which is the opposite of what
-   a progress indicator is for. */
 .job__bar--indeterminate .job__bar-fill {
   width: 35%;
   animation: job-slide 1.2s ease-in-out infinite;
@@ -2710,21 +2548,10 @@ select.text-input {
   color: var(--danger);
 }
 
-/* --------------------------------------------------------------------------
-   Per-source indexing progress (Phase 35.1).
-
-   A `sync_all` over eight sources was one bar over one counter, so the source
-   that was stuck rendered identically to the seven that were fine. These are
-   the per-source rows that replace that, shared by the jobs tray and the
-   Sources page so the two can never disagree about what "stalled" looks like.
-   -------------------------------------------------------------------------- */
-
 .job__bar--compact {
   height: 3px;
 }
 
-/* Stalled is a *warning*, not a failure: the pass may still recover, and
-   colouring it like an error trains people to ignore real ones. */
 .job__bar--stalled .job__bar-fill,
 .job-source--stalled .job__bar-fill,
 .source-progress--stalled .job__bar-fill {
@@ -2797,10 +2624,6 @@ select.text-input {
   color: inherit;
 }
 
-/* ==========================================================================
-   Upload drop zone.
-   ========================================================================== */
-
 .upload {
   display: flex;
   flex-direction: column;
@@ -2836,10 +2659,6 @@ select.text-input {
   color: var(--text-soft);
   font-size: calc(13px * var(--fs));
 }
-
-/* ==========================================================================
-   Full-screen graph workspace.
-   ========================================================================== */
 
 .graph-page {
   display: grid;
@@ -3003,10 +2822,6 @@ select.text-input {
   gap: calc(2px * var(--sp));
 }
 
-/* ==========================================================================
-   Retrieval tuning.
-   ========================================================================== */
-
 .retrieval-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -3018,10 +2833,6 @@ select.text-input {
   border-color: var(--accent-border);
   color: var(--accent-text);
 }
-
-/* ==========================================================================
-   Section taxonomy — the outline of a structured source, on the Sources page.
-   ========================================================================== */
 
 .taxonomy-outline__doc {
   margin: calc(10px * var(--sp)) 0 calc(14px * var(--sp));
@@ -3075,7 +2886,6 @@ select.text-input {
   color: var(--accent-text);
 }
 
-/* --- Agent memory (Step 33.10) ------------------------------------------ */
 .memory-page .memory-empty {
   padding: 1.25rem 1.5rem;
 }
@@ -3105,44 +2915,6 @@ select.text-input {
   opacity: 0.7;
   margin: 1rem 0 0.5rem;
 }
-.memory-card {
-  border: 1px solid var(--border, #33333a);
-  border-radius: 8px;
-  padding: 0.75rem 0.9rem;
-  margin-bottom: 0.5rem;
-}
-/* A corrected record stays visible — the point of superseding rather than
-   deleting is that the history is still there — but must not read as current. */
-.memory-card--superseded {
-  opacity: 0.55;
-}
-.memory-card__meta {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  font-size: calc(0.75rem * var(--fs));
-  opacity: 0.75;
-  margin-bottom: 0.35rem;
-  flex-wrap: wrap;
-}
-.memory-card__text {
-  margin: 0;
-  white-space: pre-wrap;
-}
-.memory-card__actions {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 0.5rem;
-  font-size: calc(0.75rem * var(--fs));
-}
-.memory-card__chain {
-  opacity: 0.6;
-}
-/* Base `.badge`. The modifiers below only ever set a background, so without
-   this every badge rendered as default-coloured text on a dark fill — the
-   memory page's "corrected" chip included. Found while adding `--warn`. */
 .badge {
   display: inline-block;
   padding: 0.1em 0.45em;
@@ -3156,7 +2928,6 @@ select.text-input {
   vertical-align: baseline;
 }
 
-/* The coloured modifiers are dark fills, so they carry light text. */
 .badge--org,
 .badge--user,
 .badge--session,
@@ -3181,7 +2952,6 @@ select.text-input {
 .badge--stale {
   background: #6b3f3f;
 }
-/* Citation chips: say when a passage was remembered rather than read. */
 .source-chip__memory {
   background: #8a6f9e;
   color: #fff;
@@ -3194,13 +2964,9 @@ select.text-input {
   display: inline-flex;
   gap: 0.35em;
   align-items: center;
-  /* The row's own size: at 0.8em of it the label was 7.4px on a desktop. */
   font-size: inherit;
 }
 
-/* Source-type filter chips in the Sources rail. Scoping by kind of source is
-   the control that stays usable once a knowledge base has more sources than
-   fit on one screen. */
 .source-types {
   display: flex;
   flex-wrap: wrap;
@@ -3230,247 +2996,6 @@ select.text-input {
   border-color: var(--accent-border);
   color: var(--accent-text);
 }
-
-/* ── Candidate review ──────────────────────────────────────────────────────
-   Three layers, and the density is the point: a reviewer with two hundred
-   proposals is triaging, not reading. One line per proposal, evidence on
-   demand, and bulk actions so a whole rule can be cleared in one gesture. */
-.candidates__count {
-  display: inline-block;
-  min-width: 1.5rem;
-  padding: 0 0.4rem;
-  margin-left: 0.4rem;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: calc(0.75rem * var(--fs));
-  font-weight: 600;
-  text-align: center;
-  vertical-align: middle;
-}
-.candidates__toolbar {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  flex-wrap: wrap;
-  margin: 0.75rem 0;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border);
-}
-.candidates__toolbar .input {
-  flex: 1 1 14rem;
-  min-width: 10rem;
-}
-.candidates__all {
-  display: flex;
-  gap: 0.35rem;
-  align-items: center;
-  font-size: calc(0.8rem * var(--fs));
-  color: var(--text-soft);
-  white-space: nowrap;
-}
-/* Reserves its space so the row does not reflow the moment something is
-   ticked — a toolbar that jumps under the cursor loses the next click. */
-.candidates__selection {
-  min-width: 6rem;
-  font-size: calc(0.8rem * var(--fs));
-  color: var(--accent-text);
-  font-variant-numeric: tabular-nums;
-}
-.candidates__group {
-  margin-bottom: 1rem;
-}
-.candidates__group-head {
-  display: flex;
-  gap: 0.75rem;
-  align-items: baseline;
-  padding: 0.35rem 0;
-}
-.candidates__link {
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  font-size: calc(0.78rem * var(--fs));
-  color: var(--muted);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.candidates__link:hover {
-  color: var(--text);
-}
-.candidate {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  margin-bottom: 0.35rem;
-  background: var(--bg-raised);
-}
-.candidate__row {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  padding: 0.45rem 0.6rem;
-  flex-wrap: wrap;
-}
-.candidate__text {
-  flex: 1 1 16rem;
-  font-family: var(--font-mono);
-  font-size: calc(0.85rem * var(--fs));
-  word-break: break-word;
-}
-.candidate__strength {
-  font-size: calc(0.75rem * var(--fs));
-  color: var(--accent-text);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.candidate__hint {
-  font-size: calc(0.75rem * var(--fs));
-  color: var(--muted);
-}
-/* Per-row actions stay hidden until the row is hovered or something inside it
-   has focus: with two hundred rows, four hundred always-visible buttons is
-   noise, and the bulk toolbar is the primary path anyway. Focus-within keeps
-   them reachable by keyboard, where hover does not exist. */
-.candidate__row-actions {
-  display: flex;
-  gap: 0.35rem;
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.candidate:hover .candidate__row-actions,
-.candidate:focus-within .candidate__row-actions {
-  opacity: 1;
-}
-.candidate__row-actions .button {
-  padding: 0.15rem 0.5rem;
-  font-size: calc(0.75rem * var(--fs));
-}
-.candidate__disclose {
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  color: var(--text-soft);
-  cursor: pointer;
-  display: inline-flex;
-  gap: 0.4rem;
-  align-items: baseline;
-}
-.candidate__disclose:hover {
-  color: var(--text);
-}
-.candidate__evidence {
-  border-top: 1px solid var(--border);
-  padding: 0.6rem 0.75rem 0.75rem;
-  background: var(--bg-sunken);
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-}
-.candidate__evidence-head {
-  display: flex;
-  gap: 0.75rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin-bottom: 0.5rem;
-  font-size: calc(0.85rem * var(--fs));
-}
-.candidate__calls {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: calc(0.8rem * var(--fs));
-}
-.candidate__calls th {
-  text-align: left;
-  font-weight: 600;
-  color: var(--muted);
-  font-size: calc(0.72rem * var(--fs));
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 0 0.5rem 0.25rem 0;
-  border-bottom: 1px solid var(--border);
-}
-.candidate__calls td {
-  padding: 0.3rem 0.5rem 0.3rem 0;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-.candidate__q {
-  font-style: italic;
-}
-.candidate__path {
-  display: inline-block;
-  margin-right: 0.3rem;
-  padding: 0 0.3rem;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
-  font-size: calc(0.75rem * var(--fs));
-}
-/* The most useful row in the table: the region was asked and had nothing. */
-.candidate__nothing {
-  color: var(--warn);
-}
-.candidate__trace {
-  margin: 0.5rem 0 0;
-  padding-left: 1.1rem;
-  font-size: calc(0.78rem * var(--fs));
-  color: var(--text-soft);
-}
-.candidate__trace li {
-  display: flex;
-  gap: 0.4rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  padding: 0.15rem 0;
-}
-.candidate__trace-end {
-  border-top: 1px dashed var(--border-strong);
-  margin-top: 0.3rem;
-  padding-top: 0.35rem;
-}
-.candidate__span {
-  font-size: calc(0.72rem * var(--fs));
-  color: var(--muted);
-}
-.candidate__status {
-  display: inline-block;
-  min-width: 5.5rem;
-  padding: 0 0.35rem;
-  border-radius: var(--radius-sm);
-  font-size: calc(0.7rem * var(--fs));
-  text-align: center;
-  background: var(--bg-active);
-  color: var(--text-soft);
-}
-.candidate__status--ok {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.candidate__status--error {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.candidate__status--shed {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.candidate__status--formed {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-weight: 600;
-}
-
-/* ── The evidence side panel ───────────────────────────────────────────────
-   Layer 4 of the review: what is actually behind a selected key.
-
-   Docked, not modal. A reviewer opens this to check one proposal against one
-   call, and a dialog would cover the proposal — so the panel is fixed to the
-   right edge and `.app__main` gives up the width for it (see `--side-panel`).
-   Below 1180px there is no width to give up, so it overlays instead.
-
-   The body scrolls on its own. A chunk is as long as a chunk is, and the
-   header has to stay reachable however much text is under it. */
 .sidepanel {
   position: fixed;
   top: var(--topbar-h);
@@ -3524,10 +3049,6 @@ select.text-input {
   border-bottom: 1px solid var(--border);
   flex: none;
 }
-/* The scrolling part. `min-height: 0` is what actually lets it scroll inside
-   a flex column — without it the body grows and the panel does the scrolling,
-   taking the header off screen with it. The bottom padding keeps the last
-   line clear of the jobs tray, which floats over this corner. */
 .sidepanel__body {
   flex: 1;
   min-height: 0;
@@ -3558,10 +3079,6 @@ select.text-input {
   color: var(--muted);
   font-size: calc(0.72rem * var(--fs));
 }
-/* Hashes wrap rather than truncate: the point of opening the panel is to get
-   the whole value, and an ellipsis here would defeat that. `anywhere` rather
-   than `break-all` so an id breaks at its own separators where it can and
-   splits mid-token only when a run of hex leaves no choice. */
 .sidepanel__v {
   font-family: var(--font-mono);
   font-size: calc(0.72rem * var(--fs));
@@ -3590,8 +3107,6 @@ select.text-input {
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* An answer is context for the keys below it, not the subject: cap it so the
-   list of keys stays reachable without scrolling past a chat transcript. */
 .sidepanel__content--short {
   max-height: 12rem;
   overflow-y: auto;
@@ -3634,9 +3149,6 @@ select.text-input {
   border-color: var(--accent-border);
   background: var(--accent-soft);
 }
-/* The resolved text sits under the key that names it, indented so the list
-   still reads as a list. It does not scroll on its own -- the panel body is
-   the one scroller, and a nested one would trap the wheel over a chunk. */
 .sidepanel__resolved {
   margin: 0 0 0.5rem 0.6rem;
   padding-left: 0.5rem;
@@ -3645,52 +3157,11 @@ select.text-input {
 .sidepanel__paths li {
   padding: 0.1rem 0;
 }
-/* Inside a resolved key the id is the longest value in the panel, and the
-   indent has already taken width from it. Stack the label so the value gets
-   the whole column rather than wrapping inside a narrow one. */
 .sidepanel__resolved .sidepanel__kv,
 .sidepanel__resolved .sidepanel__k {
   display: block;
 }
-
-/* A hash in the trace row is a control, not decoration — it is what opens the
-   panel — so it reads as one on hover and reports its state to a screen
-   reader through aria-pressed. */
-.candidate__key {
-  padding: 0 0.25rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: none;
-  font-family: var(--font-mono);
-  font-size: calc(0.72rem * var(--fs));
-  color: var(--muted);
-  cursor: pointer;
-}
-.candidate__key:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.candidate__key[aria-pressed="true"] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.candidate__key--criteria {
-  font-family: inherit;
-  border-color: var(--border);
-}
-.candidate__trace--on {
-  background: var(--accent-soft);
-  border-radius: var(--radius-sm);
-}
-.candidate__trace-hint {
-  margin: 0.35rem 0 0;
-}
-
 @media (max-width: 1180px) {
-  /* No width left to give up: overlay, and let the shadow carry the layering.
-     `--side-panel` is still set, so this has to win explicitly. */
   .app__main {
     padding-right: 0;
   }
@@ -3698,22 +3169,6 @@ select.text-input {
     width: min(24rem, 100vw);
   }
 }
-
-/* ---------------------------------------------------------------------------
-   The evaluation plane.
-
-   Three rules the visual language enforces, because each replaces a lie a
-   reader would otherwise not be able to see:
-
-   * A measurement that could not be made renders in the `muted` tone with an
-     em dash and an explicit note — never as a zero, which would look like a
-     bad score rather than an instrumentation gap.
-   * A value never appears without its denominator; the denominator is set at
-     the same weight as the number, not as a footnote.
-   * Gates are visually separate from scores. They are not tiles, they are not
-     coloured on a gradient, and they never sit in the same grid — because an
-     ACL leak is not a low number, it is a stop.
-   --------------------------------------------------------------------------- */
 
 .eval-page .eval-section {
   background: var(--bg-raised);
@@ -3783,8 +3238,6 @@ select.text-input {
   flex-wrap: wrap;
 }
 
-/* Same weight as the value on purpose: "0.89" and "0.89 over 5 of 103" are
-   different claims, and only the second one is true. */
 .eval-tile__denominator {
   font-family: var(--font-mono);
   font-size: calc(12px * var(--fs));
@@ -3924,8 +3377,6 @@ select.text-input {
 .eval-detail__grid code { font-size: calc(12px * var(--fs)); word-break: break-word; }
 .eval-detail__summary { margin: 0 0 calc(6px * var(--sp)); font-size: calc(13px * var(--fs)); }
 
-/* The limitation is not fine print. It is the sentence that stops the number
-   above it being read as a bigger claim than it is. */
 .eval-detail__limit {
   margin: 0;
   font-size: calc(12px * var(--fs));
@@ -4016,16 +3467,6 @@ select.text-input {
 
 .eval-page .data-table .num { text-align: right; font-family: var(--font-mono); }
 
-/* --------------------------------------------------------------------------
-   Retrieval tuning
-   --------------------------------------------------------------------------
-   The stage histogram is the page, and the one thing its styling has to carry
-   is the distinction between a stage a parameter can reach and one it cannot.
-   A bar chart where "the fusion demoted it" and "it was never indexed" render
-   identically invites the same response to two problems that have nothing in
-   common, so an unreachable stage is drawn muted and struck through with a
-   different accent rather than just labelled. */
-
 .tune-page .tune-section {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -4075,8 +3516,6 @@ select.text-input {
   background: var(--accent);
 }
 
-/* Not reachable by any parameter: a different colour, not a smaller bar. The
-   count is still true, and dimming the number would hide the finding. */
 .tune-page .stage--unreachable .stage__fill {
   background: var(--border-strong);
 }
@@ -4158,11 +3597,6 @@ select.text-input {
 .tune-page .gate--fail .badge { background: var(--danger); color: var(--bg-raised); }
 .tune-page .gate--pass .badge { background: var(--ok); color: var(--bg-raised); }
 
-/* Tuning: sweeps, rate tiles, and the experiment observability surface.
-   Charts use the app's own tokens rather than a chart palette — the only
-   colour distinctions here are status-like (tunable vs not, good vs bad) and
-   each one is labelled in text, so nothing depends on telling two hues apart. */
-
 .tune-page .sweeps {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -4189,9 +3623,6 @@ select.text-input {
   display: block;
 }
 
-/* Reserved so the readout swapping between its hover and resting text does
-   not reflow the grid — a chart that twitches as the pointer crosses it is
-   harder to read than one that does not. */
 .tune-page .sweep__readout {
   min-height: 18px;
   font-size: calc(12px * var(--fs));
@@ -4228,13 +3659,6 @@ select.text-input {
 }
 
 .tune-page .rate-tile__hint { font-style: italic; }
-
-/* Explanation, base/overlay layers, lineage and mechanism comparison.
-
-   `.explain` is a <details> rather than a tooltip: tooltips are unreachable by
-   keyboard on most implementations, vanish while you are reading them, and
-   cannot hold three paragraphs. This stays open while the reader looks
-   between it and the number it explains. */
 
 .tune-page .explain {
   display: inline-block;
@@ -4274,8 +3698,6 @@ select.text-input {
 .tune-page .explain__body p { margin: 0 0 calc(8px * var(--sp)); }
 .tune-page .explain__body p:last-child { margin-bottom: 0; }
 
-/* Set apart because it is the part people skip, and the part that prevents
-   the wrong action. */
 .tune-page .explain__caveat {
   border-left: 2px solid var(--warn);
   padding-left: calc(8px * var(--sp));
@@ -4352,10 +3774,7 @@ select.text-input {
 .tune-page .mechanisms__loss { color: var(--danger); font-weight: 600; }
 
 
-/* ---- Answers: figures, visuals, and the MCP App frame --------------------- */
 .answer-figure { margin: calc(10px * var(--sp)) 0; }
-/* 320px, not the natural size: most screenshots are 2x renders, and a 2x image
-   at its natural size shows everything in it twice as large as it was drawn. */
 .answer-figure img { max-width: 100%; max-height: 320px; border: 1px solid var(--border);
   border-radius: 8px; display: block; }
 .answer-figure__open { padding: 0; border: 0; background: none; cursor: zoom-in; }
@@ -4368,7 +3787,6 @@ select.text-input {
 .mcp-app-frame { width: 100%; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg-raised); display: block; }
 .mcp-app-slot { position: relative; }
-/* Fullscreen is the same frame restyled, not moved: a moved iframe reloads. */
 .mcp-app-frame--fullscreen { position: fixed; inset: 12px; z-index: 1000;
   width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); border-radius: 12px;
   box-shadow: 0 0 0 100vmax rgba(8, 10, 14, 0.6); }
@@ -4380,11 +3798,6 @@ select.text-input {
   border: 1px solid var(--border); background: var(--bg-raised); color: var(--text); }
 .composer__context { display: inline-flex; align-items: center; gap: calc(6px * var(--sp)); }
 
-/* ----------------------------------------------------- region & index queue */
-
-/* The pre-claim interval and the replica's own readiness, said in one strip
-   under the top bar. Full-bleed rather than a page `.banner`, because it is a
-   fact about the region and not about whichever page is open. */
 .region-banner {
   display: flex;
   align-items: center;
@@ -4517,8 +3930,6 @@ select.text-input {
   border-color: color-mix(in srgb, var(--danger) 35%, transparent);
 }
 
-/* Hatched, not animated: nothing is being processed, and a moving bar would
-   say that something is. */
 .queue-task__bar {
   height: 6px;
   border-radius: var(--radius-pill);
@@ -4551,7 +3962,6 @@ select.text-input {
   overflow: visible;
 }
 
-/* --- Inventory listings: a paged table that grows in place --------------- */
 .inv {
   margin: 0 0 calc(12px * var(--sp));
   border: 1px solid var(--border);
@@ -4628,9 +4038,6 @@ select.text-input {
   color: var(--muted);
 }
 
-/* --- Keyword quick reference: a floating, non-modal card ----------------- */
-/* Docked beside the chat column (over the graph pane), never over the
-   conversation or the sources rail; draggable by its header. */
 .keyref {
   position: fixed;
   z-index: 40;
@@ -4791,13 +4198,6 @@ select.text-input {
   color: var(--accent-text);
 }
 
-/* ------------------------------------------------------------------ tiles
-
-   Each Notebook column is a stack of tiles. Unfolded tiles share the height;
-   while two or more are unfolded the first is sized by a drag handle
-   (`--stack`). A folded tile is its header strip, or — in a side column with
-   nothing unfolded — a vertical spine. */
-
 .tile-col {
   display: flex;
   flex-direction: column;
@@ -4831,7 +4231,6 @@ select.text-input {
   min-width: 0;
 }
 .tile__host > .pane { flex: 1; }
-/* A tile can land in a narrow column; its header actions wrap rather than clip. */
 .tile__host > .pane > .pane__header { flex-wrap: wrap; row-gap: calc(6px * var(--sp)); }
 .tile-col > .drag-handle { margin: calc(-4px * var(--sp)) 0; }
 
@@ -4869,8 +4268,6 @@ select.text-input {
 .tile-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tile-grip:active { cursor: grabbing; }
 
-/* Where a dragged tile will land: a bar above the tile it goes before, or at
-   the foot of the column. An empty column offers itself as a dashed strip. */
 .tile--drop-before { box-shadow: 0 -4px 0 -1px var(--accent); }
 .tile-col--drop-end::after {
   content: "";
@@ -4897,8 +4294,6 @@ select.text-input {
 .tile-col--left .tile-col__placeholder,
 .tile-col--inner .tile-col__placeholder,
 .tile-col--right .tile-col__placeholder { writing-mode: vertical-rl; }
-
-/* ------------------------------------------------ source browser (taxonomy) */
 
 .drag-handle {
   flex: none;
@@ -5017,7 +4412,6 @@ select.text-input {
   font-variant-numeric: tabular-nums;
 }
 .browser-row__size { font-size: calc(11px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; }
-/* Health and data quality: a folder's readable share, a file's state (services/quality.py). */
 .browser-row__health { font-size: calc(11px * var(--fs)); font-variant-numeric: tabular-nums; }
 .browser-row__quality { font-size: calc(12px * var(--fs)); }
 .browser-row--unread { opacity: 0.75; cursor: default; }
@@ -5055,8 +4449,6 @@ select.text-input {
   margin: calc(6px * var(--sp)) 0;
 }
 
-/* ------------------------------------------------------------- file viewer */
-
 .viewer { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .viewer__header {
   flex: none;
@@ -5066,8 +4458,6 @@ select.text-input {
   padding: calc(10px * var(--sp)) calc(12px * var(--sp)) calc(8px * var(--sp));
   border-bottom: 1px solid var(--border);
 }
-/* Wraps rather than squeezing the name to nothing: the viewer can sit in a
-   column a few hundred pixels wide. */
 .viewer__title-row { display: flex; align-items: center; flex-wrap: wrap; gap: calc(6px * var(--sp)) calc(10px * var(--sp)); }
 .viewer__icon { font-size: calc(20px * var(--fs)); line-height: 1; }
 .viewer__title { flex: 1 1 140px; min-width: 0; }
@@ -5172,7 +4562,6 @@ select.text-input {
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 
-/* Syntax colours, from the theme so dark mode is not an afterthought. */
 :root {
   --syn-keyword: #8a3b6b;
   --syn-string: #3d6b2f;
@@ -5239,7 +4628,6 @@ select.text-input {
 .src-line--current { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .code-view__more { margin: calc(8px * var(--sp)) calc(16px * var(--sp)); }
 
-/* Markdown, set for reading: a measure, real headings, quiet code. */
 .md-view {
   max-width: 860px;
   padding: calc(20px * var(--sp)) calc(28px * var(--sp)) calc(48px * var(--sp));
@@ -5501,7 +4889,6 @@ select.text-input {
   .viewer__outline { display: none; }
 }
 
-/* "Search only here": the taxonomy view's source toggle, one level finer. */
 .scope-toggle {
   display: inline-flex;
   align-items: center;
@@ -5533,9 +4920,6 @@ select.text-input {
 .browser-row__omitted { color: var(--warn); }
 .answer-scope { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); }
 .browser-row__scope { color: var(--accent); font-size: calc(13px * var(--fs)); }
-/* The label truncates and the clear button never does: a long folder path
-   used to push the ✕ past the pill's clipped edge, where it could not be
-   pressed. The full scope is the pill's title. */
 .scope-pill { gap: calc(6px * var(--sp)); max-width: min(320px, 100%); min-width: 0; }
 .scope-pill__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope-pill__clear {
@@ -5550,11 +4934,6 @@ select.text-input {
 }
 .scope-pill__clear:hover { opacity: 1; }
 
-/* --------------------------------------------------------- cited passages
-
-   A cited passage in a rendered document, drawn with the CSS Custom
-   Highlight API (`browser/passage.ts`), so no view's DOM is rewritten. */
-
 ::highlight(pheasant-cite) {
   background-color: color-mix(in srgb, var(--warn) 32%, transparent);
 }
@@ -5563,8 +4942,6 @@ select.text-input {
   border-color: var(--warn);
   box-shadow: 0 0 0 1px var(--warn);
 }
-
-/* ------------------------------------------------------------- PDF pages */
 
 .pdf-shell {
   display: flex;
@@ -5605,9 +4982,6 @@ select.text-input {
 }
 .pdf-page canvas { display: block; }
 
-/* pdf.js's text layer, from its viewer stylesheet: transparent glyphs laid
-   over the canvas, which is what selection and the cited-passage highlight
-   attach to. */
 .pdf-page .textLayer {
   position: absolute;
   text-align: initial;
@@ -5641,14 +5015,11 @@ select.text-input {
   cursor: default;
   user-select: none;
 }
-/* Over a page the glyphs are the canvas's: the layer's own text stays
-   invisible and only the band is drawn. */
 .pdf-page .textLayer ::highlight(pheasant-cite) {
   background-color: rgb(255 196 0 / 0.42);
   color: transparent;
 }
 
-/* "Remove from the index" and the folder's Removed list (`browser/RemoveButton`, `ArchivedList`). */
 .scope-toggle--remove:hover { border-color: var(--danger); color: var(--danger); }
 .scope-toggle--armed {
   border-color: var(--danger);
@@ -5656,8 +5027,6 @@ select.text-input {
   background: var(--danger-soft);
   font-weight: 600;
 }
-/* "Export source": the taxonomy header's and the Sources row's download of a
-   whole source, a small panel under its button. */
 .export-control { position: relative; display: inline-flex; }
 .export-control__panel {
   position: absolute;
@@ -5673,10 +5042,6 @@ select.text-input {
   text-align: left;
   white-space: normal;
 }
-/* In the taxonomy header the panel hangs from the header, not the pill: the
-   pill sits wherever the other actions leave it (inside a folder, Remove
-   folder pushes it left), and a 320px panel right-aligned to it ran past the
-   pane's left edge, clipped, with Download under the column resizer. */
 .browser__header { position: relative; }
 .browser__header .export-control { position: static; }
 .browser__header .export-control__panel {
@@ -5721,15 +5086,6 @@ select.text-input {
   text-decoration: line-through;
 }
 
-/* ---------------------------------------------------- the Notebook on a phone
-
-   One tile at a time, picked from a tab strip (`pages/Notebook.tsx`), each
-   edge to edge. Stacked, two open tiles left the chat its header and nothing
-   else, and a tile's border, radius and gutter cost ~40px of a 390px screen
-   for a frame around the one thing on it. Dragging and folding are desktop
-   affordances (there is nowhere to drag to, and the tab is the fold), so
-   their grips go too. Everything here is scoped to `.notebook--tabs`, which
-   only a phone-width window renders. */
 .nb-tabs {
   display: none;
 }
@@ -5740,8 +5096,6 @@ select.text-input {
     --sp: 1;
   }
 
-  /* An answer is read at arm's length on a phone: 16px, not the interface's
-     scaled 13.8px, with headings a step above the text they head. */
   .msg__answer {
     font-size: 16px;
   }
@@ -5758,13 +5112,11 @@ select.text-input {
     font-size: 12px;
   }
 
-  /* iOS zooms the whole page when a field under 16px takes focus. */
   .composer textarea {
     font-size: 16px;
   }
 }
 
-/* A finger is not a cursor: the controls people tap while reading. */
 @media (pointer: coarse) {
   .cite-chip {
     min-width: 24px;
@@ -5843,7 +5195,6 @@ select.text-input {
     display: none;
   }
 
-  /* The tab names the tile, so its header keeps only what it can do. */
   .notebook--tabs .tile__host > .pane > .pane__header {
     padding: calc(7px * var(--sp)) calc(12px * var(--sp));
     gap: calc(6px * var(--sp));
@@ -5859,7 +5210,6 @@ select.text-input {
     font-size: calc(12.5px * var(--fs));
   }
 
-  /* Chat: the thread gets the height; the composer is two short rows. */
   .notebook--tabs .chat__scroll {
     padding: calc(14px * var(--sp)) calc(14px * var(--sp)) calc(8px * var(--sp));
     gap: calc(16px * var(--sp));
@@ -5877,7 +5227,6 @@ select.text-input {
     padding: calc(6px * var(--sp)) 0;
   }
 
-  /* A placeholder longer than the box wrapped under the one row the box has. */
   .notebook--tabs .composer textarea:placeholder-shown {
     white-space: nowrap;
     overflow: hidden;
@@ -5900,16 +5249,11 @@ select.text-input {
     line-height: 1.2;
   }
 
-  /* The chat header already says "Connect model"; on a phone the composer's
-     copy of it (and its sentence) is a second row for the same thing.
-     Dictation's note stays: "stopped at the limit" or "microphone blocked"
-     is said nowhere else. */
   .notebook--tabs .composer__note:not(.composer__mic-note),
   .notebook--tabs .composer__note:not(.composer__mic-note) + .btn {
     display: none;
   }
 
-  /* Shaped like the pills beside it, at their height. */
   .notebook--tabs .composer__depth {
     height: 28px;
     padding: 0 calc(8px * var(--sp));
@@ -5918,8 +5262,6 @@ select.text-input {
     background: var(--bg);
   }
 
-  /* Sources: one tight card per source. The filesystem path is the server's
-     and says nothing on a phone that the name does not. */
   .notebook--tabs .source-list {
     padding: calc(8px * var(--sp)) calc(10px * var(--sp));
     gap: calc(6px * var(--sp));
@@ -5934,8 +5276,6 @@ select.text-input {
     display: none;
   }
 
-  /* Name and status on the left, its three actions on the right: one row
-     per source, where it was three. */
   .notebook--tabs .source-item:has(> .source-item__actions) {
     flex-direction: row;
     align-items: center;
@@ -5962,8 +5302,6 @@ select.text-input {
     font-size: calc(12px * var(--fs));
   }
 
-  /* Taxonomy: the folder list, or the open file -- never a sliver of each.
-     The file's own close button goes back to the list. */
   .notebook--tabs .browser__body {
     grid-template-rows: minmax(0, 1fr);
   }
@@ -5986,7 +5324,6 @@ select.text-input {
     gap: calc(6px * var(--sp));
   }
 
-  /* Name and close on the first row; the scope toggles under it. */
   .notebook--tabs .viewer__title-row {
     gap: calc(6px * var(--sp));
   }
@@ -6006,7 +5343,6 @@ select.text-input {
     font-size: calc(11.5px * var(--fs));
   }
 
-  /* The kind of file is the icon; its language pill and size stay. */
   .notebook--tabs .viewer__meta > .pill:first-child {
     display: none;
   }
@@ -6041,15 +5377,6 @@ select.text-input {
   }
 }
 
-/* ------------------------------------------------- the panel: a tab group
-
-   Artifacts, Graph, Node and Taxonomy are tabs of one panel by default, and each
-   can be dragged off the tab bar into a column of its own (`pages/Notebook.tsx`,
-   `state/session.tsx`). The bar is also where a tab is dropped to dock it. */
-/* The tabs sit together at the start of the bar at their own width, so the
-   eye reads them as one control and the selected one stands out by an accent
-   underline rather than by being the only tab not stretched. The bar's other
-   controls (pop out, fold) are pushed to its end by `margin-left: auto`. */
 .panel__tabs {
   flex: 0 1 auto;
   min-width: 0;
@@ -6093,7 +5420,6 @@ select.text-input {
   outline-offset: 2px;
 }
 
-/* Where a docking tab will land. */
 .tab--drop-before::before {
   content: "";
   position: absolute;
@@ -6114,8 +5440,6 @@ select.text-input {
   min-width: 0;
 }
 
-/* The taxonomy view docked in the panel: the panel frames it, and the
-   panel's own grip, title and fold stand for the view's. */
 .panel__slot > .tile__host > .pane {
   border: none;
   border-radius: 0;
@@ -6127,10 +5451,6 @@ select.text-input {
   display: none;
 }
 
-/* The taxonomy view sizes itself to wherever it is -- the panel, a narrow
-   column, a wide one. Under 640px a folder list beside a file viewer left
-   the viewer a sliver, so it shows the list, or the open file (whose close
-   button goes back to the list). */
 .browser {
   container-type: inline-size;
 }
@@ -6152,7 +5472,6 @@ select.text-input {
   }
 }
 
-/* Connect dialog: sign in with Microsoft, personal keys, or a pasted token. */
 .auth-section {
   display: flex;
   flex-direction: column;
@@ -6203,8 +5522,6 @@ select.text-input {
   overflow-wrap: anywhere;
 }
 
-/* Syncs: the pipelines table + inspector, and a pipeline's document ledger
-   (pages/SyncsPage.tsx). */
 .pill--ok {
   background: color-mix(in srgb, var(--ok) 14%, transparent);
   color: var(--ok);
@@ -6430,10 +5747,6 @@ select.text-input {
   }
 }
 
-/* ── Artifacts (`artifacts/ArtifactsPanel.tsx`) ───────────────────────────
-   Kept artifacts: the tab's list and viewer, and the card a composed answer
-   shows in the chat. The document itself is the region's rendering, in a
-   sandboxed frame. */
 .artifacts__empty {
   padding: calc(16px * var(--sp));
 }
@@ -6470,9 +5783,6 @@ select.text-input {
   padding: calc(8px * var(--sp));
   gap: calc(8px * var(--sp));
 }
-/* The artifact viewer is three bands: identity (back, title, where it lives),
-   the file chips with what applies to the whole artifact, and the actions on
-   the one file shown. Export is one menu, and Delete is last and set apart. */
 .artifact__head { display: flex; align-items: flex-start; gap: calc(8px * var(--sp)); }
 .artifact__title { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .artifact__title strong {
@@ -6599,7 +5909,6 @@ select.text-input {
 }
 .artifact-card__open:hover strong { color: var(--accent-text); }
 
-/* A code block in an answer: its language and a copy button above it. */
 .answer-code-block { position: relative; margin: 0 0 calc(12px * var(--sp)); }
 .answer-code-block .answer-code { margin: 0; }
 .answer-code-block__bar {
@@ -6618,7 +5927,6 @@ select.text-input {
 }
 .answer-code-block__bar + .answer-code { border-top-left-radius: 0; border-top-right-radius: 0; }
 
-/* The Artifacts list as its directory: owner, then month. */
 .artifacts__dir { padding: calc(8px * var(--sp)); display: flex; flex-direction: column; gap: calc(10px * var(--sp)); }
 .artifacts__dir-head { display: flex; align-items: center; justify-content: space-between; gap: calc(8px * var(--sp)); }
 .artifacts__group { display: flex; flex-direction: column; gap: calc(4px * var(--sp)); }
@@ -6641,7 +5949,6 @@ select.text-input {
 .artifacts__group-head:hover { color: var(--accent-text); }
 .artifacts__group .artifacts__list { padding: 0; }
 
-/* The Artifacts list's settings, views and bulk actions. */
 .artifacts__settings {
   display: flex;
   flex-wrap: wrap;
@@ -6671,10 +5978,8 @@ select.text-input {
 .artifacts__row > .artifacts__item { flex: 1; min-width: 0; }
 .artifacts__badge { color: var(--warn, var(--muted)); }
 
-/* The Syncs page's region-wide default schedule. */
 .syncs__default { display: inline-flex; align-items: center; gap: calc(6px * var(--sp)); }
 
-/* --- Connected accounts (sources/Connections.tsx) ------------------------- */
 .connect-toggles {
   display: flex;
   flex-wrap: wrap;
@@ -6798,14 +6103,12 @@ select.text-input {
   }
 }
 .connect-form__setup {
-  /* A sentence with links and code, not a row of flex items. */
   display: block;
   margin: 0;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-/* Administration (pages/AdminPage.tsx): access, models, usage, knowledge bases. */
 .admin-tabs, .admin-tabs--inline { flex: 0 0 auto; }
 .admin-tabs .tab, .admin-tabs--inline .tab { flex: 0 0 auto; white-space: nowrap; }
 @media (max-width: 860px) {
@@ -6869,12 +6172,9 @@ select.text-input {
 .usage-chart__table { margin-top: calc(8px * var(--sp)); }
 .usage-chart__table summary { cursor: pointer; margin-bottom: calc(8px * var(--sp)); }
 
-/* The panel graph's selection: shown over the graph so selecting never hides
-   it (Notebook.tsx). Details opens the Node tab. */
 .selected-node-card {
   position: absolute;
   left: calc(10px * var(--sp));
-  /* Clear of the zoom buttons on the right edge. */
   right: 58px;
   bottom: calc(10px * var(--sp));
   z-index: 4;
@@ -6920,7 +6220,6 @@ select.text-input {
   gap: calc(10px * var(--sp));
 }
 
-/* Usage → traces (admin/TraceExplorer.tsx). */
 .usage-drill-hint {
   margin: 0 0 calc(10px * var(--sp));
 }
@@ -6929,8 +6228,6 @@ select.text-input {
   font-weight: 550;
   text-align: left;
 }
-/* The drill-down is read closely: its labels never drop below 11px, where the
-   desktop density's pills (9.2px) and step labels would. */
 .trace-explorer .pill,
 .trace-explorer .small,
 .trace-explorer .section__title,
@@ -6952,7 +6249,6 @@ select.text-input {
   color: var(--text-soft);
   font-size: max(11px, calc(13px * var(--fs)));
 }
-/* One search over the drill-down's calls, under the crumbs. */
 .trace-explorer__search {
   display: flex;
   flex-wrap: wrap;
@@ -6968,13 +6264,11 @@ select.text-input {
   font-family: var(--font-mono);
 }
 @media (pointer: coarse) {
-  /* A touch-sized field, and 16px so iOS does not zoom the page on focus. */
   .trace-explorer__search .text-input {
     min-height: 44px;
     font-size: 16px;
   }
 }
-/* The Questions / Every call switch sits at the crumbs' far end. */
 .trace-explorer__calls {
   margin-left: auto;
 }
@@ -7066,7 +6360,6 @@ select.text-input {
   line-height: 1.6;
   white-space: pre-wrap;
 }
-/* Folded on phones, so it shows the same disclosure marker as Answer. */
 .trace-call .trace > summary {
   display: list-item;
   cursor: pointer;
@@ -7118,7 +6411,6 @@ select.text-input {
   white-space: pre;
 }
 
-/* ---- Admin: the operator's controls (kill switch, monthly spend limit) ---- */
 .controls-card {
   display: flex;
   flex-direction: column;
@@ -7191,7 +6483,6 @@ select.text-input {
   }
 }
 
-/* The kill switch's answer, over the whole page rather than in every panel. */
 .suspended-notice {
   position: fixed;
   inset: 0;
@@ -7230,7 +6521,6 @@ select.text-input {
   }
 }
 
-/* ---- Admin: model prices ---- */
 .prices-table td {
   vertical-align: middle;
 }
@@ -7256,7 +6546,6 @@ select.text-input {
   }
 }
 
-/* The drop zone's "Choose a folder": a folder keeps its tree when uploaded. */
 .upload__folder {
   align-self: center;
   margin-top: 6px;
@@ -7267,7 +6556,6 @@ select.text-input {
   }
 }
 
-/* Admin: Telemetry. */
 .tl-telemetry .section { margin-bottom: calc(22px * var(--sp)); }
 .tl-telemetry .stat-row { flex-wrap: wrap; }
 .tl-dests { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: calc(10px * var(--sp)); }
@@ -7285,12 +6573,10 @@ select.text-input {
 .tl-query { margin-top: calc(8px * var(--sp)); color: var(--text); }
 .tl-query__head { display: flex; align-items: center; justify-content: space-between; gap: calc(6px * var(--sp)); }
 .tl-query__kql { margin: calc(4px * var(--sp)) 0 0; padding: calc(8px * var(--sp)); background: var(--bg-sunken); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
-/* Admin: an extension's model cost (CostSummary). */
 .cost-summary { display: flex; flex-direction: column; gap: calc(6px * var(--sp)); margin-block: calc(8px * var(--sp)); }
 .cost-summary .stat-row { flex-wrap: wrap; }
 .cost-summary p { margin: 0; }
 
-/* Watches (`pages/WatchesPage.tsx`) */
 .watches__notices { border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 12px 14px; margin: 12px 0; }
 .watches__notices-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .watches__notices h2 { font-size: 15px; margin: 0; }
@@ -7310,14 +6596,11 @@ select.text-input {
 .watches__before { color: var(--muted, inherit); text-decoration: line-through; text-decoration-color: var(--border); }
 @media (max-width: 600px) { .watches__diff { grid-template-columns: 1fr; } }
 
-/* Ask as you add: files for the next question, and questions to ask next. */
 .attachment-chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-bottom: calc(6px * var(--sp)); }
 .attachment-status { color: var(--muted); }
 .next-questions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--sp)); margin-top: calc(8px * var(--sp)); }
 .suggestion--small { font-size: 0.85em; padding: calc(4px * var(--sp)) calc(10px * var(--sp)); }
 
-/* The live-source switches: a press target is at least 24px each way
-   (WCAG 2.2 target size, checked at phone width by ci-render.mjs). */
 .live-toggle input[type="checkbox"] {
   width: 24px;
   height: 24px;
@@ -7326,7 +6609,6 @@ select.text-input {
   cursor: pointer;
 }
 
-/* Cited sources that disagree, under an answer and in Admin → Answers. */
 .msg__conflicts {
   display: flex;
   flex-direction: column;
@@ -7346,7 +6628,6 @@ select.text-input {
 .msg__conflict-sides q {
   display: block;
 }
-/* What an answer took, folded to one line until opened. */
 .msg__research summary,
 .msg__receipt summary {
   cursor: pointer;
@@ -7365,7 +6646,6 @@ select.text-input {
   margin: 0;
   padding-left: calc(18px * var(--sp));
 }
-/* Admin → Audit, and the Team ready marks (owner, permissions, verified). */
 .audit__filters {
   display: flex;
   flex-wrap: wrap;
@@ -7402,7 +6682,6 @@ select.text-input {
   border-color: currentColor;
 }
 
-/* Admin: where the open tab applies (the workspace, or one knowledge base). */
 .admin-scope {
   display: flex;
   flex-direction: column;
@@ -7411,7 +6690,6 @@ select.text-input {
 }
 .admin-scope select { width: auto; max-width: 100%; }
 
-/* The workspace page: every knowledge base side by side. */
 .workspace__grid {
   list-style: none;
   padding: 0;
@@ -7436,7 +6714,6 @@ select.text-input {
 .workspace__facts dd { margin: 0; }
 .workspace__card .btn { align-self: flex-start; }
 
-/* Admin → Knowledge bases: who can open what. */
 .kb-access__list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
@@ -7460,9 +6737,6 @@ select.text-input {
   gap: calc(2px * var(--sp));
 }
 
-/* The actions on one answer (watch, keep, report unanswered): one row that wraps,
-   so on a phone they sit together under the answer rather than as three
-   footnote-sized rows. */
 .msg__actions {
   display: flex;
   flex-wrap: wrap;
@@ -7473,12 +6747,6 @@ select.text-input {
 .msg__actions .error {
   flex-basis: 100%;
 }
-
-/* ---- Answer chrome (Phase 1 of the unified proposal) ----------------------
-   The trust line above an answer, one action row, "How this was answered"
-   folded below it, and one answer-settings chip under the composer. Type in
-   the answer never goes below 12px and every control is a 24px target (44px
-   on touch), whatever the density scale says. */
 
 .trust-line {
   display: flex;
@@ -7520,7 +6788,6 @@ select.text-input {
   font-size: max(12px, calc(12px * var(--fs)));
 }
 
-/* The rest of an answer's furniture, which sized itself in em below the floor. */
 .msg .msg__bubble,
 .msg .cite-chip,
 .msg .source-chip__n,
@@ -7605,7 +6872,6 @@ select.text-input {
   white-space: nowrap;
 }
 
-/* Desktop: a popover above the chip. */
 .answer-settings {
   display: none;
 }
@@ -7656,7 +6922,6 @@ select.text-input {
   }
 }
 
-/* Phone: at most four trust chips, and the settings open as a bottom sheet. */
 @media (max-width: 860px) {
   .trust-line__chip:nth-child(n + 5) {
     display: none;
@@ -7684,7 +6949,6 @@ select.text-input {
   }
 }
 
-/* Activity → Indexing times: change to searchable, per stage and source. */
 .timings__head {
   display: flex;
   flex-wrap: wrap;
@@ -7755,4 +7019,51 @@ select.text-input {
   white-space: nowrap;
   max-width: 70%;
   font-family: var(--font-mono);
+}
+
+.toast {
+  position: fixed;
+  right: calc(16px * var(--sp));
+  bottom: calc(16px * var(--sp));
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--sp));
+  max-width: min(420px, calc(100vw - 32px));
+  padding: calc(8px * var(--sp)) calc(12px * var(--sp));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: calc(13px * var(--fs));
+}
+
+.toast__message {
+  min-width: 0;
+}
+
+.toast__link {
+  color: var(--accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.notebook--taxonomy-full > .resizer,
+.notebook--taxonomy-full > .drag-handle,
+.notebook--taxonomy-full > .tile-col:not(:has([data-tile-host="taxonomy"])) {
+  display: none;
+}
+
+.notebook--taxonomy-full {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "full";
+}
+
+.notebook--taxonomy-full > .tile-col:has([data-tile-host="taxonomy"]) {
+  grid-area: full;
+}
+
+.notebook--taxonomy-full > .tile-col > .tile:not(:has([data-tile-host="taxonomy"])) {
+  display: none;
 }

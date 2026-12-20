@@ -21,7 +21,6 @@ from pheasant.ingestion.pipeline import ParsedArtifact
 ENRICHED_NODE_TYPES = {"symbol", "entity", "concept", "external_reference"}
 ENRICHED_EDGE_TYPES = {
     "references",
-    # document -> image it shows (`![](x.png)`, `<img src>`, `![[x.png]]`).
     "embeds",
     "imports",
     "calls",
@@ -30,10 +29,6 @@ ENRICHED_EDGE_TYPES = {
     "mentions",
 }
 
-# PostgreSQL B-tree keys are bounded, while a URL, citation, or generated
-# import string is not. Keep two maximum-size enrichment IDs comfortably below
-# the graph-edge primary-key limit after the knowledge-base and edge fields are
-# included too.
 MAX_ENRICHMENT_NODE_ID_LENGTH = 512
 
 STOPWORDS = {
@@ -56,11 +51,6 @@ STOPWORDS = {
     "your",
 }
 
-# Synapse 21.6B: concept normalization. A small, deterministic stoplist of
-# words whose trailing "s"/"es"/"ies" must NOT be singularized — either
-# because the singular changes meaning (status -> statu) or the word is not a
-# plural at all (its, this, analysis, basis, ...). No NLP dependency is used;
-# the rules below are pure-python and reproducible so concept ids stay stable.
 SINGULARIZE_STOPLIST = frozenset(
     {
         "analysis",
@@ -122,7 +112,6 @@ class ArtifactEnrichment:
     terms: list[dict[str, Any]] = field(default_factory=list)
     symbols: list[dict[str, Any]] = field(default_factory=list)
     concept_terms: set[str] = field(default_factory=set)
-    #: Symbol id -> the exact name it was minted for; see `symbol_ids`.
     symbol_names: dict[str, str] = field(default_factory=dict, repr=False)
 
     def extend(self, other: ArtifactEnrichment) -> None:
@@ -224,9 +213,6 @@ class CodeEnrichmentPass:
 def _other_language(
     kb_id: str, source: SourceConfig, artifact: ParsedArtifact
 ) -> ArtifactEnrichment:
-    """The same three outputs as the ``ast`` path, for every other language
-    :mod:`pheasant.graph.code_analysis` reads."""
-
     text = artifact_text(artifact)
     analysis = analyze_code(artifact.relative_path, text)
     if analysis is None:
@@ -312,7 +298,6 @@ class MarkdownDocumentEnrichmentPass:
                 "references",
                 "citation",
             )
-        # A page's footer and cookie banner are not its subject (`boilerplate`).
         for entity in _entity_candidates(boilerplate.entity_text(text, suffix, source)):
             if not boilerplate.is_furniture_entity(entity):
                 _add_entity(enrichment, kb_id, source, artifact, entity)
@@ -327,21 +312,6 @@ class SemanticSimilarityPass:
         artifacts: list[tuple[str, dict[str, Any]]],
         changed_ids: set[str] | None = None,
     ) -> list[EnrichmentEdge]:
-        """Similarity edges between artifacts that share concept terms.
-
-        Candidates come from an inverted term index rather than every pair.
-        Two artifacts with no term in common score exactly zero and are
-        dropped by the threshold below, so indexing the terms produces the
-        *same* edges as the old all-pairs walk — it just skips the pairs whose
-        answer was never in doubt. That matters: all-pairs is quadratic, and at
-        a few thousand artifacts it was the single most expensive thing a sync
-        did, re-run in full on every pass.
-
-        ``changed_ids`` narrows the walk further, to pairs where at least one
-        side was touched this sync. Untouched pairs already have their edges in
-        the graph and re-deriving them is pure waste.
-        """
-
         terms_by_id: dict[str, set[str]] = {}
         postings: dict[str, list[str]] = {}
         for node_id, attrs in artifacts:
@@ -388,8 +358,6 @@ class SemanticSimilarityPass:
         return edges
 
 
-#: Re-exported under its long-standing name; the definition now lives in
-#: `ingestion.content_types` so the four modules that need it cannot drift.
 ARTIFACT_NODE_TYPES = ARTIFACT_TYPES
 
 
@@ -404,23 +372,6 @@ def resolve_cross_source_edges(
     nodes: list[tuple[str, dict[str, Any]]],
     edges: list[tuple[str, str, str, str | None]],
 ) -> list[EnrichmentEdge]:
-    """Resolve references whose targets live in a *different* source.
-
-    Synapse 21.6B cross-source pass. Deterministic and rule-based (no LLM,
-    rule 1). Runs over the *whole* graph after every source's enrichment has
-    been applied — references can only resolve once both the referencing and
-    the target source are present, so this is a global post-pass (mirroring
-    the post-hoc :class:`SemanticSimilarityPass`).
-
-    ``nodes`` is ``(node_id, attrs)`` for every node; ``edges`` is
-    ``(source, target, edge_type, reference_type)`` for the artifact ->
-    external_reference edges that carry a resolvable target. For each such
-    edge whose ``reference`` resolves to an artifact in a *different* source,
-    an ``imports`` (python imports) or ``references`` (links) edge is emitted
-    from the referencing artifact to the resolved artifact. Edges are upserted
-    by the caller, so re-running is idempotent.
-    """
-
     by_path: dict[str, list[_ArtifactRef]] = {}
     importer_path: dict[str, str] = {}
     for node_id, attrs in nodes:
@@ -452,21 +403,6 @@ def resolve_cross_source_edges(
         for target in targets:
             if target.node_id == artifact_id:
                 continue
-            # Same-source targets are resolved too. This used to `continue`
-            # here on the belief that "intra-source enrichment already covers
-            # it" — it does not. Per-artifact enrichment emits `imports` edges
-            # to an *external_reference* node named after the module, and
-            # nothing ever turned those into a link to the file that module
-            # actually is. So a single-source knowledge base (the common case)
-            # had ZERO file->file import edges: on a 2,132-file repository the
-            # graph carried 1,871 `imports` edges and every one of them ended
-            # at a name rather than at a document.
-            #
-            # That is the connectivity a reader wants — "_checkpoint.py
-            # imports _runner.py" — and it is what the graph-facts panel and
-            # the agent's graph walk had nothing better to offer than concept
-            # co-occurrence. Resolution is the same deterministic longest-
-            # suffix path match used across sources, so it costs one flag.
             same_source = target.source_id == source_id
             key = (artifact_id, target.node_id, edge_type)
             if key in seen:
@@ -489,7 +425,6 @@ def resolve_cross_source_edges(
                     },
                 )
             )
-    # Deterministic ordering so re-runs / snapshots are byte-stable.
     out.sort(key=lambda e: (e.source, e.target, e.type))
     return out
 
@@ -554,7 +489,6 @@ def _resolve_document_link(
     direct = by_path.get(norm)
     if direct:
         return direct
-    # Obsidian-style wiki link without extension -> try common doc suffixes.
     if "." not in Path(norm).name:
         for suffix in (".md", ".txt"):
             matches = by_path.get(norm + suffix)
@@ -594,10 +528,6 @@ def _base_concepts(
     artifact: ParsedArtifact,
     text: str,
 ) -> ArtifactEnrichment:
-    # Short-circuited with `_add_concept` (see its docstring for the
-    # measurements). Returning early also skips `_concept_candidates`, which
-    # tokenized and counted every word of every artifact on every sync — real
-    # CPU spent producing rows nothing read.
     return ArtifactEnrichment()
 
 
@@ -668,8 +598,6 @@ def _add_call(
     line: int,
     language: str = "python",
 ) -> None:
-    # Python's id is unchanged; other languages are kept apart, so a Go
-    # `Open` and a Rust `open` called from one region are two targets.
     parts = ("call", name) if language == "python" else ("call", language, name)
     symbol_id = _node_id("symbol", kb_id, source.name, *parts)
     attrs = {
@@ -732,30 +660,6 @@ def _add_concept(
     concept: str,
     weight: float,
 ) -> None:
-    """Retired. Concept extraction produced nothing any surface could use.
-
-    Kept as a no-op rather than deleted so the call sites above still read as
-    the passes they are, and so re-enabling is a one-function change if a
-    corpus ever turns up where this pays off. On the corpus it was measured
-    against (2,132 files, microsoft/agent-framework) it did not:
-
-    * **Retrieval** — the concept-term expansion in ``SearchStore.search``
-      only ran when FTS returned fewer than ``max_results``. Every real query
-      matched hundreds to thousands of chunks, so it never fired once.
-    * **Graph facts** — concepts were 87.2% of nodes and ``mentions`` +
-      ``derived_from`` 98.6% of edges, so the facts panel filled all twelve
-      slots with "this file mentions <term>" every time. The terms were
-      "request info", "limit", "false policy" — and "request information"
-      alongside "request info", which the normalizer failed to merge.
-    * **Similarity** — ``_similarity_edges`` keys off ``concept_terms``, and
-      the live graph contained **zero** ``similar_to`` edges. It produced
-      nothing at all.
-
-    The cost was 141,529 nodes, ~1.53M edges and 1.27M ``artifact_terms``
-    rows, which is graph memory, traversal budget and sync time spent
-    connecting nothing. Structure that a reader can act on — imports, calls,
-    references — was 0.57% of edges and permanently crowded out.
-    """
     return
 
 
@@ -787,9 +691,6 @@ def _add_entity(
 
 
 def _concept_candidates(text: str, relative_path: str) -> set[str]:
-    # Synapse 21.6B: normalize + singularize candidates up front so plural and
-    # singular surface forms count toward the same concept (e.g. "systems" and
-    # "system" both increment one bucket) and collapse to one node.
     tokens = [_normalize_concept(token) for token in _split_identifier(Path(relative_path).stem)]
     normalized_tokens = [token for token in tokens if token and token not in STOPWORDS]
     words = [_normalize_concept(match) for match in re.findall(r"[A-Za-z][A-Za-z0-9_]{2,}", text)]
@@ -813,23 +714,11 @@ def _keyword_bigrams(words: list[str]) -> set[str]:
 
 
 def _entity_candidates(text: str) -> set[str]:
-    # `[ \t]+`, not `\s+`: `\s` matches newlines, so a Title Case heading fused
-    # with the opening words of the next paragraph into a single "entity" whose
-    # label literally contained the line breaks — e.g.
-    # "Runbook\r\n\r\nThe Kestrel Gateway". That is not one entity, it is two,
-    # and the junk label meant nothing could ever match the real one by name
-    # (found by Step 33.7's graph bridge, which matches entities by label).
     candidates = set(re.findall(r"\b[A-Z][A-Za-z0-9]+(?:[A-Z][A-Za-z0-9]+)+\b", text))
     candidates.update(re.findall(r"\b[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,3}\b", text))
     return candidates
 
 
-# Bracketed things in Markdown that are not citations. `[x]` and `[ ]` are
-# task-list checkboxes; `[Unreleased]`, `[X.Y.Z]` and bare version labels are
-# changelog headings and reference-link definitions. The old pattern captured
-# all of them as external references, which put "x", "provider" and
-# "Unreleased" into the graph — and, once artifact facts started surfacing,
-# straight into the facts panel as things a document "references".
 _CITATION_RE = re.compile(r"\[@?([A-Za-z0-9_.:-]+)\]")
 _CITATION_NOISE = frozenset(
     {"x", "X", "ok", "tbd", "todo", "na", "n/a", "unreleased", "yes", "no", "y", "n"}
@@ -838,12 +727,6 @@ _VERSION_PLACEHOLDER_RE = re.compile(r"^[vV]?[\dxXyYzZ]+([._-][\dxXyYzZ]+)*$")
 
 
 def _citation_candidates(text: str) -> list[str]:
-    """Bracketed citation labels worth recording, in document order.
-
-    Deterministic and rule-based (rule 1): a fixed stoplist plus two shape
-    tests, no NLP and no sampling, so the same document always yields the
-    same references.
-    """
     out: list[str] = []
     seen: set[str] = set()
     for match in _CITATION_RE.findall(text):
@@ -929,17 +812,6 @@ def _normalize_term(value: str) -> str:
 
 
 def _singularize_word(word: str) -> str:
-    """Lemma-light singularization of a single lowercased word.
-
-    Deterministic, pure-python, no NLP dependency (rule 1 / "no new deps").
-    Rules, applied to words length >= 4 not in ``SINGULARIZE_STOPLIST``:
-    ``…ies`` -> ``…y`` (libraries -> library), ``…(s|x|z|ch|sh)es`` -> drop
-    ``es`` (boxes -> box, classes is stoplisted), other ``…s`` -> drop ``s``
-    (systems -> system). Words ending in ``ss`` are left untouched. The
-    transform is idempotent: singularizing an already-singular word is a
-    no-op, so a concept's stable id derivation stays consistent across syncs.
-    """
-
     if len(word) < 4 or word in SINGULARIZE_STOPLIST or word.endswith("ss"):
         return word
     if word.endswith("ies"):
@@ -952,14 +824,6 @@ def _singularize_word(word: str) -> str:
 
 
 def _normalize_concept(value: str) -> str:
-    """Normalize a concept surface term before node creation (Synapse 21.6B).
-
-    Lowercase + slug via ``_normalize_term`` (existing behavior), then
-    singularize each token so "Systems"/"system"/"systems" collapse to a
-    single ``concept`` node. Because ``_node_id`` derives the concept id from
-    this normalized term, the id stays deterministic for a given input.
-    """
-
     normalized = _normalize_term(value)
     if not normalized:
         return ""
@@ -967,13 +831,6 @@ def _normalize_concept(value: str) -> str:
 
 
 def _reference_label(value: str) -> str:
-    # Cosmetic only — node identity comes from _node_id, not this label.
-    # `urlparse` raises ValueError on some malformed-but-real reference text
-    # (found live on mlflow's real corpus: a markdown reference containing a
-    # bracketed sequence `urlsplit` mistakes for an unterminated IPv6 host
-    # literal, e.g. `[...]` with no closing bracket before further `:`/`/`
-    # characters) rather than returning an unparsed result the way it does
-    # for other malformed input — fail open to the raw value.
     try:
         parsed = urlparse(value)
     except ValueError:

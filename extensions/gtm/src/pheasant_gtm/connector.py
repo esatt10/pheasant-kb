@@ -1,5 +1,3 @@
-"""A managed company source, driven by the ordinary Pheasant sync engine."""
-
 from __future__ import annotations
 
 import contextvars
@@ -53,43 +51,25 @@ from pheasant_gtm.sources import FetchError, fetch
 
 DOCUMENT = gtm_catalog.DOCUMENT
 logger = logging.getLogger(__name__)
-#: Follow-up passes one crawl's pages get before GTM stops waiting for them to
-#: be indexed (an unreadable page, an index that refuses them).
 DESCRIBE_ATTEMPTS = 3
-#: A refresh that verified its company still publishes when no more than this
-#: share of the pages it attempted kept failing transiently (timeouts, 5xx)
-#: after their retries. A large site seen from a datacentre network always has
-#: a few; one of them used to fail the whole company on every pass. Such a page
-#: keeps its earlier approved copy, and its error stays in the report.
 TRANSIENT_SHARE = 0.2
 _BUDGET_LOCK = Lock()
 
 
 def report_version() -> str:
-    """What a published report was derived by: the report's own shape and the
-    describer that answers its narrative fields. A publication stamped with
-    another is republished on the catalog's next incremental sync, which asks
-    the fields again, so a new describer reaches every company at once rather
-    than at each one's next scheduled refresh."""
-
     return f"{field_report.VERSION}+native.{native_description.VERSION}"
 
 
 def tolerable(failed_reads: set[str], run: dict) -> bool:
-    """Whether a verified refresh's unresolved transient reads are few enough."""
-
     attempted = {task["url"] for task in run["tasks"] if task["attempts"]}
     return len(failed_reads) <= int(TRANSIENT_SHARE * len(attempted))
 
 
 CATALOG_WORKERS = "PHEASANT_GTM_CATALOG_WORKERS"
-#: Read the public registries for every target that does not set
-#: `acquisition.registries` itself.
 REGISTRIES_ENV = "PHEASANT_GTM_REGISTRIES"
 
 
 def catalog_workers() -> int:
-    """Companies researched at once in one catalog sync (1-16, default 4)."""
     try:
         return max(1, min(16, int(os.environ.get(CATALOG_WORKERS) or 4)))
     except ValueError:
@@ -97,7 +77,6 @@ def catalog_workers() -> int:
 
 
 def _target_key(target: Request, *, broad_only: bool = False) -> str:
-    # A disabled offering crawl hashes exactly like a pre-upgrade target.
     exclude = {
         key
         for key in ("product_page_limit", "product_urls")
@@ -131,19 +110,12 @@ def effective_target(state, settings: dict, seeds: list[str]) -> Request:
     config["urls"] = list(dict.fromkeys(seeds))[:MAX_RESEARCH_LIMIT]
     config["review"], config["decisions"] = False, False
     if os.getenv(REGISTRIES_ENV, "").strip().lower() in {"1", "on", "true"}:
-        # A region that reaches the public registries reads them for every
-        # target that does not say otherwise: Wikidata, Wikipedia, EDGAR and
-        # GLEIF, and through them a company whose own site refuses crawlers.
         config["acquisition"] = {"registries": True, **(config.get("acquisition") or {})}
     return Request.model_validate(config)
 
 
 class GTMConnector(SourceConnector):
     connector_type = SOURCE_TYPE
-    # The sensitive content guard keeps a company's business contact details
-    # (its own email addresses, phone numbers, offices, named business
-    # contacts) where it would otherwise flag or hold them: they are what a
-    # GTM catalog exists to find. Secrets and identifiers are never excepted.
     content_guard_exception = "business_contact"
     complete_listing = True
 
@@ -152,7 +124,6 @@ class GTMConnector(SourceConnector):
         return bool((self.source.extension_settings or {}).get("catalog"))
 
     def _web_search(self):
-        """The region's web search for this source's knowledge base, or why none."""
         from pheasant.registry.kb_names import owner_of
 
         config = getattr(self, "region_config", None)
@@ -234,17 +205,10 @@ class GTMConnector(SourceConnector):
     def _catalog_items(self) -> list[ConnectorItem]:
         name = self.source.name
         republished = []
-        # With the research service on, an incremental pass only indexes what
-        # the service has already collected and described (`research_service`):
-        # the writer is never held for a crawl or a model call.
         elsewhere = research_service.handles(self.sync_mode)
         if elsewhere and self.sync_mode in {"full", "repair"}:
-            # Every company is researched again, by the service; this pass
-            # re-indexes what is published now and returns the writer.
             gtm_catalog.request_all(self.state, name)
         if self.sync_mode == "incremental" and not elsewhere:
-            # Companies the last pass admitted pages for, now indexed: their
-            # descriptions are answered from the index without collecting.
             outdated = [
                 *gtm_catalog.describe_pending(self.state, name),
                 *gtm_catalog.outdated_reports(self.state, name, report_version()),
@@ -255,7 +219,6 @@ class GTMConnector(SourceConnector):
                     republished.append(row["company_id"])
         due = (
             []
-            # A follow-up pass describes; collecting waits for the next pass.
             if getattr(self, "following_up", False) or elsewhere
             else gtm_catalog.due(
                 self.state, name, time.time(), refresh_all=self.sync_mode in {"full", "repair"}
@@ -282,8 +245,6 @@ class GTMConnector(SourceConnector):
                     if error := self._research_company(row, index, len(due)):
                         failures[row["company_id"]] = error
             else:
-                # Companies are independent: each run reads its own sites and
-                # checkpoints its own row. Shared hosts are paced in sources.
                 with ThreadPoolExecutor(workers, thread_name_prefix="gtm-company") as pool:
                     futures = {
                         pool.submit(
@@ -351,8 +312,6 @@ class GTMConnector(SourceConnector):
         return items
 
     def republish(self, row: dict) -> bool:
-        """Publish ``row`` again from the pages it already holds (no collecting)."""
-
         settings = json.loads(row["settings_json"])
         try:
             target = effective_target(self.state, settings, settings["urls"])
@@ -363,19 +322,13 @@ class GTMConnector(SourceConnector):
             return False
         return self._publish(row, settings, target, snapshot)
 
-    #: Who researches, as the GTM page names it (`research_service` sets its own).
     activity_runner = "sync"
 
     def _research_company(self, row: dict, index: int, total: int) -> str | None:
-        """Research and publish one catalog company. Returns its failure, if any.
-
-        What it is doing is recorded as it goes (`catalog_activity`), and a stop
-        asked for meanwhile ends it at its next step with its checkpoint kept."""
-
         cancel_scope.check()
         name, company = self.source.name, row["company_id"]
         if not catalog_activity.begin(self.state, name, row, self.activity_runner):
-            return None  # stopped and skipped before it started
+            return None
         outcome, error = "interrupted", None
         try:
             error, published = self._research(row, index, total)
@@ -383,7 +336,6 @@ class GTMConnector(SourceConnector):
             return error
         except catalog_activity.ResearchStopped:
             outcome = "stopped"
-            # Checked, as a finished company is: the next refresh resumes it.
             gtm_catalog.checked(self.state, name, row, time.time())
             return None
         except BaseException as exc:
@@ -393,8 +345,6 @@ class GTMConnector(SourceConnector):
             catalog_activity.end(self.state, name, company, outcome, error)
 
     def _research(self, row: dict, index: int, total: int) -> tuple[str | None, bool]:
-        """Research one company: its failure, if any, and whether it published."""
-
         name = self.source.name
         company = row["company_id"]
         if self.listing_progress:
@@ -437,7 +387,6 @@ class GTMConnector(SourceConnector):
                         },
                     },
                 )
-            # Keep the prior publication and allow other companies to proceed.
             gtm_catalog.checked(self.state, name, row, time.time(), failed=True)
             return str(exc)[:300], False
         catalog_activity.stage(self.state, name, company, "describe")
@@ -449,8 +398,6 @@ class GTMConnector(SourceConnector):
         return None, False
 
     def _escalations(self, policy) -> native_description.Budget:
-        """One budget per pass, shared by every company the pass describes."""
-
         with _BUDGET_LOCK:
             budget = getattr(self, "_escalation_budget", None)
             if budget is None:
@@ -470,9 +417,6 @@ class GTMConnector(SourceConnector):
     def _classify(
         self, target: Request, report: dict, pages: dict, snapshot: dict, company_id: str | None
     ) -> dict | None:
-        """The industry answered from the company's indexed folder, or ``None``
-        to publish the research workflow's (`native_description.classify`)."""
-
         if native_description.has_stated_classification(report):
             return None
         searcher = self._searcher(target.enrichment)
@@ -508,11 +452,6 @@ class GTMConnector(SourceConnector):
         snapshot: dict,
         company_id: str | None,
     ) -> dict | None:
-        """The narrative fields answered from the index (`native_description`).
-
-        Returns what to publish for them, or ``None`` for the packet writer alone.
-        """
-
         policy = target.enrichment
         previous = snapshot.get("native_cache") or None
         searcher = self._searcher(policy)
@@ -534,9 +473,6 @@ class GTMConnector(SourceConnector):
             budget=self._escalations(policy),
         )
         if native is None:
-            # Pages this pass admits are indexed when it commits, so they are
-            # answered on the pass the engine runs next. Until then the last
-            # answers stand, or the packet writer describes it.
             attempts = int(snapshot.get("describe_pending") or 0)
             if attempts >= DESCRIBE_ATTEMPTS:
                 logger.warning(
@@ -619,7 +555,6 @@ class GTMConnector(SourceConnector):
         profile = curated(fields, report, target.company, pages, inventory, overrides)
         thin = enrichment.too_little_evidence(pages) if target.enrichment.enabled else None
         if thin is not None:
-            # Nothing was read to cite: the deterministic profile is published, saying why.
             native, result = None, thin
             snapshot.pop("describe_pending", None)
             snapshot.pop("native_cache", None)
@@ -639,13 +574,10 @@ class GTMConnector(SourceConnector):
         snapshot["enrichment_cache"] = result
         enrichment.apply(profile, enrichment.combined(result, native))
         if thin is None and (low := enrichment.low_evidence(pages)):
-            # Described from what little was read, and saying so.
             profile["enrichment"].update(low)
         if thin is None:
             short = enrichment.mark_thin(profile, (native or {}).get("thin_fields") or ())
             if short and "confidence" not in profile["enrichment"]:
-                # The company is low only when what says what it is was thin;
-                # a sparse technology stack is that field's own label.
                 profile["enrichment"].update(
                     confidence="low",
                     confidence_reason="the sources did not cover everything asked for "
@@ -718,7 +650,6 @@ class GTMConnector(SourceConnector):
                     for record in regulatory["records"]
                 ],
             }
-        # The page's source references live in their own file beside it.
         sources = sources_markdown(ordered_fields(target), report, target.company, profile, pages)
         evidence["sources_markdown"] = sources
         evidence["sources_sha256"] = sha256(sources.encode("utf-8")).hexdigest()
@@ -763,8 +694,6 @@ class GTMConnector(SourceConnector):
                 checkpoint = self.state.get_source_checkpoint(input_source) or {}
                 cursor = checkpoint.get("cursor") or {}
                 workflow.seed_discovery(run, target, (cursor.get("crawl") or {}).get("pages") or {})
-            # Managed syncs publish deterministic context. They never build a
-            # passage packet for an individual run's reviewer.
             run["review_passages"] = {}
             pending = {
                 "key": key,
@@ -817,8 +746,6 @@ class GTMConnector(SourceConnector):
             responses[final_url] = (response_type, body)
             return result
 
-        # A rendered page replaces its shell in the archive, so the snapshot a
-        # reader opens is the HTML the parser read.
         configured = configured_renderer()
 
         def renderer(url: str, robots: dict) -> tuple[str, str, str]:
@@ -866,7 +793,6 @@ class GTMConnector(SourceConnector):
                 else f"{attempts} page {'attempt' if attempts == 1 else 'attempts'} saved"
             )
             if row:
-                # Raises ResearchStopped when someone stopped this research.
                 catalog_activity.step(
                     self.state,
                     name,
@@ -892,22 +818,17 @@ class GTMConnector(SourceConnector):
                 else:
                     self.listing_progress("researching", attempts, None, detail)
             if retry_at := run.get("next_step_at"):
-                # In short waits, so a stop ends a long publisher wait promptly.
                 while (remaining := retry_at - time.time()) > 0:
                     if row and catalog_activity.stopping(self.state, name, row["company_id"]):
                         raise catalog_activity.ResearchStopped(row["company_id"])
                     cancel_scope.sleep(min(remaining, 10.0))
         if (run["identity"].get("selected") or {}).get("fallback_url"):
-            # Identity alternatives can recover a failed website. Failures in
-            # the following evidence collection still obey allow_partial.
             failed_reads.difference_update(
                 task["url"] for task in run["tasks"] if task["role"] in workflow.IDENTITY_ROLES
             )
         unread_ok = target.acquisition.allow_partial or tolerable(failed_reads, run)
         if (failed_reads and not unread_ok) or run["identity"]["status"] != "matched":
             identity = run["identity"]["status"]
-            # Keep why, or an operator running hundreds of companies sees only
-            # "failed" and the run that explains it is gone.
             failure = {
                 "at": time.time(),
                 "reason": "identity_" + identity
@@ -938,9 +859,6 @@ class GTMConnector(SourceConnector):
             }
             pages = {**pages, **previous["web_pages"]}
         if failed_reads and previous.get("target_key") == key:
-            # A paced/partial refresh can keep a previously approved document
-            # on a transient fetch error. A quarantine or invalid identity
-            # is not a retryable read and cannot enter this path.
             for url in failed_reads:
                 ref = web_archive.reference(url)
                 if ref in previous.get("web_pages", {}) and url not in run["documents"]:
@@ -956,7 +874,6 @@ class GTMConnector(SourceConnector):
             "web_pages": pages,
             "enrichment_cache": previous.get("enrichment_cache", {}),
             **({"native_cache": previous["native_cache"]} if "native_cache" in previous else {}),
-            # The last answered industry stands while a new one is not answered.
             **(
                 {"classification_cache": previous["classification_cache"]}
                 if "classification_cache" in previous
@@ -965,9 +882,6 @@ class GTMConnector(SourceConnector):
         }
         if row is None:
             self._single_projection(target, snapshot)
-        # Fold this refresh into the point-in-time ledger before the snapshot
-        # replaces the previous one: a version the new snapshot lacks stays
-        # listed under history/ with its dates.
         snapshot["observations"] = observations.record(
             self.state,
             name,
@@ -999,12 +913,6 @@ class GTMConnector(SourceConnector):
         )
 
     def _redescribed(self, target: Request) -> dict | None:
-        """On the engine's follow-up pass, the last snapshot described from the index.
-
-        Nothing is collected: the pass exists because the previous one admitted
-        pages that are indexed now.
-        """
-
         if not getattr(self, "following_up", False):
             return None
         record = gtm_collections.load(self.state, self.source.name)
@@ -1035,12 +943,6 @@ class GTMConnector(SourceConnector):
         )
 
     def _redescribed(self, target: Request) -> dict | None:
-        """On the engine's follow-up pass, the last snapshot described from the index.
-
-        Nothing is collected: the pass exists because the previous one admitted
-        pages that are indexed now.
-        """
-
         if not getattr(self, "following_up", False):
             return None
         record = gtm_collections.load(self.state, self.source.name)

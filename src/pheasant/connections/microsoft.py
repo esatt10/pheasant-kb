@@ -1,25 +1,3 @@
-"""Microsoft 365 access (OneDrive, SharePoint): a sign-in, an app, or a token.
-
-* ``oauth`` -- a person signs in; the flow is ``connections/oauth.py``'s with
-  :data:`~pheasant.connections.oauth.MICROSOFT_365` as its spec, and reads
-  what that person can read.
-* ``app`` -- an Entra app registration with an application permission
-  (``Sites.Read.All``, or ``Sites.Selected`` granted per site) and a client
-  secret: the client-credentials grant, no browser, so an agent can connect one.
-* ``token`` -- a pasted Graph access token, used until Microsoft refuses it.
-
-Two audiences. Microsoft Graph serves drives, lists, list items and pages;
-list item *attachments* are served only by SharePoint's own REST API, which
-refuses a Graph token. :func:`sharepoint_token` is the second audience: the
-sign-in's refresh token redeemed for ``https://<host>/AllSites.Read``, the app's
-client credentials for ``https://<host>/.default``, or a pasted second token.
-SharePoint refuses an app-only token obtained with a client *secret* (it wants a
-certificate), so with ``app`` the attachments may be named unreadable while
-everything Graph serves is read.
-
-Every network call goes through ``oauth._post``, which tests replace.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -35,8 +13,7 @@ GRAPH_DEFAULT_SCOPE = "https://graph.microsoft.com/.default"
 TOKEN_URL = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
 
 
-class MicrosoftAuthError(oauth.OAuthError):
-    """Microsoft would not issue a token. ``rejected``: the credential is bad."""
+class MicrosoftAuthError(oauth.OAuthError): ...
 
 
 _cache: dict[tuple[str, str], tuple[str, float]] = {}
@@ -80,8 +57,6 @@ def _client_credentials(secret: dict[str, Any], scope: str) -> str:
 def graph_token(
     secret: dict[str, Any], *, persist: Callable[[dict[str, Any]], None] | None = None
 ) -> str:
-    """A live Microsoft Graph access token for a Microsoft 365 connection."""
-
     if secret.get("token"):
         return str(secret["token"])
     if secret.get("refresh_token") or secret.get("access_token"):
@@ -95,8 +70,6 @@ def graph_token(
 
 
 def sharepoint_token(secret: dict[str, Any], host: str) -> str:
-    """A token SharePoint's REST API accepts for ``host`` (``contoso.sharepoint.com``)."""
-
     host = host.strip().lower()
     if secret.get("token"):
         if secret.get("sharepoint_token"):

@@ -1,13 +1,3 @@
-"""A long-running process's heartbeat keeps beating while the work goes on.
-
-On the Azure fleet a 23,691-page web sync committed for another hour after its
-``sync_runs`` heartbeat stopped, so ``wait_for_sync`` said ``queued`` about a
-sync that was visibly indexing and a cancel would have been refused. The beat
-shared the sync's own pooled connections and failed at debug level. These
-tests hold the two rules `persistence.heartbeat` makes structural: a heartbeat
-writes on a connection of its own, and a failed beat is said and retried.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -101,13 +91,6 @@ def test_a_sync_run_beats(tmp_path: Path) -> None:
 
 @postgres
 def test_a_sync_run_beats_while_its_work_holds_every_pooled_connection(tmp_path: Path) -> None:
-    """The Azure failure, made deterministic: a pool of one, held by the work.
-
-    The old heartbeat checked a connection out of the same pool, waited the
-    pool's 30 s and failed at debug level, every beat, for as long as the work
-    held it. On a connection of its own it lands on time.
-    """
-
     from pheasant.persistence import pg_driver
 
     with pg_driver.connect(os.environ["PHEASANT_DATABASE_URL"], autocommit=True) as admin:
@@ -118,8 +101,6 @@ def test_a_sync_run_beats_while_its_work_holds_every_pooled_connection(tmp_path:
         done = threading.Event()
 
         def work() -> None:
-            # A transaction left open on this thread's pooled connection: the
-            # pool's only one, for as long as the "sync" runs.
             state.backend.execute("SELECT 1")
             held.set()
             done.wait(10)
@@ -159,7 +140,7 @@ def test_a_source_lease_holds_while_its_work_holds_every_pooled_connection(
     try:
         lease = SourceLease(state, "site", heartbeat_interval_s=0.1, stale_after_s=60)
         assert lease.try_acquire()
-        state.backend.execute("SELECT 1")  # the work's open transaction holds the pool
+        state.backend.execute("SELECT 1")
         with pg_driver.connect(os.environ["PHEASANT_DATABASE_URL"], autocommit=True) as reader:
 
             def beat() -> Any:

@@ -1,5 +1,3 @@
-"""Deterministic reads over indexed GTM catalog publications."""
-
 from __future__ import annotations
 
 import json
@@ -115,7 +113,6 @@ def query(
     ]
     params = [source, MEMORY_ARTIFACT_TYPE]
     if criteria.search:
-        # strpos treats SQL wildcard characters as literal text.
         sql.append(
             f"AND (strpos(lower(p.company_id), lower(?)) > 0 OR "
             f"strpos(lower(COALESCE({_PROFILE}->>'company', '')), lower(?)) > 0 OR "
@@ -273,9 +270,6 @@ def company(
 
 
 def _page_paths(context: ServiceContext, source: str, company_id: str) -> dict[str, str]:
-    """Each indexed page of the company by its evidence id, so a citation opens
-    the page in the taxonomy view. A page's file ends ``-<evidence id>.txt``."""
-
     prefix = f"{company_id}/pages/"
     rows = context.state.rows(
         "SELECT relative_path FROM artifacts WHERE source_id=? "
@@ -336,7 +330,6 @@ def evidence(
 
 
 def research_documents(context: ServiceContext, source: str, company_id: str) -> dict:
-    """List the admitted documents in the last completed private research snapshot."""
     require_permission("sources.manage")
     _, source = gtm_collections._qualified_source(context, source, None)
     _, indexed = _indexed(context, source, company_id, None)
@@ -373,10 +366,6 @@ class FieldOverride(Model):
 def _field_specs(
     context: ServiceContext, source: str, company_id: str, knowledge_base: str | None
 ) -> tuple[dict[str, FieldSpec], dict]:
-    """The company's field definitions and its published fields. A company
-    that has not published (it failed, or waits) takes its definitions from
-    its settings, so a value can be entered before research finds one."""
-
     _assert_catalog(context, source, knowledge_base)
     try:
         _, row = _indexed(context, source, company_id, knowledge_base)
@@ -398,12 +387,6 @@ def _field_specs(
 def manual_fields(
     context: ServiceContext, source: str, company_id: str, knowledge_base: str | None = None
 ) -> dict:
-    """The fields an operator can set for a company, published or not, how a
-    value set there meets a later refresh, and the values already stored.
-
-    HTTP only: the panel that sets values reads it. An agent sets values
-    through ``sync_gtm_company``, whose refusal names a field it cannot set."""
-
     require_permission("sources.manage")
     _, source = gtm_collections._qualified_source(context, source, knowledge_base)
     specs, published = _field_specs(context, source, company_id, knowledge_base)
@@ -431,20 +414,6 @@ def set_field_overrides(
     overrides: dict[str, Any],
     knowledge_base: str | None = None,
 ) -> dict:
-    """Set, restore or clear an operator's values for a company's fields.
-
-    ``overrides`` maps a field key to its value, to ``{"value", "note",
-    "keep"}``, to ``{"revert": true}`` to restore a value a refresh replaced,
-    or to None to clear it. A manual value is published as status ``manual``,
-    with what research found beside it. ``keep`` ``until_confident`` (the
-    default for short facts: counts, codes, places, identifiers) lets a later
-    refresh replace it with a different value research is confident of; the
-    value stays stored, marked ``superseded``, and ``revert`` publishes it
-    again over that research. ``always``, and every prose or list field,
-    stands until cleared. A company that has not published takes values too;
-    they apply at its first publication. A change is republished by an
-    incremental sync from the saved pages: nothing is collected again."""
-
     require_permission("sources.manage")
     kb, source = gtm_collections._qualified_source(context, source, knowledge_base)
     knowledge_bases.require_writable(context, kb)
@@ -469,7 +438,7 @@ def set_field_overrides(
             raise InvalidRequest(f"{key}: keep is until_confident or always")
         spec = specs[key]
         if keep is not None and not supersedable(spec):
-            keep = "always"  # Prose and lists are the operator's wording until cleared.
+            keep = "always"
         found = research_value(published.get(key) or {})
         if entry.get("revert") is not None:
             if entry["revert"] is not True or set(entry) - {"revert", "keep"}:
@@ -571,8 +540,6 @@ def refresh(
     ):
         raise SourceNotFound(f"{source}/{company_id}")
     if research_service.enabled():
-        # The indexer's research service picks the request up within seconds
-        # and asks for the sync that indexes it once the company is ready.
         return {
             "knowledge_base": _assert_catalog(context, source, knowledge_base),
             "source_name": source,
@@ -583,8 +550,6 @@ def refresh(
 
 
 def activity(context: ServiceContext, source: str, knowledge_base: str | None = None) -> dict:
-    """Whether a catalog's research is running, how far along it is, and what it did last."""
-
     require_permission("knowledge.use")
     _, source = gtm_collections._qualified_source(context, source, knowledge_base)
     kb = _assert_catalog(context, source, knowledge_base)
@@ -592,9 +557,6 @@ def activity(context: ServiceContext, source: str, knowledge_base: str | None = 
 
 
 def stop(context: ServiceContext, source: str, knowledge_base: str | None = None) -> dict:
-    """Stop a catalog's research: what waits is skipped, what runs ends at its
-    next step and keeps its checkpoint, so a later refresh resumes it."""
-
     require_permission("sources.manage")
     _, source = gtm_collections._qualified_source(context, source, knowledge_base)
     kb = _assert_catalog(context, source, knowledge_base)

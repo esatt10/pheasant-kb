@@ -1,35 +1,3 @@
-"""Deterministic batch replay: run the cohort through the real retrieval path.
-
-Nothing here re-implements retrieval. Every result comes from
-:meth:`pheasant.search.hybrid.HybridSearch.search_context` -- the same call the
-HTTP and MCP surfaces make -- because a replay against a re-implementation
-measures the re-implementation. That is not a hypothetical: this repository has
-already lost time to a hand-rolled `yaml.py` that shadowed the real parser and
-made the suite validate against something the image never ran.
-
-Three properties the replay owes its callers.
-
-**Paired by query id, not by position.** A variant that fails on one query must
-not shift every later comparison by one. Results are keyed, and a query that
-completed in one variant and failed in the other is excluded from the pair with
-a recorded reason rather than compared against a hole.
-
-**Read-only, and it writes nothing anywhere.** Usage tracking is off on the
-replay searcher: counting a replayed retrieval as a *use* would let evaluation
-inflate the salience of the records it is measuring, which is the tightest
-self-rewarding loop this system could build. Shadow candidates are passed in
-per call and never persisted.
-
-**Over-fetch, then exclude.** Leave-one-out attribution removes a record's hits
-from a result list the region really produced. Done naively that is a top-k with
-a hole in it; done here the searcher is asked for ``k * OVERFETCH`` and the list
-is truncated to ``k`` *after* exclusion, so the slots a held-out record occupied
-are refilled from real ranked candidates. It is still an approximation of "the
-record was never written" -- fusion scores are unchanged, and a hit that would
-have entered from beyond the widened window does not -- and the report says so
-rather than implying the exclusion was exact.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -41,17 +9,11 @@ from pheasant.evaluation.contracts import Cohort, EvaluatedQuery, Variant
 
 logger = logging.getLogger(__name__)
 
-#: How far past ``max_results`` a run fetches when it will exclude records
-#: afterwards. Three: enough to refill a top-10 after excluding a whole
-#: cluster, small enough that a replay does not become a different workload
-#: from the one it claims to reproduce.
 OVERFETCH = 3
 
 
 @dataclass
 class QueryReplay:
-    """One query under one variant."""
-
     query_id: str
     variant_id: str
     text: str
@@ -64,12 +26,6 @@ class QueryReplay:
     result_count: int = 0
     duration_ms: float = 0.0
     steering_applied: dict[str, Any] = field(default_factory=dict)
-    #: The per-stage diagnostic, present only when the engine was built with
-    #: ``explain=True`` -- which the evaluation plane never does and the
-    #: tuning plane always does. Empty here means "not asked for", never
-    #: "nothing happened": a stage block is large (three ranked arms and a
-    #: pre-truncation fused list per query) and belongs in cold storage, not
-    #: in an evaluation checkpoint that a resumed batch reloads in full.
     stages: dict[str, Any] = field(default_factory=dict)
     failed: str = ""
 
@@ -102,15 +58,6 @@ class QueryReplay:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> QueryReplay:
-        """Rebuild a replayed query from its checkpoint.
-
-        Lossless for everything the metrics read -- ranks, paths, memory ids,
-        per-arm attribution, scores, latency and the failure reason. A resumed
-        run must compute the *same* numbers as an uninterrupted one, so a
-        checkpoint that dropped a field would make the answer depend on whether
-        the container happened to restart.
-        """
-
         return cls(
             query_id=str(payload.get("query_id") or ""),
             variant_id=str(payload.get("variant_id") or ""),
@@ -133,8 +80,6 @@ class QueryReplay:
 
 @dataclass
 class VariantReplay:
-    """A whole cohort under one variant."""
-
     variant: Variant
     cohort_id: str
     results: dict[str, QueryReplay] = field(default_factory=dict)
@@ -148,8 +93,6 @@ class VariantReplay:
         return sorted(r.duration_ms for r in self.results.values() if not r.failed)
 
     def as_dict(self) -> dict[str, Any]:
-        """The checkpoint payload: everything a resumed run must not recompute."""
-
         return {
             "variant_id": self.variant.variant_id,
             "cohort_id": self.cohort_id,
@@ -169,21 +112,6 @@ class VariantReplay:
 
 
 def shadow_records(candidates: list[dict[str, Any]], *, now: str) -> list[dict[str, Any]]:
-    """Turn proposed steering candidates into rule records retrieval can read.
-
-    Shaped exactly like a ``memory_records`` row so ``admits`` and ``parse_rule``
-    treat them identically to stored rules -- the shadow must exercise the real
-    predicate, not a copy of it. Nothing is written: these live for the length
-    of one search call.
-
-    Only ``alias``/``preference``/``exclusion`` candidates are returned. A
-    proposed *fact* cannot be shadow-replayed at all: its text is not in the
-    lexical or vector index, so no arm can return it, and pretending otherwise
-    by scoring the candidate's own text against the query would measure string
-    similarity and report it as retrieval. The runner records those candidates
-    as ``not_shadow_replayable`` instead of quietly scoring them.
-    """
-
     from pheasant.artifacts.steering import STEERING_KINDS
 
     out: list[dict[str, Any]] = []
@@ -209,8 +137,6 @@ def shadow_records(candidates: list[dict[str, Any]], *, now: str) -> list[dict[s
 
 
 class ReplayEngine:
-    """Runs cohorts through the real search path, one variant at a time."""
-
     def __init__(
         self,
         searcher: Any,
@@ -226,9 +152,6 @@ class ReplayEngine:
         exclude_sources: list[str] | None = None,
     ):
         self.searcher = searcher
-        # The knowledge base's own source scope (``evaluation/scope.py``):
-        # a pooled one replays against its sources only, and the configured
-        # one leaves the pooled ones' out, exactly as a live search would.
         self.source_names = list(source_names) if source_names else None
         self.scope_excludes = list(exclude_sources or [])
         self.kb_id = kb_id
@@ -237,21 +160,12 @@ class ReplayEngine:
         self.max_results = max(1, int(max_results))
         self.mode = mode
         self.shadow = list(shadow or [])
-        # Ask retrieval to report what each stage did. Off for the evaluation
-        # plane, which measures *outcomes* and whose checkpoints must stay
-        # small enough to reload wholesale; on for the tuning plane, which
-        # cannot propose a parameter without knowing which stage lost the
-        # document.
         self.explain = bool(explain)
         from pheasant.artifacts.migration import retrieval_source_ids
 
         state = getattr(getattr(searcher, "store", None), "state", None)
         self.artifact_sources = retrieval_source_ids(state)
         if state is not None:
-            # An empty artifact source cannot contribute content. Excluding it
-            # would still trigger filter over-fetching on B0/B2-B4, widening
-            # their graph candidate window relative to B1/B5. That changes
-            # measured exposure even when there is no intervention to measure.
             self.artifact_sources = [
                 source
                 for source in self.artifact_sources
@@ -259,23 +173,12 @@ class ReplayEngine:
             ]
 
     def _excluded(self, variant: Variant) -> list[str] | None:
-        """Sources a replay leaves out: the scope's, and artifacts when memory is off."""
-
         own = self.artifact_sources if variant.memory_results == "off" else None
         if not self.scope_excludes:
             return own
         return list(dict.fromkeys([*self.scope_excludes, *(own or [])]))
 
     def _policy(self, variant: Variant, query: EvaluatedQuery) -> dict[str, Any]:
-        """The memory policy for one (variant, query) pair.
-
-        A synthetic invariant case may carry its own ``as_of`` or
-        ``current_only``: those cases exist to assert temporal behaviour, and
-        the case has to be able to ask for the behaviour it asserts. Everything
-        else takes the variant's policy unchanged, which is what keeps a pair
-        differing in exactly one thing.
-        """
-
         policy: dict[str, Any] = {"mode": variant.memory_results}
         if variant.tiers:
             policy["tiers"] = list(variant.tiers)
@@ -314,9 +217,6 @@ class ReplayEngine:
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - one query must not fail a run
-            # Recorded, never silently dropped: a partial replay has to name
-            # the queries it could not complete, because excluding them from a
-            # paired comparison without saying so changes the denominator.
             logger.warning(
                 "evaluation: replay failed for %s under %s", query.query_id, variant.variant_id
             )
@@ -355,10 +255,6 @@ class ReplayEngine:
         counts = payload.get("counts") or {}
         stages = payload.get("stages") or {}
         result.stages = dict(stages)
-        # With `explain` on these are the arms' real ranked lists; without it
-        # there is nothing to fill them with, and the arm *names* (which is
-        # all `counts` can give) are still worth recording, because "the
-        # vector arm contributed nothing" is a fact a metric may want.
         surviving = stages.get("surviving") or {}
         result.arms = {
             name: [str(item) for item in surviving.get(name, [])]
@@ -384,14 +280,6 @@ class ReplayEngine:
 def paired_ids(
     baseline: VariantReplay, treatment: VariantReplay
 ) -> tuple[list[str], dict[str, int]]:
-    """Query ids that completed in **both** runs, plus why the rest were dropped.
-
-    A paired comparison is only defined over queries both sides answered. The
-    excluded count and its reasons travel with every delta metric, because a
-    treatment that improved by 0.2 on the 40 queries it did not crash on is a
-    different claim from one that improved by 0.2 on all 50.
-    """
-
     both = sorted(baseline.completed_ids & treatment.completed_ids)
     reasons: dict[str, int] = {}
     for qid in set(baseline.results) | set(treatment.results):

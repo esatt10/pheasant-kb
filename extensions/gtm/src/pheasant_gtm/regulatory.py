@@ -1,5 +1,3 @@
-"""U.S. public records discoverable by the target's NAICS industry."""
-
 import json
 from functools import cache
 from importlib.resources import files
@@ -64,8 +62,6 @@ def evidence(route: dict, doc: Document, names: list[str], website: str, as_of: 
     title = f" {words(doc.title)} "
     headings = {words(part) for part in title_segments(doc.title)} | {words(doc.title)}
     linked = any(same_site(link, website) for link, _ in doc.links)
-    # The agency's title can identify a multi-word organization. Short names
-    # and references buried in a record need a link to the verified website.
     named = {name for name in labels if f" {name} " in title and len(name.split()) >= 2}
     candidates = labels if linked else named
     for quote in passages(doc):

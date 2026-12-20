@@ -1,5 +1,3 @@
-"""A connection that fails before the provider answers is retried; nothing else is."""
-
 from __future__ import annotations
 
 import io

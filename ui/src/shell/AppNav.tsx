@@ -9,16 +9,8 @@ import { useUiExtensions } from "../extensions";
 import { usePermissions } from "../state/permissions";
 import { Icon } from "./Icon";
 import { isCurrent, navigation, sections, type Place } from "./places";
+import { Button } from "../components/form";
 
-/**
- * The one navigation, at every width (`shell/places.ts` says what is in it).
- *
- * The same element is a bottom bar below 600px, a rail from 600px and a rail
- * with a labelled panel from 1240px (`shell.css`); only CSS changes between
- * them, so the places keep one order and one set of names. More holds
- * Quality, Settings, Admin and extension pages: a sheet that opens from its
- * button below 1240px, and part of the panel above it.
- */
 export function AppNav() {
   const extensions = useUiExtensions();
   const { can } = usePermissions();
@@ -37,8 +29,6 @@ export function AppNav() {
 
   const { primary, more } = navigation(extensions, can);
   const activity = badge(items);
-  // New answers to watched questions and unread removal notices: one count,
-  // read once a minute (`GET /watches`), so a person sees it from any page.
   const watched = useQuery({ queryKey: ["watches"], queryFn: () => api.watches(), refetchInterval: 60_000, retry: false });
   const watchCount = (watched.data?.unread ?? 0) + (watched.data?.unread_notices ?? 0);
   const watchBadge = watchCount ? { count: watchCount, tone: "accent", noun: "new" } : undefined;
@@ -48,7 +38,6 @@ export function AppNav() {
     try {
       localStorage.setItem("pheasant.nav.collapsed", collapsed ? "1" : "0");
     } catch {
-      /* preference is optional */
     }
   }, [collapsed]);
   useEffect(() => setMoreOpen(false), [location.key]);
@@ -77,15 +66,14 @@ export function AppNav() {
       aria-label="Main"
       ref={navRef}
     >
-      <button
-        type="button"
+      <Button variant="plain"
         className="appnav__collapse"
         aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
         aria-expanded={!collapsed}
         onClick={() => setCollapsed((value) => !value)}
       >
         <span aria-hidden="true">{collapsed ? "›" : "‹"}</span>
-      </button>
+      </Button>
       <ul className="appnav__primary">
         {primary.map((place) => (
           <li key={place.id}>
@@ -97,8 +85,7 @@ export function AppNav() {
           </li>
         ))}
         <li className="appnav__more-item">
-          <button
-            type="button"
+          <Button variant="plain"
             className={`appnav__link appnav__more-btn${moreCurrent ? " appnav__link--current" : ""}`}
             aria-expanded={moreOpen}
             aria-controls="appnav-more"
@@ -106,7 +93,7 @@ export function AppNav() {
           >
             <Icon name="more" />
             <span className="appnav__label">More</span>
-          </button>
+          </Button>
         </li>
       </ul>
       <div id="appnav-more" className="appnav__more">

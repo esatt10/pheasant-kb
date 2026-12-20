@@ -1,44 +1,3 @@
-"""Decide, per file, how it should be chunked: the chunk planner.
-
-`chunking` used to be one shape for everything: fixed ``max_chars`` windows,
-or one chunk per section when a source turned taxonomy on. A code file, a
-Slack channel, a spreadsheet and an 8,000-page tariff were cut the same way,
-and the one global override (`sync.source_processing`) moved all of them at
-once. ``chunking.strategy`` existed and nothing read it.
-
-It is read now:
-
-``fixed`` (and the legacy ``semantic``, the default)
-    Exactly what every source did before: windows, or section-aligned chunks
-    with taxonomy on. Byte-identical, so no region re-indexes on upgrade.
-``sections``
-    The operator says this source is structured: detect headings with the
-    source's taxonomy rules and pack sections to ``chunking.max_chars``.
-``auto``
-    This module decides, per file, in two layers. The source type and the
-    file's extension pick a profile for free (code, configuration, Markdown,
-    memory, chat, spreadsheets). Anything else -- PDFs, Word, plain text, web
-    pages -- gets a **bounded structural scan**: the first 32 KB and 48 evenly
-    spaced 4 KB windows, classified line by line with the taxonomy's own
-    heading rules. That is ~3 ms on 41M characters, flat in document length,
-    against ~11 s to extract that text. From it the planner turns on only the
-    heading rules the document really uses, tells numbered *sections* from
-    numbered *lists*, and sizes chunks to the sections it saw.
-
-The plan is a pure function of ``(source config, path, text)`` and
-:data:`PLANNER_VERSION`, which is in the source fingerprint whenever the
-strategy is not ``fixed`` -- so a re-sync of unchanged content reproduces it
-exactly, and changing a rule here re-indexes exactly the sources that use it.
-The chosen plan is recorded on the artifact's graph node (``chunk_plan``) so
-"why was this file cut this way" has an answer, and
-``python -m pheasant.ingestion.chunk_plan FILE [--source NAME]`` prints the plan
-and the chunks it would produce without indexing anything.
-
-Configured limits are ceilings: no profile exceeds ``chunking.max_chars`` or
-``chunking.overlap_chars``, because those are what an operator sets to fit an
-embedding model's input.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -57,8 +16,6 @@ from pheasant.ingestion.taxonomy import (
 
 logger = logging.getLogger(__name__)
 
-#: Folded into the source fingerprint for `sections`/`auto`. Bump it whenever a
-#: change here or in `packing.py` would cut an unchanged file differently.
 PLANNER_VERSION = "chunk-plan-v1"
 
 STRATEGIES = ("fixed", "sections", "auto")
@@ -70,10 +27,6 @@ CODE_SUFFIXES = frozenset(
         ".kt", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".swift",
         ".scala", ".sql", ".lua", ".r", ".m", ".pl", ".ps1",
     }
-    # Every language the graph analyses. None of these suffixes was readable
-    # from a filesystem source before it was added (a connector could deliver
-    # one as text/*), so no unchanged file in a folder or repository is cut
-    # differently and PLANNER_VERSION does not move.
     | set(CODE_LANGUAGES)
     | {".scss", ".sass", ".less", ".bat", ".cmd", ".fish", ".jl", ".nim", ".sol"}
 )  # fmt: skip
@@ -81,24 +34,18 @@ CONFIG_SUFFIXES = frozenset({".json", ".yaml", ".yml", ".toml", ".xml", ".ini", 
 MARKDOWN_SUFFIXES = frozenset({".md", ".mdx", ".markdown"})
 TABULAR_SUFFIXES = frozenset({".xlsx"})
 
-#: Below this the whole text *is* the scan.
 SCAN_WHOLE_CHARS = 160 * 1024
 SCAN_HEAD_CHARS = 32 * 1024
 SCAN_WINDOWS = 48
 SCAN_WINDOW_CHARS = 4 * 1024
 
-#: One heading per this many characters, at least the historical cap. A long
-#: structured document has more sections than a short one; a fixed 2,000 left
-#: most of an 8,000-page tariff labelled with heading two-thousand.
 CHARS_PER_HEADING_ALLOWANCE = 2_000
 
 
 @dataclass(frozen=True)
 class ChunkPlan:
-    """How one file is chunked. ``boundary`` names the unit `packing` merges."""
-
     profile: str
-    boundary: str  # headings | paragraphs | code | messages | rows | whole
+    boundary: str
     target_chars: int
     min_chars: int
     max_chars: int
@@ -170,8 +117,6 @@ def _sized(
 
 
 def plan_chunks(source: Any, relative_path: str, text: str) -> ChunkPlan:
-    """The plan for one file under its source's (non-fixed) strategy."""
-
     if strategy_of(source) == "sections":
         ceiling, overlap = _ceilings(source)
         return _sized(
@@ -226,8 +171,6 @@ def plan_chunks(source: Any, relative_path: str, text: str) -> ChunkPlan:
 
 
 def _allowed(source: Any, rules: tuple[str, ...]) -> tuple[str, ...]:
-    """``rules`` narrowed by an explicit ``taxonomy.detect``, when one is set."""
-
     configured = list(getattr(getattr(source, "taxonomy", None), "detect", None) or ())
     if not configured:
         return rules
@@ -235,27 +178,18 @@ def _allowed(source: Any, rules: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(rule for rule in rules if rule in permitted)
 
 
-# -- the structural scan ----------------------------------------------------
-
-
 @dataclass
 class Scan:
-    """What the bounded sample says about a document's structure."""
-
     sampled_chars: int = 0
     lines: int = 0
     blank: int = 0
     counts: dict[str, int] = field(default_factory=dict)
-    #: Numbered candidates whose previous non-blank line was also one: a
-    #: *list* runs on consecutive lines, sections have text between them.
     numbered_in_runs: int = 0
     multi_part: int = 0
     messages: int = 0
 
 
 def sample_spans(length: int) -> list[tuple[int, int]]:
-    """Character spans the scan reads: all of a short text, a fixed sample of a long one."""
-
     if length <= SCAN_WHOLE_CHARS:
         return [(0, length)]
     spans = [(0, SCAN_HEAD_CHARS)]
@@ -274,7 +208,6 @@ def scan(text: str) -> Scan:
     for start, stop in sample_spans(len(text)):
         window = text[start:stop]
         if start:
-            # Start on a line boundary, so a window never classifies half a line.
             newline = window.find("\n")
             window = window[newline + 1 :] if newline != -1 else ""
         previous_numbered = False
@@ -303,15 +236,6 @@ def scan(text: str) -> Scan:
 
 
 def structural_rules(found: Scan) -> tuple[str, ...]:
-    """The heading rules this document actually uses.
-
-    Each rule earns its place: ``numbered`` only when its lines are not
-    consecutive list items (``1. Buy milk``) and either nest (``4.2``) or sit
-    beside another heading convention; ``lettered`` sub-clauses only under a
-    numbered or keyword structure; ALL-CAPS -- the noisiest rule -- only when
-    nothing else fired and caps lines are rare enough to be headings.
-    """
-
     counts = found.counts
     nonblank = max(1, found.lines - found.blank)
     rules: list[str] = []
@@ -342,8 +266,6 @@ def _scanned(source: Any, text: str) -> ChunkPlan:
     counts = found.counts
     headings = sum(counts.get(rule, 0) for rule in rules)
     section = found.sampled_chars // max(1, headings)
-    # Bucketed, so the size is a statement about the document's shape rather
-    # than a number that moves with every edit.
     if section < 800:
         target, why = 1200, "short clauses, merged"
     elif section < 1600:
@@ -364,8 +286,6 @@ def _scanned(source: Any, text: str) -> ChunkPlan:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the plan for one file and what it would produce. Indexes nothing."""
-
     import argparse
     import json
     import os
@@ -392,8 +312,6 @@ def main(argv: list[str] | None = None) -> int:
     else:
         config = PheasantConfig.model_validate(
             {
-                # The preview shows what --strategy does to this file; a
-                # deployment's own processing overrides belong to --config.
                 "pheasant": {"defaults": "standalone"},
                 "sources": [
                     {

@@ -1,8 +1,3 @@
-"""GTM's renderer for script-built pages: the workflow, the client, the service
-and the egress proxy, each against what it actually talks to (real sockets for
-the HTTP and proxy halves; the browser is the one fake, because CI has none --
-the image is exercised by hand, see extensions/gtm/Dockerfile.renderer)."""
-
 from __future__ import annotations
 
 import ipaddress
@@ -172,8 +167,6 @@ def test_a_rendered_page_with_an_injection_is_quarantined():
     assert _site_task(run)["outcome"] == "quarantined"
 
 
-# -- deterministic first -----------------------------------------------------------
-
 CAREERS = SITE + "careers/"
 FEED = SITE + "careers.json"
 JOB = SITE + "careers/1"
@@ -184,7 +177,6 @@ HOME = (
     + "</script></head><body><main><p>Acme Systems makes design software for engineering "
     'teams across North America and Europe.</p><a href="/careers/">Careers</a></main></body></html>'
 )
-# An Ember-style shell: a script bundle, no text, and its data named in a link.
 CAREERS_SHELL = (
     "<html><head><title>Careers</title><script src='/assets/app.js'></script>"
     '<link rel="alternate" type="application/json" href="/careers.json"></head>'
@@ -211,7 +203,6 @@ FEED_BODY = json.dumps(
 
 
 def _careers_run(feed_available: bool, render_reply):
-    """Read the careers shell; ``events`` records reads and renders in order."""
     events = []
 
     def read(address, robots):
@@ -254,22 +245,14 @@ def test_a_shell_its_own_data_recovers_is_never_rendered():
 def test_a_shell_whose_data_fails_is_rendered_once_collection_has_nothing_left():
     run, events = _careers_run(False, CAREERS_RENDERED)
     assert [event for event in events if event[0] == "render"] == [("render", CAREERS)]
-    # The deterministic path had its turn first: the shell's data link was read.
     assert events.index(("read", FEED)) < events.index(("render", CAREERS))
     assert "render_after" not in _task(run, CAREERS)
-    # The rendered careers page is a job index, settled like a fetched one:
-    # the posting it links, present only in the rendered DOM, is read next.
     assert _task(run, CAREERS)["outcome"] == "job index"
     assert events.index(("render", CAREERS)) < events.index(("read", JOB))
     assert run["phase"] == "complete"
 
 
-# -- the client --------------------------------------------------------------------
-
-
 class _FakeRenderer:
-    """A real HTTP server answering like the renderer service."""
-
     def __init__(self, reply):
         self.reply = reply
         self.seen = []
@@ -367,9 +350,6 @@ def test_client_does_not_contact_renderer_without_robots(fake_renderer):
     with pytest.raises(RenderError, match="robots"):
         render.render_page(SITE, {}, address=server.address, token="t" * 40)
     assert server.seen == []
-
-
-# -- the service -------------------------------------------------------------------
 
 
 class _Browser:
@@ -478,9 +458,6 @@ def test_browser_only_reads_allowed_resources_without_following_redirects(
         route.abort.assert_called_once_with("blockedbyclient")
 
 
-# -- the egress proxy --------------------------------------------------------------
-
-
 def test_admit_takes_only_https_to_public_addresses():
     public = lambda _host: [PUBLIC]  # noqa: E731
     assert egress.admit("acme.example:443", public) == ("acme.example", 443, [PUBLIC])
@@ -528,7 +505,6 @@ def test_proxy_refuses_a_private_destination_before_connecting(proxy):
 
 
 def test_proxy_refuses_plain_http_and_other_ports(proxy):
-    # Plain HTTP gets no answer at all: a page cannot tell refusal from no network.
     assert _ask(proxy, b"GET http://public.example/ HTTP/1.1\r\n\r\n") == b""
     assert "only CONNECT" in proxy.budget.refused[0]
     reply = _ask(proxy, b"CONNECT public.example:22 HTTP/1.1\r\n\r\n")
@@ -538,7 +514,7 @@ def test_proxy_refuses_plain_http_and_other_ports(proxy):
 
 def test_proxy_connects_only_to_the_address_it_checked(proxy):
     reply = _ask(proxy, b"CONNECT public.example:443 HTTP/1.1\r\n\r\n")
-    assert reply.startswith(b"HTTP/1.1 502")  # the test's connect() has no network
+    assert reply.startswith(b"HTTP/1.1 502")
     assert proxy.connected == [(str(PUBLIC), 443)]
 
 

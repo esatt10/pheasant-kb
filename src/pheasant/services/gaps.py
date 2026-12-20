@@ -1,21 +1,3 @@
-"""The knowledge gaps queue as operations, one implementation for both surfaces.
-
-``list_gaps`` / ``describe_gap`` read the queue, ``update_gap`` works it (assign,
-add a source, write a record, accept an alias, mark a fix applied, reject with
-a reason, reopen), ``recheck_gap`` asks a gap's question again now, and
-``mark_unanswered`` is a person saying an answer did not answer. The domain is
-:mod:`pheasant.artifacts.gaps`; this module adds permissions and what each
-caller may see.
-
-**What a caller sees** (the proposal's KR6). A gap whose cause is
-``not_visible`` exists because a document the asker cannot read holds the
-answer. Saying so to anyone but an Admin would tell them a document exists
-that they may not see, so to everyone else such a gap reads as ``missing``
-with no detail. Where ACLs are enforced, a non-admin sees no cause detail at
-all (a weak answer's detail names documents found by a search that read
-everything), and nobody but an Admin sees who asked.
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -40,7 +22,6 @@ ACTIONS = (
     "reopen",
 )
 SORTS = ("demand", "recent", "oldest")
-#: The tag a record written to fill a gap carries, so it can be found later.
 RECORD_TAG = "knowledge-gap"
 
 
@@ -125,8 +106,6 @@ class GapQuery:
 
 
 def list_gaps(context: ServiceContext, request: GapQuery) -> dict[str, Any]:
-    """The queue, asked-most first by default, with counts by status and cause."""
-
     require_permission("knowledge.use")
     kb = context.knowledge_base(request.knowledge_base)
     reason = _off_reason(context.config)
@@ -179,8 +158,6 @@ def list_gaps(context: ServiceContext, request: GapQuery) -> dict[str, Any]:
 def describe_gap(
     context: ServiceContext, gap_id: str, knowledge_base: str | None = None
 ) -> dict[str, Any]:
-    """One gap: its demand, cause, history and the questions that make it up."""
-
     require_permission("knowledge.use")
     kb = context.knowledge_base(knowledge_base)
     gap = _load(context, kb, gap_id)
@@ -236,8 +213,6 @@ class GapAction:
 
 
 def update_gap(context: ServiceContext, request: GapAction) -> dict[str, Any]:
-    """Work a gap. Every change is recorded on its history with who made it."""
-
     require_permission("artifacts.manage")
     _require_on(context.config)
     kb = context.knowledge_base(request.knowledge_base)
@@ -276,8 +251,6 @@ def update_gap(context: ServiceContext, request: GapAction) -> dict[str, Any]:
 def _apply_fix(
     context: ServiceContext, gap: dict[str, Any], action: str, request: GapAction, actor: str
 ) -> dict[str, Any]:
-    """Add a source, write a record or accept an alias, through the operation that owns it."""
-
     if action == "add_source":
         from pheasant.services.quick_add import AddTargetRequest, add_targets
 
@@ -325,8 +298,6 @@ def _apply_fix(
 def recheck_gap(
     context: ServiceContext, gap_id: str, knowledge_base: str | None = None
 ) -> dict[str, Any]:
-    """Ask one gap's question again now; it closes only if a new document answers."""
-
     require_permission("artifacts.manage")
     _require_on(context.config)
     kb = context.knowledge_base(knowledge_base)
@@ -360,8 +331,6 @@ class UnansweredMark:
 
 
 def mark_unanswered(context: ServiceContext, request: UnansweredMark) -> dict[str, Any]:
-    """A person says an answer did not answer: record it and put it in its gap now."""
-
     require_permission("knowledge.use")
     _require_on(context.config)
     kb = context.knowledge_base(request.knowledge_base)

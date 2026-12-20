@@ -4,14 +4,8 @@ import { ApiError, api } from "../api/client";
 import type { CapacityRequest, FleetReport } from "../api/admin";
 import { CopyLine } from "../components/CopyLine";
 import { bytes, compact, money } from "./UsagePanel";
+import { Button, Field, NumberInput, Select, TextInput } from "../components/form";
 
-/**
- * The knowledge bases of this fleet: create one in a free slot, ask the
- * operator for more, and (for the operator) see every one's usage and answer
- * requests. Creating claims capacity that already exists; nothing on this page
- * provisions anything, which is why "no slot is free" is a request, not a
- * button that spends somebody's money.
- */
 export function FleetPanel() {
   const queryClient = useQueryClient();
   const fleet = useQuery({ queryKey: ["fleet"], queryFn: api.fleet, retry: false });
@@ -101,30 +95,25 @@ function CreateForm({ onDone }: { onDone: () => void }) {
         if (name.trim()) create.mutate();
       }}
     >
-      <label className="field">
-        <span>Name</span>
-        <input className="text-input" value={name} onChange={(event) => setName(event.target.value)} />
-      </label>
-      <label className="field">
-        <span>Description</span>
-        <input
-          className="text-input"
+      <Field label="Name">
+        <TextInput value={name} onChange={(event) => setName(event.target.value)} />
+      </Field>
+      <Field label="Description">
+        <TextInput
           value={description}
           onChange={(event) => setDescription(event.target.value)}
         />
-      </label>
-      <label className="field">
-        <span>Other admins (sign-in names)</span>
-        <input
-          className="text-input"
+      </Field>
+      <Field label="Other admins (sign-in names)">
+        <TextInput
           placeholder="colleague@organization.com"
           value={admins}
           onChange={(event) => setAdmins(event.target.value)}
         />
-      </label>
-      <button className="btn btn--primary" disabled={!name.trim() || create.isPending}>
+      </Field>
+      <Button variant="primary" disabled={!name.trim() || create.isPending}>
         {create.isPending ? "Creating…" : "Create knowledge base"}
-      </button>
+      </Button>
       <p className="muted small admin-form__wide">
         You become its Admin. It starts empty, with its own sources, Contributors and Readers.
       </p>
@@ -229,31 +218,26 @@ function RequestForm({ onDone }: { onDone: () => void }) {
         file.mutate();
       }}
     >
-      <label className="field">
-        <span>Ask for</span>
-        <select className="text-input" value={kind} onChange={(event) => setKind(event.target.value)}>
+      <Field label="Ask for">
+        <Select value={kind} onChange={(event) => setKind(event.target.value)}>
           <option value="slots">More knowledge bases</option>
           <option value="storage">More room in this one (GB)</option>
-        </select>
-      </label>
-      <label className="field">
-        <span>How many</span>
-        <input
-          className="text-input"
-          type="number"
+        </Select>
+      </Field>
+      <Field label="How many">
+        <NumberInput
           min={1}
           max={500}
           value={quantity}
           onChange={(event) => setQuantity(Number(event.target.value) || 1)}
         />
-      </label>
-      <label className="field">
-        <span>Why</span>
-        <input className="text-input" value={reason} onChange={(event) => setReason(event.target.value)} />
-      </label>
-      <button className="btn" disabled={file.isPending}>
+      </Field>
+      <Field label="Why">
+        <TextInput value={reason} onChange={(event) => setReason(event.target.value)} />
+      </Field>
+      <Button disabled={file.isPending}>
         {file.isPending ? "Sending…" : "Send request to the operator"}
-      </button>
+      </Button>
       {file.isError ? (
         <div className="banner banner--error admin-form__wide">{(file.error as Error).message}</div>
       ) : null}
@@ -319,18 +303,18 @@ function Requests({
                     <>
                       {request.status === "open" ? (
                         <>
-                          <button className="btn btn--small" onClick={() => answer(request.id, "approved")}>
+                          <Button size="small" onClick={() => answer(request.id, "approved")}>
                             Approve
-                          </button>
-                          <button className="btn btn--small" onClick={() => answer(request.id, "declined")}>
+                          </Button>
+                          <Button size="small" onClick={() => answer(request.id, "declined")}>
                             Decline
-                          </button>
+                          </Button>
                         </>
                       ) : null}
                       {request.status !== "declined" ? (
-                        <button className="btn btn--small" onClick={() => answer(request.id, "fulfilled")}>
+                        <Button size="small" onClick={() => answer(request.id, "fulfilled")}>
                           Mark provisioned
-                        </button>
+                        </Button>
                       ) : null}
                     </>
                   ) : null}

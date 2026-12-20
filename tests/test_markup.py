@@ -1,5 +1,3 @@
-"""Marker clean-up changes prose, never code (``identity[0]`` is an index)."""
-
 from __future__ import annotations
 
 from pheasant.assistant.markup import outside_code

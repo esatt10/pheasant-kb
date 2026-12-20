@@ -1,12 +1,3 @@
-"""The parts under document math, each on input small enough to read.
-
-``tests/test_document_math.py`` holds the whole path on real files; this holds
-the rules it is made of, so a failure names the rule: one OMML element per
-TeX construct, a TeX font code per symbol, one geometric relation per layout
-rule, and the region rules on the cases that separate prose from mathematics
-(a fallback-font μ, a footnote rule, two lines of a tight paragraph).
-"""
-
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
@@ -33,11 +24,6 @@ def _omml(body: str) -> str:
 def _r(text: str, style: str | None = None) -> str:
     props = f'<m:rPr><m:sty m:val="{style}"/></m:rPr>' if style else ""
     return f"<m:r>{props}<m:t>{text}</m:t></m:r>"
-
-
-# ---------------------------------------------------------------------------
-# Office Math
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -101,13 +87,7 @@ def test_hostile_nesting_is_bounded() -> None:
     assert isinstance(_omml(body), str)
 
 
-# ---------------------------------------------------------------------------
-# Characters and TeX font codes
-# ---------------------------------------------------------------------------
-
-
 def test_bakoma_codes_decode_through_the_tex_encodings() -> None:
-    # matplotlib's Computer Modern shows α as ® (0xAE, the BaKoMa shift of 0x0B).
     chars = "®¯µ¼"
     assert font_reads_codes("oml", chars, "Cmmi10")
     assert [decode_glyph(c, "Cmmi10", True) for c in chars] == [
@@ -126,9 +106,9 @@ def test_a_type1_tex_font_macron_is_a_macron_not_a_shifted_code() -> None:
 
 
 def test_the_extension_font_is_read_by_code_even_beside_mapped_glyphs() -> None:
-    assert decode_glyph("P", "CMEX10", False) == r"\sum"  # text-style sum, name unknown
-    assert decode_glyph("\x12", "CMEX10", False) == "("  # bigg parenthesis
-    assert decode_glyph("", "CMEX10", False) == "PIECE:["  # Adobe bracketlefttp
+    assert decode_glyph("P", "CMEX10", False) == r"\sum"
+    assert decode_glyph("\x12", "CMEX10", False) == "("
+    assert decode_glyph("", "CMEX10", False) == "PIECE:["
 
 
 @pytest.mark.parametrize(
@@ -149,11 +129,6 @@ def test_unicode_math_alphanumerics() -> None:
     assert math_alphanumeric("𝐱") == r"\mathbf{x}"
     assert math_alphanumeric("𝜃") == r"\theta"
     assert unicode_to_tex("∂") == r"\partial"
-
-
-# ---------------------------------------------------------------------------
-# Layout: geometry to TeX
-# ---------------------------------------------------------------------------
 
 
 def _a(tex: str, x0: float, x1: float, baseline: float, size: float = 10.0, **kw) -> Atom:
@@ -203,11 +178,6 @@ def test_rows_inside_tall_parentheses_are_a_matrix() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Regions: what is mathematics on a page
-# ---------------------------------------------------------------------------
-
-
 def _glyphs(text: str, font: str, x: float, baseline: float, line: int, size: float = 10.0,
             start: int = 0) -> list[Glyph]:  # fmt: skip
     out = []
@@ -242,6 +212,6 @@ def test_a_footnote_rule_does_not_pull_the_footnote_into_its_formula() -> None:
 
 def test_two_tight_lines_are_two_equations() -> None:
     first = _glyphs("a=b", "CMMI10", 0, 100, 0)
-    second = _glyphs("c=d", "CMMI10", 0, 109.5, 1, start=3)  # boxes a point apart
+    second = _glyphs("c=d", "CMMI10", 0, 109.5, 1, start=3)
     text = rewrite_page(first + second, [])
     assert text is not None and "$a=b$" in text and "$c=d$" in text

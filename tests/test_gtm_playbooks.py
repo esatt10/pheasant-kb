@@ -1,7 +1,3 @@
-"""Industry playbooks: one per NAICS sector, chosen without being asked, and
-only ever widening what a profile looks for. And the general catalog a
-registration lands in when it names no source."""
-
 from __future__ import annotations
 
 import pytest
@@ -22,11 +18,11 @@ def _request(**kwargs) -> Request:
     ("code", "industry", "public", "expected"),
     [
         ("221122", "", False, "utilities"),
-        ("481111", "", False, "aviation"),  # more specific than transportation's 48
+        ("481111", "", False, "aviation"),
         ("484121", "", False, "transportation_logistics"),
         ("336411", "", True, "manufacturing"),
         ("541611", "", False, "professional_services"),
-        ("541512", "", False, "technology_media"),  # 5415 beats 54
+        ("541512", "", False, "technology_media"),
         ("622110", "", False, "healthcare"),
         ("", "Regional airline", False, "aviation"),
         ("", "Software publishers", False, "technology_media"),
@@ -48,10 +44,9 @@ def test_every_naics_sector_has_a_playbook_and_every_playbook_validates():
     listing = research_inputs.listing()["playbooks"]
     prefixes = [row["code"] for entry in listing for row in entry["naics"]]
     for sector in sectors:
-        # "31-33" is one sector of three two-digit codes.
         first, _, last = sector.partition("-")
         codes = [str(n) for n in range(int(first), int(last or first) + 1)]
-        if sector == "55":  # holding companies are read by what they hold
+        if sector == "55":
             continue
         assert any(code.startswith(prefix) for code in codes for prefix in prefixes), sector
     for entry in listing:
@@ -75,7 +70,6 @@ def test_a_playbook_adds_to_the_default_terms_and_never_narrows_them():
     playbook, _ = research_inputs.effective(_request(), "manufacturing")
     widened = profiles.descriptions([doc], ROOT, NAME, playbook=playbook)["scale"]
     assert [row["quote"] for row in plain] == [staff]
-    # Both sentences qualify now; "employees" was not dropped for "plants".
     assert widened[0]["quote"] in {plants, staff}
     assert "employees" in profiles._DEFAULT_TERMS["scale"]
     assert "plants" in next(rule.terms for rule in playbook.slots if rule.slot == "scale")
@@ -94,7 +88,6 @@ def test_naming_no_source_files_the_company_in_the_general_catalog():
         {"company_id": "miso", "target": {"website": "https://www.misoenergy.org"}}
     )
     assert (chosen.name, chosen.company_id) == (DEFAULT_CATALOG, "miso")
-    # A named source without a company id is a single-company source, as before.
     single = CollectionRequest.model_validate(
         {"name": "miso", "target": {"website": "https://www.misoenergy.org"}}
     )
@@ -104,7 +97,6 @@ def test_naming_no_source_files_the_company_in_the_general_catalog():
 @pytest.mark.parametrize(
     ("text", "code"),
     [
-        # Grid operators control transmission: 221121, not a distribution utility.
         (
             "MISO is an independent system operator and regional transmission organization.",
             "221121",

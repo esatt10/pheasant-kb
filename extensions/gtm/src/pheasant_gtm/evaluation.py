@@ -1,5 +1,3 @@
-"""Score a saved evidence report against facts labeled in a frozen snapshot."""
-
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -139,7 +137,6 @@ def score(report: dict, labels: Labels, *, model_cost: float | None = None) -> d
 
 
 def review_candidates(reports: list[dict[str, Any]], minimum: int = 3) -> list[dict]:
-    """Group the reviewed workflow's unresolved labels by distinct company."""
     companies = defaultdict(set)
     options = defaultdict(Counter)
     for report in reports:

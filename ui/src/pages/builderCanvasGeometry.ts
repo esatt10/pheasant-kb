@@ -18,7 +18,6 @@ export interface CanvasBounds {
 
 export const MIN_VISIBLE_CANVAS_HEIGHT = 160;
 
-/** Cap a mobile bottom sheet so it leaves a usable strip of canvas visible. */
 export function mobileDockMaxHeight(
   surfaceBottom: number,
   canvasTop: number,
@@ -28,7 +27,6 @@ export function mobileDockMaxHeight(
   return Math.max(0, surfaceBottom - canvasTop - bottomInset - visibleCanvasHeight);
 }
 
-/** Size the fit camera to the unobscured area around an overlay inspector. */
 export function canvasFitAvailableSize(
   viewport: CanvasBounds,
   overlay?: CanvasBounds,
@@ -45,8 +43,6 @@ export function canvasFitAvailableSize(
   const anchoredLeft = overlay.left <= viewport.left + gutter;
   const anchoredRight = overlay.right >= viewport.right - gutter && overlay.left > viewport.left + gutter;
   const coversViewportHeight = overlapHeight >= height - gutter;
-  // Mobile uses a wide bottom sheet: Fit should use the area above it. The
-  // desktop side inspector covers the full working height and reserves width.
   const reservesBottom = spansViewportWidth && anchoredLeft && anchoredBottom ? overlapHeight : 0;
   const reservesRight = !reservesBottom && anchoredRight && coversViewportHeight ? overlapWidth : 0;
   return {
@@ -55,7 +51,6 @@ export function canvasFitAvailableSize(
   };
 }
 
-/** Build a scrollable positive DOM plane for canvas coordinates that may be negative. */
 export function canvasGeometry(
   positions: Record<string, CanvasPoint>,
   target: CanvasPoint,
@@ -67,8 +62,6 @@ export function canvasGeometry(
   const minY = Math.min(0, ...points.map(point => point.y));
   const maxX = Math.max(content.width, 0, ...points.map(point => point.x + (point === target ? content.targetWidth ?? 330 : 365)));
   const maxY = Math.max(content.height, 0, ...points.map(point => point.y + (point === target ? content.targetHeight ?? 400 : 110)));
-  // Keep the canvas origin stable during ordinary drags. Grow the leading
-  // space only after content travels beyond the generous initial margin.
   const originX = margin + Math.max(0, -minX - margin);
   const originY = margin + Math.max(0, -minY - margin);
   return {

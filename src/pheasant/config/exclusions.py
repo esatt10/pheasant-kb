@@ -1,13 +1,7 @@
-"""Default filesystem exclusion patterns shared by source configurations."""
-
-# Secret patterns are enforced by the effective-source policy even when a
-# caller replaces the ordinary exclude list. Keep them distinct from noise.
 SECRET_EXCLUDES = [
-    # Environment and dotenv files
     "**/.env",
     "**/.env.*",
     "**/*.envrc",
-    # Private keys and certificates
     "**/*id_rsa*",
     "**/*id_dsa*",
     "**/*id_ecdsa*",
@@ -20,7 +14,6 @@ SECRET_EXCLUDES = [
     "**/*.keystore",
     "**/*.asc",
     "**/*.gpg",
-    # Credential stores people keep in a home directory
     "**/.ssh/**",
     "**/.gnupg/**",
     "**/.aws/**",
@@ -38,14 +31,11 @@ SECRET_EXCLUDES = [
     "**/secrets.yaml",
     "**/secrets.yml",
     "**/*.kdbx",
-    # Local keychains / browser profiles
     "**/Library/Keychains/**",
     "**/.mozilla/**",
     "**/.password-store/**",
 ]
 
-# Generated directories are about indexing cost, not disclosure. Unlike the
-# secret list, operators may choose to include these in a source.
 NOISE_EXCLUDES = [
     "**/.git/**",
     "**/node_modules/**",
@@ -63,8 +53,6 @@ NOISE_EXCLUDES = [
     "**/.mypy_cache/**",
     "**/.pytest_cache/**",
     "**/.ruff_cache/**",
-    # Generated or machine-written text that the broader default includes
-    # would otherwise pick up: bundles, source maps, resolved dependency pins.
     "**/*.min.js",
     "**/*.min.css",
     "**/*.map",

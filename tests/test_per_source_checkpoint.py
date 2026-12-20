@@ -1,12 +1,3 @@
-"""A checkpoint writes its own source's delta, not every lane's in flight.
-
-Lanes run several sources' syncs over one working set. A checkpoint used to
-write everything pending, so a one-file edit beside a 1,456-file rebuild took
-109 s to checkpoint on the hosted region. These hold the split and the one
-hazard it opens: a node removal cascades in the store to every edge on that
-node, including one another source has already committed.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -25,7 +16,7 @@ def test_a_source_takes_only_its_own_share_of_the_delta():
     with writing_source("big"):
         graph.add_node("file:big:b.md", type="file")
         graph.add_edge("source:big", "file:big:b.md", type="contains")
-    graph.add_node("knowledge_base:kb", type="knowledge_base")  # nobody's
+    graph.add_node("knowledge_base:kb", type="knowledge_base")
 
     small = graph.graph_delta("small")
     assert {node for node, _ in small["node_upserts"]} == {"file:small:a.md", "knowledge_base:kb"}
@@ -59,17 +50,16 @@ def test_a_removal_carries_the_edges_another_source_drew_to_the_node_since():
     graph.add_node("file:x:n.md", type="file")
     graph.add_node("file:y:m.md", type="file")
     graph.clear_graph_delta(graph.graph_delta())
-    with writing_source("x"):  # a full sync drops the node and rebuilds it
+    with writing_source("x"):
         graph.remove_nodes_from(["file:x:n.md"])
         graph.add_node("file:x:n.md", type="file")
-    with writing_source("y"):  # meanwhile y links to it
+    with writing_source("y"):
         graph.add_edge("file:y:m.md", "file:x:n.md", type="references")
 
     y = graph.graph_delta("y")
     assert ("file:y:m.md", "file:x:n.md") in {(a, b) for a, b, _s, _a in y["edge_upserts"]}
     graph.clear_graph_delta(y)
     x = graph.graph_delta("x")
-    # x's removal cascades in the store, so the edge y already wrote rides along.
     assert x["node_removals"] == ["file:x:n.md"]
     assert ("file:y:m.md", "file:x:n.md") in {(a, b) for a, b, _s, _a in x["edge_upserts"]}
 
@@ -107,7 +97,6 @@ def test_a_checkpoint_beside_another_sources_sync_writes_its_own_rows_only(tmp_p
         engine.sync_source("big", "incremental")
         kb = engine.config.knowledge_base_id
         before = set(dict(engine.graph_store.rows.iter_nodes(kb)))
-        # big's rebuild is in memory, not yet saved, when small's edit commits.
         graph = engine.graph_builder.graph
         with writing_source("big"):
             graph.add_node("file:big:pending.md", type="file", source_id="big")
@@ -127,7 +116,6 @@ def test_a_checkpoint_beside_another_sources_sync_writes_its_own_rows_only(tmp_p
         after = set(dict(engine.graph_store.rows.iter_nodes(kb)))
         assert "file:big:pending.md" not in after
         assert before <= after | {n for n in before if ":small:" in n}
-        # And big's share is still owed, then written by its own save.
         assert graph.owes_graph_delta()
         engine.graph_store.rows.apply_delta = apply
         engine.checkpoint_graph()

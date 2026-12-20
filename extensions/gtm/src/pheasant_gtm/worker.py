@@ -1,5 +1,3 @@
-"""One-shot parser worker. Only a trusted bootstrap runs before confinement."""
-
 from __future__ import annotations
 
 import encodings.idna  # noqa: F401 - URL normalization loads this codec after confinement

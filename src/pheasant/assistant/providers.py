@@ -1,27 +1,3 @@
-"""Chat-completion clients for OpenAI, Azure AI Foundry, Anthropic and Gemini.
-
-Deliberately vendor-neutral and dependency-free: the region already talks
-to OpenAI-spec embedding/caption/transcribe endpoints and a SCIM directory
-through stdlib ``urllib``, and adding three vendor SDKs to a container that
-mostly indexes files is not worth it. Every request funnels through the one
-module-level ``_http_json`` so offline tests can monkeypatch a single seam.
-
-Wire shapes (all POST + JSON):
-
-* openai     ``{base_url}/chat/completions`` — Bearer auth; text at
-  ``choices[0].message.content``.
-* azure      the openai wire on a Foundry resource's ``{resource}/openai/v1``
-  surface — ``api-key`` header instead of Bearer, ``model`` is the deployment
-  name (:mod:`pheasant.foundry`). There is no default base URL.
-* anthropic  ``{base_url}/v1/messages`` — ``x-api-key`` +
-  ``anthropic-version`` headers; text is the first ``type == "text"``
-  block of ``content``. ``temperature`` is NOT sent: current models
-  (Opus 5 / Sonnet 5 / Opus 4.8+) reject sampling parameters with a 400.
-* gemini     ``{base_url}/models/{model}:generateContent`` —
-  ``x-goog-api-key`` header; text is joined from
-  ``candidates[0].content.parts[].text``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -53,31 +29,17 @@ from pheasant.telemetry.usage import METER
 DEFAULT_TIMEOUT = 90.0
 
 
-class ProviderError(RuntimeError):
-    """A chat provider could not produce an answer."""
+class ProviderError(RuntimeError): ...
 
 
-class OutputBudgetExhausted(ProviderError):
-    """The model stopped at its output cap having written no visible text.
-
-    Distinct from an empty reply because the remedy is different. A reasoning
-    model (GPT-6, Gemini 2.5, any model thinking before it answers) spends
-    hidden tokens out of the same ``max_completion_tokens`` /
-    ``maxOutputTokens`` the answer comes from, so a cap sized for the *answer*
-    can be spent entirely on thinking — a 200 with an empty message and
-    ``finish_reason: length``. A caller that knows this can ask again with
-    more room; one that reads it as "the model had nothing to say" cannot.
-    """
+class OutputBudgetExhausted(ProviderError): ...
 
 
-class OutputTruncated(ProviderError):
-    """The provider returned visible text but stopped at its output limit."""
+class OutputTruncated(ProviderError): ...
 
 
 @dataclass
 class TokenUsage:
-    """Actual provider-reported usage for one workflow node, never estimated."""
-
     calls: int = 0
     retries: int = 0
     input_tokens: int = 0
@@ -88,13 +50,10 @@ class TokenUsage:
     cached_input_reports: int = 0
     reasoning_tokens: int = 0
     reasoning_reports: int = 0
-    #: Every model the node used, in first-use order: chat and decision
-    #: models as they are called, an embedding model as its vectors are used.
     models: list[str] = field(default_factory=list)
 
     @property
     def model(self) -> str | None:
-        """The model the node used, or several joined by ", " in first-use order."""
         return ", ".join(self.models) or None
 
     @property
@@ -127,7 +86,6 @@ _active_usage: ContextVar[TokenUsage | None] = ContextVar("pheasant_model_usage"
 
 @contextmanager
 def collect_token_usage() -> Iterator[TokenUsage]:
-    """Scope usage to the current request/node, including concurrent requests."""
     usage = TokenUsage()
     token = _active_usage.set(usage)
     try:
@@ -136,16 +94,10 @@ def collect_token_usage() -> Iterator[TokenUsage]:
         _active_usage.reset(token)
 
 
-#: The model the current call was made to, for the meter below: the wires
-#: name it when they call and report its usage once they have a reply.
 _called_model: ContextVar[str | None] = ContextVar("pheasant_called_model", default=None)
 
 
 def note_model_call(model: str | None = None) -> None:
-    """Say a provider call is about to go out: counted, and refused past the
-    month's spend limit (``telemetry/spend.py``). Every chat and judgement
-    request calls this immediately before sending, so it is the one gate."""
-
     from pheasant.telemetry.spend import GUARD
 
     GUARD.check()
@@ -157,12 +109,6 @@ def note_model_call(model: str | None = None) -> None:
 
 
 def note_model_used(model: str | None) -> None:
-    """Name a model the node used without counting a provider call.
-
-    Query embeddings are cached per process, so a node can rank with a model's
-    vectors without asking the provider anything; ``calls`` keeps meaning
-    requests made, and the model is named either way.
-    """
     usage = _active_usage.get()
     if usage is not None:
         _note_model(usage, model)
@@ -174,7 +120,6 @@ def _note_model(usage: TokenUsage, model: str | None) -> None:
 
 
 def note_model_retry() -> None:
-    """Count a compatibility or output-budget retry separately from the call."""
     usage = _active_usage.get()
     if usage is not None:
         usage.retries += 1
@@ -189,8 +134,6 @@ def _record_usage(
     kind: str = "chat",
     cached_included: bool = False,
 ) -> None:
-    # The region's own meter (`telemetry/usage.py`), which counts every
-    # reported call whether or not a workflow node is collecting.
     METER.model_call(
         kind,
         _called_model.get(),
@@ -231,9 +174,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "anthropic": ProviderSpec(
         id="anthropic",
         label="Anthropic",
-        # Sonnet 5 is the default: strong grounded synthesis at a price that
-        # suits a per-question retrieval surface. Override with
-        # assistant.model (e.g. claude-opus-5) for harder corpora.
         default_model="claude-sonnet-5",
         default_base_url="https://api.anthropic.com",
         api_key_env="ANTHROPIC_API_KEY",
@@ -242,14 +182,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "openai": ProviderSpec(
         id="openai",
         label="OpenAI",
-        # Luna tier: enough headroom to actually read the whole-file context
-        # the assistant now assembles (see chat.hydrate_citations) and hold a
-        # dozen files in mind while writing one grounded answer — which the
-        # previous nano default could not, and which is where the answer
-        # quality on a large corpus is won. Model ids are per-account: a key
-        # that cannot see this one gets a 404 model_not_found, which the chat
-        # surface reports verbatim rather than silently substituting.
-        # Override with assistant.model.
         default_model="gpt-6-luna",
         default_base_url="https://api.openai.com/v1",
         api_key_env="OPENAI_API_KEY",
@@ -265,19 +197,13 @@ PROVIDERS: dict[str, ProviderSpec] = {
     ),
 }
 
-# Preference order for assistant.provider == "auto". Anthropic first because
-# the grounded-citation prompt below is tuned against it.
 AUTO_ORDER = ("anthropic", "openai", "gemini")
 
 
 def resolve_auto_provider(env: dict[str, str] | None = None) -> str | None:
-    """First provider whose default key env var is populated, else None."""
     return catalog_resolve_auto_provider(env)
 
 
-# The catalogue is the source of truth for setup and runtime.  Keep the
-# compatibility names exported by this module while allowing older imports to
-# continue working.
 ProviderSpec = CatalogProviderSpec
 PROVIDERS = CATALOG_PROVIDERS
 AUTO_ORDER = CATALOG_AUTO_ORDER
@@ -289,15 +215,6 @@ def _http_json(
     headers: dict[str, str],
     timeout: float,
 ) -> dict:
-    """POST JSON, return parsed JSON. The single monkeypatch seam.
-
-    A connection that fails before an answer (a TLS record error, a reset, an
-    unreachable endpoint) is retried twice with a short backoff, as the
-    provider SDKs do by default: measured, one call in eight failed that way
-    on one host for an evening, and each failure ended a four-minute
-    composition at its writing call. An HTTP error status and a timeout are
-    raised at once, as before.
-    """
     for attempt in range(len(CONNECTION_RETRY_DELAYS) + 1):
         try:
             return _post_json(url, payload, headers, timeout)
@@ -309,12 +226,10 @@ def _http_json(
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-#: Seconds before each retry of a connection that failed before answering.
 CONNECTION_RETRY_DELAYS = (0.5, 2.0)
 
 
-class _TransientConnection(Exception):
-    """A connection that failed before the provider answered; worth retrying."""
+class _TransientConnection(Exception): ...
 
 
 @instrument("http.model", attributes={"server.service": "model"}, require_parent=True)
@@ -334,8 +249,6 @@ def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: float)
     except urllib.error.URLError as exc:
         raise _TransientConnection(f"could not reach provider: {exc.reason}") from exc
     except TimeoutError as exc:
-        # A read that times out after the connection opened is not a URLError,
-        # and a model that thinks first is the kind that takes long enough.
         raise ProviderError(f"provider did not answer within {timeout:g}s") from exc
     except OSError as exc:
         raise _TransientConnection(f"connection to provider failed: {exc}") from exc
@@ -351,7 +264,6 @@ def _http_chat_stream(
     timeout: float,
     on_delta: Callable[[str], None],
 ) -> dict:
-    """Read Chat Completions SSE chunks, retaining the normal response shape."""
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -390,7 +302,6 @@ def _http_chat_stream(
                         try:
                             on_delta(content)
                         except Exception:
-                            # Preview callbacks cannot decide answer success.
                             pass
                     if delta.get("refusal"):
                         refusal = str(delta["refusal"])
@@ -434,15 +345,6 @@ def complete(
     reasoning_effort: str | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> str:
-    """Single-turn completion. Returns the assistant's text.
-
-    ``json_mode`` asks the provider for a reply that is one JSON object, where
-    the wire has a way to say so (OpenAI ``response_format``, Gemini
-    ``responseMimeType``). It is a request, not a guarantee: Anthropic's
-    messages API has no such switch, an OpenAI-compatible endpoint may reject
-    the field (it is then dropped and the call retried), and every caller
-    still parses what comes back defensively.
-    """
     spec = PROVIDERS.get(provider)
     if spec is None:
         raise ProviderError(
@@ -451,7 +353,6 @@ def complete(
     model = model or spec.default_model
     base = (base_url or spec.default_base_url).rstrip("/")
     if not api_key and not foundry.credential_headers(base, ""):
-        # No key is an identity's job on a Foundry host and an error elsewhere.
         raise ProviderError(f"no API key available for {spec.label}")
     if provider == "azure":
         if not base:
@@ -497,9 +398,6 @@ def _anthropic(
     }
     headers = {"anthropic-version": "2023-06-01"}
     if foundry.is_foundry_url(base):
-        # Claude deployed on Azure AI Foundry (`<resource>/anthropic`) is this
-        # wire behind the resource's own credential: its key, or with none
-        # configured this process's managed identity.
         headers.update(foundry.credential_headers(base, key))
     if key:
         headers["x-api-key"] = key
@@ -511,8 +409,6 @@ def _anthropic(
         reported.get("output_tokens"),
         cached_input_tokens=reported.get("cache_read_input_tokens"),
     )
-    # Safety classifiers can decline with a 200 + stop_reason "refusal" and an
-    # empty content array, so check that before indexing into content.
     if data.get("stop_reason") == "refusal":
         raise ProviderError("the model declined to answer this question")
     parts = [
@@ -546,8 +442,6 @@ def _openai(
     on_delta: Callable[[str], None] | None = None,
     label: str = "OpenAI",
 ) -> str:
-    # GPT-6 models reject the legacy cap. Other OpenAI-compatible endpoints
-    # keep their existing spelling and the error-driven retry below.
     token_field = "max_completion_tokens" if model.startswith("gpt-6") else "max_tokens"
     payload: dict = {
         "model": model,
@@ -570,8 +464,6 @@ def _openai(
         payload["stream_options"] = {"include_usage": True}
     headers = foundry.credential_headers(base, key)
     url = f"{base}/chat/completions"
-    # Each rejection names the one field an endpoint does not accept, and each
-    # is adjusted at most once, so this is bounded by the number of fields.
     while True:
         try:
             note_model_call(model)
@@ -584,12 +476,9 @@ def _openai(
         except ProviderError as exc:
             reason = str(exc)
             if "max_tokens" in payload and "max_tokens" in reason:
-                # Reasoning-era models renamed the output cap and reject the old key.
                 note_model_retry()
                 payload["max_completion_tokens"] = payload.pop("max_tokens")
             elif "response_format" in payload and "response_format" in reason:
-                # JSON mode is a request; an endpoint that does not know it
-                # still gets asked, and the caller parses what comes back.
                 note_model_retry()
                 payload.pop("response_format")
             elif "stream_options" in payload and "stream_options" in reason:
@@ -605,15 +494,13 @@ def _openai(
         reported.get("completion_tokens"),
         cached_input_tokens=prompt_details.get("cached_tokens"),
         reasoning_tokens=completion_details.get("reasoning_tokens"),
-        cached_included=True,  # OpenAI's prompt_tokens contains its cached ones
+        cached_included=True,
     )
     choices = data.get("choices") or []
     choice = choices[0] if choices else {}
     message = choice.get("message") or {}
     content = message.get("content")
     if isinstance(content, list):
-        # Some OpenAI-compatible servers return content parts, as the
-        # Responses API does, rather than one string.
         content = "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
     text = (content or "").strip()
     if choice.get("finish_reason") == "length":
@@ -672,8 +559,6 @@ def _gemini(
     )
     candidates = data.get("candidates") or []
     parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
-    # A thinking model returns its thought summary as parts flagged
-    # ``thought``; they are not the answer.
     text = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
     if candidates and candidates[0].get("finishReason") == "MAX_TOKENS" and text:
         raise OutputTruncated(f"Gemini model {model} stopped at its {max_tokens}-token limit")

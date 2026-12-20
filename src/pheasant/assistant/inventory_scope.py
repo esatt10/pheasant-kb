@@ -1,21 +1,3 @@
-"""``@current`` / ``@dir`` / ``@exclude`` applied to a question about the index.
-
-A scope keyword narrows whatever else the message asks for. For an answer or
-``@search`` that is the retriever's business (``PheasantRetriever`` holds the
-scope). For the index lookups it is this module's: it fills in what the
-lookup was not told, and never overrides what it was —
-
-* ``@dir @taxonomy`` browses the folder; ``@current @taxonomy`` the open
-  document's folder.
-* ``@current @doc`` describes the open document; ``@dir @doc`` (a folder is
-  not a document) lists the folder's documents.
-* ``@dir @docs``, ``@dir recent documents``, ``@dir how many documents`` list
-  or count only the folder, less anything ``@exclude`` named.
-* ``@current @links`` pages the open document's links; under ``@dir`` links
-  are summarised for the folder's source, and the answer says so.
-* ``@dir @source`` describes the source the folder is in.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -24,13 +6,10 @@ from typing import Any
 
 from pheasant.assistant.inventory import InventoryQuestion
 
-#: Index lookups a folder or exclusion narrows, through `DocumentsRequest`.
 LISTINGS = frozenset({"documents", "recent", "counts"})
 
 
 def apply(asked: InventoryQuestion, scope: Any, word: str | None) -> InventoryQuestion:
-    """``asked`` narrowed to ``scope``. ``word`` is the shorthand typed (``document`` …)."""
-
     if scope is None or not (scope.path_prefix or scope.exclusion or scope.keywords):
         return asked
     source = scope.source_name

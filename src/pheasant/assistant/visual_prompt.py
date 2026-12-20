@@ -1,38 +1,8 @@
-"""What a model is told when it is asked to draw, written for any model rather than one.
-
-The drawing prompt was tuned against one model and worked there. Moved to
-another it failed in ways that all looked alike from outside — no diagram —
-and had different causes: prose around the JSON, a fenced block after a
-paragraph of reasoning, ``source``/``target`` where the grammar says
-``from``/``to``, citations under ``"citations"``, or a citation to a passage
-number that was never given. ``assistant.visual_dialect`` absorbs the
-spellings after the fact; this module is the other half, and makes them rarer
-in the first place, with three things that do not depend on which model
-reads them:
-
-* **a contract at both ends** — what the whole reply is, stated in the
-  system prompt and repeated as the last line the model reads, where the
-  instructions that matter most belong for a model that weights recency;
-* **the passage numbers it may cite, spelled out** — "cite the passages"
-  leaves a model to count them, and one that miscounts cites a number the
-  check then drops, which is how a correct diagram gets declined as
-  ungrounded;
-* **one worked example of the shape being drawn** — prose describes eighteen
-  kinds; an example shows one exactly, and a model that has seen a valid
-  ``state`` reply writes one. Every example here passes the grammar's own
-  check, which ``tests/test_visual_robustness.py`` asserts, so the prompt
-  cannot teach a shape the validator refuses.
-
-Pure strings and plain data; no model, no I/O.
-"""
-
 from __future__ import annotations
 
 import json
 from typing import Any
 
-#: The reply contract, stated once at the top of the system prompt and once
-#: as the last thing in the user turn.
 CONTRACT = (
     "Your ENTIRE reply is one JSON object: it starts with { and ends with }. "
     "No markdown fence, no prose before or after it, no comments, no trailing commas."
@@ -125,9 +95,6 @@ def _e(source: str, target: str, cites: list[int], **extra: Any) -> dict[str, An
     return {"from": source, "to": target, "cites": cites, **extra}
 
 
-#: One valid reply per kind. The labels are deliberately generic: the example
-#: teaches the *structure*, and a model that copies a label out of it has
-#: drawn something no passage says — which the check then marks as such.
 EXAMPLES: dict[str, dict[str, Any]] = {
     "flow": {
         "nodes": [
@@ -296,8 +263,6 @@ EXAMPLES: dict[str, dict[str, Any]] = {
 
 
 def example(kind: str) -> dict[str, Any]:
-    """The worked reply for ``kind`` (a flow when the kind is not settled)."""
-
     body = EXAMPLES.get(kind) or EXAMPLES["flow"]
     return {
         "kind": kind if kind in EXAMPLES else "flow",
@@ -308,12 +273,6 @@ def example(kind: str) -> dict[str, Any]:
 
 
 def system(kind: str | None) -> str:
-    """The system turn: the grammar, the pinned shape, and one worked reply.
-
-    With no pinned shape the example is a flow — the model still chooses the
-    kind, and the example teaches the core every kind shares.
-    """
-
     pinned = f"\nUse kind: {kind}." if kind else ""
     shown = json.dumps(example(kind or "flow"), separators=(",", ":"))
     return (
@@ -324,20 +283,11 @@ def system(kind: str | None) -> str:
 
 
 def user(prompt: str, request: str, valid: list[int]) -> str:
-    """The user turn: the passages, the numbers they may be cited by, the request, the contract."""
-
     numbers = ", ".join(str(number) for number in valid) or "none"
     return f"{prompt}\n\nPassage numbers you may cite: {numbers}.\n\nDraw: {request}\n\n{CONTRACT}"
 
 
 def repair(prompt: str, request: str, valid: list[int], reply: str | None, problem: str) -> str:
-    """A second user turn that says what was wrong with the first reply, and nothing more.
-
-    Only for replies that could not be *read* — never for a diagram the check
-    declined as ungrounded, because asking a model to add citations until the
-    check passes is asking it to make the check pass.
-    """
-
     shown = (reply or "").strip()
     if len(shown) > 3000:
         shown = shown[:3000] + " …"

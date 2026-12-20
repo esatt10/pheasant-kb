@@ -1,6 +1,5 @@
 import type { DocumentViewer } from "../api/types";
 
-/** One glyph per viewer, so a folder listing reads at a glance. */
 const ICONS: Record<DocumentViewer, string> = {
   markdown: "📝",
   code: "🧩",

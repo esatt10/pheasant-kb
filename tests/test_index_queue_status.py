@@ -1,16 +1,3 @@
-"""The pre-claim interval, named.
-
-A sync requested on a replica that does not index is *published*, and until an
-indexer claims it the only trace is a row in ``index_tasks``. Before
-``services/index_queue.py`` every surface reported that interval the way it
-reports "nothing happened": the route said ``queued`` once, and the jobs tray —
-which reads the in-process registry — showed nothing at all. These tests hold
-the five states the operation reports, that both transports report them
-identically, and that a queue-less region says ``enabled: false`` rather
-than an empty backlog. JetStream counts its backlog but cannot list it without
-consuming, so the listing is ``unavailable`` beside a real depth.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -80,13 +67,6 @@ def test_a_region_with_no_queue_says_so_rather_than_reporting_an_empty_backlog(
 
 
 def test_a_jetstream_queue_is_listed_from_the_request_ledger(queued: PheasantTools) -> None:
-    """JetStream counts its messages but cannot list them; the ledger can.
-
-    Every sync published through the index queue has a row
-    (`sync/request_ledger.py`), so the waiting syncs are named even though
-    the broker cannot enumerate them, and the broker's depth still counts.
-    """
-
     status = index_queue_service.queue_status(_context(queued), None)
 
     assert status["listing"] == "ledger"
@@ -129,7 +109,6 @@ def test_an_unknown_knowledge_base_is_refused(queued: PheasantTools) -> None:
 
 
 def _stable(payload: dict[str, Any]) -> dict[str, Any]:
-    # The one clock-dependent field; two calls a few milliseconds apart differ.
     return {
         **payload,
         "tasks": [{**task, "waiting_seconds": None} for task in payload["tasks"]],

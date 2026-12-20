@@ -1,38 +1,3 @@
-"""gRPC transport for remote preparation (Phase 35.5).
-
-An alternative wire format for the work :mod:`pheasant.sync.worker_pool`
-already governs. It plugs into the same transport interface as
-:class:`~pheasant.sync.worker_transport.HttpTransport`, so retry, jitter,
-circuit breakers, failover, local fallback, deadlines and idempotency keys
-are inherited rather than reimplemented — the reason those live in the pool
-and not in the transport.
-
-What gRPC actually buys here, measured against the hardened HTTP path:
-
-* **Raw bytes.** The JSON transport base64s every file, a flat 33% inflation
-  on the only large field. ``PrepareRequest.content`` is ``bytes``.
-* **Streaming.** ``PrepareBatch`` is bidirectional, so results come back as
-  they are computed instead of after the slowest file in the batch.
-* **Native deadlines.** A gRPC deadline is enforced by the runtime on both
-  sides, where the HTTP transport has to carry a header and trust the peer
-  to read it.
-
-**No generated code is checked in.** The stubs are compiled from the vendored
-``.proto`` at import time via :func:`grpc.protos_and_services`. Vendoring
-protobuf gencode looked simpler and is not: modern ``protoc`` output calls
-``ValidateProtobufRuntimeVersion`` with the exact runtime it was generated
-against, so a checked-in stub silently pins every installer to one protobuf
-release — and its generated ``import pheasant_worker_pb2`` is not
-package-relative, so it would not resolve inside the package anyway. Paying
-``grpcio-tools`` in the optional ``[grpc]`` extra buys a ``.proto`` that is
-genuinely the contract, compiled against whatever protobuf the installer has.
-
-Only the structured fields are JSON inside the proto; the file's bytes are
-``bytes``. Mirroring pheasant's config dataclasses into protobuf messages
-would make every config change a proto change, for fields that are a few
-hundred bytes next to a payload that can be megabytes.
-"""
-
 from __future__ import annotations
 
 import json
@@ -56,31 +21,16 @@ CHECK_METHOD = f"/{SERVICE}/Check"
 
 DEFAULT_PORT = 8766
 
-#: A single message must fit the file it carries. Allow the 1 GiB configured
-#: file limit plus room for protobuf metadata; the coordinator's batch size
-#: bounds the rest.
 MAX_MESSAGE_BYTES = 1024 * 1024 * 1024 + 16 * 1024 * 1024
 
 _LOADED: tuple[Any, Any] | None = None
 _LOAD_LOCK = threading.Lock()
 
 
-class GrpcUnavailable(RemoteWorkerError):
-    """``sync.concurrency.worker_transport: grpc`` without the ``[grpc]`` extra.
-
-    Raised loudly rather than falling back to HTTP: an operator who asked for
-    gRPC and silently got JSON would see the base64 inflation they chose this
-    transport to avoid, and would have no way to tell.
-    """
+class GrpcUnavailable(RemoteWorkerError): ...
 
 
 def load_protos() -> tuple[Any, Any]:
-    """Compile the vendored ``.proto`` once per process.
-
-    Compiling twice raises ``TypeError: Couldn't build proto file`` from the
-    descriptor pool, so this is a cached singleton rather than a helper.
-    """
-
     global _LOADED
     if _LOADED is not None:
         return _LOADED
@@ -95,10 +45,6 @@ def load_protos() -> tuple[Any, Any]:
             ) from exc
         import sys
 
-        # protos_and_services resolves the file against sys.path, and the
-        # generated service module imports its own message module by bare
-        # name, so the proto's directory has to be importable for the
-        # duration of the compile.
         directory = str(PROTO_PATH.parent)
         added = directory not in sys.path
         if added:
@@ -128,8 +74,6 @@ def grpc_available() -> bool:
 
 
 def _target(url: str) -> str:
-    """``grpc://host:port``, ``host:port`` and a bare host all address a worker."""
-
     target = url.strip()
     for prefix in ("grpc://", "grpcs://", "http://", "https://"):
         if target.startswith(prefix):
@@ -145,20 +89,7 @@ def _secure(url: str) -> bool:
     return url.strip().startswith(("grpcs://", "https://"))
 
 
-# --------------------------------------------------------------------------
-# Coordinator side
-# --------------------------------------------------------------------------
-
-
 class GrpcTransport:
-    """Speak :mod:`pheasant.sync.worker_transport`'s interface over gRPC.
-
-    One channel per service endpoint multiplexes concurrent streams over
-    HTTP/2. Sharing it across a whole source is both correct and the point:
-    its round-robin picker sees every RPC and distributes batches across all
-    addresses returned for a scaled Docker or cluster service.
-    """
-
     def __init__(self) -> None:
         self._pb2, self._pb2_grpc = load_protos()
         self._channels: dict[str, Any] = {}
@@ -171,9 +102,6 @@ class GrpcTransport:
             ("grpc.max_send_message_length", MAX_MESSAGE_BYTES),
             ("grpc.max_receive_message_length", MAX_MESSAGE_BYTES),
             ("grpc.keepalive_time_ms", 30_000),
-            # Docker's scaled service name resolves to every worker replica.
-            # gRPC otherwise defaults to pick_first and pins this long-lived
-            # HTTP/2 channel to one container for the entire source sync.
             ("grpc.lb_policy_name", "round_robin"),
         ]
         target = _target(url)
@@ -182,15 +110,6 @@ class GrpcTransport:
         return grpc.insecure_channel(target, options=options)
 
     def _channel(self, url: str) -> Any:
-        """Return one thread-safe multiplexed channel per service endpoint.
-
-        Sharing is important for DNS-backed worker fleets: one round-robin
-        picker sees every concurrent batch and distributes the RPCs across all
-        resolved replicas. A separate channel per caller would give every
-        picker its own first choice and could still concentrate the first wave
-        of a sync on one worker.
-        """
-
         with self._channels_lock:
             channel = self._channels.get(url)
             if channel is None:
@@ -252,9 +171,6 @@ class GrpcTransport:
             results.append(
                 {"parsed": json.loads(response.parsed_json) if response.parsed_json else None}
             )
-        # gRPC channels are thread-safe and multiplex streams. Keep this one
-        # in the transport-wide cache instead of handing it to WorkerPool's
-        # exclusive HTTP connection pool.
         return {"results": results}, None
 
     @instrument(
@@ -271,8 +187,6 @@ class GrpcTransport:
         timeout: float,
         math: bool = False,
     ) -> list[str]:
-        """One page range of one PDF, on whichever replica the channel picks."""
-
         import grpc
 
         from pheasant.sync.worker_pool import TaskRejected
@@ -312,8 +226,6 @@ class GrpcTransport:
 
 
 def _from_rpc_error(exc: Any, url: str) -> Exception:
-    """Map a gRPC status onto the pool's retryable/permanent split."""
-
     import grpc
 
     from pheasant.sync.worker_pool import TaskRejected, _Retryable
@@ -333,16 +245,11 @@ def _from_rpc_error(exc: Any, url: str) -> Exception:
     if code in {grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.PERMISSION_DENIED}:
         return RemoteWorkerError(f"{code.name} from {url}: {detail}")
     if code == grpc.StatusCode.UNIMPLEMENTED:
-        # The peer is not a pheasant preparation worker, or is too old. That
-        # is an endpoint problem, not a task problem, so let the breaker take
-        # it out of rotation rather than blaming every file that lands on it.
         return RemoteWorkerError(f"{code.name} from {url}: {detail}")
     return TaskRejected(f"{code.name} from {url}: {detail}")
 
 
 def request_from_task(pb2: Any, task: dict[str, Any], key: str) -> Any:
-    """Task dict -> ``PrepareRequest``, moving content out of base64."""
-
     import base64
 
     payload = dict(task.get("payload") or {})
@@ -364,13 +271,6 @@ def request_from_task(pb2: Any, task: dict[str, Any], key: str) -> Any:
 
 
 def task_from_request(request: Any) -> dict[str, Any]:
-    """``PrepareRequest`` -> the task dict :func:`prepare_task` accepts.
-
-    The inverse of :func:`request_from_task`, so one preparation
-    implementation serves both transports. A second parse path is exactly the
-    kind of divergence that makes two wire formats a liability.
-    """
-
     import base64
 
     payload = json.loads(request.payload_meta_json) if request.payload_meta_json else {}
@@ -386,19 +286,7 @@ def task_from_request(request: Any) -> dict[str, Any]:
     }
 
 
-# --------------------------------------------------------------------------
-# Worker side
-# --------------------------------------------------------------------------
-
-
 class PreparationWorkerServicer:
-    """Serve preparation over gRPC.
-
-    Deliberately mirrors ``/internal/indexing/prepare-batch``: same gate, same
-    constant-time bearer check, same bounded result cache, same rule that a
-    task whose caller has given up is declined rather than computed.
-    """
-
     def __init__(self, config: Any, cache: Any | None = None, *, version: str = "") -> None:
         from pheasant.sync.remote_worker import ResultCache
 
@@ -467,9 +355,6 @@ class PreparationWorkerServicer:
             try:
                 parsed = prepare_task(task_from_request(request))
             except (KeyError, TypeError, ValueError, RemoteWorkerError) as exc:
-                # Per-item, not per-stream: streaming is what makes it
-                # possible to refuse one file and still serve the rest, and
-                # the coordinator prepares the refused one locally.
                 refused_count += 1
                 yield pb2.PrepareResponse(idempotency_key=key, error=str(exc))
                 continue
@@ -494,13 +379,6 @@ class PreparationWorkerServicer:
         attributes={"rpc.system": "grpc", "rpc.service": "PreparationWorker"},
     )
     def ExtractPages(self, request: Any, context: Any):  # noqa: N802 - gRPC spelling
-        """Read one page range with the extractor's own page reader.
-
-        No source, no config, no cache: the answer is a pure function of the
-        bytes and the range, and a range is re-read in under a second, so a
-        retry costs less than the bookkeeping to avoid it.
-        """
-
         import grpc
 
         from pheasant.ingestion.pdf_pages import pdf_page_texts, pdf_reader_version
@@ -515,10 +393,6 @@ class PreparationWorkerServicer:
             return pb2.ExtractPagesResponse(error=f"empty page range [{first}, {stop})")
         try:
             pages = pdf_page_texts(request.content, first, stop, math=bool(request.math))
-            # A protobuf ``string`` must be valid UTF-8. A lone surrogate would
-            # fail serialization after this returns, which the coordinator
-            # sees as a retryable error and retries on every replica; refusing
-            # here sends it straight to the local read.
             for page in pages:
                 page.encode("utf-8")
         except Exception as exc:  # noqa: BLE001 - any PDF reader failure is the task's
@@ -544,16 +418,8 @@ def serve(
     max_workers: int = 8,
     version: str = "",
 ) -> Any:
-    """Start a gRPC preparation worker and return the running server."""
-
     from concurrent.futures import ThreadPoolExecutor
 
-    # `load_protos` first, deliberately. It is the function whose whole job is
-    # to turn a missing extra into `GrpcUnavailable`, which is what the CLI
-    # catches to print one actionable line. A bare `import grpc` above it
-    # raised ModuleNotFoundError straight past that handler, so `pheasant
-    # worker` on an image without the [grpc] extra greeted an operator with a
-    # traceback instead — on the tier that scales hardest and comes up last.
     _pb2, pb2_grpc = load_protos()
     from pheasant.telemetry.interactions import configure_tracing
 

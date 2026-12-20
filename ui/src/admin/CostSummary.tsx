@@ -1,20 +1,9 @@
 import type { ChannelCost, ModelTotals } from "../api/admin";
 import { compact, money } from "./UsagePanel";
 
-/**
- * What an extension's model calls cost, drawn the way the Usage tab draws it.
- *
- * The figures are the region's (`services.usage.channel_cost` over the
- * extension's usage channel), so they agree with Admin → Usage → By surface;
- * an extension never computes its own. Money is shown only to whoever operates
- * the region, as on the Usage tab; everyone else sees calls and tokens.
- * Used by the Telemetry tab's extension rows and by each extension's own tab.
- */
-
 const modelTokens = (row: ModelTotals) =>
   row.input_tokens + row.output_tokens + row.cached_input_tokens + row.embedding_tokens;
 
-/** Money, keeping a fraction of a cent visible (one run can cost 0.0031). */
 export function costText(value: number | null | undefined, currency: string | null | undefined) {
   if (value === null || value === undefined) return "—";
   if (value === 0 || Math.abs(value) >= 0.01) return money(value, currency ?? null);
@@ -27,7 +16,6 @@ export function CostSummary({
   maxModels = 6,
 }: {
   cost: ChannelCost | null | undefined;
-  /** What the money is for, e.g. "research runs". */
   label: string;
   maxModels?: number;
 }) {

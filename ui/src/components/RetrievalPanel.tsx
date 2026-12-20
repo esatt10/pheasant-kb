@@ -1,20 +1,8 @@
+import { Button, Checkbox, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { RetrievalSettings } from "../api/types";
-
-/**
- * How hard the assistant looks before it answers.
- *
- * These knobs already existed, but only as untyped keys inside
- * `assistant.workflow_options` documented in a Python module's DEFAULTS dict —
- * so they were invisible unless you read the source. They are now typed config
- * (`assistant.retrieval`), which is what makes this panel possible and what
- * lets an agent read the same values over MCP (`describe_retrieval`).
- *
- * Retrieval is query-time only, so saving takes effect on the very next
- * question: no restart, no re-index.
- */
 
 const NUMERIC: { key: keyof RetrievalSettings; label: string; min: number; max: number }[] = [
   { key: "max_rounds", label: "Retrieval rounds", min: 1, max: 6 },
@@ -69,8 +57,8 @@ export function RetrievalPanel() {
         {NUMERIC.map(({ key, label, min, max }) => (
           <label className="field" key={key}>
             <span>{label}</span>
-            <input
-              className="text-input"
+            <TextInput
+             
               type="number"
               min={min}
               max={max}
@@ -88,7 +76,7 @@ export function RetrievalPanel() {
         <span>Search modes to fan out over</span>
         <div className="sources-strip">
           {ALL_MODES.map((mode) => (
-            <button
+            <Button variant="plain"
               key={mode}
               className={modes.includes(mode) ? "source-chip source-chip--on" : "source-chip"}
               onClick={() =>
@@ -99,7 +87,7 @@ export function RetrievalPanel() {
               }
             >
               <span className="source-chip__label">{mode}</span>
-            </button>
+            </Button>
           ))}
         </div>
         <span className="muted small">{help.retrieval_modes}</span>
@@ -107,8 +95,7 @@ export function RetrievalPanel() {
 
       {TOGGLES.map(({ key, label }) => (
         <label className="checkbox" key={key}>
-          <input
-            type="checkbox"
+          <Checkbox
             checked={Boolean(draft[key])}
             onChange={(event) => set(key, event.target.checked)}
           />
@@ -119,8 +106,8 @@ export function RetrievalPanel() {
 
       <label className="field">
         <span>Evidence grader model (optional)</span>
-        <input
-          className="text-input"
+        <TextInput
+         
           type="text"
           value={draft.grader_model ?? ""}
           placeholder="Use assistant model"
@@ -149,9 +136,9 @@ export function RetrievalPanel() {
       ) : null}
 
       <div>
-        <button data-permission="settings.manage" className="btn btn--primary" onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button variant="primary" data-permission="settings.manage" onClick={() => save.mutate()} disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save retrieval settings"}
-        </button>
+        </Button>
       </div>
     </div>
   );

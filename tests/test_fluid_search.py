@@ -1,5 +1,3 @@
-"""The composition mask is applied before ranking and checked again on delivery."""
-
 import pytest
 
 from pheasant.persistence.state_store import StateStore
@@ -83,7 +81,7 @@ def test_workspace_mcp_composition_bounds_and_revocation(monkeypatch):
         def __init__(self):
             self.tools = {}
 
-        def tool(self):
+        def tool(self, **_kwargs):
             def register(fn):
                 self.tools[fn.__name__] = fn
                 return fn

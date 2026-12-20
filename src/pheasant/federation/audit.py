@@ -1,13 +1,3 @@
-"""``live_calls``: one row per call to a live source, written off the request.
-
-The request thread appends to a bounded buffer and a daemon thread writes it
-every second (and at exit), the shape of the observation plane's hot tier: a
-search never waits on this table, and under pressure the oldest unwritten rows
-are dropped and counted rather than slowing a search. The question's text is
-kept only where the interaction ledger keeps text (enabled, not redacted);
-otherwise its sha256 alone says which calls asked the same thing.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -21,9 +11,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: Rows held for the writer before the oldest is dropped.
 BUFFER = 5000
-#: How long a row is kept.
 RETENTION_DAYS = 30
 
 _COLUMNS = (
@@ -85,7 +73,7 @@ class _Writer:
             try:
                 state.execute(_INSERT, row)
                 written += 1
-            except Exception:  # best-effort: a lost audit row never fails a search
+            except Exception:
                 logger.warning("could not record a live source call", exc_info=True)
         if pending:
             self._prune(pending[-1][0])
@@ -129,8 +117,6 @@ def record(
     trace_id: str | None,
     span_id: str | None,
 ) -> str:
-    """Queue one call's row; its id."""
-
     from pheasant.security.identity import current_identity
     from pheasant.telemetry.usage import current_channel
 
@@ -159,8 +145,6 @@ def record(
 
 
 def recent(state: Any, kb_id: str, source: str | None = None, limit: int = 50) -> list[dict]:
-    """The latest calls, newest first (one source's, or every one)."""
-
     WRITER.flush()
     where, params = "kb_id=?", [kb_id]
     if source:
@@ -175,8 +159,6 @@ def recent(state: Any, kb_id: str, source: str | None = None, limit: int = 50) -
 
 
 def summary(state: Any, kb_id: str, source: str) -> dict[str, Any]:
-    """One source's calls in the last day: count per outcome and the mean time."""
-
     WRITER.flush()
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
     rows = state.rows(

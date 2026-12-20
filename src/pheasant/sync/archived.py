@@ -1,31 +1,3 @@
-"""Documents held out of the index on purpose: skipped by every sync, and removed.
-
-`persistence/archive.py` holds the rows; this module is what a sync does with
-them, kept beside `vanished.py` because it is the same step for a different
-reason. A vanished file is one the listing no longer has. An archived file is
-one the listing still has and the region was told to leave out, so the rule has
-two halves:
-
-* **Never read it.** :func:`admit` drops held paths from the listing before
-  any executor is handed an item, exactly where the denylist would refuse one,
-  so no executor can index an archived file and none needs its own check. The
-  connector's checkpoint is built from the admitted listing too, which is what
-  makes a later reinstatement a real read: a connector that remembers "this
-  file was unchanged" (Drive's modified time, a web page's validators) has no
-  memory of a file it was never handed.
-* **Take out what is held.** :func:`prune` removes an archived document's
-  state rows, graph nodes and manifest entry, and its vectors go in the
-  finalize step that prunes every vector whose chunk row is gone — the same
-  removal `vanished.py` performs, through the same calls. For an upload it
-  also deletes the bytes from the landing zone and drops the row: there is
-  nothing left to reinstate from.
-
-:func:`apply` is the direct path for a process that writes its own index: one
-source's removal with no listing, so the document leaves search as the request
-returns. A fleet's api replica publishes a targeted ``prune_documents`` task,
-and the indexer calls this direct path without listing unrelated content.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -37,20 +9,10 @@ from pheasant.persistence import archive
 
 logger = logging.getLogger(__name__)
 
-#: Ids per ``delete_artifacts`` call, as in `vanished.py` (the full-text delete
-#: is a scan per call, so it is batched, never per file).
 DELETE_BATCH = 500
 
 
 def admit(state: Any, source_name: str, items: list[Any]) -> tuple[list[Any], list[dict]]:
-    """``items`` less every path held out of ``source_name``, and the held rows.
-
-    An uploaded archive every indexed document of which was removed is
-    removed whole: nothing in it is admitted, including members no row names
-    (a nested archive's, which a release that did not expand them never
-    indexed, so nobody could have removed them).
-    """
-
     held = archive.for_source(state, source_name)
     if not held:
         return items, held
@@ -66,9 +28,6 @@ def admit(state: Any, source_name: str, items: list[Any]) -> tuple[list[Any], li
 
 
 def archive_of(relative_path: str) -> str | None:
-    """The uploaded archive a member's path is inside (its first archive folder:
-    ``.zip``, ``.tar``, ``.tar.gz`` ...)."""
-
     from pheasant.sync.zip_archive import is_archive
 
     parts = relative_path.split("/")
@@ -79,13 +38,6 @@ def archive_of(relative_path: str) -> str | None:
 
 
 def emptied_archives(state: Any, source_name: str, held: list[dict]) -> set[str]:
-    """Uploaded archives with a removed member and no other document still indexed.
-
-    Removing every document an archive gave is removing the archive: the
-    person cannot see anything else in it to remove. Read from rows alone, so
-    a sync decides it before it lists, and the byte deletion after it removes.
-    """
-
     candidates = {
         name
         for row in held
@@ -110,13 +62,6 @@ def emptied_archives(state: Any, source_name: str, held: list[dict]) -> set[str]
 def prune(
     engine: Any, source_name: str, artifacts: dict[str, Any], *, targeted: bool = False
 ) -> int:
-    """Remove what is held out of ``source_name``; return how many artifacts went.
-
-    ``artifacts`` is the source's manifest map and is updated in place. Read
-    afresh rather than handed the rows :func:`admit` read, so a document
-    archived while this sync was running is removed when it finishes.
-    """
-
     held = archive.for_source(engine.state, source_name)
     if not held:
         return 0
@@ -152,15 +97,6 @@ def prune(
 
 
 def apply(engine: Any, source_name: str) -> int:
-    """Remove what is held out of one source now, without a listing.
-
-    Under the same per-source lock and commit meter as a sync, and finished by
-    the sync's own finalize step — vectors pruned, graph published, manifest
-    saved — so the index is in the state an incremental sync would leave it.
-    Raises ``RuntimeError`` when a sync of the source holds the lock past
-    ``sync.concurrency.lock_timeout_seconds``; that sync removes it as it ends.
-    """
-
     from pheasant.sync.connectors import connector_for_source
 
     source = engine._source(source_name)
@@ -199,15 +135,6 @@ def apply(engine: Any, source_name: str) -> int:
 
 
 def _delete_uploads(engine: Any, source_name: str, rows: list[dict]) -> None:
-    """Delete removed uploads' bytes, and drop each row once its bytes are gone.
-
-    Only inside the source's own landing directory (`owned_upload_directory`,
-    which refuses symlinks), the rule `remove_source` already follows: an
-    ordinary folder source points at user data and is never deleted from. A
-    member of an uploaded ZIP has no bytes of its own, so its row stays and
-    keeps holding it out while the archive is there.
-    """
-
     if not rows:
         return
     registered = engine.state.get_source(source_name)
@@ -260,7 +187,7 @@ def _delete_uploads(engine: Any, source_name: str, rows: list[dict]) -> None:
                 target.unlink()
                 _prune_empty_parents(target.parent, base)
             elif any((base / parent).is_file() for parent in Path(relative).parents):
-                continue  # a member of an uploaded archive that is still there
+                continue
         except OSError:
             logger.warning("could not delete removed upload %s", target, exc_info=True)
             continue
@@ -276,5 +203,4 @@ def _prune_empty_parents(directory: Path, base: Path) -> None:
         directory = directory.parent
 
 
-def _quiet(*_args: Any, **_kwargs: Any) -> None:
-    """A progress hook for a removal nobody is watching."""
+def _quiet(*_args: Any, **_kwargs: Any) -> None: ...

@@ -1,40 +1,3 @@
-"""Every pheasant retrieval capability, as one typed object.
-
-This is the toolbelt a question-answering workflow is handed. It is
-deliberately **framework-agnostic** — no LangGraph, no LangChain, no LLM —
-so the same surface backs the built-in single-shot workflow, the LangGraph
-agent, and anything a user registers of their own. A workflow that wants a
-different agent framework re-uses this rather than re-deriving how to reach
-pheasant's index.
-
-It covers the full retrieval surface, not just "search":
-
-* ``search`` — the hybrid self-search in every mode (``text`` / ``graph`` /
-  ``vector`` / ``hybrid``), the same call the MCP ``search_context`` tool
-  and ``POST /search`` make.
-* ``neighbors`` / ``slice`` — typed graph traversal, so a workflow can walk
-  from a hit into related material that lexical search never surfaces.
-* ``documents`` — cited chunks joined back up into the **files** they came
-  from, in order, with line spans, headings and artifact metadata. Search
-  scores chunks; questions are answered by files, and a 500-character chunk
-  preview is how you get an answer that names exactly the right file and
-  says nothing about it.
-* ``metadata`` — the cheap half of that: what the index knows *about* a set
-  of files without reading them, for the grade step deciding whether to
-  search again.
-* ``content`` — full indexed text for a single node.
-* ``facts`` — one-hop subject–predicate–object triples off the graph.
-* ``figures`` — the images cited documents show (``embeds`` edges), numbered
-  for ``[fig:n]`` markers.
-* ``capabilities`` — what this region can do right now *and how it is
-  shaped*: sources and their types, directory layout, languages, the
-  vocabulary its own documents use, the symbols its code defines. A planner
-  handed a row count writes generic queries; one handed the structure writes
-  queries that hit the lexical index exactly.
-
-Every method is read-only and side-effect free.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -69,25 +32,10 @@ logger = logging.getLogger(__name__)
 
 VALID_MODES = ("hybrid", "text", "graph", "vector")
 
-#: Nodes one expansion walk may visit. An answer keeps a handful of documents
-#: per hit, but an unbounded walk enumerated everything within `depth` hops --
-#: and two hops off a web page goes through entities like "netsuite" that every
-#: page of the source mentions: 24,970 neighbours for one entity, tens of
-#: thousands of nodes per hit, four hits per round. On the Azure fleet that held
-#: the graph service on Postgres reads until it failed its liveness probe, and
-#: every compose answer fell over with it. Bounded, the walk reads each hub's
-#: first pairs in key order (`persistence/graph_frontier.py`), and the kept
-#: documents are the walk's BFS prefix, the ones an unbounded walk would have
-#: offered first.
 EXPAND_MAX_NODES = 200
 
-#: Node ids graph expansion does not walk from (chunk and section nodes); see `_expand`.
 _NOT_EXPANDED = ("chunk:", "heading:")
 
-#: How long an answer waits for its expansion, once, before going on without
-#: it. Expansion adds evidence the direct hits did not find, so it is
-#: best-effort like facts and figures; with the client's 30 s and one retry a
-#: slow walk cost every agentic round a minute (measured on the Azure fleet).
 EXPAND_TIMEOUT_SECONDS = 10.0
 
 
@@ -108,15 +56,10 @@ def _timed_request_stage(name: str):
     return decorate
 
 
-#: ``(kb, artifacts, chunks)`` → :class:`RetrievalStructure`. The corpus's
-#: shape only changes when a sync does, so deriving it per question would be
-#: a fixed tax on every plan step for an answer that did not move.
 _STRUCTURE_CACHE: dict[tuple, Any] = {}
 
 
 def _top_directories_sql(state: Any) -> str:
-    """Directory roll-up: the twelve largest top-level folders."""
-
     return (
         "SELECT CASE WHEN strpos(relative_path, '/') > 0 "
         "THEN substr(relative_path, 1, strpos(relative_path, '/') - 1) "
@@ -128,8 +71,6 @@ def _top_directories_sql(state: Any) -> str:
 
 @dataclass
 class Passage:
-    """One retrieved piece of evidence, normalized across search modes."""
-
     node_id: str | None
     chunk_id: str | None
     title: str
@@ -139,54 +80,22 @@ class Passage:
     score: float
     snippet: str
     mode: str
-    # The section this evidence sits in, for sources that extract a taxonomy.
-    # The answering prompt already labels each block with it; carrying it here
-    # is what lets a citation say *which section* answered rather than only
-    # which file.
     heading_path: str | None = None
-    # The *kind* of source this evidence came from (repository, gdrive, …),
-    # carried for the same reason as heading_path: a citation that can only
-    # name a file cannot say whether the claim came out of the codebase or out
-    # of a Slack thread, and that is usually what decides how much to trust it.
     source_type: str | None = None
-    # Set when this evidence is a remembered assertion rather than a document
-    # (Step 33.6). Carried here for the same reason as heading_path: the
-    # answering prompt and the citation both need to say so, and neither can
-    # infer it from a path that merely happens to start with a scope directory.
     memory: dict | None = None
     raw: dict = field(default_factory=dict, repr=False)
     artifact: dict | None = None
-    # What the passage's nearest OKF index says of it (`graph/okf_index.py`):
-    # carried so the prompt can say a document is listed as superseded or
-    # stale even when the document's own frontmatter has not caught up.
     okf: dict | None = None
 
     def key(self) -> str:
         return str(self.chunk_id or self.node_id or self.title)
 
 
-# Semantic edge types a graph walk can follow. The structural three
-# (contains / indexes / has_chunk) are deliberately omitted: they say "this
-# file is in this folder", which is never the reason to traverse.
 TRAVERSABLE_EDGES = ("mentions", "references", "imports", "calls", "similar_to")
 
 
 @dataclass
 class RetrievalStructure:
-    """How this knowledge base is *shaped*, not merely how big it is.
-
-    A planner told only "2,132 indexed files" writes generic queries against
-    a corpus it is guessing about. A planner told the corpus is a **git
-    repository** of Python under ``python/packages/``, whose own recurring
-    vocabulary is "workflow", "executor", "checkpoint", writes queries that
-    land on exact identifiers and real paths — which is what the lexical
-    half of the index rewards.
-
-    Every field is read straight off the index: SQL aggregates and the
-    graph's maintained type counts. No LLM, no sampling, no guessing, so the
-    same corpus always describes itself the same way.
-    """
-
     sources: list[dict] = field(default_factory=list)
     content_types: list[tuple[str, int]] = field(default_factory=list)
     languages: list[tuple[str, int]] = field(default_factory=list)
@@ -199,7 +108,6 @@ class RetrievalStructure:
         return not (self.sources or self.content_types or self.top_directories)
 
     def as_lines(self) -> list[str]:
-        """The structural half of the planner's context."""
         lines: list[str] = []
         if self.sources:
             lines.append("Sources:")
@@ -239,13 +147,6 @@ class RetrievalStructure:
 
 @dataclass
 class Document:
-    """A file reassembled from its chunks, with the metadata that frames it.
-
-    Search scores chunks; questions are answered by files. This is the
-    join-back: ordered chunk text under one heading, plus what the index
-    already knows about the artifact it came from.
-    """
-
     node_id: str
     text: str
     relative_path: str | None = None
@@ -259,11 +160,9 @@ class Document:
     line_span: tuple[int, int] | None = None
     symbols: list[str] = field(default_factory=list)
     truncated: bool = False
-    #: Chunks of an excerpt added because they match the question (not cited).
     question_chunks: int = 0
 
     def describe(self) -> str:
-        """One line of provenance, for the prompt header above the text."""
         bits: list[str] = []
         if self.type:
             bits.append(str(self.type))
@@ -288,8 +187,6 @@ class Document:
 
 @dataclass
 class RetrievalCapabilities:
-    """What this knowledge base can answer with, right now."""
-
     knowledge_base: str
     sources: list[str]
     modes: list[str]
@@ -301,7 +198,6 @@ class RetrievalCapabilities:
     structure: RetrievalStructure = field(default_factory=RetrievalStructure)
 
     def as_prompt_context(self) -> str:
-        """A compact description a planner LLM can reason over."""
         lines = [
             f"Knowledge base: {self.knowledge_base}",
             f"Indexed files: {self.artifact_count}; passages: {self.chunk_count}",
@@ -310,8 +206,6 @@ class RetrievalCapabilities:
         if structural:
             lines.extend(structural)
         else:
-            # No structure available (no state store) — fall back to the flat
-            # source list rather than saying nothing about the corpus.
             lines.append(f"Sources: {', '.join(self.sources) if self.sources else '(none)'}")
         lines.append(f"Search modes available: {', '.join(self.modes)}")
         if self.vector_enabled:
@@ -322,8 +216,6 @@ class RetrievalCapabilities:
 
 
 class PheasantRetriever:
-    """Read-only access to a knowledge base's full retrieval surface."""
-
     def __init__(
         self,
         *,
@@ -347,49 +239,23 @@ class PheasantRetriever:
         annotate_okf: bool = True,
     ) -> None:
         self.search_engine = search
-        # Live sources this question asks beside the index (a
-        # `federation.arm.LiveQuery`), on every hybrid search of the loop.
         self.live = live
         self.annotate_okf = annotate_okf
-        # Files attached to this question and not yet indexed
-        # (`services.attachments.Reader`): read now, and offered beside every
-        # search's hits so each search of the answering loop sees them.
         self.attachments = attachments
         self.knowledge_base = knowledge_base
         self.graph = graph
         self.state = state
         self.config = config
-        # Step 33.10 — how memory takes part in *this* question. Held on the
-        # retriever rather than passed per call: an answering loop issues many
-        # searches and every one of them must see the same policy, or a chat
-        # turn could half-honour a toggle the user set.
         self.memory = memory
-        # Scope this answer to (or away from) kinds of source — the same
-        # reasoning as `memory` above: an answering loop issues many searches
-        # and every one of them has to see the same scope, or a single turn
-        # could half-honour it. Applied in `search`, so every workflow and
-        # every `multi_search` fan-out inherits it without threading a
-        # parameter through each call signature.
         self.source_types = list(source_types) if source_types else None
         self.exclude_source_types = list(exclude_source_types) if exclude_source_types else None
         self.source_name = source_name
-        # Several sources at once: a post-filter every search applies and every
-        # graph or document read re-checks (`_artifact_allowed`), like the
-        # source-type scope above.
         self.source_names = set(source_names) if source_names else None
-        # Sources to leave out (the artifacts toggle's `exclude`), held and
-        # re-checked like `source_names`.
         self.exclude_sources = set(exclude_sources) if exclude_sources else None
-        # One file or folder of the source (the taxonomy view's "search only
-        # here"), held for the same reason: every search and every graph or
-        # document read in this answer must stay inside it.
         self.path_prefix = path_scope(path_prefix) or None
-        self.exclusion = exclusion or None  # documents `@exclude` left out
+        self.exclusion = exclusion or None
         self.principal = principal
         self.principal_groups = list(principal_groups or ())
-        # Per-request memo: an agent loop re-issues overlapping queries, and
-        # paying twice for the identical (query, mode, limit, source) tuple is
-        # pure waste — pheasant's index does not change mid-answer.
         self._cache: dict[tuple, list[Passage]] = {}
         self._metadata_cache: dict[tuple, dict[str, dict[str, Any]]] = {}
         self._document_cache: dict[tuple, dict[str, Document]] = {}
@@ -398,7 +264,7 @@ class PheasantRetriever:
         self._memory_context: tuple[Any, dict[str, dict[str, Any]]] | None = None
         self._acl_identity_cache: set[str] | None = None
         self._arm_failures: list[dict[str, str]] = []
-        self._withheld = 0  # most documents sharing kept back from one search
+        self._withheld = 0
         self._diagnostic_lock = threading.Lock()
 
     def _artifact_allowed(
@@ -409,7 +275,6 @@ class PheasantRetriever:
         artifact_type: str | None = None,
         relative_path: str | None = None,
     ) -> bool:
-        """Reapply caller scope before graph or cached content becomes evidence."""
         if self.state is not None and (
             self.source_name
             or self.source_names
@@ -506,7 +371,6 @@ class PheasantRetriever:
             pass
 
     def _cached_passage_allowed(self, passage: Passage, source_name: str | None = None) -> bool:
-        """Recheck scope when request-local search results are reused."""
         artifact_id = str(passage.node_id or "")
         if not artifact_id or not self._artifact_allowed(
             artifact_id,
@@ -524,8 +388,6 @@ class PheasantRetriever:
                 return False
         return True
 
-    # ---------------------------------------------------------------- search
-
     @_timed_request_stage("retrieval_search")
     def search(
         self,
@@ -537,7 +399,6 @@ class PheasantRetriever:
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> list[Passage]:
-        """Run the hybrid self-search and normalize the hits."""
         query = (query or "").strip()
         if not query:
             return []
@@ -570,12 +431,6 @@ class PheasantRetriever:
                 ],
             )
 
-        # The same over-fetch the two surfaces do, for the same reason and
-        # through the same parameter. This path had none at all: it filtered
-        # by source type *after* retrieval and returned whatever survived, so
-        # a grounded answer built on a type-filtered corpus silently had fewer
-        # passages to work from than the caller asked for — the failure mode
-        # is a thinner answer, which reads as the corpus being thin.
         filtering = bool(
             self.source_types
             or self.exclude_source_types
@@ -605,8 +460,6 @@ class PheasantRetriever:
         failed_arms = payload.get("arm_failures") or []
         self._withheld = max(self._withheld, int(payload.get("withheld") or 0))
         if mode in {"hybrid", "vector"} and "vector" not in failed_arms:
-            # Named on the step whether the query's vector came from the
-            # provider or the embedding cache: the arm ranked with this model.
             vector = getattr(self.search_engine, "vector", None)
             note_model_used(getattr(getattr(vector, "embedder", None), "model", None))
         if failed_arms:
@@ -618,7 +471,7 @@ class PheasantRetriever:
         if self.annotate_okf:
             from pheasant.graph.okf_index import annotate as okf_annotate
 
-            okf_annotate(hits, self.graph)  # each hit's nearest OKF index, one hop
+            okf_annotate(hits, self.graph)
         if filtering:
             from pheasant.search.criteria import apply_retrieval_criteria
 
@@ -636,12 +489,6 @@ class PheasantRetriever:
     def _with_attachments(
         self, query: str, mode: str, limit: int, passages: list[Passage]
     ) -> list[Passage]:
-        """The attached files' best passages for ``query``, then the search's.
-
-        Held outside the search cache: the reader keeps its own (by content
-        hash), and an attachment is the asker's own file, so it is offered
-        whatever source scope the question carries.
-        """
         if self.attachments is None:
             return passages
         hits = self.attachments.hits(query, limit=max(2, limit // 2))
@@ -663,25 +510,10 @@ class PheasantRetriever:
         on_fanout: Callable[[dict[str, Any]], None] | None = None,
         query_label: str = "query",
     ) -> list[Passage]:
-        """Fan out over queries × modes and merge, de-duplicated.
-
-        Ordering is deterministic: results keep their best score, ties break
-        on first appearance, so the same plan over an unchanged index
-        produces the same evidence in the same order.
-        """
         modes = [m for m in (modes or ["hybrid"]) if m in VALID_MODES] or ["hybrid"]
         if "hybrid" in modes:
-            # Hybrid already runs text, vector, and graph in parallel. A
-            # configured list such as ["hybrid", "vector", "graph"] must not
-            # issue those same arms a second time. Staged retrieval requests
-            # standalone graph/vector first by omitting hybrid for that pass.
             modes = ["hybrid"]
         merged: dict[str, Passage] = {}
-        # Every (query, mode) is an independent read, and the vector arm waits
-        # on a remote embedding — running them one after another made the plan
-        # cost the sum of its parts. Results are merged in the original
-        # deterministic order below, so concurrency changes the latency and
-        # nothing else.
         pairs = [
             (query_index, query, mode)
             for query_index, query in enumerate(queries)
@@ -710,19 +542,10 @@ class PheasantRetriever:
                 "passages": len(passages),
             }
 
-        # Only the arms that actually benefit are run concurrently. Text
-        # searches are SQLite reads that release the GIL and parallelize well
-        # (measured 3.45s → 0.16s over four queries); vector searches are
-        # numpy similarity scans that do not, and racing them made things
-        # *worse* (5.10s → 8.65s). So: everything else in a pool, vector in
-        # sequence. The vector embeddings are batched and overlapped with
-        # those other searches; the LanceDB scans remain sequential.
         concurrent = [pair for pair in pairs if pair[2] != "vector"]
         sequential = [pair for pair in pairs if pair[2] == "vector"]
         batches: list[list[Passage]] = []
         fanout_timings: list[dict[str, Any]] = []
-        # Hybrid includes its own vector arm. Include it here so multi-query
-        # plans batch embedding requests instead of embedding each arm alone.
         vector_queries = list(
             dict.fromkeys(
                 query
@@ -752,18 +575,8 @@ class PheasantRetriever:
             embed_queries(vector_queries)
             return time.perf_counter() - started
 
-        # Start the embedding batch before the other submitted work so hybrid
-        # arms can join its in-flight futures, while lexical and graph work
-        # proceeds in parallel.
         embed_in_pool = batch_vector_embeddings
         if len(concurrent) > 1 or embed_in_pool:
-            # SQLite benefits strongly from broad read fan-out.  Postgres text
-            # ranking is CPU work inside the database; sending four planner
-            # queries at once made each one take minutes on a two-core local
-            # container and left the stream parked on its last "plan" event.
-            # Two keeps network/vector overlap without turning query latency
-            # into CPU contention. One extra slot lets the batched embedding
-            # request overlap with text retrieval.
             search_workers = 2
             pool_workers = min(len(concurrent), search_workers) + int(embed_in_pool)
             with ThreadPoolExecutor(max_workers=max(1, pool_workers)) as pool:
@@ -816,7 +629,7 @@ class PheasantRetriever:
             for timing in fanout_timings:
                 try:
                     on_fanout(timing)
-                except Exception:  # telemetry must never fail retrieval
+                except Exception:
                     logger.debug("fanout timing callback failed", exc_info=True)
         for batch in batches:
             for passage in batch:
@@ -824,15 +637,10 @@ class PheasantRetriever:
                 if existing is None:
                     merged[passage.key()] = passage
                     continue
-                # Found more than one way — that is a relevance signal, and it
-                # holds whichever mode scored higher (often they tie, since the
-                # modes share one corpus). Record the union of modes, keep the
-                # strongest score.
                 modes_seen = _merge_modes(existing.mode, passage.mode)
                 winner = passage if passage.score > existing.score else existing
                 winner.mode = modes_seen
                 merged[passage.key()] = winner
-        # Sort by score, then by key so ties are stable across runs.
         return sorted(merged.values(), key=lambda p: (-p.score, p.key()))
 
     def _passage(self, item: dict, mode: str) -> Passage:
@@ -860,8 +668,6 @@ class PheasantRetriever:
             source_id=item.get("source_id") or provenance.get("source_id"),
             type=item.get("type"),
             score=float(item.get("score") or 0.0),
-            # An attachment's chunk is the whole of what is known of it until
-            # it is indexed, so it is not cut to a search preview.
             snippet=snippet[: 4000 if item.get("origin") in ("attachment", "live", "web") else 900],
             mode=mode,
             heading_path=(item.get("heading_path") or provenance.get("heading_path")) or None,
@@ -872,8 +678,6 @@ class PheasantRetriever:
             raw=item,
         )
 
-    # ----------------------------------------------------------------- graph
-
     def neighbors(
         self,
         node_id: str,
@@ -881,7 +685,6 @@ class PheasantRetriever:
         edge_types: list[str] | None = None,
         max_nodes: int | None = None,
     ) -> list[dict]:
-        """Breadth-first neighbours of a node (same shape as the MCP tool)."""
         if self.graph is None:
             return []
         return _graph_neighbors(self.graph, node_id, depth, edge_types, max_nodes).get(
@@ -889,7 +692,6 @@ class PheasantRetriever:
         )
 
     def slice(self, node_id: str, depth: int = 1, limit: int = 40) -> dict:
-        """Connected sub-graph around a node."""
         if self.graph is None:
             return {"node_id": node_id, "depth": depth, "nodes": [], "links": []}
         return _graph_slice(self.graph, node_id, depth, None, limit)
@@ -898,18 +700,6 @@ class PheasantRetriever:
     def expand(
         self, passages: list[Passage], *, depth: int = 1, per_node: int = 4
     ) -> list[Passage]:
-        """Follow the graph out of each passage into related documents.
-
-        This is the capability a purely lexical RAG loop does not have: a
-        question whose answer lives in a document that shares no vocabulary
-        with the query is still reachable through a shared concept or an
-        import/call edge. Returned passages carry ``mode="graph-expand"`` so
-        a caller can tell derived evidence from direct hits.
-
-        Best-effort, like :meth:`facts`: expansion adds evidence, so a graph
-        that cannot answer leaves the direct hits to stand alone rather than
-        failing the answer they were retrieved for.
-        """
         from pheasant.graph.query_service import GraphQueryError
 
         if self.graph is None:
@@ -923,13 +713,6 @@ class PheasantRetriever:
     def _expand(self, passages: list[Passage], *, depth: int, per_node: int) -> list[Passage]:
         seen = {p.node_id for p in passages if p.node_id}
         found: list[Passage] = []
-        # A walk from a chunk or a section node reaches no document by any
-        # edge: their out-edges are order and section membership
-        # (`graph/provenance.py`), which stay inside their own document, and
-        # before those existed a chunk had none at all. Walking them would
-        # spend EXPAND_MAX_NODES reads to keep nothing, so they are not roots.
-        # Read off the node id the walk would start from, never the passage's
-        # `type`: a text hit is typed `chunk` and rooted at its document.
         passages = [p for p in passages if not str(p.node_id or "").startswith(_NOT_EXPANDED)]
         remote_many = getattr(self.graph, "remote_neighbors_many", None)
         expanded: dict[str, list[dict]] = {}
@@ -961,8 +744,6 @@ class PheasantRetriever:
                 node_id = str(entry.get("node_id") or "")
                 if not node_id or node_id in seen:
                     continue
-                # Only documents carry answerable prose; concept/chunk nodes
-                # are navigation, not evidence.
                 if node.get("type") not in ARTIFACT_TYPES:
                     continue
                 source_id = str(node.get("source_id") or "") or None
@@ -982,7 +763,6 @@ class PheasantRetriever:
                         relative_path=node.get("relative_path"),
                         source_id=node.get("source_id"),
                         type=node.get("type"),
-                        # Derived evidence ranks below any direct hit.
                         score=max(0.0, passage.score * 0.4),
                         snippet=str(node.get("summary") or "")[:600],
                         mode="graph-expand",
@@ -995,11 +775,6 @@ class PheasantRetriever:
         return found
 
     def figures(self, citations: list[dict], limit: int = 8) -> list[dict]:
-        """Images the cited documents show, numbered against ``citations``.
-
-        Best-effort: a graph that cannot answer degrades the answer to one
-        without figures, never to an error.
-        """
         from pheasant.assistant.answering import number_figures
         from pheasant.graph.figures import collect_figures, with_full_captions
 
@@ -1017,7 +792,6 @@ class PheasantRetriever:
 
     @_timed_request_stage("graph_facts")
     def facts(self, node_ids: list[str], limit: int = 12) -> list[dict]:
-        """Best-effort one-hop triples; a stalled graph must not stall answers."""
         from pheasant.assistant.chat import collect_facts
         from pheasant.graph.query_service import GraphQueryError
 
@@ -1027,10 +801,7 @@ class PheasantRetriever:
             logger.warning("graph facts unavailable; continuing without them: %s", exc)
             return []
 
-    # --------------------------------------------------------------- content
-
     def content(self, node_id: str, max_chars: int = 6000) -> str | None:
-        """Full indexed text for a node, when a preview is not enough."""
         if self.state is None:
             return None
         owner = self.state.rows("SELECT artifact_id FROM chunks WHERE id=? LIMIT 1", (node_id,))
@@ -1059,17 +830,6 @@ class PheasantRetriever:
 
     @_timed_request_stage("evidence_metadata")
     def metadata(self, node_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """What the index knows *about* these files, without reading them.
-
-        The cheap half of :meth:`documents` — three indexed queries and no
-        chunk text — because it is wanted at a different moment. The grader is
-        deciding whether to search *again*, and the shape of what came back is
-        most of that decision: eight markdown notes under ``docs/`` in answer
-        to "how do I call this" is a miss even when every snippet reads
-        plausibly, and no amount of snippet text says so. Feeding path, type,
-        language, size and the symbols each file defines into the grade step
-        turns that into something it can see and name in ``next_query``.
-        """
         if self.state is None or not node_ids:
             return {}
         wanted = list(dict.fromkeys(node_id for node_id in node_ids if node_id))
@@ -1143,25 +903,9 @@ class PheasantRetriever:
         return out
 
     def document_names(self, limit: int = 300) -> list[str]:
-        """The file names in this answer's scope, or ``[]`` past ``limit``.
-
-        For a planner that must name each component exactly: a component's own
-        page is usually named after it (``api_management_api_policy``), and a
-        planner that does not know the page exists searches its description
-        instead and misses it. Past ``limit`` documents a scope is a corpus
-        rather than a vocabulary, so nothing is returned. Each name passes the
-        scope and ACL rule evidence passes (``_artifact_allowed``), and the
-        scan stops at the first name over the limit.
-        """
         return list(self.document_index(limit))
 
     def document_index(self, limit: int = 300) -> dict[str, str]:
-        """``{file name: artifact id}`` for :meth:`document_names`, same rules.
-
-        The first document of each name wins, in path order. Also how the
-        compose review finds a component's own reference page that the
-        answer's window did not include.
-        """
         if self.state is None:
             return {}
         index: dict[str, str] = {}
@@ -1183,7 +927,7 @@ class PheasantRetriever:
                     index[stem] = str(row["id"])
                     if len(index) > limit:
                         return {}
-        except Exception:  # an aid, never a blocker
+        except Exception:
             return {}
         return index
 
@@ -1200,58 +944,6 @@ class PheasantRetriever:
         allowances: dict[str, int] | None = None,
         question: str | None = None,
     ) -> dict[str, Document]:
-        """Reassemble whole files from their chunks, with metadata attached.
-
-        Search retrieves *chunks* — that is what scoring works over — but a
-        question like "what does this repository do" or "how do I use this
-        tool" is answered by the **file**, not by one 500-character window
-        into it. This walks back up: the chunks of each cited artifact are
-        re-joined in ``chunk_index`` order, each labelled with the line span
-        and heading path recorded at index time, and wrapped in the file's
-        own metadata (path, type, language, size, the symbols it defines).
-
-        Three batched queries regardless of how many documents are asked
-        for — a per-node loop over ``content()`` was 2 queries *each*.
-
-        How much of each file comes back is decided by **what the file is**,
-        from ``artifacts.size_bytes`` — the original on-disk size — rather
-        than by how long the reassembled text happens to run:
-
-        * **Code and config** (``_is_code``) is never treated as large. A
-          Python module with its imports cut off, or half a YAML file, is not
-          a smaller answer but a wrong one, and it is exactly what makes a
-          model invent the symbol it could not see. These are capped only by
-          ``code_max_chars``, which is a guard against a vendored bundle, not
-          a policy for anything a person wrote.
-        * **Prose over ``large_file_bytes``** is excerpted to the matched
-          neighbourhood: the chunks search hit, their immediate neighbours,
-          and chunk 0 for orientation. Spending the rest of the budget on
-          unrelated chunks of a 400 KB document dilutes the evidence instead
-          of adding to it.
-        * **Everything else** is assembled whole up to ``max_chars``, and if
-          it still does not fit, claimed head → matched chunks → outward.
-
-        Omitted stretches are marked inline, so the model can see it is
-        reading an excerpt and say so rather than assume it saw the file.
-
-        ``budget_chars`` caps the whole batch; documents are funded in the
-        order given, which callers should keep as citation order so the
-        best-scoring hit is never the one that gets starved.
-
-        ``allowances`` replaces ``max_chars`` per document (prose only; code
-        keeps ``code_max_chars``): how a caller says a document it cited many
-        times should be read further than one it cited once.
-
-        ``question`` lets a document that will be **excerpted** be searched
-        for the question inside itself (``document_assembly.question_anchors``):
-        up to ``QUESTION_ANCHORS`` of its own chunks join the excerpt beside
-        the cited ones. Search cites one chunk per file, chosen by how the
-        whole corpus scores the question, and on a page whose every chunk
-        matches the question's common words that is often not the chunk that
-        answers it — the excerpt then read the wrong part and the answer said
-        the page did not cover the subject. One statement per excerpted
-        document, counts only; a file read whole is unaffected.
-        """
         if self.state is None or not node_ids:
             return {}
         wanted = list(dict.fromkeys(node_id for node_id in node_ids if node_id))
@@ -1361,11 +1053,6 @@ class PheasantRetriever:
                 found = self._question_positions(node_id, rows, anchor_ids, terms)
                 if found:
                     question_chunks[node_id] = len(found)
-                    # A passage the question found is read like one search
-                    # cited: the allowance grows by what it costs, inside the
-                    # batch budget. Without that it competed for room the head
-                    # and the cited chunk had already spent, and on production
-                    # the HubSpot section was found and then not read.
                     cost = sum(
                         len(_chunk_label(rows[i])) + int(rows[i]["text_length"] or 0) + 2
                         for i in found
@@ -1384,9 +1071,6 @@ class PheasantRetriever:
                     and len(selected) == 1
                     and len(_chunk_label(descriptor)) + text_limit > allowance
                 ):
-                    # Preserve the old single-chunk prefix while asking SQL
-                    # to return only the prefix Python will retain (+1 lets
-                    # _reassemble_selected apply the exact old slice).
                     text_limit = max(0, allowance - len(_chunk_label(descriptor)) + 1)
                 selected_chunk_ids.append(chunk_id)
                 text_limits[chunk_id] = text_limit
@@ -1399,8 +1083,6 @@ class PheasantRetriever:
                 all_fit=all_fit,
             )
 
-        # Only selected chunk bodies cross the database boundary. The ID list
-        # is chunked to stay below PostgreSQL's bind-parameter ceiling.
         chunk_text: dict[str, str] = {}
         for offset in range(0, len(selected_chunk_ids), 300):
             batch = selected_chunk_ids[offset : offset + 300]
@@ -1459,13 +1141,6 @@ class PheasantRetriever:
     def _question_positions(
         self, node_id: str, rows: list[Any], anchor_ids: set[str], terms: list[str]
     ) -> list[int]:
-        """Chunk positions of one file that best match the question's terms.
-
-        Term frequencies are counted in SQL over the file's chunks, so no
-        chunk text crosses the database boundary; newlines are folded to
-        spaces first, because extracted pages break a phrase across lines.
-        Best-effort: a failure adds nothing and the excerpt is what it was.
-        """
         columns = ", ".join(
             f"(LENGTH(body) - LENGTH(REPLACE(body, ?, ''))) / ? AS t{index}"
             for index in range(len(terms))
@@ -1484,7 +1159,7 @@ class PheasantRetriever:
                     tuple(params),
                 )
             }
-        except Exception:  # an aid, never a blocker
+        except Exception:
             logger.debug("could not rank an excerpted document's chunks", exc_info=True)
             return []
         counts = [found.get(str(row["id"]), [0] * len(terms)) for row in rows]
@@ -1492,10 +1167,7 @@ class PheasantRetriever:
         exclude = {i for i, row in enumerate(rows) if str(row["id"]) in anchor_ids}
         return question_anchors(counts, lengths, exclude)
 
-    # ---------------------------------------------------------- capabilities
-
     def modes(self) -> list[str]:
-        """The search modes this knowledge base can run, without counting anything."""
         modes = ["hybrid", "text"]
         if self.graph is not None:
             modes.append("graph")
@@ -1504,14 +1176,13 @@ class PheasantRetriever:
         return modes
 
     def capabilities(self) -> RetrievalCapabilities:
-        """What this knowledge base can answer with; per question, so no scans (corpus_shape)."""
         modes = self.modes()
         vector_enabled = "vector" in modes
         vector_count = 0
         if vector_enabled:
             try:
                 vector_count = corpus_shape.vector_count(self.search_engine.vector.store)
-            except Exception:  # a missing/corrupt store must not break planning
+            except Exception:
                 vector_count = 0
 
         sources: list[str] = []
@@ -1553,14 +1224,6 @@ class PheasantRetriever:
         chunk_count: int = 0,
         node_counts: dict[str, int] | None = None,
     ) -> RetrievalStructure:
-        """The corpus's own shape and vocabulary, for grounding a plan.
-
-        Cached process-wide against ``(artifacts, chunks)`` — the same
-        signature trick the vector store uses. The aggregates are cheap per
-        row but the concept roll-up touches every ``artifact_terms`` row of
-        its type, and re-deriving that on every question would put a fixed
-        cost on the plan step for a fact that only changes when a sync does.
-        """
         if self.state is None:
             return RetrievalStructure(node_types=dict(node_counts or {}))
         signature = (self.knowledge_base, artifact_count, chunk_count)
@@ -1576,7 +1239,7 @@ class PheasantRetriever:
                     for row in self.state.rows(sql, params)
                     if row[0] not in (None, "")
                 ]
-            except Exception:  # a structural nicety must never fail a question
+            except Exception:
                 return []
 
         configured_types = {}
@@ -1602,11 +1265,6 @@ class PheasantRetriever:
             ),
             top_directories=aggregate(_top_directories_sql(self.state)),
             node_types=dict(node_counts or {}),
-            # The terms this corpus actually uses, by document frequency,
-            # read off the FTS index's own vocabulary table. Previously this
-            # came from `artifact_terms` concept rows; those were retired
-            # (graph.enrichment._add_concept) and this is the same question
-            # answered from the index SQLite already maintains; held (corpus_shape).
             concepts=[
                 term
                 for term, _ in corpus_shape.vocabulary(self.state, corpus_shape.PLAN_VOCABULARY)
@@ -1620,17 +1278,11 @@ class PheasantRetriever:
                 )
             ],
         )
-        _STRUCTURE_CACHE.clear()  # one knowledge base per process; keep it bounded
+        _STRUCTURE_CACHE.clear()
         _STRUCTURE_CACHE[signature] = structure
         return structure
 
 
 def _merge_modes(*modes: str) -> str:
-    """Union of retrieval modes, de-duplicated and canonically ordered.
-
-    Sorted rather than discovery-ordered on purpose: this string is a label
-    ("retrieved by hybrid+vector"), and two passages found by the same pair
-    of modes must read the same way regardless of which query hit first.
-    """
     seen = {mode for group in modes for mode in str(group).split("+") if mode}
     return "+".join(sorted(seen))

@@ -1,35 +1,3 @@
-"""What GTM research tells an operator, and every place it tells it.
-
-GTM work happens in two places, and before this neither said anything an
-operator could see beyond the HTTP request or sync around it:
-
-* **Research runs** (``run_service``): a checkpoint in ``gtm_runs`` advanced
-  one step at a time over HTTP, MCP or the CLI.
-* **Company refreshes** (the ``gtm_research`` connector): a catalog's or a
-  collection's company researched and described inside a sync.
-
-Each now reports through the region's own channels:
-
-* **Spans** -- ``pheasant.gtm.step`` around each run step (run id, phase before
-  and after, pages, errors, web searches and tokens it added) and ``pheasant.gtm.refresh`` /
-  ``pheasant.gtm.describe`` around a connector's research and its model
-  description. Real SDK spans (`pheasant.telemetry.spans.span`), so they sit
-  under the HTTP request or the sync that ran them, with the model calls
-  (``http.model``) beneath them, and reach Application Insights through the
-  region's collector. Company names and URLs are public research targets;
-  the person who started a run is never an attribute.
-* **Prometheus** -- ``pheasant_gtm_*`` counters for steps, refreshes, pages,
-  web searches and errors, a step-time histogram, and gauges for runs by phase.
-* **Usage** -- every model call made inside a step, refresh or description is
-  attributed to the ``gtm`` channel, so Admin > Usage separates GTM's tokens
-  and cost from chat's.
-* **The overview** (:func:`overview`) -- runs by phase, errors by stage,
-  pages and tokens, catalogs' companies by state, recent runs. Computed from
-  the GTM tables, so every replica shows the same thing; it is what the Admin
-  page's GTM tab renders, and what ``GET /gtm/telemetry`` / MCP
-  ``gtm_telemetry`` return.
-"""
-
 from __future__ import annotations
 
 import functools
@@ -45,7 +13,6 @@ logger = logging.getLogger(__name__)
 
 SPAN_PREFIX = "pheasant.gtm"
 CHANNEL = "gtm"
-#: How many runs' checkpoints the overview reads (each can be megabytes).
 MAX_RUNS_READ = 200
 _STEP_BUCKETS = (0.5, 1, 2, 5, 10, 30, 60, 120, 300)
 _METRICS: dict[str, tuple] = {
@@ -85,9 +52,6 @@ _METRICS: dict[str, tuple] = {
 _REGISTERED = False
 
 
-# -- metrics -------------------------------------------------------------------------
-
-
 def ensure_metrics() -> None:
     global _REGISTERED
     if _REGISTERED:
@@ -113,7 +77,6 @@ def _metric(method: str, name: str, value: float = 1.0, **labels: str) -> None:
 
 
 def metric_values() -> dict[str, list[dict]]:
-    """The ``pheasant_gtm_*`` series as ``/metrics`` renders them, parsed."""
     from pheasant.telemetry.metrics import REGISTRY
 
     ensure_metrics()
@@ -129,16 +92,8 @@ def metric_values() -> dict[str, list[dict]]:
     return found
 
 
-# -- spans and attribution -----------------------------------------------------------
-
-
 @contextmanager
 def _attributed(name: str, attributes: dict[str, Any]):
-    """A span named ``name`` with GTM's usage channel for everything inside it.
-
-    Yields ``(span, tally)``: the tally is what the calls inside cost, priced by
-    the region's meter exactly as Admin > Usage prices them.
-    """
     from pheasant.telemetry.spans import span
     from pheasant.telemetry.usage import channel, tally
 
@@ -147,7 +102,6 @@ def _attributed(name: str, attributes: dict[str, Any]):
 
 
 def _cost_attributes(counted: Any) -> dict[str, Any]:
-    """The span attributes for what a block's model calls cost (operator's collector)."""
     if counted is None or not counted.calls:
         return {}
     return {
@@ -158,12 +112,6 @@ def _cost_attributes(counted: Any) -> dict[str, Any]:
 
 
 def add_cost(run: dict, counted: Any) -> None:
-    """Add what one step cost to the run's checkpoint (``run["cost"]``).
-
-    Kept on the checkpoint so a run's total survives restarts and replicas;
-    every view a run's owner reads is an allowlist that leaves it out, because
-    cost is the operator's.
-    """
     if counted is None or not counted.calls:
         return
     held = run.setdefault("cost", {"micros": 0, "model_calls": 0, "unpriced_calls": 0})
@@ -199,10 +147,6 @@ def _progress(run: dict) -> dict[str, Any]:
 
 @contextmanager
 def step(run_id: str, run: dict | None):
-    """Instrument one run step: ``run`` is the checkpoint as the step found it.
-
-    Yields a callable the caller hands the checkpoint as the step left it.
-    """
     before = _progress(run) if run else {}
     phase = str(before.get("phase") or "unknown")
     started = time.monotonic()
@@ -274,21 +218,14 @@ def run_started() -> None:
 
 
 def web_search(provider: str, outcome: str) -> None:
-    """One search: ``results``, ``empty`` or ``unavailable`` (refused, unreachable)."""
     _metric("inc", "pheasant_gtm_web_searches_total", provider=provider, outcome=outcome)
 
 
 def render_outcome(outcome: str) -> None:
-    """One renderer call: ``rendered``, ``failed`` (unreachable, busy, refused
-    by the renderer) or ``refused`` (GTM would not accept what came back)."""
     _metric("inc", "pheasant_gtm_renders_total", outcome=outcome)
 
 
 def refresh_attributes(connector: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
-    """Which source and company a refresh or describe span is about. Research
-    is handed the catalog ``row``, describing only its ``company_id``; both
-    name the company, or the span's cost cannot be told per company."""
-
     row = kwargs.get("row")
     return {
         "pheasant.source": getattr(getattr(connector, "source", None), "name", None),
@@ -298,11 +235,6 @@ def refresh_attributes(connector: Any, kwargs: dict[str, Any]) -> dict[str, Any]
 
 
 def record_cost(connector: Any, kind: str, company_id: str | None, counted: Any) -> None:
-    """Add what one catalog company's research or describe pass cost to
-    ``gtm_catalog_costs``. A catalog sync runs in the indexer's sync child,
-    whose GTM spans reach no collector, so the table is how an operator reads
-    cost per company. Best effort: bookkeeping never fails a sync."""
-
     if counted is None or not counted.calls or not company_id:
         return
     state = getattr(connector, "state", None)
@@ -327,10 +259,6 @@ def record_cost(connector: Any, kind: str, company_id: str | None, counted: Any)
 
 
 def refresh(kind: str):
-    """Decorate a connector method that researches (``refresh``) or describes
-    (``describe``) a company inside a sync: a span, its metrics, and GTM's usage
-    channel for the model calls it makes."""
-
     def decorate(method):
         @functools.wraps(method)
         def wrapped(self, *args, **kwargs):
@@ -345,7 +273,7 @@ def refresh(kind: str):
                     return result
                 except Exception as exc:
                     if type(exc).__name__ == "ResearchStopped":
-                        outcome = "stopped"  # someone stopped it; not a failure
+                        outcome = "stopped"
                     _set(active, {"pheasant.gtm.error_class": type(exc).__name__})
                     raise
                 finally:
@@ -362,9 +290,6 @@ def refresh(kind: str):
         return wrapped
 
     return decorate
-
-
-# -- overview ------------------------------------------------------------------------
 
 
 def _catalogs(state: Any, kb_id: str, now: float) -> list[dict]:
@@ -441,8 +366,6 @@ def _cost_block(services: Any, window_hours: float, totals: Any, visible: bool) 
     region = channel_cost(services, CHANNEL, hours=window_hours)
     return {
         **region,
-        # The research runs read in this window, from their checkpoints; the
-        # channel total also holds catalog refreshes and descriptions.
         "runs": {
             "costed": int(totals["costed_runs"]),
             "cost": round(totals["cost_micros"] / 1_000_000, 6) if visible else None,
@@ -479,13 +402,6 @@ def overview(
     recent: int = 25,
     services: Any = None,
 ) -> dict:
-    """Everything an operator needs to see about GTM research, over a window.
-
-    With the region's ``services``, ``cost`` is what GTM's model calls cost:
-    the Usage tab's totals over the ``gtm`` channel (research runs, catalog
-    refreshes and descriptions alike) and each run's own share from its
-    checkpoint, both priced by the region's meter. Amounts are the operator's.
-    """
     from pheasant_gtm import presentation, workflow
 
     visible = False
@@ -600,8 +516,6 @@ def overview(
         },
         "errors_by_stage": dict(errors.most_common()),
         "cost": _cost_block(services, window_hours, totals, visible),
-        # Per catalog company, from `gtm_catalog_costs` (whole UTC days in the
-        # window); the operator's, like every amount here.
         "company_costs": _company_costs(state, kb_id, window_hours) if visible else None,
         "recent_runs": recent_runs,
         "catalogs": catalogs,
@@ -610,11 +524,7 @@ def overview(
     }
 
 
-# -- the region's Telemetry tab ------------------------------------------------------
-
-
 def summary(services: Any, window_hours: float) -> dict:
-    """GTM's row on the Admin page's Telemetry tab (``Extension.telemetry``)."""
     data = overview(
         services.state, services.config.knowledge_base_id, window_hours=window_hours, recent=0
     )
@@ -636,8 +546,6 @@ def summary(services: Any, window_hours: float) -> dict:
                 "value": str(sum(data["errors_by_stage"].values())),
                 "note": ", ".join(list(data["errors_by_stage"])[:3]) or None,
             },
-            # Model calls, tokens and cost are the region's ledger figures, which
-            # the Telemetry tab draws beside this row (runs and refreshes alike).
             {"label": "Page requests", "value": f"{research['page_requests']:,}"},
             {
                 "label": "Catalog companies",
@@ -697,8 +605,6 @@ def summary(services: Any, window_hours: float) -> dict:
 
 
 def describe(services: Any, window_hours: Any = 168, knowledge_base: str | None = None) -> dict:
-    """The operator's view of GTM research: ``GET /gtm/telemetry`` and MCP
-    ``gtm_telemetry``. It spans every caller's runs, so it is an Admin's."""
     from pheasant.security.authorization import require_permission
     from pheasant.services.errors import InvalidRequest
 

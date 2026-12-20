@@ -1,16 +1,3 @@
-"""Source guides: what a source covers and questions it can answer, model-free.
-
-`services/source_guides.py`. The promises held here:
-
-- a guide is read off indexing (headings, entities) and every question it
-  offers was checked against a search scoped to its source;
-- it is a row, never indexed: no search returns it, and it rides
-  ``describe_source`` identically over HTTP and MCP;
-- it is rebuilt when the source changes and reused when it has not;
-- answers carry next questions from the cited sources' stored guides, and the
-  chat's starter questions come from the guides too, all without a model.
-"""
-
 from __future__ import annotations
 
 import json
@@ -114,13 +101,6 @@ def test_site_navigation_is_never_a_starter_question(region):
 
 
 def test_a_code_comment_or_a_rule_is_not_a_heading(region):
-    """A ``#`` line in code is a comment, and a row of dashes names nothing.
-
-    On the hosted region a repository's guide was led by ``# -----`` rules
-    from Python files, and its starter questions asked what the source says
-    about them.
-    """
-
     workspace = region["workspace"]
     (workspace / "tool.py").write_text(
         "# ---------------------------------------------------------------\n"
@@ -168,7 +148,6 @@ def test_the_guide_is_stored_reused_and_rebuilt_when_the_source_changes(region):
     assert [row["generation"] for row in stored] == [first["generation"]]
     assert json.loads(stored[0]["guide_json"])["built_at"] == first["built_at"]
 
-    # Unchanged source: the stored row answers, nothing is rebuilt.
     assert _overview(region)["guide"]["built_at"] == first["built_at"]
 
     (region["workspace"] / "billing.md").write_text(
@@ -209,7 +188,7 @@ def test_the_chat_opens_on_checked_starter_questions(region):
 
 
 def test_an_answer_offers_next_questions_from_its_sources_guides(region):
-    guide = _overview(region)["guide"]  # builds and stores it
+    guide = _overview(region)["guide"]
     asked = guide["questions"][0]
     response = region["client"].post("/assistant/chat", json={"question": asked})
     assert response.status_code == 200, response.text
@@ -234,7 +213,6 @@ def test_next_questions_read_stored_guides_only(region, monkeypatch):
     citations = [{"source_id": "docs"}]
     kb = region["config"].knowledge_base_id
 
-    # No stored guide yet: nothing, and no search to build one.
     assert source_guides.next_questions(region["tools"].services, kb, "q", citations) == []
 
 
@@ -245,7 +223,7 @@ def test_a_finished_sync_rebuilds_the_stored_guide_through_the_change_feed(regio
     first = _overview(region)["guide"]
     feed = watch_recheck.runner(services, watches=False)
     source_guides.register(feed, services)
-    feed.tick()  # a new consumer starts at the newest sync
+    feed.tick()
 
     (region["workspace"] / "billing.md").write_text(
         "# Billing\n\n## Invoices\n\nInvoices are issued on the first of the month.\n",
@@ -262,13 +240,6 @@ def test_a_finished_sync_rebuilds_the_stored_guide_through_the_change_feed(regio
 
 
 def test_a_date_or_a_figure_heavy_line_is_not_a_heading_and_names_rank_first():
-    """A web page's text yields date lines and addresses as often as sections.
-
-    On the hosted region a web collection's guide was led by
-    ``15 December 2023`` and a street address: ties sorted by text, and digits
-    sort before letters.
-    """
-
     assert source_guides._heading_of("15 December 2023; 17 October 2018") is None
     assert source_guides._heading_of("2023-12-15") is None
     assert source_guides._heading_of("Token rotation") == "Token rotation"
@@ -284,12 +255,6 @@ def test_a_date_or_a_figure_heavy_line_is_not_a_heading_and_names_rank_first():
 
 
 def test_under_access_rules_next_questions_come_from_the_cited_documents(region):
-    """Under ACL enforcement no guide is stored, so nothing was ever offered.
-
-    pheasant-kb enforces ACLs, and every answer there carried no suggestions.
-    The cited documents' own headings are what the caller was allowed to read.
-    """
-
     services = region["tools"].services
     kb = region["config"].knowledge_base_id
     found = retrieval.search(
@@ -314,12 +279,6 @@ def test_under_access_rules_next_questions_come_from_the_cited_documents(region)
 def test_a_question_heading_is_not_offered_and_named_sections_come_before_one_word_ones(
     region,
 ):
-    """On pheasant-kb an answer offered "What does pheasant-kb say about What is in it?".
-
-    A heading that is a question leans on its document for its subject, and a
-    one-word heading ("Build") read as the least useful of the three offered.
-    """
-
     assert source_guides._heading_of("What is in it?") is None
     assert source_guides._heading_of("Build") == "Build"
 

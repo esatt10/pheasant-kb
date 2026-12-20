@@ -1,21 +1,3 @@
-"""How far a page about a company can be trusted, read off where it came from.
-
-A company is described from its own site first. A page on another site is
-cited only when it is *known* (a registry or reference that identifies
-companies, a page the operator supplied, or a profile the company's own site
-names as itself) or *credible* (a government, education or intergovernmental
-host, or an established news, business or trade publication or press wire).
-Anything else a web search returns stays a lead: it can point the crawl at
-the company's site, but it is never attributed, indexed or cited.
-
-The standing of a page is also what orders the answers: the native
-description asks first from the company's own pages and the known ones, and
-reads the credible secondary pages only when that falls short
-(``native_description.describe``).
-
-Deterministic and model-free: a host list and a few suffix rules, no fetch.
-"""
-
 from __future__ import annotations
 
 import re
@@ -26,19 +8,14 @@ from pheasant_gtm.sources import host, same_site
 
 PRIMARY, KNOWN, CREDIBLE, OTHER = "primary", "known", "credible", "other"
 
-#: Standings whose pages may be attributed and cited.
 CITABLE = frozenset({PRIMARY, KNOWN, CREDIBLE})
 
-#: Read only when the company's own and known pages fall short.
 SECONDARY = frozenset({CREDIBLE})
 
-#: Roles whose page the operator named: a seed URL or an input web collection.
 OPERATOR_ROLES = frozenset({"seed"})
 
-#: Acquisition paths that already verified what they read.
 VERIFIED_ACQUISITION = frozenset({"registry", "regulatory", "dns"})
 
-#: Registries and references that identify companies.
 KNOWN_HOSTS = frozenset(
     {
         "wikipedia.org",
@@ -54,10 +31,8 @@ KNOWN_HOSTS = frozenset(
     }
 )
 
-#: Established news, business and technology press, and press wires.
 PRESS_HOSTS = frozenset(
     {
-        # Wires and agencies.
         "reuters.com",
         "apnews.com",
         "afp.com",
@@ -66,7 +41,6 @@ PRESS_HOSTS = frozenset(
         "globenewswire.com",
         "newswire.ca",
         "marketscreener.com",
-        # Business and financial press.
         "bloomberg.com",
         "wsj.com",
         "ft.com",
@@ -97,7 +71,6 @@ PRESS_HOSTS = frozenset(
         "spglobal.com",
         "moodys.com",
         "fitchratings.com",
-        # General news.
         "nytimes.com",
         "washingtonpost.com",
         "latimes.com",
@@ -121,7 +94,6 @@ PRESS_HOSTS = frozenset(
         "smh.com.au",
         "abc.net.au",
         "cbc.ca",
-        # Technology and trade press.
         "techcrunch.com",
         "theverge.com",
         "wired.com",
@@ -161,10 +133,6 @@ PRESS_HOSTS = frozenset(
     }
 )
 
-# Government and intergovernmental hosts: a ``.gov``/``.mil`` name, a national
-# government second level (``gov.uk``, ``gouv.fr``, ``gc.ca``, ``go.jp``...),
-# the EU's and the UN system's. Education: ``.edu`` and the national ``ac.``/
-# ``edu.`` second levels.
 _PUBLIC = re.compile(
     r"(?:^|\.)(?:gov|mil|edu|int)(?:\.[a-z]{2})?$"
     r"|(?:^|\.)(?:gouv|gob|govt|go|ac|gc|bund|gv|admin)\.[a-z]{2}$"
@@ -180,8 +148,6 @@ def standing(
     acquisition: str | None = None,
     profiles: Iterable[str] = (),
 ) -> str:
-    """``primary``, ``known``, ``credible`` or ``other`` for one page."""
-
     if website and same_site(address, website):
         return PRIMARY
     if role in OPERATOR_ROLES or (acquisition or "") in VERIFIED_ACQUISITION:
@@ -197,9 +163,6 @@ def standing(
 
 
 def profiles(official: Iterable[dict]) -> list[str]:
-    """The profile links (schema.org ``sameAs``) the company's own site names
-    as its organization: a page under one of them is a known company link."""
-
     found: list[str] = []
     for node in official:
         same = node.get("sameAs")

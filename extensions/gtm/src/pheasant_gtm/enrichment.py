@@ -1,5 +1,3 @@
-"""Grounded, tool-free prose over the deterministic GTM evidence checkpoint."""
-
 from __future__ import annotations
 
 import json
@@ -132,8 +130,6 @@ def validate_model(config, state, policy: Enrichment) -> None:
     if policy.native:
         from pheasant_gtm.native_description import selectable
 
-        # GTM picks its own judge and escalation: the catalog's selection
-        # switch governs what people pick per question, not this.
         config = selectable(config)
         if policy.decision_model not in {"auto", "off"}:
             models.resolve(config, None, policy.decision_model)
@@ -149,8 +145,6 @@ def _packet(specs: list[FieldSpec], report: dict, publication: dict, pages: dict
             continue
         profile_field = spec.key in runbook.PROFILE_FIELDS
         limit = 16 if profile_field else 8
-        # The field-level winner has only one value's evidence. Keep citations
-        # for other resolved products and systems in multi-valued fields.
         items = [item["evidence"][0] for item in raw.get("items", []) if item["evidence"]]
         rows = [
             *raw["evidence"],
@@ -301,12 +295,6 @@ def _batch(llm, company: str, packet: dict) -> dict:
     return result
 
 
-#: Below both, a company is described from few pages: a bot wall or a
-#: maintenance page left two or three short ones (prod, 2026-12-08: the three
-#: thin companies held 3-5 pages and 3.5-33 KB; the smallest full profile 25
-#: pages and 2.5 MB). It is described anyway, because a description of what
-#: little was read is still worth having, and published with low confidence
-#: saying how little that was.
 MIN_PAGES = 6
 MIN_TEXT_CHARS = 64_000
 
@@ -317,9 +305,6 @@ def _read_volume(pages: dict) -> tuple[int, int]:
 
 
 def too_little_evidence(pages: dict) -> dict | None:
-    """Why a company cannot be described from ``pages`` at all, or ``None``:
-    no page with any text was read, so neither writer has anything to cite."""
-
     count, _characters = _read_volume(pages)
     if count:
         return None
@@ -330,17 +315,11 @@ def too_little_evidence(pages: dict) -> dict | None:
     }
 
 
-#: The fields that say what the company is. One of them written from
-#: evidence short of the question makes the whole description low confidence;
-#: any other thin field is labelled low on its own.
 CORE_FIELDS = frozenset({"about", "description"})
 THIN_REASON = "the sources did not cover everything this field asks for"
 
 
 def mark_thin(publication: dict, thin_fields) -> list[str]:
-    """Label each published field written from thin evidence low confidence,
-    and return the core fields among them (``CORE_FIELDS``)."""
-
     marked = []
     for key in sorted(set(thin_fields)):
         entry = publication["fields"].get(key)
@@ -352,9 +331,6 @@ def mark_thin(publication: dict, thin_fields) -> list[str]:
 
 
 def low_evidence(pages: dict) -> dict | None:
-    """The low confidence a description of ``pages`` carries, or ``None``
-    when they reach MIN_PAGES or MIN_TEXT_CHARS."""
-
     count, characters = _read_volume(pages)
     if count >= MIN_PAGES or characters >= MIN_TEXT_CHARS:
         return None
@@ -402,9 +378,6 @@ def enrich(
     }
     key = sha256(json.dumps(field_keys, sort_keys=True).encode()).hexdigest()
     if cache.get("key") == key:
-        # ``usage`` is what generating these claims cost, not spend on this
-        # refresh: it is part of the publication digest, so it must not move
-        # on an unchanged resync. Spend is the usage ledger (channel ``gtm``).
         return cache
     completed = {
         field: field_key
@@ -456,8 +429,6 @@ def enrich(
 
 
 def combined(packet: dict, native: dict | None) -> dict:
-    """The packet writer's result with the fields answered from the index laid over it."""
-
     if not native or not native.get("fields"):
         return packet
     answers = native.get("answers") or {}
@@ -488,7 +459,6 @@ def combined(packet: dict, native: dict | None) -> dict:
 
 
 def apply(publication: dict, result: dict) -> None:
-    # A cached draft can predate the overview quality rules.
     for field in _OVERVIEW & result["fields"].keys():
         claims = [
             claim
@@ -513,7 +483,7 @@ def apply(publication: dict, result: dict) -> None:
     for field, claims in result["fields"].items():
         entry = publication["fields"][field]
         if entry.get("status") == "manual":
-            continue  # An operator's value is not rewritten by a description.
+            continue
         statements = []
         for claim in claims:
             refs = set()
@@ -543,7 +513,7 @@ def apply(publication: dict, result: dict) -> None:
             else detail
         )
         if field in answered:
-            pass  # The region's own answer stands whole: no keyword baseline before it.
+            pass
         elif field in _OVERVIEW and (baseline := lead.get("summary")):
             baseline_terms = set(words(baseline).split())
             claim_terms = [set(words(text).split()) for text in paragraphs]
@@ -556,7 +526,6 @@ def apply(publication: dict, result: dict) -> None:
                 paragraphs = [baseline, *(item["text"] for item in statements)]
                 statements = [*lead.get("statements", []), *statements]
         if field == "description" and field not in answered and (profile := detail.get("profile")):
-            # The functional statement composed from resolved fields leads.
             paragraphs = [profile, *(text for text in paragraphs if text != profile)]
         summary = " ".join(paragraphs)
         entry["detail"] = {
@@ -579,9 +548,6 @@ def apply(publication: dict, result: dict) -> None:
             and entry.get("status") not in _BLOCKED
             and (items := [claim["item"] for claim in claims if claim.get("item")])
         ):
-            # Nothing on the pages was a value by itself (a heading, a list
-            # entry); the answer's cited items are, so the field is not empty
-            # while its own summary describes it.
             entry.update(value=items, status="observed", withheld=False)
             entry.pop("reason", None)
     publication["evidence"] = sorted(evidence.values(), key=lambda row: row["id"])

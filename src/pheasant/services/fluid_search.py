@@ -1,5 +1,3 @@
-"""Composition-scoped lexical retrieval over exact authorized revisions."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -54,7 +52,6 @@ def search(
     idempotency_key: str | None = None,
     record_receipt: bool = True,
 ) -> dict:
-    """Resolve, rank only the resolved revisions, and revalidate before delivery."""
     if bool(composition_id) == (expression is not None):
         raise ValueError("provide exactly one of composition_id or expression")
     if not isinstance(query, str) or not query.strip():

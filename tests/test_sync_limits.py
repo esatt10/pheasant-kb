@@ -1,18 +1,3 @@
-"""Guardrails for pointing a source at anything the operator can read.
-
-pheasant deliberately allows a source to name any readable path, so the
-traversal itself has to be bounded and the index has to stay free of
-credentials. These tests pin that bargain:
-
-* the walk **prunes** — excluded directories are never descended into, which
-  is what keeps a home-directory source from costing a full tree walk;
-* a source larger than its budget is **refused**, not partially indexed;
-* ``scan`` reports the real shape so a depth can be chosen from evidence;
-* ``--depth`` / ``full_scan`` are per-run and never persisted;
-* credential patterns are unioned into every source's excludes, even when
-  the caller supplies its own ``exclude`` list.
-"""
-
 from __future__ import annotations
 
 import os
@@ -44,7 +29,6 @@ SECRET_MARKERS = [
 
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
-    """A tree shaped like a home directory: secrets, noise, and real content."""
     root = tmp_path / "home"
     for relative, body in SECRETS.items():
         target = root / relative
@@ -54,13 +38,10 @@ def home(tmp_path: Path) -> Path:
     (root / "projects" / "app" / "README.md").write_text(
         "# App\nordinary project documentation\n", encoding="utf-8"
     )
-    # Bulk that must be pruned rather than walked.
     noise = root / "projects" / "app" / "node_modules" / "pkg"
     noise.mkdir(parents=True)
     for index in range(200):
         (noise / f"f{index}.json").write_text("{}", encoding="utf-8")
-    # Bulk that is *not* excluded, so budget tests exercise a real overflow
-    # rather than accidentally measuring the node_modules prune.
     bulk = root / "projects" / "app" / "data"
     bulk.mkdir(parents=True)
     for index in range(30):
@@ -89,14 +70,7 @@ def _client(config: PheasantConfig, tmp_path: Path) -> TestClient:
     return TestClient(create_app(config, config_path=str(path)))
 
 
-# ---------------------------------------------------------------------------
-# The walk prunes rather than materializing
-# ---------------------------------------------------------------------------
-
-
 def test_excluded_directories_are_never_descended(home: Path) -> None:
-    """The whole point: excluding a subtree must cost less, not more."""
-
     report = walk_source(
         home,
         include=["**/*.md"],
@@ -105,8 +79,6 @@ def test_excluded_directories_are_never_descended(home: Path) -> None:
     )
 
     assert report.directories_pruned >= 1
-    # 200 files live under node_modules; a walk that visited them would be
-    # well past this. The old rglob implementation scanned every one.
     assert report.entries_scanned < 50, f"walked {report.entries_scanned} entries"
     assert [p.name for p in report.files] == ["README.md"]
 
@@ -126,18 +98,12 @@ def test_directory_prune_matching(relative: str, patterns: list[str], pruned: bo
 
 
 def test_walk_is_deterministic(home: Path) -> None:
-    """Idempotency depends on the walk returning a stable order."""
-
     kwargs = {"include": ["**/*"], "exclude": [], "budget": WalkBudget.unlimited()}
     assert walk_source(home, **kwargs).files == walk_source(home, **kwargs).files
 
 
-# Creating a symlink on Windows needs Administrator or Developer Mode, so the
-# fixture cannot be built. The traversal guard itself is platform-neutral.
 @pytest.mark.skipif(os.name == "nt", reason="POSIX-only; see comment above.")
 def test_symlinks_are_not_followed_by_default(tmp_path: Path) -> None:
-    """A home directory routinely contains links that escape or loop."""
-
     root = tmp_path / "root"
     (root / "real").mkdir(parents=True)
     (root / "real" / "a.md").write_text("# a", encoding="utf-8")
@@ -171,11 +137,6 @@ def test_depth_is_applied_during_traversal(tmp_path: Path) -> None:
     assert names(None) == ["one.md", "three.md", "top.md", "two.md"]
 
 
-# ---------------------------------------------------------------------------
-# Budgets refuse rather than truncate
-# ---------------------------------------------------------------------------
-
-
 def test_budget_stops_the_walk_and_names_the_limit(home: Path) -> None:
     report = walk_source(
         home,
@@ -207,8 +168,6 @@ def test_oversized_files_are_skipped_not_fatal(tmp_path: Path) -> None:
 
 
 def test_sync_over_budget_indexes_nothing_and_explains(tmp_path: Path, home: Path) -> None:
-    """A refused sync must be a clean stop, not a partial index."""
-
     config = _config(
         tmp_path,
         home,
@@ -231,7 +190,6 @@ def test_sync_over_budget_indexes_nothing_and_explains(tmp_path: Path, home: Pat
     assert result.status == "limit_exceeded"
     assert result.indexed_artifacts == 0
     assert "refusing to sync" in result.details["error"]
-    # The message has to be actionable, not just "limit exceeded".
     assert "max_depth" in result.details["error"]
     assert result.details["scan"]["limit_hit"] == "max_files"
 
@@ -253,8 +211,6 @@ def test_full_scan_lifts_the_budget_and_the_depth_cap(tmp_path: Path, home: Path
     ]
     engine = SyncEngine(config)
     try:
-        # The source's own depth cap keeps this run small; full_scan removes
-        # both that cap and the budget, so the second run sees everything.
         capped = engine.sync_source("home", "full")
         allowed = engine.sync_source("home", "full", full_scan=True)
     finally:
@@ -269,7 +225,6 @@ def test_full_scan_lifts_the_budget_and_the_depth_cap(tmp_path: Path, home: Path
     assert resolved.limits.max_files is None
     assert resolved.limits.max_total_mb is None
 
-    # Per-run only: the stored source keeps its own depth and no override.
     assert config.sources[0].max_depth == 1
     assert config.sources[0].limits is None
 
@@ -286,14 +241,9 @@ def test_depth_override_is_per_run_only(tmp_path: Path, home: Path) -> None:
     finally:
         engine.close()
 
-    assert shallow.indexed_artifacts == 0  # README.md sits at depth 2
+    assert shallow.indexed_artifacts == 0
     assert deep.indexed_artifacts >= 1
     assert config.sources[0].max_depth is None
-
-
-# ---------------------------------------------------------------------------
-# scan: know the size before paying for it
-# ---------------------------------------------------------------------------
 
 
 def test_scan_reports_shape_without_indexing(tmp_path: Path, home: Path) -> None:
@@ -331,7 +281,6 @@ def test_scan_predicts_the_refusal_and_offers_depths(tmp_path: Path, home: Path)
 
     assert report["would_sync"] is False
     assert any("max_files" in item for item in report["would_exceed"])
-    # The depth table is what makes the cap choosable from evidence.
     assert report["depth_options"]
     assert all({"max_depth", "files"} <= set(option) for option in report["depth_options"])
 
@@ -363,14 +312,7 @@ def test_scan_endpoint_and_sync_toggles_over_http(tmp_path: Path, home: Path) ->
     assert full.json()["indexed_artifacts"] >= 1
 
 
-# ---------------------------------------------------------------------------
-# Credentials stay out of the index
-# ---------------------------------------------------------------------------
-
-
 def test_secret_patterns_survive_a_caller_supplied_exclude(tmp_path: Path, home: Path) -> None:
-    """Supplying `exclude` replaces the field — it must not drop the secrets."""
-
     config = _config(tmp_path, home)
     client = _client(config, tmp_path)
     response = client.post(
@@ -380,7 +322,7 @@ def test_secret_patterns_survive_a_caller_supplied_exclude(tmp_path: Path, home:
             "type": "document_folder",
             "path": str(home),
             "include": ["**/*"],
-            "exclude": ["**/build/**"],  # a list that mentions no secret pattern
+            "exclude": ["**/build/**"],
             "sync_now": True,
         },
     )
@@ -405,7 +347,6 @@ def test_effective_source_unions_secret_excludes(tmp_path: Path, home: Path) -> 
     assert "**/mine/**" in resolved.exclude
     for pattern in SECRET_EXCLUDES:
         assert pattern in resolved.exclude
-    # The caller's own SourceConfig is untouched.
     assert source.exclude == ["**/mine/**"]
 
 
@@ -439,16 +380,9 @@ def test_source_processing_policy_rejects_chunk_size_below_overlap(tmp_path: Pat
 
 
 def test_secret_exclusion_can_be_turned_off_explicitly(tmp_path: Path, home: Path) -> None:
-    """It is a policy, not a cage — but turning it off has to be deliberate."""
-
     config = _config(tmp_path, home, security={"default_exclude_secrets": False})
     source = SourceConfig(name="home", type=SourceType.document_folder, path=home, exclude=[])
 
     resolved = config.effective_source(source)
 
     assert resolved.exclude == []
-
-
-# ---------------------------------------------------------------------------
-# Bind address
-# ---------------------------------------------------------------------------

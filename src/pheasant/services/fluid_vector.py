@@ -1,5 +1,3 @@
-"""Offline exact vector scan over authorized composition chunk identities."""
-
 from __future__ import annotations
 
 import math
@@ -10,7 +8,6 @@ MAX_CHUNKS = 10000
 
 
 def candidates(fluid: Any, query: str, keys: list[tuple], limit: int) -> tuple[list[dict], str]:
-    """Return only scores over SQL-authorized chunk IDs; never call a remote provider."""
     if os.environ.get("PHEASANT_FLUID_VECTOR") != "1":
         return [], "disabled"
     context = getattr(fluid, "context", None)
@@ -24,9 +21,6 @@ def candidates(fluid: Any, query: str, keys: list[tuple], limit: int) -> tuple[l
         VectorSearcher,
     )
 
-    # An opt-in vector search must never turn a private question into an
-    # outbound embedding or object-storage request. Only known local code and
-    # local stores are accepted; this also avoids assuming provider policy.
     embedder = getattr(searcher, "embedder", None)
     store = getattr(searcher, "store", None)
     if type(searcher) is not VectorSearcher or type(embedder) is not StubEmbedder:

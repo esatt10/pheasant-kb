@@ -1,10 +1,3 @@
-"""Private progress and evidence for a GTM source.
-
-The ordinary source checkpoint carries counts and a revision only. Keeping
-publisher excerpts here prevents generic sync and source APIs from exposing
-them to tool-enabled clients.
-"""
-
 from __future__ import annotations
 
 import json

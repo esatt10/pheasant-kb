@@ -1,18 +1,3 @@
-/**
- * A write's receipt in two steps: "Received" the moment the server answers
- * it, "Searchable now" only once the source's watermark has passed the
- * write's token (`GET /visibility/wait`, `services/visibility.py`).
- *
- * The second step is decided here, by one rule, and the rule does not take
- * the server's `visible` on its word: the answer must also name this
- * token's sequence number and a watermark at or past it. A receipt that
- * read "Searchable now" while a search could still miss the write would be
- * the one thing it exists to prevent, so a malformed or mismatched answer
- * leaves it at "Received".
- *
- * Pure (type imports only), so `ui/tests/receipt.test.mjs` runs it in Node.
- */
-
 export interface VisibilityToken {
   source_id: string;
   seq: number | null;
@@ -39,18 +24,14 @@ export interface Receipt {
   source: string | null;
   knowledgeBase?: string;
   token: VisibilityToken | null;
-  /** A background upload's job: its result carries the token. */
   jobId?: string | null;
   stage: ReceiptStage;
-  /** Epoch ms the server answered the write. */
   receivedAt: number | null;
   searchableAt: number | null;
-  /** Searchable, with its links to other sources still being drawn. */
   catchingUp: boolean;
   detail: string | null;
 }
 
-/** True only when `answer` proves the write `token` names is searchable. */
 export function passes(answer: VisibilityAnswer | null | undefined, token: VisibilityToken | null): boolean {
   if (!answer || !token || token.seq == null || !token.source_id) return false;
   if (answer.visible !== true || answer.token?.token !== token.token) return false;
@@ -60,7 +41,6 @@ export function passes(answer: VisibilityAnswer | null | undefined, token: Visib
   return answer.vectors?.ready !== false;
 }
 
-/** The receipt after one answer from `GET /visibility/wait`. */
 export function advance(receipt: Receipt, answer: VisibilityAnswer, now: number): Receipt {
   if (!receipt.token || answer.token?.token !== receipt.token.token) return receipt;
   if (answer.state === "removed" && answer.vectors?.ready && !answer.visible) {
@@ -70,7 +50,6 @@ export function advance(receipt: Receipt, answer: VisibilityAnswer, now: number)
     return { ...receipt, stage: answer.state, catchingUp: false, detail: null };
   }
   if (receipt.stage === "searchable") {
-    // Only the links can still change: they catch up after the write is searchable.
     return { ...receipt, catchingUp: Boolean(answer.links?.catching_up) && receipt.catchingUp };
   }
   if (passes(answer, receipt.token)) {
@@ -89,7 +68,6 @@ export function advance(receipt: Receipt, answer: VisibilityAnswer, now: number)
   return { ...receipt, stage: receipt.stage === "sending" ? "received" : receipt.stage };
 }
 
-/** A receipt for a write the server just answered. `token` null: nothing to wait on. */
 export function received(
   id: string,
   label: string,
@@ -113,7 +91,6 @@ export function received(
   };
 }
 
-/** The words on a receipt. */
 export function stageLabel(receipt: Receipt): string {
   switch (receipt.stage) {
     case "sending":
@@ -130,7 +107,6 @@ export function stageLabel(receipt: Receipt): string {
   }
 }
 
-/** "4.2 s" from received to searchable, or null. */
 export function latency(receipt: Receipt): string | null {
   if (receipt.receivedAt == null || receipt.searchableAt == null) return null;
   const seconds = Math.max(0, receipt.searchableAt - receipt.receivedAt) / 1000;

@@ -1,5 +1,3 @@
-"""Typed assertions, multi-step undo/redo, and agent proposal tray helpers for Canvas."""
-
 from __future__ import annotations
 
 import json

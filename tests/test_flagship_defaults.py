@@ -1,20 +1,3 @@
-"""pheasant's defaults are pheasant-kb's (``pheasant.config.flagship``).
-
-The rest of the suite runs on the standalone table (``conftest.py`` sets
-``PHEASANT_DEFAULTS=standalone``), because it is offline by design. This module
-is where the flagship is held:
-
-* an empty config built on it *is* ``deploy/compose/pheasant-kb.yaml``;
-* the standalone table is exactly the values written in ``schema.py``;
-* a config's own choice beats the environment, and a dump reloads on the table
-  it was built on;
-* every config this repository ships names its table, because a partial
-  config that names none would quietly pick up Postgres and NATS;
-* and, against a real Postgres, pheasant-kb's defaults index and search a
-  corpus with only the infrastructure swapped for in-process equivalents and
-  the models stubbed.
-"""
-
 from __future__ import annotations
 
 import json
@@ -56,7 +39,6 @@ def test_the_standalone_table_is_the_values_written_in_the_schema() -> None:
         built = _dump(default_config())
     written = _dump(PheasantConfig())
     written["pheasant"]["defaults"] = STANDALONE
-    # The three state paths are derived from pheasant.state_path on load.
     for key in ("graph_path", "manifest_path"):
         written["storage"][key] = built["storage"][key]
     assert built == written
@@ -110,9 +92,6 @@ def test_a_dump_reloads_on_its_own_table(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_the_layered_loader_starts_from_the_files_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """It begins from a dump of the defaults; a standalone file laid over a
-    flagship dump would inherit every flagship value it does not set."""
-
     monkeypatch.delenv(DEFAULTS_ENV, raising=False)
     path = tmp_path / "pheasant.yaml"
     path.write_text("pheasant:\n  defaults: standalone\n", encoding="utf-8")
@@ -132,12 +111,8 @@ def test_the_wizard_records_the_table_it_answered_on(
         capsys.readouterr()
         data = wizard.config_dict()
         assert data["pheasant"]["defaults"] == table
-        # Read back with the environment pointing the other way.
         monkeypatch.setenv(DEFAULTS_ENV, STANDALONE if table == FLAGSHIP else FLAGSHIP)
         assert PheasantConfig.model_validate(data).sync.queue.enabled is queue
-
-
-# -- every shipped config names its table -------------------------------------
 
 
 def _shipped_configs() -> dict[str, dict[str, Any]]:
@@ -175,7 +150,7 @@ def _shipped_configs() -> dict[str, dict[str, Any]]:
             continue
         try:
             documents = list(yaml.safe_load_all(text))
-        except yaml.YAMLError:  # not YAML a pheasant config could be
+        except yaml.YAMLError:
             continue
         for document in documents:
             consider(name, document)
@@ -204,23 +179,15 @@ def test_every_shipped_config_names_its_table() -> None:
     assert flagship == {
         "deploy/compose/pheasant-kb.yaml",
         "deploy/compose/answers/pheasant-kb.json",
-        # pheasant-kb with its model calls on Azure AI Foundry: a partial
-        # overlay whose whole point is the flagship table underneath it.
         "deploy/compose/foundry/pheasant-kb.foundry.yaml",
     }
 
-
-# -- pheasant-kb's defaults, run, on stub models ------------------------------
 
 DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
 
 
 @pytest.mark.skipif(not DSN, reason="set PHEASANT_TEST_POSTGRES_DSN to run the flagship")
 def test_the_flagship_indexes_and_searches_on_stub_models(tmp_path: Path) -> None:
-    """Everything is pheasant-kb's default except what cannot exist in a test
-    process: the database is the test's, the queue, workers, graph service and
-    landing service are in-process, and every model is the offline stub."""
-
     pytest.importorskip("lancedb")
     from pheasant.sync.engine import SyncEngine
 
@@ -271,7 +238,6 @@ def test_the_flagship_indexes_and_searches_on_stub_models(tmp_path: Path) -> Non
                 "sources": [{"name": "docs", "type": "markdown_folder", "path": str(workspace)}],
             }
         )
-    # Still the flagship wherever the test did not have to step in.
     assert config.storage.backend == "postgres"
     assert config.search.vector_store.provider == "lancedb"
     assert config.search.vector_store.resident
@@ -288,14 +254,6 @@ def test_the_flagship_indexes_and_searches_on_stub_models(tmp_path: Path) -> Non
         engine.close()
 
 
-# -- one-process generators write standalone ----------------------------------
-#
-# The flagship is the default, and it cannot run in one process. So the two
-# things that build a one-process deployment (`pheasant up`, and the image
-# writing its own config when nothing is mounted) build on standalone and
-# record it, unless PHEASANT_DEFAULTS asks otherwise.
-
-
 @pytest.mark.skipif(not Path("/bin/sh").exists(), reason="needs a POSIX sh")
 def test_the_image_writes_a_standalone_config_when_none_is_mounted(tmp_path: Path) -> None:
     import re
@@ -305,7 +263,6 @@ def test_the_image_writes_a_standalone_config_when_none_is_mounted(tmp_path: Pat
     assert function, "docker-entrypoint.sh no longer defines ensure_config"
     fake = tmp_path / "bin"
     fake.mkdir()
-    # Records the table `setup` was asked to build on; refuses `import wasmtime`.
     (fake / "python").write_text(
         '#!/bin/sh\ncase "$*" in *setup*) printf %s "${PHEASANT_DEFAULTS-}" > "$SEEN";'
         ' touch "$CONFIG_PATH";; *) exit 1;; esac\n',
@@ -355,9 +312,6 @@ def test_the_configuration_reference_lists_the_current_defaults(
 
 
 def test_a_default_dump_does_not_pin_the_derived_state_paths() -> None:
-    """A caller that dumps the defaults, moves `state_path` and builds again
-    must not find `/state/graphs` pinned in the dump."""
-
     from pheasant.config.flagship import default_config_data
 
     for table in (FLAGSHIP, STANDALONE):

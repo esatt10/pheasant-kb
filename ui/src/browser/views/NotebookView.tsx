@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { mathExtension, renderMath } from "../../util/math";
 import { highlightLines, languageFor } from "../highlight";
 
-/** Markdown cells, with the TeX a notebook usually carries typeset. */
 const markdown = new Marked(mathExtension, { gfm: true });
 
 interface Cell {
@@ -26,7 +25,6 @@ interface Output {
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif"];
 
-/** A notebook's cells, or `null` when the text is not one. */
 export function parseNotebook(text: string): { cells: Cell[]; language: string } | null {
   try {
     const parsed = JSON.parse(text) as {
@@ -42,12 +40,6 @@ export function parseNotebook(text: string): { cells: Cell[]; language: string }
   }
 }
 
-/**
- * A Jupyter notebook as cells: Markdown rendered, code highlighted with its
- * execution count, and outputs — text, errors (ANSI colour stripped) and
- * embedded raster images, which are data the notebook already carries rather
- * than anything fetched. HTML outputs are shown as their plain-text twin.
- */
 export function NotebookView({ text }: { text: string }) {
   const notebook = useMemo(() => parseNotebook(text), [text]);
   if (!notebook) return <p className="muted small viewer-pad">This notebook could not be parsed.</p>;

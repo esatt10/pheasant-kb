@@ -1,10 +1,3 @@
-"""Step 33.9 — salience, usage feedback, decay and bounded growth.
-
-Acceptance: salience is a pure function of recorded inputs; usage counters are
-off by default and leave every result identical when off; pruning is
-deterministic and idempotent; and a store stays under its stated bound.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -95,11 +88,6 @@ sources:
     return config_path
 
 
-# ---------------------------------------------------------------------------
-# The formula
-# ---------------------------------------------------------------------------
-
-
 def test_salience_is_a_pure_function_of_its_inputs() -> None:
     record = _record("mem-1", days_old=30, uses=3)
     assert salience(record, now=NOW) == salience(record, now=NOW)
@@ -112,7 +100,6 @@ def test_recency_halves_over_the_half_life() -> None:
 
 
 def test_use_helps_but_with_diminishing_returns() -> None:
-    """The gap between never-used and used-once is the informative one."""
     never = salience(_record("a", uses=0), now=NOW)
     once = salience(_record("b", uses=1), now=NOW)
     forty = salience(_record("c", uses=40), now=NOW)
@@ -133,16 +120,8 @@ def test_an_unparseable_timestamp_does_not_raise() -> None:
 
 
 def test_ranking_is_total_and_stable() -> None:
-    """Two records with identical salience must still order deterministically,
-    or a pruning pass over an unchanged store removes different rows each time.
-    """
     records = [_record("b"), _record("a"), _record("c")]
     assert [r["record_id"] for r in rank(records, now=NOW)] == ["a", "b", "c"]
-
-
-# ---------------------------------------------------------------------------
-# Capacity
-# ---------------------------------------------------------------------------
 
 
 def test_no_cap_means_nothing_is_ever_dropped() -> None:
@@ -166,15 +145,7 @@ def test_pruning_is_idempotent() -> None:
     assert over_capacity(survivors, 4, now=NOW) == []
 
 
-# ---------------------------------------------------------------------------
-# Per-scope / per-subject capacity (Phase 5)
-# ---------------------------------------------------------------------------
-
-
 def test_scope_capacity_isolates_pools() -> None:
-    """A session flood must not be able to crowd out an org fact — that is
-    exactly what a shared `max_records` pool cannot guarantee, since a
-    session record only ever loses by `SCOPE_WEIGHT`, not by exclusion."""
     org = [_record(f"org-{i}", scope="org", days_old=1) for i in range(2)]
     session = [_record(f"session-{i}", scope="session", days_old=0) for i in range(50)]
     doomed = {
@@ -199,21 +170,12 @@ def test_subject_capacity_groups_across_scopes() -> None:
         _record("d", scope="org", subject="gadget", days_old=5),
     ]
     doomed = {r["record_id"] for r in over_subject_capacity(records, 2, now=NOW)}
-    # Least salient of the three "widget" records loses — here that is the
-    # freshest-but-`session`-scoped one, since `SCOPE_WEIGHT` dominates a
-    # 5-day recency gap; "gadget" is alone, so it is never at risk regardless
-    # of the cap.
     assert doomed == {"c"}
 
 
 def test_subject_capacity_exempts_untagged_records() -> None:
     records = [_record(f"mem-{i}", subject=None) for i in range(10)]
     assert over_subject_capacity(records, 1, now=NOW) == []
-
-
-# ---------------------------------------------------------------------------
-# End to end
-# ---------------------------------------------------------------------------
 
 
 def _tools(tmp_path: Path, texts: list[str], **kwargs) -> PheasantTools:
@@ -228,7 +190,6 @@ def _tools(tmp_path: Path, texts: list[str], **kwargs) -> PheasantTools:
 
 
 def _tools_writes(tmp_path: Path, writes: list[dict], **kwargs) -> PheasantTools:
-    """Like `_tools`, but each write picks its own scope/subject (Phase 5)."""
     config_path = _config(tmp_path, **kwargs)
     store = MemoryStore(tmp_path / "memory")
     for index, write in enumerate(writes):
@@ -245,7 +206,6 @@ def _tools_writes(tmp_path: Path, writes: list[dict], **kwargs) -> PheasantTools
 
 
 def test_usage_tracking_off_leaves_every_counter_at_zero(tmp_path: Path) -> None:
-    """A write on the read path must not happen unless it was asked for."""
     tools = _tools(tmp_path, ["The rollout password is BANANAS."], usage=False)
     try:
         tools.search_context("salience-test", "rollout password", mode="text")
@@ -269,8 +229,6 @@ def test_usage_tracking_on_counts_what_retrieval_returned(tmp_path: Path) -> Non
 
 
 def test_a_memory_that_was_never_returned_is_not_credited(tmp_path: Path) -> None:
-    """Counting on *served*, not considered, is what makes the signal mean
-    anything."""
     tools = _tools(
         tmp_path,
         ["The rollout password is BANANAS.", "Unrelated note about kitchens."],
@@ -288,16 +246,10 @@ def test_a_memory_that_was_never_returned_is_not_credited(tmp_path: Path) -> Non
 
 
 def test_maintenance_writes_salience_back(tmp_path: Path) -> None:
-    """An operator should see the score that decided a prune, not have to
-    recompute the formula by hand."""
     from pheasant.artifacts.maintenance import run_memory_maintenance
 
     tools = _tools(tmp_path, ["A remembered fact."], usage=False)
     try:
-        # A sentinel the formula can never produce. Without this the column's
-        # own default of 1.0 satisfies any plausible range assertion, so the
-        # test passes whether or not anything was written — which is exactly
-        # what mutation testing caught.
         tools.engine.state.conn.execute("UPDATE memory_records SET salience = -1.0")
         tools.engine.state.conn.commit()
 
@@ -324,11 +276,9 @@ def test_a_store_over_its_bound_is_pruned_to_the_bound(tmp_path: Path) -> None:
         assert len(result["pruned"]) == 3
         assert len(tools.engine.state.rows("SELECT 1 FROM memory_records")) == 3
 
-        # Archived, never deleted — the bytes are still there.
         archived = list((tmp_path / "memory" / "org").glob("*.md.archived"))
         assert len(archived) == 3
 
-        # And a second pass has nothing left to do.
         again = run_memory_maintenance(tools.engine, now=NOW)
         assert not again.get("pruned")
     finally:
@@ -348,9 +298,6 @@ def test_no_cap_configured_prunes_nothing(tmp_path: Path) -> None:
 
 
 def test_scope_budget_protects_org_from_a_session_flood(tmp_path: Path) -> None:
-    """The end-to-end version of `test_scope_capacity_isolates_pools`: a
-    `session_max_records` cap must survive a real maintenance pass, not just
-    the pure `salience` formula, without touching the org record at all."""
     from pheasant.artifacts.maintenance import run_memory_maintenance
 
     writes = [{"text": "An org-wide policy fact.", "scope": "org"}]
@@ -391,8 +338,6 @@ def test_subject_budget_caps_one_entity_without_touching_another(tmp_path: Path)
 
 
 def test_scope_and_global_caps_compose_without_double_archiving(tmp_path: Path) -> None:
-    """The global `max_records` backstop must run only over what the
-    per-scope cap left behind, never re-consider a record already doomed."""
     from pheasant.artifacts.maintenance import run_memory_maintenance
 
     writes = [{"text": f"Session note {i}.", "scope": "session"} for i in range(5)]
@@ -401,10 +346,6 @@ def test_scope_and_global_caps_compose_without_double_archiving(tmp_path: Path) 
     try:
         result = run_memory_maintenance(tools.engine, now=NOW)
         assert result is not None
-        # 2 archived by the session cap (5 -> 3), then the global backstop
-        # brings the remaining 6 down to `max_records`: 2 more archived, each
-        # counted once even though every session survivor was eligible for
-        # both rules.
         assert len(result["pruned"]) == 4
         assert len(set(result["pruned"])) == 4
         assert len(tools.engine.state.rows("SELECT 1 FROM memory_records")) == 4

@@ -4,6 +4,7 @@ import { knowledgeBases } from "../api/knowledgeBases";
 import { PrivateCompositions } from "./PrivateCompositions";
 import { EvidenceHistory } from "./EvidenceHistory";
 import "./privateCanvas.css";
+import { Button, Select, TextArea, TextInput } from "../components/form";
 
 type EvidenceRef = { task_id: string; generation: number; run_id: string; origin: string; document_id: string; chunk_id: string; source: string; path: string; sha256: string; chunk_sha256: string };
 type Assertion = { type: "claim" | "decision" | "question" | "risk" | "note"; text: string; status: string; excerpt?: string | null };
@@ -31,7 +32,6 @@ const idPath = (value: string) => encodeURIComponent(value);
 const title = (card: Card) => card.composition_id || card.knowledge_base || card.assertion?.text.slice(0, 48) || card.evidence?.path || card.id;
 const offlineKey = (boardId: string) => `pheasant.canvas.offline.${boardId}`;
 
-/** A full spatial canvas with semantic zoom (0.55×/1.2×), typed assertions, drag-to-connect, undo/redo, proposals, Stop, offline buffering, and mobile sheets. */
 export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { onExplore: () => void; initialUnion?: string[]; initialQuestion?: string }) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [sharedWorkspace, setSharedWorkspace] = useState(false);
@@ -89,7 +89,7 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
   };
   const saveBuffer = (boardId: string, next: BufferedOp[]) => {
     setBuffered(next);
-    try { localStorage.setItem(offlineKey(boardId), JSON.stringify(next)); } catch { /* quota */ }
+    try { localStorage.setItem(offlineKey(boardId), JSON.stringify(next)); } catch { }
   };
 
   const refreshBoards = async () => {
@@ -264,41 +264,41 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
     <header className="private-canvas__header">
       <div><small>Graph / Canvas · {zoomTier} ({Math.round(zoom * 100)}%){sharedWorkspace ? " · Shared token workspace" : ""}{!online ? " · Offline" : ""}</small><h1>{board?.id || "Your workspaces"}</h1></div>
       {board && <span role="status">{busy ? "Working…" : `Rev ${board.revision}`}</span>}
-      {buffered.length > 0 && <button className="btn btn--small" onClick={() => void run(syncBuffered)}>Offline · Sync {buffered.length} buffered</button>}
-      <button onClick={onExplore}>Explore graph</button>
+      {buffered.length > 0 && <Button size="small" onClick={() => void run(syncBuffered)}>Offline · Sync {buffered.length} buffered</Button>}
+      <Button variant="plain" onClick={onExplore}>Explore graph</Button>
     </header>
     {error && <div className="banner banner--error" role="alert">{error}</div>}
-    {conflict && <div className="private-canvas__review" role="alert">{conflict} <button onClick={() => setConflict("")}>Dismiss</button></div>}
+    {conflict && <div className="private-canvas__review" role="alert">{conflict} <Button variant="plain" onClick={() => setConflict("")}>Dismiss</Button></div>}
     <div className="private-canvas__toolbar">
-      <label>Board <select disabled={editBusy} value={board?.id || ""} onChange={(e) => { const id = e.target.value; stopRead(); setBoard(null); setTask(null); setAnswer(null); setReceipt(null); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</select></label>
-      <label>New board <input value={boardName} onChange={(e) => setBoardName(e.target.value)} /></label>
-      <button disabled={editBusy || !boardName.trim()} onClick={() => void run(async () => { const next = await post<Board>("/pilot/boards", { id: boardName.trim() }); setBoard(next); setBoardName(""); await refreshBoards(); })}>Create board</button>
-      <button disabled={editBusy || !board?.can_undo} onClick={() => void run(() => operate({ type: "undo", target_operation_id: board?.undo_operation_id }))} title="Undo (Ctrl+Z)">Undo</button>
-      <button disabled={editBusy || !board?.can_redo} onClick={() => void run(() => operate({ type: "redo", target_operation_id: board?.redo_operation_id }))} title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <label>Board <Select plain disabled={editBusy} value={board?.id || ""} onChange={(e) => { const id = e.target.value; stopRead(); setBoard(null); setTask(null); setAnswer(null); setReceipt(null); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</Select></label>
+      <label>New board <TextInput plain value={boardName} onChange={(e) => setBoardName(e.target.value)} /></label>
+      <Button variant="plain" disabled={editBusy || !boardName.trim()} onClick={() => void run(async () => { const next = await post<Board>("/pilot/boards", { id: boardName.trim() }); setBoard(next); setBoardName(""); await refreshBoards(); })}>Create board</Button>
+      <Button variant="plain" disabled={editBusy || !board?.can_undo} onClick={() => void run(() => operate({ type: "undo", target_operation_id: board?.undo_operation_id }))} title="Undo (Ctrl+Z)">Undo</Button>
+      <Button variant="plain" disabled={editBusy || !board?.can_redo} onClick={() => void run(() => operate({ type: "redo", target_operation_id: board?.redo_operation_id }))} title="Redo (Ctrl+Shift+Z)">Redo</Button>
     </div>
     {!board && <section className="board-library">
       <h2>{boards.length ? "Open a board" : "Start with a canvas board"}</h2>
       <p>Connect knowledge bases, typed assertions, and agent proposals without changing your sources.</p>
-      {boards.map((entry) => <button key={entry.id} disabled={editBusy} onClick={() => void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(entry.id)}`)))}>{entry.id} →</button>)}
+      {boards.map((entry) => <Button variant="plain" key={entry.id} disabled={editBusy} onClick={() => void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(entry.id)}`)))}>{entry.id} →</Button>)}
     </section>}
     {board && <div className="private-canvas__layout">
       <section className="private-canvas__main" aria-label="Canvas workspace">
         <div className="private-canvas__toolbar">
-          <label>Card type <select value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setOrigin(""); }}><option value="knowledge_base">Knowledge base</option><option value="composition_id">Composition</option><option value="assertion">Assertion</option></select></label>
+          <label>Card type <Select plain value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setOrigin(""); }}><option value="knowledge_base">Knowledge base</option><option value="composition_id">Composition</option><option value="assertion">Assertion</option></Select></label>
           {kind === "assertion" ? <>
-            <label>Kind <select value={assertionType} onChange={(e) => setAssertionType(e.target.value as Assertion["type"])}>{ASSERTION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
-            <label>Statement <input value={assertionText} onChange={(e) => setAssertionText(e.target.value)} placeholder="Type a claim or decision" /></label>
-            <button disabled={editBusy || !assertionText.trim()} onClick={() => void run(async () => { await operate({ type: "add_card", id: key(), assertion: { type: assertionType, text: assertionText.trim(), status: "draft" }, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }); setAssertionText(""); })}>Add assertion</button>
+            <label>Kind <Select plain value={assertionType} onChange={(e) => setAssertionType(e.target.value as Assertion["type"])}>{ASSERTION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select></label>
+            <label>Statement <TextInput plain value={assertionText} onChange={(e) => setAssertionText(e.target.value)} placeholder="Type a claim or decision" /></label>
+            <Button variant="plain" disabled={editBusy || !assertionText.trim()} onClick={() => void run(async () => { await operate({ type: "add_card", id: key(), assertion: { type: assertionType, text: assertionText.trim(), status: "draft" }, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }); setAssertionText(""); })}>Add assertion</Button>
           </> : <>
-            <label>Source <select value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">Select</option>{(kind === "knowledge_base" ? bases : scopes.map((s) => ({ id: s.id, name: s.id }))).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <button disabled={editBusy || !origin} onClick={() => void run(() => operate({ type: "add_card", id: key(), [kind]: origin, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }))}>Add card</button>
+            <label>Source <Select plain value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">Select</option>{(kind === "knowledge_base" ? bases : scopes.map((s) => ({ id: s.id, name: s.id }))).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>
+            <Button variant="plain" disabled={editBusy || !origin} onClick={() => void run(() => operate({ type: "add_card", id: key(), [kind]: origin, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }))}>Add card</Button>
           </>}
-          <button onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))} aria-label="Zoom out">−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))} aria-label="Zoom in">+</button>
-          <button onClick={() => setZoom(0.45)} title="Macro semantic zoom">0.45×</button><button onClick={() => setZoom(1)} title="Standard semantic zoom">1×</button><button onClick={() => setZoom(1.35)} title="Detail semantic zoom">1.35×</button>
-          <button aria-pressed={listMode} onClick={() => setListMode(!listMode)}>{listMode ? "Canvas" : "List"}</button>
+          <Button variant="plain" onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))} aria-label="Zoom out">−</Button><span>{Math.round(zoom * 100)}%</span><Button variant="plain" onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))} aria-label="Zoom in">+</Button>
+          <Button variant="plain" onClick={() => setZoom(0.45)} title="Macro semantic zoom">0.45×</Button><Button variant="plain" onClick={() => setZoom(1)} title="Standard semantic zoom">1×</Button><Button variant="plain" onClick={() => setZoom(1.35)} title="Detail semantic zoom">1.35×</Button>
+          <Button variant="plain" aria-pressed={listMode} onClick={() => setListMode(!listMode)}>{listMode ? "Canvas" : "List"}</Button>
         </div>
         {pendingConnect && <div className="private-canvas__review" role="dialog" aria-label="Choose connection relation">
-          <strong>Connect:</strong> {RELATIONS.map((rel) => <button key={rel} className="btn btn--small" onClick={() => void run(async () => { await operate({ type: "add_edge", id: key(), from_id: pendingConnect.fromId, to_id: pendingConnect.toId, relation: rel, label: rel }); setPendingConnect(null); })}>{rel}</button>)} <button onClick={() => setPendingConnect(null)}>Cancel</button>
+          <strong>Connect:</strong> {RELATIONS.map((rel) => <Button size="small" key={rel} onClick={() => void run(async () => { await operate({ type: "add_edge", id: key(), from_id: pendingConnect.fromId, to_id: pendingConnect.toId, relation: rel, label: rel }); setPendingConnect(null); })}>{rel}</Button>)} <Button variant="plain" onClick={() => setPendingConnect(null)}>Cancel</Button>
         </div>}
         <div hidden={listMode} ref={viewport} className="private-canvas__viewport" tabIndex={0} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom((z) => Math.min(2.5, Math.max(0.25, z - e.deltaY * 0.001))); } }}
           onPointerDown={(event) => { if (event.button !== 0 || (event.target as Element).closest(".private-canvas__card")) return; event.currentTarget.setPointerCapture(event.pointerId); panStart.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; }}
@@ -312,61 +312,61 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
                 {connectWire && <path d={`M ${connectWire.x1} ${connectWire.y1} C ${connectWire.x1 + 60} ${connectWire.y1}, ${connectWire.x2 - 60} ${connectWire.y2}, ${connectWire.x2} ${connectWire.y2}`} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeDasharray="5 4" />}
               </svg>
               {board.cards.map((card) => { const p = position(card); const cKind = card.assertion ? "assertion" : card.evidence ? "evidence" : card.composition_id ? "composition" : "base"; return <div className={`private-canvas__card is-${zoomTier}${board.selected.includes(card.id) ? " is-selected" : ""}`} data-card-id={card.id} key={card.id} style={{ left: p.x, top: p.y }}>
-                <button type="button" className="private-canvas__handle" onPointerDown={(e) => beginDrag(e, card)} onPointerMove={moveDrag} onPointerUp={endDrag} aria-label={`Move ${displayName(card)}`}>⋮⋮</button>
-                <button type="button" className="private-canvas__select" data-kind={cKind} aria-pressed={board.selected.includes(card.id)} disabled={editBusy} onClick={() => toggleCard(card.id)}>
+                <Button variant="plain" className="private-canvas__handle" onPointerDown={(e) => beginDrag(e, card)} onPointerMove={moveDrag} onPointerUp={endDrag} aria-label={`Move ${displayName(card)}`}>⋮⋮</Button>
+                <Button variant="plain" className="private-canvas__select" data-kind={cKind} aria-pressed={board.selected.includes(card.id)} disabled={editBusy} onClick={() => toggleCard(card.id)}>
                   {zoomTier !== "macro" && <small>{card.assertion ? `${card.assertion.type} · ${card.assertion.status}` : card.evidence ? "Task evidence" : card.composition_id ? "Composition" : "Knowledge base"}</small>}
                   <strong>{displayName(card)}</strong>
                   {zoomTier === "detail" && card.assertion?.text && <span className="canvas-detail-excerpt">{card.assertion.text}</span>}
                   {zoomTier === "detail" && card.evidence && <span className="canvas-detail-excerpt">{card.evidence.source} · {card.evidence.sha256.slice(0, 8)}</span>}
-                </button>
-                {zoomTier !== "macro" && <button type="button" className="private-canvas__port" aria-label={`Connect from ${displayName(card)}`} title="Drag to another card to connect" onPointerDown={(e) => beginConnect(e, card)} onPointerMove={moveConnect} onPointerUp={endConnect}>●</button>}
+                </Button>
+                {zoomTier !== "macro" && <Button variant="plain" className="private-canvas__port" aria-label={`Connect from ${displayName(card)}`} title="Drag to another card to connect" onPointerDown={(e) => beginConnect(e, card)} onPointerMove={moveConnect} onPointerUp={endConnect}>●</Button>}
               </div>; })}
             </div>
           </div>
         </div>
-        <details open={listMode} onToggle={(e) => setListMode(e.currentTarget.open)}><summary>Card list and keyboard controls</summary>{board.cards.map((card) => <div className="private-canvas__list-row" key={card.id}><button disabled={editBusy} onClick={() => toggleCard(card.id)}>{displayName(card)}</button><button disabled={editBusy} onClick={() => void run(() => operate({ type: "remove_card", id: card.id }))}>Remove</button></div>)}</details>
+        <details open={listMode} onToggle={(e) => setListMode(e.currentTarget.open)}><summary>Card list and keyboard controls</summary>{board.cards.map((card) => <div className="private-canvas__list-row" key={card.id}><Button variant="plain" disabled={editBusy} onClick={() => toggleCard(card.id)}>{displayName(card)}</Button><Button variant="plain" disabled={editBusy} onClick={() => void run(() => operate({ type: "remove_card", id: card.id }))}>Remove</Button></div>)}</details>
       </section>
       <aside className={`private-canvas__side sheet-${sheetState}`} aria-label="Inspector">
-        <div className="sheet-grabber" role="group" aria-label="Inspector height">{(["peek", "half", "full"] as const).map((s) => <button key={s} type="button" aria-pressed={sheetState === s} onClick={() => setSheetState(s)}>{s}</button>)}</div>
-        <div className="inspector-tabs">{["Selection", "Ask", "Proposals", "Scopes"].map((name) => <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}{name === "Proposals" && proposals.length ? ` (${proposals.length})` : ""}</button>)}</div>
+        <div className="sheet-grabber" role="group" aria-label="Inspector height">{(["peek", "half", "full"] as const).map((s) => <Button variant="plain" key={s} aria-pressed={sheetState === s} onClick={() => setSheetState(s)}>{s}</Button>)}</div>
+        <div className="inspector-tabs">{["Selection", "Ask", "Proposals", "Scopes"].map((name) => <Button variant="plain" key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}{name === "Proposals" && proposals.length ? ` (${proposals.length})` : ""}</Button>)}</div>
         <div hidden={panel !== "Selection"}>
           <h2>{selected.length} selected</h2>
-          {selected.map((card) => <button className="selection-card" key={card.id} onClick={() => toggleCard(card.id)}>{displayName(card)} ×</button>)}
+          {selected.map((card) => <Button variant="plain" className="selection-card" key={card.id} onClick={() => toggleCard(card.id)}>{displayName(card)} ×</Button>)}
           <details><summary>Connect cards</summary>
-            <label>From <select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</select></label>
-            <label>To <select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</select></label>
-            <label>Relation <select value={edgeRelation} onChange={(e) => setEdgeRelation(e.target.value as EdgeRelation)}>{RELATIONS.map((r) => <option key={r} value={r}>{r}</option>)}</select></label>
-            <label>Reason <input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-            <button disabled={editBusy || !from || !to || from === to} onClick={() => void run(async () => { await operate({ type: "add_edge", id: key(), from_id: from, to_id: to, relation: edgeRelation, label: reason.trim() || edgeRelation }); setReason(""); })}>Connect</button>
+            <label>From <Select plain value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</Select></label>
+            <label>To <Select plain value={to} onChange={(e) => setTo(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</Select></label>
+            <label>Relation <Select plain value={edgeRelation} onChange={(e) => setEdgeRelation(e.target.value as EdgeRelation)}>{RELATIONS.map((r) => <option key={r} value={r}>{r}</option>)}</Select></label>
+            <label>Reason <TextInput plain value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+            <Button variant="plain" disabled={editBusy || !from || !to || from === to} onClick={() => void run(async () => { await operate({ type: "add_edge", id: key(), from_id: from, to_id: to, relation: edgeRelation, label: reason.trim() || edgeRelation }); setReason(""); })}>Connect</Button>
           </details>
         </div>
         <div hidden={panel !== "Proposals"}>
           <h2>Agent proposals</h2>
           {!proposals.length && <p className="muted small">No pending agent proposals.</p>}
-          {proposals.map((p) => <div key={p.proposal_id} className="private-canvas__review"><strong>{p.proposer}</strong>: {p.summary} <small>({p.actions.length} change(s))</small><div><button className="btn btn--small btn--primary" onClick={() => void run(async () => { const res = await post<{ board: Board }>(`${boardPath}/proposals/${idPath(p.proposal_id)}/accept`, {}); setBoard(res.board); await refreshProposals(board.id); })}>Accept</button> <button className="btn btn--small" onClick={() => void run(async () => { await post(`${boardPath}/proposals/${idPath(p.proposal_id)}/dismiss`, {}); await refreshProposals(board.id); })}>Dismiss</button></div></div>)}
-          <button className="btn btn--small" onClick={() => void run(() => refreshProposals(board.id))}>Refresh proposals</button>
+          {proposals.map((p) => <div key={p.proposal_id} className="private-canvas__review"><strong>{p.proposer}</strong>: {p.summary} <small>({p.actions.length} change(s))</small><div><Button variant="primary" size="small" onClick={() => void run(async () => { const res = await post<{ board: Board }>(`${boardPath}/proposals/${idPath(p.proposal_id)}/accept`, {}); setBoard(res.board); await refreshProposals(board.id); })}>Accept</Button> <Button size="small" onClick={() => void run(async () => { await post(`${boardPath}/proposals/${idPath(p.proposal_id)}/dismiss`, {}); await refreshProposals(board.id); })}>Dismiss</Button></div></div>)}
+          <Button size="small" onClick={() => void run(() => refreshProposals(board.id))}>Refresh proposals</Button>
         </div>
         <div hidden={panel !== "Scopes"}>
-          <details><summary>Build scope from selected KBs</summary><label>Name <input value={scopeName} onChange={(e) => setScopeName(e.target.value)} /></label><button disabled={!scopeName.trim() || selectedBases.length < 2} onClick={() => void run(async () => setScopePreview(await post<ScopePreview>("/scope-plans/union", { id: scopeName.trim(), origins: selectedBases, expected: 0, idempotency_key: key() })))}>Preview scope</button>{scopePreview && <button onClick={() => void run(async () => { await post(`/scope-plans/${idPath(scopePreview.plan_id)}/apply`, { ...scopePreview.apply_body, preview_token: scopePreview.token }); setScopePreview(null); await refreshChoices(); })}>Save scope</button>}</details>
+          <details><summary>Build scope from selected KBs</summary><label>Name <TextInput plain value={scopeName} onChange={(e) => setScopeName(e.target.value)} /></label><Button variant="plain" disabled={!scopeName.trim() || selectedBases.length < 2} onClick={() => void run(async () => setScopePreview(await post<ScopePreview>("/scope-plans/union", { id: scopeName.trim(), origins: selectedBases, expected: 0, idempotency_key: key() })))}>Preview scope</Button>{scopePreview && <Button variant="plain" onClick={() => void run(async () => { await post(`/scope-plans/${idPath(scopePreview.plan_id)}/apply`, { ...scopePreview.apply_body, preview_token: scopePreview.token }); setScopePreview(null); await refreshChoices(); })}>Save scope</Button>}</details>
           <PrivateCompositions />
         </div>
         <section hidden={panel !== "Ask"} className="task-inspector">
           <h2>Scoped task</h2>
-          {!taskActive && <button disabled={editBusy || (!selectedBases.length && !selectedCompositionIds.length)} onClick={() => void run(async () => { acceptTask(await post<Task>("/pilot/tasks", { id: key(), knowledge_bases: selectedBases, composition_ids: selectedCompositionIds, ttl_seconds: 120 })); setTaskInputs({ bases: selectedBases, compositions: selectedCompositionIds }); setAnswer(null); setReceipt(null); setPromotion(null); })} className="canvas-primary">Start 2-minute task</button>}
+          {!taskActive && <Button variant="plain" disabled={editBusy || (!selectedBases.length && !selectedCompositionIds.length)} onClick={() => void run(async () => { acceptTask(await post<Task>("/pilot/tasks", { id: key(), knowledge_bases: selectedBases, composition_ids: selectedCompositionIds, ttl_seconds: 120 })); setTaskInputs({ bases: selectedBases, compositions: selectedCompositionIds }); setAnswer(null); setReceipt(null); setPromotion(null); })} className="canvas-primary">Start 2-minute task</Button>}
           {task && taskActive && <>
-            <div className="task-actions"><strong>{remaining ?? 0}s left</strong><button onClick={() => void run(async () => acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120 })))}>Extend</button><button onClick={() => void run(async () => acceptTask(await post<Task>(`${taskPath}/end`, { expected_generation: task.generation })))}>End</button></div>
-            <label>Search or ask <textarea value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+            <div className="task-actions"><strong>{remaining ?? 0}s left</strong><Button variant="plain" onClick={() => void run(async () => acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120 })))}>Extend</Button><Button variant="plain" onClick={() => void run(async () => acceptTask(await post<Task>(`${taskPath}/end`, { expected_generation: task.generation })))}>End</Button></div>
+            <label>Search or ask <TextArea plain value={query} onChange={(e) => setQuery(e.target.value)} /></label>
             <div className="task-actions">
-              <button disabled={readPending || !query.trim()} onClick={() => void readTask("search")}>Search</button>
-              <button disabled={readPending || !query.trim()} onClick={() => void readTask("ask")}>Ask</button>
-              {readPending && <button className="btn btn--danger" onClick={stopRead}>Stop</button>}
+              <Button variant="plain" disabled={readPending || !query.trim()} onClick={() => void readTask("search")}>Search</Button>
+              <Button variant="plain" disabled={readPending || !query.trim()} onClick={() => void readTask("ask")}>Ask</Button>
+              {readPending && <Button variant="danger" onClick={stopRead}>Stop</Button>}
             </div>
-            <details><summary>Save task scope as composition</summary><label>Name <input value={promotionName} onChange={(e) => setPromotionName(e.target.value)} /></label><button disabled={!promotionName.trim()} onClick={() => void run(async () => setPromotion(await post<Promotion>(`${taskPath}/promotion-preview`, { expected_generation: task.generation, promotion_id: key(), target_id: promotionName.trim() })))}>Review</button>{promotion && <button onClick={() => void run(async () => { const applied = await post<{ operation_id: string }>(`${taskPath}/promotion-apply`, { expected_generation: task.generation, promotion_id: promotion.promotion_id, preview_token: promotion.preview_token }); setPromotionOperation(applied.operation_id); setPromotion(null); await refreshChoices(); })}>Save</button>}</details>
+            <details><summary>Save task scope as composition</summary><label>Name <TextInput plain value={promotionName} onChange={(e) => setPromotionName(e.target.value)} /></label><Button variant="plain" disabled={!promotionName.trim()} onClick={() => void run(async () => setPromotion(await post<Promotion>(`${taskPath}/promotion-preview`, { expected_generation: task.generation, promotion_id: key(), target_id: promotionName.trim() })))}>Review</Button>{promotion && <Button variant="plain" onClick={() => void run(async () => { const applied = await post<{ operation_id: string }>(`${taskPath}/promotion-apply`, { expected_generation: task.generation, promotion_id: promotion.promotion_id, preview_token: promotion.preview_token }); setPromotionOperation(applied.operation_id); setPromotion(null); await refreshChoices(); })}>Save</Button>}</details>
             {answer && <div className="scope-results">{answer.answer && <p>{answer.answer}</p>}{(answer.results || answer.citations || []).map((p, i) => <div key={i}><strong>{p.origin}</strong> {p.source || p.source_id} / {p.path}<p>{p.snippet || p.text}</p></div>)}</div>}
             <EvidenceHistory key={`${task.id}:${task.generation}`} task={{ id: task.id, generation: task.generation }} />
           </>}
         </section>
-        {promotionOperation && <button onClick={() => void run(async () => { await post(`/scope-operations/${idPath(promotionOperation)}/undo`, { idempotency_key: key() }); setPromotionOperation(""); await refreshChoices(); })}>Undo saved scope</button>}
+        {promotionOperation && <Button variant="plain" onClick={() => void run(async () => { await post(`/scope-operations/${idPath(promotionOperation)}/undo`, { idempotency_key: key() }); setPromotionOperation(""); await refreshChoices(); })}>Undo saved scope</Button>}
       </aside>
     </div>}
   </div>;

@@ -1,18 +1,3 @@
-"""One long PDF read by the whole worker fleet (`sync/pdf_split.py`).
-
-Remote preparation parallelizes across files, so one 8,000-page PDF was one
-task on one thread -- and on a taxonomy-enabled source, which remote
-preparation refuses, it never reached the fleet at all. Its page ranges now
-go to every worker while tidying, section detection and chunking stay with
-the indexer.
-
-The property every test here comes back to is the one that makes the split
-safe to ship: the indexed text is **identical** to a local read, whatever the
-fleet does -- answers, fails, is too old, or reads with a different PDF reader.
-The gRPC tests run a real server on a loopback port, as `test_grpc_worker.py`
-does, because the value is in whether the pages arrive.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -47,8 +32,6 @@ def _pdf(pages: int) -> bytes:
 
 
 class _FakePool:
-    """Reads ranges in-process, refusing the ones it is told to."""
-
     def __init__(self, fail: set[int] | None = None) -> None:
         self.fail = fail or set()
         self.ranges: list[tuple[int, int]] = []
@@ -120,8 +103,6 @@ def test_an_unreadable_pdf_takes_the_same_fallback_either_way(monkeypatch: Any) 
 
 
 def test_a_standalone_region_is_unchanged() -> None:
-    """Rule 7: no fleet configured, nothing attached, nothing different."""
-
     config = PheasantConfig()
     assert remote_pdf_pages(config) is None
     extractor = attach_fleet_pages(AutoExtractor(), config)
@@ -166,11 +147,6 @@ def test_extractors_without_a_page_reader_are_left_alone() -> None:
     assert isinstance(auto.pdf_pages, RemotePdfPages)
     provider = auto.pdf_pages
     assert attach_fleet_pages(auto, config).pdf_pages is provider
-
-
-# --------------------------------------------------------------------------
-# Over a real gRPC worker
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -251,8 +227,6 @@ def test_a_worker_on_another_pdf_reader_is_not_trusted(grpc_worker: Any) -> None
 
 
 class _HttpWorker:
-    """A real HTTP preparation worker on a loopback port, as Kubernetes runs it."""
-
     def __init__(self, app: Any) -> None:
         import threading
 
@@ -302,8 +276,6 @@ def http_worker(tmp_path: Path, monkeypatch: Any):  # type: ignore[no-untyped-de
 
 
 def _local_reads(monkeypatch: Any) -> list[tuple[int, int | None]]:
-    """Record every range the coordinator had to read itself."""
-
     from pheasant.sync import pdf_split
 
     reads: list[tuple[int, int | None]] = []
@@ -318,8 +290,6 @@ def _local_reads(monkeypatch: Any) -> list[tuple[int, int | None]]:
 
 
 def test_an_http_fleet_reads_the_pages_too(http_worker: str, monkeypatch: Any) -> None:
-    """The Kubernetes manifests run HTTP workers; a long PDF reaches them."""
-
     content = _pdf(30)
     expected = AutoExtractor().extract(content, "tariff.pdf")
     reads = _local_reads(monkeypatch)
@@ -342,14 +312,9 @@ def test_an_http_fleet_reads_the_pages_too(http_worker: str, monkeypatch: Any) -
 def test_an_http_worker_that_refuses_is_read_around(
     http_worker: str, monkeypatch: Any, token: str | None
 ) -> None:
-    """A wrong token (401) and a worker too old for the route (404, simulated
-    by a path the worker does not serve) both end in a local read of the
-    same text."""
-
     content = _pdf(30)
     expected = AutoExtractor().extract(content, "tariff.pdf")
     url = http_worker if token else http_worker + "/not-a-worker"
-    # The worker in this process reads TOKEN_ENV; the coordinator gets its own.
     monkeypatch.setenv("COORDINATOR_TOKEN", token or "http-token")
     reads = _local_reads(monkeypatch)
     provider = RemotePdfPages(
@@ -371,10 +336,6 @@ def test_an_http_worker_that_refuses_is_read_around(
 def test_a_sync_reads_a_long_pdf_on_the_fleet_and_indexes_what_a_local_sync_does(
     tmp_path: Path, grpc_worker: Any, taxonomy: bool
 ) -> None:
-    """With taxonomy on, remote preparation refuses the source; with it off,
-    remote preparation would send the PDF whole to one worker. Either way its
-    pages now go to the fleet and the indexed chunks do not move."""
-
     from pheasant.sync.engine import SyncEngine
 
     url, servicer = grpc_worker

@@ -1,30 +1,11 @@
-"""What an MCP tool call was, for the interaction ledger.
-
-The tool wrapper (``server._observed``) recorded a question only when the
-argument was literally named ``query``. ``compose_artifact(request=...)``,
-``ask_knowledge_base(question=...)`` and ``search_context_batch(queries=[...])``
-therefore had rows with no question, which hid them from the drill-down's
-default view and from a search over what was asked, while the usage totals
-counted every one of them.
-
-This module names, per tool, what it asks and what kind of call it is, in the
-vocabulary the HTTP route table uses (``api/observation_map.py``):
-``question``, ``search``, ``action``, ``read``, ``poll`` and ``admin_read``.
-As over HTTP, ``question`` and ``search`` are then *measured*: a row counts
-as one only when the meter counted an answer or a search inside its call
-(``telemetry/row_settle.py``).
-"""
-
 from __future__ import annotations
 
 from typing import Any
 
 from pheasant.telemetry.call_summary import joined_queries, summary
 
-#: Where a tool's question is, in order, when its own entry names none.
 QUESTION_KEYS = ("query", "question", "request", "queries", "prompt")
 
-#: The argument each question-bearing tool asks with.
 QUESTION_ARGUMENT: dict[str, str] = {
     "ask_knowledge_base": "question",
     "research_knowledge_base": "question",
@@ -49,7 +30,6 @@ QUESTION_TOOLS = frozenset(
 SEARCH_TOOLS = frozenset(
     {"search_context", "search_context_batch", "get_relevant_files", "preview_retrieval"}
 )
-#: What an agent calls repeatedly while it waits for something.
 POLL_TOOLS = frozenset(
     {
         "get_job",
@@ -67,7 +47,6 @@ POLL_TOOLS = frozenset(
         "get_retrieval_tuning_status",
     }
 )
-#: Reading the ledger, the totals and who may use the region: an audit trail.
 ADMIN_READ_TOOLS = frozenset(
     {
         "get_usage",
@@ -89,7 +68,6 @@ _READ_PREFIXES = (
     "view_",
     "export_",
 )
-#: Arguments that are about who is calling or where, not what was done.
 _CONTEXT_ARGUMENTS = frozenset(
     {"knowledge_base", "principal", "principal_groups", "session", "client_id", "options"}
 )
@@ -110,8 +88,6 @@ def kind_of(tool: str) -> str:
 
 
 def question_of(tool: str, arguments: dict[str, Any]) -> tuple[str | None, int | None]:
-    """``(question text, how many queries)`` for a tool call; ``(None, None)`` if none."""
-
     named = QUESTION_ARGUMENT.get(tool)
     for key in (named,) if named else QUESTION_KEYS:
         value = arguments.get(key)
@@ -124,8 +100,6 @@ def question_of(tool: str, arguments: dict[str, Any]) -> tuple[str | None, int |
 
 
 def describe(event: Any, tool: str, arguments: dict[str, Any]) -> None:
-    """Put a tool call's kind, question or action summary on its row."""
-
     kind = kind_of(tool)
     event.attributes["kind"] = kind
     question, count = question_of(tool, arguments)

@@ -1,11 +1,3 @@
-"""Phase 35.5 — durable dispatch to remote preparation workers.
-
-The property under test throughout is that remote preparation is an
-*optimization*: no arrangement of worker failures may change what a sync
-produces, only how long it takes. So most of these tests break something on
-purpose and then assert the index is still correct.
-"""
-
 from __future__ import annotations
 
 import json
@@ -40,10 +32,6 @@ from pheasant.sync.worker_pool import (
     redact_endpoint,
 )
 from pheasant.sync.worker_transport import HttpTransport
-
-# --------------------------------------------------------------------------
-# Fixtures and fakes
-# --------------------------------------------------------------------------
 
 
 def _write_docs(workspace: Path, count: int = 6) -> None:
@@ -80,12 +68,7 @@ def _config(tmp_path: Path, workspace: Path, *, state_name: str = "state") -> Ph
 
 
 class FakeTransport:
-    """A transport whose behaviour per endpoint is scripted by the test."""
-
     def __init__(self, script: dict[str, list[Any]]) -> None:
-        #: endpoint -> list of outcomes, consumed in order and then repeated
-        #: from the last entry. An outcome is either an exception to raise or
-        #: the literal string "ok".
         self.script = {url: list(outcomes) for url, outcomes in script.items()}
         self.calls: list[str] = []
         self.discarded = 0
@@ -115,8 +98,6 @@ class FakeTransport:
 
 
 def _artifacts(engine: SyncEngine) -> list[dict[str, Any]]:
-    """Every indexed artifact for the fixture source, in stable-ID order."""
-
     return [
         dict(row)
         for row in engine.state.rows(
@@ -130,8 +111,6 @@ def _artifacts(engine: SyncEngine) -> list[dict[str, Any]]:
 
 
 def _task(tmp_path: Path, name: str = "note-0.md") -> dict[str, Any]:
-    """One real preparation task, built the way the engine builds them."""
-
     workspace = tmp_path / "workspace"
     _write_docs(workspace, count=1)
     (workspace / name).write_text("# Title\n\nBody text for the worker.\n", encoding="utf-8")
@@ -144,11 +123,6 @@ def _task(tmp_path: Path, name: str = "note-0.md") -> dict[str, Any]:
     item = next(item for item in connector.list_items() if item.relative_path == name)
     payload = connector.read_item(item)
     return task_payload(source, item, payload, None)
-
-
-# --------------------------------------------------------------------------
-# Retry, backoff, Retry-After
-# --------------------------------------------------------------------------
 
 
 def test_a_transient_failure_is_retried_and_then_succeeds(tmp_path: Path) -> None:
@@ -164,13 +138,6 @@ def test_a_transient_failure_is_retried_and_then_succeeds(tmp_path: Path) -> Non
 
 
 def test_retry_stops_at_the_attempt_budget(tmp_path: Path) -> None:
-    """Two budgets bound a retry, and the tighter one wins.
-
-    ``MAX_ATTEMPTS`` bounds the whole task across endpoints; the breaker
-    bounds one endpoint. With a single endpoint the breaker is tighter, so a
-    dead lone worker costs three round trips per batch and not four.
-    """
-
     transport = FakeTransport({"https://a": [_Retryable("always")]})
     pool = WorkerPool(["https://a"], "token", transport=transport, sleep=lambda _s: None)
 
@@ -180,7 +147,6 @@ def test_retry_stops_at_the_attempt_budget(tmp_path: Path) -> None:
     assert len(transport.calls) == FAILURE_THRESHOLD
     assert "always" in str(caught.value)
 
-    # Across two endpoints the cross-task budget is what binds.
     transport = FakeTransport({"https://a": [_Retryable("x")], "https://b": [_Retryable("y")]})
     pool = WorkerPool(
         ["https://a", "https://b"], "token", transport=transport, sleep=lambda _s: None
@@ -195,11 +161,8 @@ def test_retry_after_overrides_the_jittered_backoff() -> None:
     assert _parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT") is None
     assert _parse_retry_after("-1") is None
     assert _parse_retry_after(None) is None
-    # A worker asking for ten minutes is telling us to use a different one.
     assert _parse_retry_after("600") == 30.0
     assert _backoff(3, 4.0) == 4.0
-    # Full jitter: the window grows, and the floor stays at zero so retries
-    # from many files in flight decorrelate instead of arriving together.
     assert 0.0 <= _backoff(1, None) <= 0.5
     assert 0.0 <= _backoff(5, None) <= 8.0
 
@@ -212,11 +175,6 @@ def test_a_worker_asking_for_retry_after_is_obeyed(tmp_path: Path) -> None:
     pool.prepare_batch([_task(tmp_path)])
 
     assert slept == [1.25]
-
-
-# --------------------------------------------------------------------------
-# Failover and the circuit breaker
-# --------------------------------------------------------------------------
 
 
 def test_a_dead_endpoint_fails_over_to_a_live_one(tmp_path: Path) -> None:
@@ -232,8 +190,6 @@ def test_a_dead_endpoint_fails_over_to_a_live_one(tmp_path: Path) -> None:
 
 
 def test_the_breaker_takes_a_dead_endpoint_out_of_rotation(tmp_path: Path) -> None:
-    """The point of the breaker: stop re-proving the same thing per file."""
-
     transport = FakeTransport({"https://dead": [_Retryable("refused")], "https://live": ["ok"]})
     clock = iter(range(1, 10_000))
     pool = WorkerPool(
@@ -254,8 +210,6 @@ def test_the_breaker_takes_a_dead_endpoint_out_of_rotation(tmp_path: Path) -> No
 
 
 def test_a_tripped_breaker_lets_one_probe_through_after_the_cooldown(tmp_path: Path) -> None:
-    """A single failing endpoint: open, stay open for the cooldown, then probe."""
-
     transport = FakeTransport({"https://flaky": [_Retryable("down")]})
     now = [100.0]
     pool = WorkerPool(
@@ -297,16 +251,6 @@ def test_a_recovered_endpoint_closes_its_breaker(tmp_path: Path) -> None:
 def test_a_cooled_down_endpoint_that_was_not_dispatched_to_stays_reachable(
     tmp_path: Path,
 ) -> None:
-    """The half-open flag must not survive the batch that set it.
-
-    Marking every cooled-down candidate as `probing` up front leaked: only the
-    endpoint actually dispatched to ever cleared it, so when an earlier one in
-    the rotation answered, the rest kept `probing=True` — and `available()` is
-    False while it is set, which excluded a perfectly healthy worker from the
-    pool for the rest of the process's life and reported it down to
-    `pheasant_worker_up`. The flag is held around the dispatch instead.
-    """
-
     task = _task(tmp_path)
     transport = FakeTransport(
         {"https://a": [_Retryable("down")], "https://b": [_Retryable("down")]}
@@ -320,7 +264,6 @@ def test_a_cooled_down_endpoint_that_was_not_dispatched_to_stays_reachable(
         clock=lambda: now[0],
     )
 
-    # Trip both, then let the cooldown expire so both are probe candidates.
     for _ in range(3):
         with pytest.raises(AllWorkersFailed):
             pool.prepare_batch([task])
@@ -328,10 +271,8 @@ def test_a_cooled_down_endpoint_that_was_not_dispatched_to_stays_reachable(
 
     now[0] += BREAKER_RESET_SECONDS + 1
     transport.script = {"https://a": ["ok"], "https://b": ["ok"]}
-    pool.prepare_batch([task])  # one of them answers; the other is untouched
+    pool.prepare_batch([task])
 
-    # Both must be reachable again. Before the fix exactly one was, and which
-    # one depended on the rotation cursor.
     assert pool.endpoint_health() == {"https://a": True, "https://b": True}
     served = set(transport.calls)
     for _ in range(4):
@@ -343,16 +284,6 @@ def test_a_cooled_down_endpoint_that_was_not_dispatched_to_stays_reachable(
 def test_a_transport_raising_something_other_than_a_worker_error_is_a_worker_failure(
     tmp_path: Path,
 ) -> None:
-    """Not every transport failure is a `RemoteWorkerError`.
-
-    A corrupt base64 payload raises `binascii.Error`, a truncated body raises
-    `json.JSONDecodeError`, and a gRPC channel raises `grpc.RpcError` — none of
-    them subclasses of the pool's own exception. Letting one out aborts the
-    whole sync over a single sick worker, which is the single point of failure
-    this pool exists to remove. It counts against the breaker instead, and the
-    fleet moves on.
-    """
-
     import binascii
 
     transport = FakeTransport(
@@ -362,17 +293,12 @@ def test_a_transport_raising_something_other_than_a_worker_error_is_a_worker_fai
         ["https://bad", "https://good"], "token", transport=transport, sleep=lambda _s: None
     )
 
-    # Several batches, because the rotation decides which endpoint is asked
-    # first — the point is that reaching the broken one is survivable, not
-    # which call reaches it.
     task = _task(tmp_path)
     for _ in range(3):
         results = pool.prepare_batch([task])
         assert len(results) == 1 and results[0] is not None
     assert "https://bad" in transport.calls, "the broken endpoint was never tried"
 
-    # And when every endpoint is broken the caller gets the pool's own error —
-    # so the engine falls back to local preparation instead of the sync dying.
     only_bad = FakeTransport({"https://bad": [ValueError("garbage on the wire")]})
     pool = WorkerPool(["https://bad"], "token", transport=only_bad, sleep=lambda _s: None)
     with pytest.raises(AllWorkersFailed) as caught:
@@ -381,8 +307,6 @@ def test_a_transport_raising_something_other_than_a_worker_error_is_a_worker_fai
 
 
 def test_a_refused_task_does_not_fail_over(tmp_path: Path) -> None:
-    """Every worker runs the same refusal logic, so failing over buys nothing."""
-
     rejection = TaskRejected("taxonomy not supported")
     transport = FakeTransport({"https://a": [rejection], "https://b": [rejection]})
     pool = WorkerPool(["https://a", "https://b"], "token", transport=transport)
@@ -391,8 +315,6 @@ def test_a_refused_task_does_not_fail_over(tmp_path: Path) -> None:
         pool.prepare_batch([_task(tmp_path)])
 
     assert len(transport.calls) == 1, "a refusal was retried at another worker"
-    # The worker is healthy; it is the task that is not. A refusal must not
-    # count towards the breaker or one bad file would take a worker offline.
     assert [entry["failures"] for entry in pool.stats()] == [0, 0]
     assert not any(entry["circuit_open"] for entry in pool.stats())
 
@@ -405,8 +327,6 @@ def test_no_endpoints_configured_is_reported_not_crashed() -> None:
 
 
 def test_endpoint_labels_drop_userinfo() -> None:
-    """Endpoint labels are scraped and logged; credentials must not ride along."""
-
     assert redact_endpoint("https://user:pass@worker:8765/x") == "https://worker:8765/x"
     assert redact_endpoint("https://worker:8765") == "https://worker:8765"
     pool = WorkerPool(["https://u:p@w"], "token", transport=FakeTransport({}))
@@ -427,8 +347,6 @@ def test_worker_health_reaches_the_metrics_registry(tmp_path: Path) -> None:
         clock=lambda: float(next(clock)),
     )
     task = _task(tmp_path)
-    # Rotation means the dead endpoint is only tried when it comes up first,
-    # so the breaker trips after more passes than there are failures.
     for _ in range(4 * FAILURE_THRESHOLD):
         pool.prepare_batch([task])
     pool.publish_health()
@@ -436,11 +354,6 @@ def test_worker_health_reaches_the_metrics_registry(tmp_path: Path) -> None:
     rendered = metrics.REGISTRY.render()
     assert 'pheasant_worker_up{endpoint="https://dead"} 0' in rendered
     assert 'pheasant_worker_up{endpoint="https://live"} 1' in rendered
-
-
-# --------------------------------------------------------------------------
-# Deadlines and idempotency
-# --------------------------------------------------------------------------
 
 
 def test_a_passed_deadline_is_not_dispatched(tmp_path: Path) -> None:
@@ -485,17 +398,8 @@ def test_the_worker_stops_a_batch_whose_caller_gave_up(tmp_path: Path) -> None:
 
 
 def test_work_done_before_the_deadline_survives_in_the_cache(tmp_path: Path) -> None:
-    """The abort discards the *results*, not the *work*.
-
-    The response contract is one result per task — a short list is rejected as
-    malformed — so a partial batch cannot be returned. What must not happen is
-    the finished parses being thrown away too, which would make the retry
-    after a 408 cost exactly as much as the attempt that timed out.
-    """
-
     task = _task(tmp_path)
     cache = ResultCache(maxsize=8)
-    # Checked between tasks only, so the first call is the one before task 2.
     budget = iter([-1.0])
 
     with pytest.raises(DeadlineExceeded):
@@ -507,8 +411,6 @@ def test_work_done_before_the_deadline_survives_in_the_cache(tmp_path: Path) -> 
     assert found and cached is not None, "the completed parse was discarded"
     assert cache.get("second")[0] is False, "a task that never ran was cached anyway"
 
-    # And the retry is a lookup: the second attempt reuses it rather than
-    # re-parsing, which is the whole point of keeping it.
     before = cache.hits
     results = prepare_batch_tasks([task, task], ["first", "second"], cache=cache)
     assert len(results) == 2
@@ -523,14 +425,10 @@ def test_idempotency_keys_are_content_addressed(tmp_path: Path) -> None:
     other["payload"]["sha256"] = "0" * 64
     assert _idempotency_key(other) != _idempotency_key(task)
 
-    # Two identical files in one source are two artifacts, so the path is part
-    # of the key even though the bytes are not.
     renamed = json.loads(json.dumps(task))
     renamed["item"]["relative_path"] = "elsewhere.md"
     assert _idempotency_key(renamed) != _idempotency_key(task)
 
-    # The same bytes read under other parser settings are other text, so a
-    # result cached before ``math: latex`` was switched on is not reused.
     latex = json.loads(json.dumps(task))
     latex["extractor"] = {"math": "latex"}
     plain = json.loads(json.dumps(task))
@@ -554,17 +452,12 @@ def test_the_result_cache_is_bounded_and_lru(tmp_path: Path) -> None:
     cache = ResultCache(maxsize=2)
     cache.put("a", {"id": "a"})
     cache.put("b", {"id": "b"})
-    cache.get("a")  # refresh a, so b is now the least recently used
+    cache.get("a")
     cache.put("c", {"id": "c"})
 
     assert len(cache) == 2
     assert cache.get("a")[0] is True
     assert cache.get("b")[0] is False
-
-
-# --------------------------------------------------------------------------
-# The HTTP transport itself, over a real socket
-# --------------------------------------------------------------------------
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -622,8 +515,6 @@ def _url(server: Any) -> str:
 def test_the_http_transport_reuses_one_connection_across_a_batch_run(
     tmp_path: Path, worker_server: Any
 ) -> None:
-    """Keep-alive is the point: 50k files used to mean 50k handshakes."""
-
     pool = WorkerPool([_url(worker_server)], "token", timeout=10.0)
     task = _task(tmp_path)
     try:
@@ -664,8 +555,6 @@ def test_the_http_transport_sends_auth_deadline_and_idempotency_headers(
 def test_a_worker_without_the_batch_route_falls_back_to_the_single_task_path(
     tmp_path: Path, worker_server: Any
 ) -> None:
-    """A coordinator upgraded ahead of its fleet must keep working."""
-
     def responder(path: str, request: dict[str, Any]) -> tuple[int, Any]:
         if path.endswith("prepare-batch"):
             return 404, {"detail": "Not Found"}
@@ -683,7 +572,6 @@ def test_a_worker_without_the_batch_route_falls_back_to_the_single_task_path(
     paths = [request["path"] for request in worker_server.requests]
     assert paths[0].endswith("prepare-batch")
     assert paths[1:] == ["/internal/indexing/prepare"] * 3
-    # The 404 is learned once, not re-probed per batch.
     assert paths.count("/internal/indexing/prepare-batch") == 1
 
 
@@ -718,8 +606,6 @@ def test_http_status_classification(
 def test_a_server_that_closes_the_connection_is_not_counted_as_a_failure(
     tmp_path: Path, worker_server: Any
 ) -> None:
-    """An idle-timeout close looks exactly like a dead worker if unhandled."""
-
     worker_server.extra_headers = {"Connection": "close"}
     pool = WorkerPool([_url(worker_server)], "token", timeout=10.0)
     task = _task(tmp_path)
@@ -742,11 +628,6 @@ def test_a_malformed_result_count_is_retryable(tmp_path: Path, worker_server: An
     finally:
         pool.close()
     assert "0 results for 1 tasks" in str(caught.value)
-
-
-# --------------------------------------------------------------------------
-# The worker endpoint
-# --------------------------------------------------------------------------
 
 
 def _worker_app(tmp_path: Path, monkeypatch: Any) -> TestClient:
@@ -849,11 +730,6 @@ def test_the_batch_endpoint_refuses_a_task_it_cannot_prepare(
     assert response.status_code == 422
 
 
-# --------------------------------------------------------------------------
-# End to end: a failing fleet must not change the index
-# --------------------------------------------------------------------------
-
-
 def _sync_with_transport(
     tmp_path: Path,
     monkeypatch: Any,
@@ -885,14 +761,6 @@ def _sync_with_transport(
 
 
 def test_batching_does_not_disturb_discovery_order(tmp_path: Path, monkeypatch: Any) -> None:
-    """Rule 3/4: a batch is a transport grouping, never a reordering.
-
-    Committing in stable discovery order is where deterministic graph bytes
-    come from, so the property has to survive the change from one-file-per-
-    request to several. Batches are contiguous runs of positions and the
-    look-ahead window is FIFO, which is what makes that true — this pins it.
-    """
-
     seen: list[tuple[int, str]] = []
 
     def record(phase: str, current: int, total: int | None, detail: str, **_meta: Any) -> None:
@@ -913,14 +781,6 @@ def test_batching_does_not_disturb_discovery_order(tmp_path: Path, monkeypatch: 
 
 
 def test_an_answer_for_the_wrong_file_is_refused(tmp_path: Path, monkeypatch: Any) -> None:
-    """A worker is another process on a network; its answers are checked.
-
-    A batch makes this sharper than it was: results are matched to tasks by
-    position, so a worker that reorders or drops one would otherwise commit
-    file A's chunks under file B's stable ID. The identity check turns that
-    into a loud failure instead of a silently wrong index.
-    """
-
     class Reversing(FakeTransport):
         def post(self, connection, url, tasks, keys, **kwargs):  # type: ignore[no-untyped-def]
             body, reuse = super().post(connection, url, tasks, keys, **kwargs)
@@ -939,8 +799,6 @@ def test_an_answer_for_the_wrong_file_is_refused(tmp_path: Path, monkeypatch: An
 def test_every_worker_dead_falls_back_to_local_preparation(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """The durability claim, stated as a test: a dead fleet costs time, not data."""
-
     healthy, healthy_artifacts = _sync_with_transport(
         tmp_path,
         monkeypatch,
@@ -965,14 +823,6 @@ def test_every_worker_dead_falls_back_to_local_preparation(
 def test_one_dead_worker_no_longer_fails_its_share_of_the_sync(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """The regression this step exists for.
-
-    The old dispatch picked a worker with ``position % len(urls)``, so half
-    the files went to the dead endpoint and stayed there. Now the breaker
-    takes it out of rotation after three attempts and the rest of the sync is
-    served by the live worker.
-    """
-
     made: list[FakeTransport] = []
 
     def factory() -> FakeTransport:
@@ -991,8 +841,6 @@ def test_one_dead_worker_no_longer_fails_its_share_of_the_sync(
 def test_remote_and_thread_executors_produce_identical_state(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """Rule 4: the executor is a capacity control, never a semantic one."""
-
     _remote, remote_artifacts = _sync_with_transport(
         tmp_path,
         monkeypatch,
@@ -1022,18 +870,6 @@ def test_remote_and_thread_executors_produce_identical_state(
 def test_the_worker_cli_reports_a_missing_grpc_extra_instead_of_a_traceback(
     tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The worker tier scales hardest and comes up last, so its startup path is
-    the one an operator meets a broken image on.
-
-    `GrpcUnavailable` exists to turn a missing extra into one actionable line,
-    and `serve()` reached a bare `import grpc` before the call that raises it —
-    so the CLI's handler never ran and the operator got a stack trace ending in
-    `ModuleNotFoundError: No module named 'grpc'`.
-
-    Driven through `main` with `load_protos` forced to fail, so it asserts the
-    contract whether or not the extra happens to be installed here.
-    """
-
     import yaml
 
     from pheasant.cli import main

@@ -18,11 +18,6 @@ class ConfigError(ValueError):
     pass
 
 
-#: Settings that existed once and no longer do. ``model_validate`` already
-#: drops unknown keys, so a config carrying one of these still loads — which
-#: is the behaviour we want (``/state`` and the configs beside it are user
-#: data, CLAUDE.md rule 2) but is *silent*, and silence here reads as "the
-#: setting is still doing something". Each entry says what to do instead.
 REMOVED_SETTINGS: dict[str, str] = {
     "obsidian": (
         "the Obsidian vault projection was removed; the UI's graph workspace "
@@ -51,19 +46,10 @@ REMOVED_SETTINGS: dict[str, str] = {
     ),
 }
 
-#: Warn once per process per key. Config is re-read on a number of paths
-#: (every `/config` request, each sync worker start), and a deprecation notice
-#: that repeats a few hundred times a day trains people to filter it out.
 _WARNED: set[str] = set()
 
 
 def warn_on_removed_settings(data: dict[str, Any]) -> list[str]:
-    """Log a one-line notice for each removed setting still present.
-
-    Returns the keys found, so callers (and tests) can assert on them rather
-    than scraping log output.
-    """
-
     found: list[str] = []
     for key, guidance in REMOVED_SETTINGS.items():
         section, _, leaf = key.partition(".")
@@ -102,12 +88,7 @@ def load_layered_config(
         loaded = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         if not isinstance(loaded, dict):
             raise ConfigError("Config root must be a mapping")
-        # Check the user's file, not the merged result: the defaults this
-        # started from no longer contain the removed keys at all.
         warn_on_removed_settings(loaded)
-    # The base is a dump of the defaults, so it has to be the table the file
-    # (or an override) chose: a standalone file laid over a flagship dump
-    # would inherit every flagship value it does not set.
     chosen = None
     for layer in (overrides or {}, loaded):
         identity = layer.get("pheasant")
@@ -130,22 +111,8 @@ def effective_config_dict(
 
 
 def dump_config_yaml(data: dict[str, Any]) -> str:
-    """Dump a config mapping as YAML people will actually read and edit.
-
-    One deviation from ``yaml.safe_dump``: block sequences are indented under
-    their key rather than sitting at the parent's indent, so a generated
-    ``pheasant.yaml`` looks like the hand-written one in
-    ``pheasant.example.yaml``. Every writer of config YAML goes through here,
-    so that shape is decided once.
-
-    Key order is preserved (``sort_keys=False``) because these files are
-    generated to be read: a config whose sections come out alphabetised is
-    harder to scan than one that follows the schema's own order.
-    """
-
     class _IndentingDumper(yaml.SafeDumper):
         def increase_indent(self, flow=False, indentless=False):  # noqa: ARG002
-            # `indentless=True` is what un-indents block sequences.
             return super().increase_indent(flow, False)
 
     return yaml.dump(data, Dumper=_IndentingDumper, sort_keys=False, default_flow_style=False)

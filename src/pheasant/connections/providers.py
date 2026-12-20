@@ -1,23 +1,3 @@
-"""What can be connected: one entry per service, and how each is checked.
-
-The catalog is the single description every surface reads. The web UI draws a
-toggle per entry and a field per ``Field``; MCP ``list_connections`` and
-``GET /connections`` return the same entries, so an agent learns what to send
-from the region rather than from a document.
-
-``env`` is the environment variable a connection stands in for, which is how a
-connected OpenAI key reaches the embedder, the captioner and the chat model
-without any of them knowing about connections: they read
-``connections.secret("OPENAI_API_KEY")``. ``hosts`` are the git hosts a token
-signs clones for, and ``source_types`` the sources that read with it.
-
-``check`` makes one cheap, read-only request with the secret and answers
-``ok`` plus the account it names. A service that answers 401/403 *rejected*
-the secret (``CheckResult.rejected``), which is a refusal to store it; an
-unreachable service is not, because a region behind a firewall must still be
-able to hold a key it cannot test from here.
-"""
-
 from __future__ import annotations
 
 import json
@@ -40,7 +20,6 @@ class Field:
     required: bool = True
     placeholder: str = ""
     help: str = ""
-    #: ``text`` | ``textarea`` (a pasted JSON key) | ``url``
     kind: str = "text"
 
     def public(self) -> dict[str, Any]:
@@ -60,9 +39,7 @@ class Method:
     id: str
     label: str
     fields: tuple[Field, ...]
-    #: A browser round trip to the service (``POST /connections/oauth/start``).
     browser: bool = False
-    #: The service's sign-in, for a browser method.
     oauth: oauth.OAuthSpec | None = None
 
     def public(self) -> dict[str, Any]:
@@ -76,9 +53,6 @@ class Method:
 
 
 def sign_in(spec: oauth.OAuthSpec) -> Method:
-    """A "Sign in with ..." method. The two fields are for a region with no OAuth
-    client configured for the service; the form hides them when it has one."""
-
     return Method(
         "oauth",
         f"Sign in with {spec.service}",
@@ -111,7 +85,6 @@ class CheckResult:
 class Provider:
     id: str
     label: str
-    #: ``source`` (read a source with it) or ``model`` (a model service's key).
     kind: str
     description: str
     methods: tuple[Method, ...]
@@ -150,8 +123,6 @@ class Provider:
 
 
 def _request(url: str, headers: dict[str, str], *, data: bytes | None = None) -> Any:
-    """One HTTP call for a check; module-level so tests replace it."""
-
     request = Request(url, headers=headers, data=data, method="POST" if data else "GET")
     with urlopen(request, timeout=CHECK_TIMEOUT_SECONDS) as response:
         body = response.read()
@@ -164,9 +135,6 @@ def _checked(
     account: Callable[[Any], str | None] | None = None,
     summary: Callable[[Any], str | None] | None = None,
 ) -> CheckResult:
-    """One request with the secret: ``account`` names who it is (a login, an
-    email), ``summary`` what it reaches (a model count) for a key with no owner."""
-
     try:
         payload = call()
     except HTTPError as exc:
@@ -186,8 +154,6 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 def signed_in(secret: dict[str, Any]) -> bool:
-    """Whether a sealed secret is a sign-in's token response."""
-
     return bool(secret.get("access_token") or secret.get("refresh_token"))
 
 
@@ -229,8 +195,6 @@ def _check_gitlab(secret: dict[str, Any]) -> CheckResult:
 
 def _check_azure_devops(secret: dict[str, Any]) -> CheckResult:
     if not signed_in(secret):
-        # A PAT scoped to Code (Read) cannot read the profile, so a check would
-        # refuse a token that clones fine. The first clone is its check.
         return CheckResult(False, "a personal access token is checked on its first clone")
     try:
         token = oauth.access_token_for(oauth.MICROSOFT_DEVOPS, secret)
@@ -315,7 +279,6 @@ def _check_microsoft_365(secret: dict[str, Any]) -> CheckResult:
         return CheckResult(False, str(exc), rejected=exc.rejected)
     graph = "https://graph.microsoft.com/v1.0"
     if secret.get("client_secret") and not secret.get("refresh_token"):
-        # An app has no /me: the tenant's root site is what Sites.Read.All reads.
         return _checked(
             "Microsoft Graph",
             lambda: _request(f"{graph}/sites/root?$select=webUrl", _bearer(token)),
@@ -628,8 +591,6 @@ def provider(provider_id: str) -> Provider:
 
 
 def secret_value(provider_id: str, secret: dict[str, Any]) -> str | None:
-    """The one string a connection stands in for (a token, a key, a value)."""
-
     for name in ("token", "api_key", "value"):
         value = str(secret.get(name) or "").strip()
         if value:
@@ -638,8 +599,6 @@ def secret_value(provider_id: str, secret: dict[str, Any]) -> str | None:
 
 
 def bound_env(connection_provider: str, details: dict[str, Any]) -> str | None:
-    """The environment variable a connection answers for, if any."""
-
     if connection_provider == "environment":
         return str(details.get("variable") or "") or None
     entry = BY_ID.get(connection_provider)

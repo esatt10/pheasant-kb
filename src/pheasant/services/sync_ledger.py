@@ -1,17 +1,3 @@
-"""A sync pipeline's document ledger: when each document was read, changed and is due.
-
-The drill-down of the Syncs page (`services/sync_pipelines.py` is the page):
-per document of one source, the last read, the last change, the next check
-and its interval, what the server said, the validator, and the document's
-quality with its reasons -- filterable by state and paged. Same operation
-for ``GET /sync/pipelines/{name}/documents`` and MCP
-``list_pipeline_documents``.
-
-A ledger is built once per version of its source and caller and kept
-(`quality.cached_view`), so a page of a 100,000-document source is a filter
-over numbers rather than a rebuild of every row.
-"""
-
 from __future__ import annotations
 
 import json
@@ -47,8 +33,6 @@ DOCUMENT_STATES = (
 )
 MAX_DOCUMENTS = 500
 
-# -- operations -------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class DocumentsRequest:
@@ -63,8 +47,6 @@ class DocumentsRequest:
 
 
 def documents(context: ServiceContext, request: DocumentsRequest) -> dict[str, Any]:
-    """Every document of one pipeline with its schedule and quality, filtered and paged."""
-
     kb_id = context.knowledge_base(request.knowledge_base)
     if request.state not in DOCUMENT_STATES:
         raise InvalidRequest(
@@ -107,8 +89,6 @@ def document(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """One document's schedule, quality and the runs that could not read it."""
-
     kb_id = context.knowledge_base(knowledge_base)
     source = _registered(context, name)
     kb_scope.require_source(context, kb_id, str(source["name"]))
@@ -132,14 +112,11 @@ def document(
     }
 
 
-#: "Retry tonight" makes a page due at this hour, UTC, the next time it comes.
 TONIGHT_HOUR_UTC = 2
 WHENS = ("now", "tonight")
 
 
 def tonight(now: datetime | None = None) -> datetime:
-    """The next ``TONIGHT_HOUR_UTC`` o'clock, UTC, strictly after ``now``."""
-
     now = now or datetime.now(UTC)
     at = now.replace(hour=TONIGHT_HOUR_UTC, minute=0, second=0, microsecond=0)
     return at if at > now else at + timedelta(days=1)
@@ -152,15 +129,6 @@ def recheck(
     knowledge_base: str | None = None,
     when: str = "now",
 ) -> dict[str, Any]:
-    """Make the named pages due (a web pipeline) and read them.
-
-    ``now``: due now, and a sync starts. ``tonight``: due at the next
-    ``TONIGHT_HOUR_UTC`` o'clock UTC, read by the first scheduled sync after
-    it -- a host that refused or was busy by day is asked once more at night,
-    and nothing starts now. Only a web page has a schedule of its own, so
-    ``tonight`` is refused for anything else.
-    """
-
     kb_id = context.knowledge_base(knowledge_base)
     source = _registered(context, name)
     kb_scope.require_source(context, kb_id, str(source["name"]))
@@ -184,8 +152,6 @@ def recheck(
                     validators[url] = {**entry, **_due(entry, due_at)}
                     marked += 1
             if due_at is not None:
-                # A page that never read has no entry, and with none it is due
-                # on every run: tonight needs one. Only the source's own URLs.
                 listed = json.loads(source.get("config_json") or "{}").get("urls") or []
                 for url in listed:
                     if url not in validators and (url in wanted or _url_path(url) in wanted):
@@ -213,38 +179,19 @@ def recheck(
 
 
 def _due(entry: dict[str, Any], at: datetime | None) -> dict[str, Any]:
-    """A validator entry due now, or due at ``at`` (the connector's `_due` rule)."""
-
     if at is None:
         return {"checked_at": 0}
     interval = float(entry.get("interval") or 3600)
     return {"checked_at": at.timestamp() - interval, "interval": interval}
 
 
-# -- the ledger ----
-
-
-#: Ledgers one process keeps: one per (source version, caller). A ledger of a
-#: 100,000-document source is tens of megabytes, so few, and a new version of
-#: a source replaces its old one at once (`quality.cached_view`).
 LEDGERS_KEPT = 8
 
-#: The states a document is in whatever the time is; ``due_soon`` and
-#: ``changed_week`` move with the clock and are counted per request.
 _FIXED_STATES = ("attention", "unreadable", "stale", "little_text")
 
 
 @dataclass(frozen=True)
 class _Ledger:
-    """One pipeline's documents as one caller sees them, as of one version of the source.
-
-    Built once per version: the rows (in the order a page shows them), each
-    row's fixed states, its times as numbers, its path lowered for the filter,
-    an index by path, URL and id, so a request only counts and filters by the
-    clock and slices -- a pass over floats rather than rebuilding every row
-    from the index, the checkpoint and the quality snapshot.
-    """
-
     rows: list[dict[str, Any]]
     lower_paths: list[str]
     next_at: list[float | None]
@@ -253,8 +200,6 @@ class _Ledger:
     by_key: dict[str, dict[str, Any]]
 
     def members(self, state: str, now: float) -> Any:
-        """Row indexes in ``state`` now, in page order."""
-
         if state == "all":
             return range(len(self.rows))
         if state in self.fixed:
@@ -276,14 +221,6 @@ def _ledger(
     principal: str | None,
     principal_groups: list[str] | None,
 ) -> _Ledger:
-    """The pipeline's ledger, from memory until the source or its checkpoint changes.
-
-    The source's version is the taxonomy snapshot's (`quality._snapshot_key`:
-    a commit, a sync, an archive, the URL list); the checkpoint's write time
-    is added because a recheck moves a page's next check by writing only the
-    checkpoint.
-    """
-
     from pheasant.services.quality import cached_view
 
     return cached_view(

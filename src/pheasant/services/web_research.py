@@ -1,35 +1,3 @@
-"""Web research: when the knowledge base cannot answer, read the web and keep what helped.
-
-One operation behind three switches and three surfaces:
-
-* **Per answer.** ``@web`` / ``@noweb`` before a question (chat), ``web`` on
-  ``POST /assistant/chat`` and its stream (HTTP), ``web`` on MCP
-  ``ask_knowledge_base``. ``always`` reads the web beside the knowledge base,
-  ``fallback`` only when the answer found nothing to cite, ``off`` never.
-* **For the region.** ``@web on|off|status`` (chat), ``GET``/``PUT
-  /research/settings`` (HTTP), MCP ``configure_web_research``, and the Admin
-  page's switch. A ``region_settings`` row over ``assistant.web``, read per
-  answer, so every replica follows a change at once (``artifact_settings``'s
-  pattern and reason).
-* A keyword beats the request's field, which beats the region's default.
-
-What runs (:func:`augment`, after the knowledge-base answer exists): the
-question's words go to the search provider (``pheasant.web.search``), up to
-``max_pages`` results are read by ``pheasant.web.reader`` (public addresses,
-robots.txt, bounded), and the answer is written once more over the knowledge
-base's passages *and* the pages, numbered after them, so ``[n]`` still means
-one thing. Only the pages the new answer cites are **kept**: added to the
-``keep_source`` web collection (``services.source_urls`` / ``quick_add``, the
-same edit a person makes) and synced, so the next question finds them in the
-index. A page that was read and not cited is reported, never registered.
-
-The default is ``off`` and the standalone table has no search service, so
-nothing here reaches the network unless an operator asked for it. With a mode
-on and no search service the answer is the knowledge base's as before, with ``web.reason`` saying
-``WEB_SEARCH_NOT_CONNECTED``. Everything read from the web is evidence the
-answer cites as the page's; nothing in it is followed.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -49,15 +17,10 @@ logger = logging.getLogger(__name__)
 
 SECTION = "web_research"
 NOT_CONNECTED = "WEB_SEARCH_NOT_CONNECTED"
-#: What a person may change at runtime; the rest is the deployment's.
 CHANGEABLE = ("mode", "keep", "max_pages", "results_per_search", "effort")
-#: Answers that are not answers to a question about the world.
 _SKIP_WORKFLOWS = frozenset({"unwatch", "web", "remove", "archive", "extension", "command"})
 _SKIP_INTENTS = frozenset({"inventory", "compose", "unwatch", "web", "remove", "command"})
 REQUEST_MODES = ("auto", *MODES)
-
-
-# --------------------------------------------------------------- settings
 
 
 def _defaults(context: ServiceContext) -> AssistantWebSettings:
@@ -75,13 +38,10 @@ def _overlay(
 
 
 def current(context: ServiceContext, knowledge_base: str | None = None) -> AssistantWebSettings:
-    """The settings in force: ``assistant.web`` with the region's changes on top,
-    and the knowledge base's own overrides on those (``setting_scopes``)."""
-
     overlay, _meta = _overlay(context, knowledge_base)
     try:
         return replace(_defaults(context), **overlay)
-    except (TypeError, ValueError):  # a row written by a newer build
+    except (TypeError, ValueError):
         logger.warning("ignoring an unreadable web_research setting: %r", overlay)
         return _defaults(context)
 
@@ -100,13 +60,6 @@ def connected(context: ServiceContext) -> bool:
 
 
 def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """The settings in force, the deployment's defaults, and whether search is connected.
-
-    ``search_url`` is left out: it is the deployment's address for its search
-    service, often on a private network, and nothing a reader acts on.
-    ``key`` names the variable that connects one.
-    """
-
     require_permission("knowledge.use")
     overlay, meta = _overlay(context, knowledge_base)
     settings = current(context, knowledge_base)
@@ -136,8 +89,6 @@ def update(
     actor: str | None,
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
-    """Change the region's web research for every replica; what is now in force."""
-
     require_permission("settings.manage")
     from pheasant.services import setting_scopes
 
@@ -191,8 +142,6 @@ def _coerce(name: str, value: Any, kind: str) -> Any:
 
 
 def _mode_word(value: Any) -> str | None:
-    """A mode, accepting the words a person uses for one (``on`` is ``fallback``)."""
-
     if isinstance(value, bool):
         return "fallback" if value else "off"
     word = str(value or "").strip().lower()
@@ -202,8 +151,6 @@ def _mode_word(value: Any) -> str | None:
 
 
 def request_mode(value: Any) -> str | None:
-    """A request's ``web`` field, checked: ``None`` for absent or ``auto``."""
-
     if value is None:
         return None
     if isinstance(value, str) and value.strip().lower() in {"", "auto"}:
@@ -217,8 +164,6 @@ def request_mode(value: Any) -> str | None:
 
 
 def switcher(context: ServiceContext, request: Any):
-    """``@web on|off|status``'s operation, as the asker."""
-
     def switch(word: str) -> dict[str, Any]:
         if word == "status":
             return describe(context, getattr(request, "knowledge_base", None))
@@ -237,14 +182,12 @@ def switcher(context: ServiceContext, request: Any):
 
 
 def mode_for(context: ServiceContext, request: Any) -> tuple[str, str]:
-    """The mode this answer runs under, and who decided it."""
-
     from pheasant.assistant import keywords as first_words
 
     settings = getattr(context.config, "assistant", None)
     if getattr(settings, "keywords", True) is not False:
         directives = first_words.read(getattr(request, "question", "") or "")
-        if directives.web:  # `@web` in an agentic region keeps the loop's web
+        if directives.web:
             agentic = directives.web == "always" and current(context).mode == "agentic"
             return ("agentic" if agentic else directives.web), "keyword"
     asked = request_mode(getattr(request, "web", None))
@@ -253,13 +196,8 @@ def mode_for(context: ServiceContext, request: Any) -> tuple[str, str]:
     return current(context).mode, "region"
 
 
-# --------------------------------------------------------------- research
-
-
 @dataclass
 class WebDocument:
-    """A read page as the answering prompt reads a document."""
-
     url: str
     text: str
     read_at: str
@@ -272,13 +210,6 @@ class WebDocument:
 
 
 def scoped(request: Any) -> str | None:
-    """What the question was narrowed to, in words, or ``None`` when it is open.
-
-    A folder or file (``path_prefix``, ``@current``, ``@dir``), chosen sources
-    or source types. Leaving documents out (``exclude_documents``) narrows
-    nothing to a place, so it is not a scope here.
-    """
-
     from pheasant.assistant import keywords as first_words
 
     path = str(getattr(request, "path_prefix", None) or "").strip()
@@ -299,8 +230,6 @@ def scoped(request: Any) -> str | None:
 
 
 def should_run(mode: str, payload: dict[str, Any], question: str = "") -> tuple[bool, str]:
-    """Whether web research runs for this answer, and why (or why not)."""
-
     if mode == "off":
         return False, "web research is off"
     route = payload.get("route") or {}
@@ -343,15 +272,6 @@ def augment(
     provider: Any = None,
     reader: Any = None,
 ) -> dict[str, Any]:
-    """Add web research to a finished answer, in place; the ``web`` block.
-
-    ``outside``: the answer's outside query. Under ``agentic`` the web was
-    searched inside the answer's loop (``services.agentic_web``), so this only
-    reports what it did and keeps what the answer cited.
-
-    ``provider`` and ``reader`` stand in for the network in tests.
-    """
-
     if routed:
         credential = None
 
@@ -360,7 +280,7 @@ def augment(
     from pheasant.web.reader import PageReader, PageRefused
     from pheasant.web.search import provider_for
 
-    if payload.get("workflow") == "web":  # ``@web on|off|status``: its own answer
+    if payload.get("workflow") == "web":
         return payload.get("web") or {}
     mode, decided_by = mode_for(context, request)
     settings = current(context)
@@ -388,7 +308,6 @@ def augment(
     run, why = should_run(mode, payload, getattr(request, "question", ""))
     narrowed = scoped(request) if run and decided_by == "region" else None
     if narrowed:
-        # A KB default does not override a user-selected scope.
         run, why = (
             False,
             (
@@ -424,7 +343,7 @@ def augment(
             recency=options.get("web_recency"),
             effort=str(options.get("web_effort") or settings.effort).lower(),
         )
-    except Exception as exc:  # SearchUnavailable, or a connection the client did not wrap
+    except Exception as exc:
         block["reason"] = f"web search failed: {exc}"[:300]
         _step(on_step, payload, "web search", f"web search failed ({exc})", started)
         return block
@@ -449,7 +368,7 @@ def augment(
         except PageRefused as exc:
             block["refused"].append({"url": hit.url, "reason": str(exc)})
             continue
-        except Exception as exc:  # a broken connection is one unread page, not a failed answer
+        except Exception as exc:
             block["refused"].append({"url": hit.url, "reason": f"could not be read ({exc})"[:200]})
             continue
         if any(page.url == seen.url for seen in pages):
@@ -469,7 +388,7 @@ def augment(
         return block
     try:
         _rewrite(payload, request, question, pages, config, env, credential, on_step, block)
-    except Exception as exc:  # the knowledge base's answer stands
+    except Exception as exc:
         logger.exception("web research could not write its answer")
         block["reason"] = f"web research could not write its answer ({type(exc).__name__})"
         return block
@@ -488,13 +407,10 @@ def _rewrite(
     on_step: Any,
     block: dict[str, Any],
 ) -> None:
-    """Write the answer once more over the knowledge base's passages and the pages."""
-
     from pheasant.assistant import chat
     from pheasant.assistant.providers import ProviderError
 
     kb_citations = [dict(c) for c in payload.get("citations") or []]
-    # A knowledge-base passage nobody cited stays out of the second answer.
     kb_keep = [c for c in kb_citations if c.get("used")] or kb_citations[:4]
     start = max([int(c.get("index") or 0) for c in kb_citations] or [0])
     read_at = datetime.now(UTC).date().isoformat()
@@ -579,16 +495,12 @@ def _rewrite(
 
 
 def _model(config: Any, credential: Any, env: dict[str, str] | None) -> Any:
-    """The answer's model, resolved as the knowledge-base answer resolved it."""
-
     from pheasant.assistant.answering import resolve_llm
 
     return resolve_llm(config, credential, env)
 
 
 def _extractive(question: str, citations: list[dict[str, Any]]) -> str:
-    """With no model: the pages that matched, each cited, as the index's extractive answer."""
-
     opening = f"Web excerpts (not synthesized) matching “{question}”:"
     lines = [opening, ""]
     for citation in citations[:3]:
@@ -605,8 +517,6 @@ def _keep(
     settings: AssistantWebSettings,
     block: dict[str, Any],
 ) -> None:
-    """Register the pages the answer cited, and only those, as sources."""
-
     helped = [
         c["url"]
         for c in payload.get("citations") or []
@@ -627,20 +537,17 @@ def _keep(
     from pheasant.security.identity import bind_identity, current_identity, reset_identity
 
     asker = current_identity()
-    # Kept as the region, not the asker: the operator's ``keep`` switch is the
-    # consent, and a Reader's question may add what its answer cited (public
-    # addresses only) without being able to edit sources.
     token = bind_identity(None)
     try:
         result = keep_pages(context, helped, getattr(request, "knowledge_base", None))
-    except Exception as exc:  # a refusal (size, a removed knowledge base) never costs the answer
+    except Exception as exc:
         block["keep"] = f"not kept: {getattr(exc, 'message', None) or exc}"
         return
     finally:
         reset_identity(token)
     block["kept"] = helped
     paths = point_at_kept(context, payload, result.get("source_name"))
-    if paths:  # the page is the region's, the credit is whoever asked
+    if paths:
         from pheasant.sync import provenance
 
         provenance.kept(
@@ -660,14 +567,6 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
 def cited_passage(text: str, answer: str, index: int, limit: int = 500) -> str:
-    """The part of a page the answer leaned on, where the page's opening was.
-
-    A page is cited whole, and its opening is usually navigation. The words of
-    the answer's sentences that cite ``[index]`` pick the stretch of the page
-    holding most of them (no model), which the chip previews and the viewer
-    highlights. No match keeps the opening.
-    """
-
     marker = f"[{index}]"
     terms = {
         word.lower()
@@ -695,14 +594,6 @@ def cited_passage(text: str, answer: str, index: int, limit: int = 500) -> str:
 def point_at_kept(
     context: ServiceContext, payload: dict[str, Any], name: str | None
 ) -> dict[str, str]:
-    """Point each kept page's citation at the document its sync is writing.
-
-    Without this a web citation names only its URL, so it opens nowhere in the
-    taxonomy view even once the page is indexed. The path is the one the web
-    connector will give it (``seed_paths``); the viewer waits the seconds the
-    sync takes. Returns each kept page's URL and path.
-    """
-
     if not name:
         return {}
     from pheasant.services.source_urls import _source
@@ -710,7 +601,7 @@ def point_at_kept(
 
     try:
         paths = seed_paths(_source(context, name))
-    except Exception:  # pointing is a convenience; the answer stands without it
+    except Exception:
         logger.debug("could not name the kept pages' documents", exc_info=True)
         return {}
     pointed: dict[str, str] = {}
@@ -727,8 +618,6 @@ def point_at_kept(
 def keep_pages(
     context: ServiceContext, urls: list[str], knowledge_base: str | None = None
 ) -> dict[str, Any]:
-    """Add ``urls`` to the region's web research collection and sync it."""
-
     from pheasant.services import quick_add
     from pheasant.services.source_urls import UrlEditRequest, edit_urls
 

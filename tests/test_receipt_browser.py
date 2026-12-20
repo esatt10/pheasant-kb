@@ -1,21 +1,3 @@
-"""A write's receipt in a real browser: "Searchable now" never before the watermark.
-
-The real region serving the built web UI and Chromium. A person presses Sync
-on the Sources page; the receipt in the corner says **Received** at once, and
-**Searchable now** only once the source's watermark has passed the write's
-token. To prove the second half rather than hope for it, the browser's
-``GET /visibility/wait`` answers are intercepted: the first two are replaced
-by answers that *claim* ``visible: true`` while naming a watermark one short
-of the token, which is the shape a confused or stale server would send. The
-receipt must stay at Received through both, and turn only after an answer
-that proves it, which the test checks against the server's own watermark row
-and against the time each answer reached the page.
-
-Needs the built UI (``ui/dist``) and Chromium; skipped without either unless
-``PHEASANT_REQUIRE_BROWSER=1`` (the CI browser job), like
-``tests/test_dictation_browser.py``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +15,6 @@ REQUIRED = os.environ.get("PHEASANT_REQUIRE_BROWSER") == "1"
 DIST = Path(__file__).resolve().parents[1] / "ui" / "dist"
 LIES = 2
 
-#: Each stage the receipt shows, with the time it first showed (ms, epoch).
 WATCH_STAGES = """
 window.__stages = [];
 new MutationObserver(() => {
@@ -112,7 +93,6 @@ def region(tmp_path, monkeypatch) -> Iterator[dict[str, Any]]:
 
 
 def test_sync_link_survives_resize_reload_and_back(browser: Any, region: dict) -> None:
-    """A missing claim must not let another press enqueue the same work."""
     context = browser.new_context()
     page = context.new_page()
     starts = []
@@ -187,13 +167,10 @@ def test_searchable_now_never_shows_before_the_watermark(browser: Any, region: d
     received, searchable = stages["received"], stages["searchable"]
     source, _, seq = searchable["token"].rpartition(":")
     assert source == "notes" and int(seq) > 0
-    # Received at once: the server's answer to the press, not the index.
     assert received["at"] - pressed < 2_000, received["at"] - pressed
-    # Both lies were served, and the receipt held at Received through them.
     lies = [a for a in answers if a["lie"]]
     assert len(lies) == LIES
     assert searchable["at"] > max(a["at"] for a in lies)
-    # It turned only after an answer that proved it reached the page...
     proofs = [
         a
         for a in answers
@@ -203,7 +180,6 @@ def test_searchable_now_never_shows_before_the_watermark(browser: Any, region: d
     ]
     assert proofs, answers
     assert proofs[0]["at"] <= searchable["at"]
-    # ...and the server's own watermark row passes the token.
     mark = commit_fence.watermark(region["state"], region["kb"], "notes")
     assert mark is not None and mark["seq"] >= int(seq)
 

@@ -1,15 +1,3 @@
-"""Step 34.5 acceptance: production wiring — config flag, and fallback.
-
-Two properties matter beyond `test_wasm_accel.py`'s function-level parity:
-
-1. Turning the flag on produces the identical end-to-end result as leaving
-   it off (a real sync / a real search_graph call, not just the bare
-   function).
-2. A WASM failure at runtime falls back to the pure-Python path rather
-   than breaking the sync or dropping search results — acceleration must
-   never be a correctness dependency.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -96,13 +84,6 @@ def test_cross_source_resolution_falls_back_to_python_on_wasm_failure(
         raise RuntimeError("simulated WASM failure")
 
     monkeypatch.setattr(accel_module, "resolve_cross_source_edges_wasm", _boom)
-    # graph/builder.py imports this name at call time via
-    # `from pheasant.sandbox.accel import resolve_cross_source_edges_wasm`,
-    # so patch it there too (the name has already been bound at that point
-    # for any prior import, but the deferred `from ... import` in
-    # GraphBuilder._resolve_cross_source_edges re-resolves it fresh from
-    # the accel package each call, so patching the package attribute above
-    # is sufficient).
 
     accelerated_with_failure = _build_two_source_workspace(tmp_path / "fallback", wasm=True)
     baseline = _build_two_source_workspace(tmp_path / "baseline", wasm=False)

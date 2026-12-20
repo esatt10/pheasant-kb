@@ -1,29 +1,3 @@
-"""What this build supports, derived from the build rather than described.
-
-A capability contract is the first thing an outside harness reads and the
-easiest thing to get quietly wrong. A hand-written list says what somebody
-believed when they last edited it; the failure mode is not that it is missing
-a capability but that it *claims* one — a harness then builds an experiment on
-an operation that does not exist, and finds out after the corpus is collected.
-
-So every entry here resolves against something live: the MCP tool that would
-serve it, the HTTP route, or the service function both call. A capability whose
-implementation is absent reports `unsupported` with the reason, and
-`tests/test_readiness_contract.py` fails when an entry names a symbol nothing
-provides. That is the same posture as `tests/test_config_surface_freshness.py`:
-the list cannot rot, because the list is checked against the code.
-
-**Support is a claim about the build. Proof is a claim about a run.** A
-capability is `supported` when its implementation exists and `proven` only once
-a probe has demonstrated it here, against this corpus, in this configuration.
-The distinction is the whole reason this plane exists: the specification's
-gaps are evidence gaps, and "the code is present" has never been evidence that
-it works in the deployment somebody is about to measure.
-
-Every capability names the gap it closes, so the contract and the readiness
-specification cannot drift apart without one of them being obviously wrong.
-"""
-
 from __future__ import annotations
 
 import json
@@ -31,42 +5,19 @@ from dataclasses import dataclass
 from hashlib import blake2b
 from typing import Any
 
-#: How a capability may report. Four values rather than a boolean because a
-#: harness has to act differently on each: build it, fix the config, run the
-#: probe, or proceed.
 STATUSES = ("proven", "supported", "declared_untested", "unsupported")
 
 
 @dataclass(frozen=True)
 class Capability:
-    """One logical operation the readiness specification asks for.
-
-    ``logical`` is the specification's vocabulary and ``surfaces`` is
-    pheasant's. They differ, and that is fine — an adapter maps them — but the
-    mapping has to be published or every harness re-derives it by guessing at
-    tool names.
-    """
-
     logical: str
-    #: The gap id in ``docs/stress-test-readiness.md`` this closes.
     gap: str
     summary: str
-    #: ``module:attribute`` paths that must resolve for this to be supported.
-    #: Checked, not trusted.
     implementation: tuple[str, ...] = ()
-    #: MCP tool names, as `mcp_server/tools.py` spells them.
     mcp_tools: tuple[str, ...] = ()
-    #: HTTP paths, as `api/app.py` spells them.
     http_routes: tuple[str, ...] = ()
-    #: Probe ids in `probes.py` that demonstrate it. A capability with no probe
-    #: can never be `proven`, which is a fact worth publishing rather than
-    #: hiding: it tells a reader exactly how far the evidence goes.
     probes: tuple[str, ...] = ()
-    #: Which gate set blocks on it.
     gate: str = "core"
-    #: Set when this build genuinely cannot do the thing. Carrying the reason
-    #: rather than omitting the row: a harness needs to know the difference
-    #: between "unsupported" and "not in the contract I am reading".
     unsupported_reason: str = ""
     notes: str = ""
 
@@ -88,11 +39,6 @@ class Capability:
         return payload
 
 
-#: The logical operations from the readiness specification's §3.1, mapped onto
-#: what this region actually exposes.
-#:
-#: Order is the specification's, not pheasant's, because this table is read by
-#: somebody holding that document.
 CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         logical="health/capabilities",
@@ -290,10 +236,6 @@ CAPABILITIES: tuple[Capability, ...] = (
         implementation=("pheasant.config.schema:ReadinessSettings",),
         probes=("search_latency", "index_barrier"),
     ),
-    # ---------------------------------------------------------------------
-    # Declared unsupported. Each of these is a real limit of this build, and
-    # publishing it is worth more than a gate that quietly never runs.
-    # ---------------------------------------------------------------------
     Capability(
         logical="temporal.corpus_as_of",
         gap="G-PHE-010",
@@ -337,14 +279,6 @@ CAPABILITIES: tuple[Capability, ...] = (
 
 
 def resolve(path: str) -> Any:
-    """``module:attribute`` → the object, or ``None``.
-
-    Import errors are answers, not exceptions: an optional extra that is not
-    installed is exactly the case this table has to report rather than crash
-    on, and a contract endpoint that raises because a capability is missing is
-    the least useful possible response to "which capabilities are missing".
-    """
-
     module_name, _, attribute = path.partition(":")
     try:
         module = __import__(module_name, fromlist=["_"])
@@ -363,8 +297,6 @@ def resolve(path: str) -> Any:
 def capability_status(
     capability: Capability, proven: dict[str, bool] | None = None
 ) -> tuple[str, str]:
-    """This capability's status and, when it is not good news, why."""
-
     if capability.unsupported_reason:
         return "unsupported", capability.unsupported_reason
     missing = [path for path in capability.implementation if resolve(path) is None]
@@ -387,15 +319,6 @@ def build_contract(
     proven: dict[str, bool] | None = None,
     server_version: str | None = None,
 ) -> dict[str, Any]:
-    """The whole contract, with a digest a harness can pin.
-
-    The digest covers the capability rows and this region's limits, and
-    deliberately not the probe results: a harness saves a *capability snapshot*
-    to detect that the region it is talking to changed shape, and a snapshot
-    whose id moved because a latency probe was one millisecond slower would
-    make that detection useless.
-    """
-
     from pheasant.version import __version__
 
     settings = getattr(config, "readiness", None)
@@ -423,12 +346,6 @@ def build_contract(
         "corpus_denylist": list(getattr(settings, "corpus_denylist", ()) or ()),
         "unsupported": [row["logical"] for row in rows if row["status"] == "unsupported"],
     }
-    # Over the *build's* shape, not this run's results. `status` is in `rows`
-    # and moves with a probe outcome, so digesting the rows made a capability
-    # snapshot change when a latency probe was a millisecond slower — which
-    # defeats the one thing a pinned digest is for. Recomputed here without
-    # probe results, which is the same table a region publishes before any
-    # check has ever run.
     build_rows = [
         {
             "logical": cap.logical,
@@ -445,14 +362,6 @@ def build_contract(
 
 
 def refusal_codes() -> list[dict[str, Any]]:
-    """Every deliberate refusal this build can make.
-
-    Published because the MCP surface cannot carry a code: `ToolError` is a
-    string, so an agent maps the text it received onto this table. That makes
-    the table load-bearing rather than documentation — which is why it is
-    derived from the exception classes rather than typed out beside them.
-    """
-
     from pheasant.services import errors as error_module
 
     rows = []
@@ -475,13 +384,6 @@ def refusal_codes() -> list[dict[str, Any]]:
 
 
 def _digest(rows: list[dict[str, Any]], limits: dict[str, Any], version: str) -> str:
-    """The capability snapshot's id: what this build is, and its limits.
-
-    Deliberately *not* what a run found. A harness pins this to detect the
-    region it is talking to changing shape between arms; a digest that also
-    moved with probe timings would report a change on every check.
-    """
-
     hasher = blake2b(digest_size=16)
     hasher.update(version.encode("utf-8"))
     hasher.update(

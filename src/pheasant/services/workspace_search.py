@@ -1,30 +1,3 @@
-"""One search across several knowledge bases, without one search per knowledge base.
-
-The knowledge bases of a region share its index (pooled ones are rows, not
-stacks), so a search across them is *one* retrieval over the union of their
-sources -- not a fan-out that would cost each question once per knowledge base
-and hold a request slot for all of them. Two things keep it fair and bounded:
-
-* **A share per knowledge base.** Results are taken in rank order with each
-  knowledge base held to ``ceil(max_results / n)`` at first, then any room
-  left is filled in rank order. A large knowledge base cannot crowd a small
-  one's best hit out of the page, and a question only one of them can answer
-  still gets a full page from it.
-* **A bounded over-fetch.** The arms fetch ``max_results`` times the number of
-  knowledge bases (at most :data:`FETCH_FACTOR`), capped at :data:`MAX_FETCH`,
-  so the cost of a workspace search grows with the page asked for, not with
-  how many knowledge bases the caller can see.
-
-Every hit carries the ``knowledge_base`` it came from, and the payload a
-``workspace`` block saying which were searched and how many each contributed.
-
-Reached by ``knowledge_bases`` on a search request (``["*"]`` for every one the
-caller can see) and by the MCP workspace URL (``/mcp/workspace``), whose
-search tools search across when a call names no knowledge base
-(``services.kb_scope.searching_across``). A router that picks knowledge bases
-per question would sit in front of this and narrow the list.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -32,23 +5,13 @@ from typing import Any
 
 from pheasant.services import ServiceContext, kb_scope
 
-#: Every knowledge base the caller can see.
 ALL = "*"
-#: How many times the page the arms fetch, at most, before the share is applied.
 FETCH_FACTOR = 3
-#: The most hits one workspace search asks the arms for.
 MAX_FETCH = 100
-#: The most knowledge bases one search may span.
 MAX_KNOWLEDGE_BASES = 50
 
 
 def wanted(request: Any) -> tuple[str, ...] | None:
-    """The knowledge bases a search asks to span, or None for an ordinary search.
-
-    ``knowledge_bases`` on the request, else the workspace URL's binding when
-    the call names no single knowledge base.
-    """
-
     if request.knowledge_bases is not None:
         return tuple(request.knowledge_bases)
     if request.knowledge_base:
@@ -57,8 +20,6 @@ def wanted(request: Any) -> tuple[str, ...] | None:
 
 
 def visible(context: ServiceContext) -> list[str]:
-    """The active knowledge bases the caller can see, the configured one first."""
-
     configured = context.config.knowledge_base_id
     rows = context.state.rows(
         "SELECT l.kb_id, l.status, l.visibility, l.owner FROM knowledge_base_lifecycle l "
@@ -76,8 +37,6 @@ def visible(context: ServiceContext) -> list[str]:
 
 
 def knowledge_bases(context: ServiceContext, wanted: list[str] | tuple[str, ...]) -> list[str]:
-    """The knowledge bases a request names, checked; every visible one for ``*`` or none."""
-
     from pheasant.services.errors import InvalidRequest, UnknownKnowledgeBase
 
     seen = visible(context)
@@ -102,15 +61,12 @@ def knowledge_bases(context: ServiceContext, wanted: list[str] | tuple[str, ...]
 
 
 def _scope(context: ServiceContext, names: list[str], request: Any) -> tuple:
-    """``source_names`` and ``exclude_sources`` covering exactly ``names``."""
-
     from pheasant.search.criteria import scoped_sources
 
     state = context.state
     configured = context.config.knowledge_base_id
     excluded = list(request.exclude_sources or [])
     if configured in names:
-        # Everything but the pooled knowledge bases left out of the search.
         left_out = [
             source
             for source in kb_scope.foreign_sources(state, configured)
@@ -127,8 +83,6 @@ def _scope(context: ServiceContext, names: list[str], request: Any) -> tuple:
 
 
 def _artifacts(context, names, request, source_name, source_names, excluded) -> tuple:
-    """The artifacts toggle over every searched knowledge base's own artifacts source."""
-
     from pheasant.services.artifact_scope import artifacts_mode, scope_in
 
     mode = artifacts_mode(request.artifacts)
@@ -149,9 +103,6 @@ def _artifacts(context, names, request, source_name, source_names, excluded) -> 
 
 
 def share(results: list[dict[str, Any]], limit: int, per_kb: int) -> list[dict[str, Any]]:
-    """``limit`` hits in rank order, each knowledge base held to ``per_kb`` at
-    first, the room left filled in rank order."""
-
     kept: list[int] = []
     taken: dict[str, int] = {}
     for index, hit in enumerate(results):
@@ -172,8 +123,6 @@ def share(results: list[dict[str, Any]], limit: int, per_kb: int) -> list[dict[s
 
 
 def search(context: ServiceContext, request: Any, names: list[str]) -> dict[str, Any]:
-    """One retrieval across ``names``; see the module docstring."""
-
     from pheasant.search.criteria import source_of
     from pheasant.search.vector_resident import reading_at_least
     from pheasant.services import retrieval, visibility
@@ -191,8 +140,6 @@ def search(context: ServiceContext, request: Any, names: list[str]) -> dict[str,
     per_kb = max(1, -(-limit // len(names)))
     fetch = min(MAX_FETCH, max(limit, limit * min(len(names), FETCH_FACTOR)))
     source_name, source_names, excluded = _scope(context, names, request)
-    # Live sources belong to one knowledge base each; asking every one of
-    # them per workspace question is the cost this search exists to bound.
     asked = replace(
         request,
         knowledge_base=configured,
@@ -237,9 +184,6 @@ def run(context: ServiceContext, request: Any) -> dict[str, Any]:
 
 
 def run_batch(context: ServiceContext, request: Any, queries: tuple[str, ...]) -> dict[str, Any]:
-    """`retrieval.search_batch` across knowledge bases: one workspace search per
-    distinct query, merged by rank, expanded once."""
-
     import time
 
     from pheasant.services import models, retrieval

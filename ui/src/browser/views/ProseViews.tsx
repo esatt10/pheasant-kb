@@ -1,11 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { DocumentOutlineEntry } from "../../api/types";
 
-/**
- * Extracted document text (DOCX, DOC, RTF, EPUB, a PDF read as text) as a
- * page to read: paragraphs on a measure, the section headings the index found
- * set as headings, and the cited passage marked and scrolled to.
- */
 export function ProseView({
   text,
   outline,
@@ -71,10 +66,6 @@ export function ProseView({
   );
 }
 
-/**
- * A deck from its extracted text: one block per slide, notes included
- * (`ingestion.office`). The first line of a slide is usually its title.
- */
 export function SlidesView({ text, find }: { text: string; find?: string }) {
   const slides = useMemo(() => text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean), [text]);
   const needle = (find ?? "").trim().toLowerCase();
@@ -102,11 +93,6 @@ export function SlidesView({ text, find }: { text: string; find?: string }) {
   );
 }
 
-/**
- * Paragraphs from extracted text. A DOCX gives one line per paragraph and a
- * PDF gives its printed lines, so a line is joined to the next only when it
- * looks hard-wrapped: long, and not ending a sentence.
- */
 function paragraphs(text: string): string[] {
   const out: string[] = [];
   for (const block of text.split(/\n\s*\n/)) {
@@ -125,7 +111,6 @@ function paragraphs(text: string): string[] {
   return out;
 }
 
-/** A short line that reads as a title: no closing punctuation, followed by text. */
 function looksLikeHeading(block: string, next: string | undefined): boolean {
   return (
     block.length <= 60 &&
@@ -136,7 +121,6 @@ function looksLikeHeading(block: string, next: string | undefined): boolean {
   );
 }
 
-/** The paragraph a cited excerpt starts in, by its first words. */
 function locate(blocks: string[], excerpt?: string | null): number {
   const probe = (excerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 60).toLowerCase();
   if (probe.length < 8) return -1;

@@ -1,16 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
 import type { SourceProgress } from "../api/types";
+import { UnreadableItem } from "../activity/UnreadableItem";
+import {
+  laneCaption,
+  phaseLabel,
+  queueCaption,
+  sourceTask,
+  stageSummary,
+  unreadableFor,
+} from "../activity/syncPhase";
+import { useIndexQueue } from "../hooks/useRegion";
 
-/**
- * Shared rendering for indexing progress (Phase 35.1).
- *
- * One module because the jobs tray and the Sources page must not disagree
- * about what "stalled" looks like or how a rate is rounded — a source shown as
- * healthy in one place and stuck in another is worse than either answer alone.
- */
-
-/** Seconds → a short human duration. Deliberately coarse: an ETA derived from
- *  a sliding rate window is an estimate, and "1h 20m" claims exactly as much
- *  precision as it has. "4,812s" claims far more. */
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "—";
   if (seconds < 60) return `${Math.round(seconds)}s`;
@@ -35,15 +36,6 @@ export function formatBytes(bytes: number): string {
   return `${value >= 10 || exponent === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exponent]}`;
 }
 
-/**
- * The one line that answers "is this working?".
- *
- * Ordered by what a watcher actually wants: the alarm first if there is one,
- * then throughput and time remaining, then the evidence of work done. The
- * skipped count matters more than it looks — on an incremental pass
- * "2,996 unchanged · 4 indexed" is the difference between "working correctly"
- * and "re-indexing everything again", and nothing in the UI said which.
- */
 export function progressCaption(row: SourceProgress): string {
   const parts: string[] = [];
   if (row.stalled) {
@@ -60,11 +52,6 @@ export function progressCaption(row: SourceProgress): string {
   return parts.join(" · ");
 }
 
-/**
- * An unknown total renders as an indeterminate bar rather than 0%: a sync does
- * not know how many files it will index until the connector has finished
- * listing, and a bar sitting at zero for that whole period reads as "stuck".
- */
 export function ProgressBar({
   fraction,
   active = true,
@@ -103,13 +90,31 @@ export function ProgressBar({
   );
 }
 
-/** The compact per-source block used on the Sources page. */
 export function SourceSyncProgress({ row }: { row: SourceProgress }) {
+  const queue = useIndexQueue();
+  const monitor = useQuery({
+    queryKey: ["ingest-monitor"],
+    queryFn: api.ingestMonitor,
+    refetchInterval: row.active ? 5000 : false,
+    staleTime: 5000,
+  });
+  const timings = useQuery({
+    queryKey: ["indexing-timings", 1, 0],
+    queryFn: () => api.indexingTimings(1, 0),
+    refetchInterval: row.active ? 15_000 : false,
+    staleTime: 15_000,
+  });
+  const task = row.active ? sourceTask(queue.data, row.source) : null;
+  const queued = queueCaption(task);
+  const lane = row.active ? laneCaption(monitor.data, row.source) : null;
+  const stages = stageSummary(timings.data, row.source);
+  const unreadable = unreadableFor(monitor.data, row.source);
+  const phase = row.active ? phaseLabel(row.phase) : row.status;
   return (
     <div className={`source-progress${row.stalled ? " source-progress--stalled" : ""}`}>
       <div className="source-progress__head small">
         <span className="source-progress__phase">
-          {row.active ? row.phase : row.status}
+          {phase}
           {row.total ? ` ${row.current.toLocaleString()}/${row.total.toLocaleString()}` : null}
         </span>
         {row.stalled ? <span className="badge badge--warn">stalled</span> : null}
@@ -121,7 +126,21 @@ export function SourceSyncProgress({ row }: { row: SourceProgress }) {
         compact
       />
       <div className="source-progress__meta muted small">{progressCaption(row)}</div>
-      {row.failures.length > 0 ? (
+      {queued || lane ? (
+        <div className="source-progress__meta muted small">{[queued ? `Queue: ${queued}` : null, lane].filter(Boolean).join(" · ")}</div>
+      ) : null}
+      {stages.length > 0 ? (
+        <div className="source-progress__meta muted small" title="Median time per stage over the last hour">
+          {stages.map((stage) => `${stage.label} ${stage.p50}`).join(" · ")}
+        </div>
+      ) : null}
+      {unreadable && unreadable.total > 0 ? (
+        <ul className="source-progress__failures small">
+          {unreadable.items.slice(0, 5).map((entry) => (
+            <UnreadableItem key={entry.path} source={row.source} entry={entry} renderer={monitor.data?.renderer ?? false} />
+          ))}
+        </ul>
+      ) : row.failures.length > 0 ? (
         <ul className="source-progress__failures small">
           {row.failures.slice(0, 5).map((failure) => (
             <li key={failure.path}>

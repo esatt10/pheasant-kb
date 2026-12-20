@@ -1,5 +1,3 @@
-"""Publish searchable context from code-owned data and corroborated facts."""
-
 from __future__ import annotations
 
 import re
@@ -41,9 +39,6 @@ _DEFAULT_BY_KEY = {spec.key: spec for spec in DEFAULT_FIELDS}
 
 
 def _lower(name: str) -> str:
-    """Title-case words in running text, acronyms kept: "System Selection"
-    reads "system selection", "ERP Advisory" reads "ERP advisory"."""
-
     return " ".join(
         word.lower() if word[:1].isupper() and word[1:].islower() else word for word in name.split()
     )
@@ -56,10 +51,6 @@ def _series(items: list[str]) -> str:
 
 
 def profile_statement(company: str, fields: dict, featured: list[str]) -> str | None:
-    """One functional paragraph from resolved fields: what the company offers,
-    who it says it serves, and the platforms its own website features. Every
-    clause restates a published field, so it carries those fields' evidence."""
-
     from pheasant_gtm.sales import SEGMENTS
 
     def values(key: str) -> list[str]:
@@ -98,9 +89,6 @@ _CONFIDENCE_LEVEL = {"industry": "sector", "industry_group": "industry", "naics_
 
 
 def _classification_confidence(classification: dict, key: str) -> dict:
-    """How far an inferred industry can be trusted, and why: the score at the
-    field's own level, its band, the phrases behind it and what else fit."""
-
     value = (classification.get("confidence") or {}).get(_CONFIDENCE_LEVEL[key])
     if value is None:
         return {}
@@ -122,9 +110,6 @@ def _classification_confidence(classification: dict, key: str) -> dict:
     }
 
 
-# Short identity and contact facts a company states about itself on its own
-# site or in a filing. Each must have the shape of what it names, so a
-# sentence of publisher prose never reaches context through one of them.
 _PLACE = r"[^\W\d_][\w .,'&()/-]{0,79}"
 _PUBLIC_TEXT = {
     "legal_name": re.compile(r"[\w&][\w .,'&()/-]{1,159}"),
@@ -181,7 +166,6 @@ def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> lis
             and value.isalpha()
         ]
     if spec.type == "enum":
-        # Only the operator's configured options can become text in context.
         return [value for value in values if value in spec.options]
     official = spec.key in _FIRMOGRAPHICS and any(
         cite["source"] in {"official", "filing"} for cite in entry["evidence"]
@@ -192,18 +176,10 @@ def _fact_values(spec: FieldSpec, entry: dict, extras: set | None = None) -> lis
 
 
 _reference = field_report.evidence_id
-# Identity has its own path (the configured company, the matched site); derived
-# fields, and the industry a NAICS code names, follow what they derive from.
 NOT_OVERRIDABLE = frozenset({"name", "domain", "website", "industry", "industry_group"})
 
-#: How an operator's value meets a later research pass. ``until_confident``
-#: stands until research finds a different value with high confidence;
-#: ``always`` stands until it is cleared. A value stored before the choice
-#: existed was set under the promise of ``always``.
 KEEP = ("until_confident", "always")
 HIGH_CONFIDENCE = 0.8
-# Short facts a later pass can contradict. Prose and lists are the operator's
-# wording: research rewords them every pass, which is not a contradiction.
 _FACT_TEXT = frozenset({"naics_code", "country_code", "tax_status", "ntee_code", "timezone"})
 
 
@@ -218,9 +194,6 @@ def supersedable(spec: FieldSpec) -> bool:
 
 
 def confident(entry: dict) -> bool:
-    """Whether research's value for a field is one a manual value yields to:
-    observed or derived with citations, or inferred at high confidence."""
-
     if entry.get("value") in (None, []) or entry.get("withheld"):
         return False
     if entry.get("status") in {"observed", "derived"}:
@@ -234,16 +207,12 @@ def confident(entry: dict) -> bool:
 
 
 def research_value(entry: dict) -> Any:
-    """The value research publishes for a field, under any manual value."""
-
     if entry.get("status") == "manual":
         return (entry.get("research") or {}).get("value")
     return None if entry.get("withheld") else entry.get("value")
 
 
 def override_value(spec: FieldSpec, value: Any) -> Any:
-    """An operator's value in its field's own type, or ValueError saying why not."""
-
     if not settable(spec):
         raise ValueError(f"{spec.key} cannot be set manually")
     if spec.key == "naics_code" and str(value).strip() not in naics_titles():
@@ -264,16 +233,6 @@ def override_value(spec: FieldSpec, value: Any) -> Any:
 
 
 def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> None:
-    """Lay an operator's values over the researched ones. What research found
-    stays beside each one as ``research``, so a disagreement stays visible.
-
-    A value kept ``until_confident`` yields when research now holds a value
-    it is confident of that differs from what research held when the value
-    was set: the field publishes research's value, and ``manual`` keeps the
-    operator's with ``outcome`` ``superseded`` (or ``confirmed`` when the two
-    agree), so it can be restored. Research saying what it said before, or
-    saying it without confidence, never displaces it."""
-
     by_key = {spec.key: spec for spec in specs}
     applied = set()
     for key, override in sorted(overrides.items()):
@@ -355,8 +314,6 @@ def apply_overrides(specs: list[FieldSpec], fields: dict, overrides: dict) -> No
 
 
 def field_results(fields: dict, related: dict | None = None) -> dict:
-    """Stable, analyst-only values and citations for the indexed revision."""
-
     def attributed(entry: dict) -> dict:
         return {
             **{
@@ -439,9 +396,6 @@ def curated(
     inventory: list[dict] | None = None,
     overrides: dict | None = None,
 ) -> dict:
-    """The published, typed projection. Publisher prose stays in private evidence.
-
-    ``overrides`` are an operator's values (``manual``), kept until cleared."""
     sources = {
         row["url"]: row
         for row in profile["source_outcomes"]
@@ -569,8 +523,6 @@ def curated(
             if label:
                 values, status = [label], "derived"
                 if classification["source"] in {"inferred", "proposed", "registry"}:
-                    # A registry's SIC code mapped to NAICS is derived; the
-                    # mapping still carries a confidence and its filing.
                     if classification["source"] != "registry":
                         status = "inferred"
                     confidence = _classification_confidence(classification, spec.key)
@@ -765,7 +717,6 @@ def curated(
             else "review"
         )
         if field["status"] == "estimated":
-            # An approximate figure is never offered to the CRM as exact.
             status = "review"
         hubspot.append(
             {
@@ -804,8 +755,6 @@ def curated(
 
 
 def _technology_coverage(report: dict) -> dict:
-    """The coverage report with every source keyed to its evidence reference."""
-
     def keyed(source: dict) -> dict:
         return {"evidence_id": field_report.evidence_id(source["url"]), **source}
 
@@ -875,9 +824,6 @@ def _coverage_lines(report: dict, cite) -> list[str]:
     return lines
 
 
-# The page a person reads names no evidence: its source references (opaque
-# digests that join a line to the analyst export and to the saved pages)
-# are written to this file beside it, one entry per cited statement.
 SOURCES_DOCUMENT = "company-sources.md"
 
 
@@ -894,9 +840,6 @@ def sources_markdown(
     publication: dict,
     pages: dict[str, dict],
 ) -> str:
-    """Where each statement of the company page comes from: the saved pages,
-    linked by path (``pages/<url path>-<reference>.txt``), and otherwise the
-    reference the evidence export carries."""
     citations = _render(specs, profile, company, publication)[1]
     lines = [
         "# GTM company sources",
@@ -931,8 +874,6 @@ def _render(
         if refs := set(refs):
             citations.append((heading, " ".join(str(label).split())[:160], refs))
 
-    # The display label comes from the source's operator-owned configuration.
-    # Normalize it to one Markdown-safe line.
     label = words(company or "").strip()
     official = host(profile["website"])
     lines = ["# GTM company context", "", f"Company domain: {official}"]
@@ -990,8 +931,6 @@ def _render(
             continue
         if spec.key in {"technology_stack", "web_technologies"}:
             named_technology.update(value for value in values if isinstance(value, str))
-        # The names and excerpts of publishers never become context; the
-        # field's references go to the sources file.
         field_label = spec.key.replace("_", " ").capitalize()
         safely_rendered = ", ".join(" ".join(str(value).split()) for value in values)
         status = {"manual": "set manually"}.get(entry["status"], entry["status"])

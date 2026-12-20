@@ -1,33 +1,3 @@
-"""Who may use this knowledge base, decided by the people who use it.
-
-The operator of a hosted region should not be the one adding a customer's
-colleagues. With ``security.entra.delegated_access`` the region keeps its own
-grants (``persistence/access_grants.py``) and three rules decide who may
-change them:
-
-* an **Admin** grants Admin, Contributor or Reader, to anyone in the
-  operator's tenant or a connected organization;
-* a **Contributor** grants Contributor or Reader, inside their own
-  organization, and changes or removes only grants at or below those;
-* a **Reader** grants nothing and is not shown who else has access.
-
-"Connecting an organization" is the other half: an Admin names a customer's
-Microsoft Entra tenant once (its id, optionally its domains and a role every
-member gets), and from then on that customer's people sign in with their own
-accounts and their own Admins and Contributors manage them. Nothing about a
-customer's directory is ever configured in the operator's.
-
-The operator's own admins come from the deployment
-(``security.entra.role_assignments``). They are listed, and cannot be changed
-here: a region whose last admin was removed from inside could only be
-recovered from outside anyway.
-
-One implementation behind ``/access*`` and MCP ``list_access`` /
-``grant_access`` / ``revoke_access`` / ``connect_organization`` /
-``disconnect_organization`` (rule 13). How a grant becomes a role on a request
-is ``services/identity.py``.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -51,8 +21,6 @@ logger = logging.getLogger("pheasant.access")
 
 ROLES = ("Reader", "Contributor", "Admin")
 _RANK = {role: rank for rank, role in enumerate(ROLES, start=1)}
-#: The role a whole organization may be given. Never Admin: one tenant-wide
-#: default must not be able to hand every member the perimeter.
 ORG_ROLES = ("Reader", "Contributor")
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -61,12 +29,9 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 @dataclass(frozen=True)
 class GrantRequest:
-    """Give one person a role. ``email`` is their sign-in name."""
-
     role: str
     email: str | None = None
     subject: str | None = None
-    #: A connected organization's tenant id or domain; unset is the caller's own.
     organization: str | None = None
     display_name: str | None = None
 
@@ -76,7 +41,6 @@ class OrganizationRequest:
     tenant_id: str
     name: str | None = None
     domains: list[str] = field(default_factory=list)
-    #: The role every member gets (Reader or Contributor), or ``None``.
     default_role: str | None = None
 
 
@@ -110,8 +74,6 @@ def _settings(context: ServiceContext) -> Any:
 
 
 def caller_role() -> str:
-    """The role the caller acts with. No request context is the local operator."""
-
     identity = current_identity()
     if identity is None:
         return "Admin"
@@ -124,8 +86,6 @@ def caller_role() -> str:
 
 
 def grantable_roles(role: str | None = None) -> list[str]:
-    """The roles ``role`` (default: the caller's) may hand to someone else."""
-
     role = role or caller_role()
     if role == "Admin":
         return list(ROLES)
@@ -147,8 +107,6 @@ def _caller(settings: Any) -> dict[str, Any]:
 
 
 def _require_granting() -> None:
-    # The route inventory names the permission; the role ceiling is checked per
-    # grant below, because it depends on what is being granted.
     require_permission("settings.manage")
 
 
@@ -163,8 +121,6 @@ def _organization(row: dict[str, Any], settings: Any) -> dict[str, Any]:
         "connected_by": row.get("granted_by"),
         "connected_at": row.get("granted_at"),
         "sign_in_url": f"{public}/auth/login?org={name}" if public else None,
-        # A customer's directory admin approves the app once, here; until
-        # then that tenant's members are asked for consent they cannot give.
         "admin_consent_url": (
             f"https://login.microsoftonline.com/{row['tenant_id']}/adminconsent"
             f"?client_id={settings.client_id}"
@@ -193,7 +149,6 @@ def _person(row: dict[str, Any], names: dict[str, str], caller: dict[str, Any]) 
         "granted_by": row.get("granted_by"),
         "granted_at": row.get("granted_at"),
         "updated_at": row.get("updated_at"),
-        # Granted by name and not signed in yet: nothing proved the address.
         "pending": not row.get("subject"),
         "you": mine,
         "can_change": not mine and row.get("role") in grantable_roles(caller["role"]),
@@ -201,11 +156,6 @@ def _person(row: dict[str, Any], names: dict[str, str], caller: dict[str, Any]) 
 
 
 def list_access(context: ServiceContext) -> dict[str, Any]:
-    """Who has access, what the caller may grant, and the connected organizations.
-
-    A Contributor sees their own organization; an Admin sees everyone.
-    """
-
     settings = _settings(context)
     _require_granting()
     caller = _caller(settings)
@@ -232,7 +182,6 @@ def list_access(context: ServiceContext) -> dict[str, Any]:
             for row in orgs
             if everyone or row["tenant_id"] == caller["tenant_id"]
         ],
-        # Set by the deployment, shown so nobody wonders who else is an admin.
         "operator_admins": [
             {"subject": subject, "role": role, "tenant_id": settings.tenant_id}
             for subject, role in sorted((settings.role_assignments or {}).items())
@@ -244,8 +193,6 @@ def list_access(context: ServiceContext) -> dict[str, Any]:
 
 
 def _tenant(context: ServiceContext, settings: Any, caller: dict[str, Any], named: str | None):
-    """The tenant a grant is made in, refusing one the caller may not grant in."""
-
     orgs = access_grants.snapshot(context.state, context.config.knowledge_base_id)
     tenant = caller["tenant_id"]
     if named:
@@ -260,8 +207,6 @@ def _tenant(context: ServiceContext, settings: Any, caller: dict[str, Any], name
                 raise OrganizationNotConnected(str(named))
     from pheasant.persistence import fleet_store
 
-    # A knowledge base's own admins may come from a tenant nobody "connected"
-    # here: the fleet claim that made them admins admits it.
     if tenant != settings.tenant_id and tenant not in (
         set(orgs.orgs) | fleet_store.admin_tenants(context.config)
     ):
@@ -280,8 +225,6 @@ def _refuse_above(caller: dict[str, Any], role: str | None, what: str) -> None:
 
 
 def grant_access(context: ServiceContext, request: GrantRequest) -> dict[str, Any]:
-    """Give a person a role, or change the one they have."""
-
     settings = _settings(context)
     _require_granting()
     caller = _caller(settings)
@@ -307,7 +250,6 @@ def grant_access(context: ServiceContext, request: GrantRequest) -> dict[str, An
         context.state, kb_id, access_grants.grant_id(kb_id, access_grants.USER, tenant, key)
     )
     if existing is not None:
-        # Changing a grant is also taking the old one away.
         _refuse_above(caller, existing.get("role"), "change a grant of")
     row = access_grants.upsert(
         context.state,
@@ -361,8 +303,6 @@ def revoke_access(
     email: str | None = None,
     organization: str | None = None,
 ) -> dict[str, Any]:
-    """Take a person's grant away. Their sessions and keys stop within seconds."""
-
     settings = _settings(context)
     _require_granting()
     caller = _caller(settings)
@@ -378,12 +318,11 @@ def revoke_access(
     if row is None or row["kind"] != access_grants.USER:
         raise AccessGrantNotFound(str(email or grant_id))
     if caller["role"] != "Admin" and row["tenant_id"] != caller["tenant_id"]:
-        raise AccessGrantNotFound(str(email or grant_id))  # not theirs to know about
+        raise AccessGrantNotFound(str(email or grant_id))
     if _person(row, {}, caller)["you"]:
         raise AccessRoleNotGrantable("you cannot remove your own access; ask another Admin")
     _refuse_above(caller, row.get("role"), "remove a grant of")
     access_grants.delete(context.state, kb_id, grant_id)
-    # What they watched is paused, and they are told; nobody else hears of it.
     from pheasant.services import watch_notices
 
     for who in {row.get("email"), row.get("subject")} - {None, ""}:
@@ -406,8 +345,6 @@ def revoke_access(
 
 
 def connect_organization(context: ServiceContext, request: OrganizationRequest) -> dict[str, Any]:
-    """Let a customer's Microsoft Entra tenant sign in to this knowledge base."""
-
     settings = _settings(context)
     require_permission("security.manage")
     caller = _caller(settings)
@@ -462,8 +399,6 @@ def connect_organization(context: ServiceContext, request: OrganizationRequest) 
 
 
 def disconnect_organization(context: ServiceContext, tenant_id: str) -> dict[str, Any]:
-    """Stop a tenant signing in, and drop the grants made to its people."""
-
     settings = _settings(context)
     require_permission("security.manage")
     caller = _caller(settings)

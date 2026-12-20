@@ -1,24 +1,3 @@
-"""Sizing an evaluation plane: how long a batch runs and what it leaves behind.
-
-Two questions an operator has to answer before provisioning anything, and they
-have different shapes:
-
-* **How long does a batch take?** `queries x variants x cohorts` replays, each
-  one real search through the real hybrid path. Linear, and the only term worth
-  tuning — which is why the honest way to scale evaluation is fewer queries or
-  a longer interval rather than more workers.
-* **How much volume does it need?** Two answers, deliberately kept apart. The
-  *peak* is the replay checkpoints held while a run is in flight and deleted
-  when it completes; the *steady state* is metric rows and reports, which
-  accumulate. Reporting one number for both would either overstate the steady
-  state or understate the peak, and an operator sizing a PVC needs both.
-
-The performance assertions here are **budgets, not benchmarks**. They are loose
-enough not to cry wolf on a shared CI runner and tight enough to catch the
-shape changing — an O(N^2) creeping into the replay loop is what they exist to
-notice, and this repository has shipped exactly that bug once before.
-"""
-
 from __future__ import annotations
 
 import time
@@ -39,16 +18,8 @@ from pheasant.sync.log_queue import write_events
 from pheasant.telemetry.interactions import InteractionEvent
 from tests.test_evaluation_batch import _artifact, _engine, _write_config
 
-# --------------------------------------------------------------------------
-# The model
-# --------------------------------------------------------------------------
-
 
 def test_a_batch_is_linear_in_queries_variants_and_cohorts() -> None:
-    """The shape, asserted. If this ever stops being linear, a projection built
-    on it is describing a curve as though it were a line — the exact mistake
-    `SECONDS_PER_1K_FILES` was quoting before the FTS5 fix."""
-
     base = project_evaluation(100, variants=6, cohorts=6)
     assert base.replays == 100 * 6 * 6
     assert project_evaluation(200, variants=6, cohorts=6).replays == 2 * base.replays
@@ -58,9 +29,6 @@ def test_a_batch_is_linear_in_queries_variants_and_cohorts() -> None:
 
 
 def test_peak_and_steady_state_are_reported_apart() -> None:
-    """A PVC has to hold the peak; it fills at the steady rate. One number for
-    both would answer neither question."""
-
     projection = project_evaluation(200, runs_per_day=1.0)
     assert (
         projection.peak_checkpoint_bytes == projection.replays * BYTES_PER_REPLAY_CHECKPOINT_QUERY
@@ -74,14 +42,9 @@ def test_peak_and_steady_state_are_reported_apart() -> None:
 
 
 def test_storage_respects_the_per_query_row_cap() -> None:
-    """A model that ignored its own configuration knob would overstate a large
-    cohort by the ratio between its size and the cap — which is exactly the
-    case where the number matters."""
-
     capped = project_evaluation(5000, max_stored_per_query_results=200)
     uncapped = project_evaluation(5000, max_stored_per_query_results=5000)
     assert capped.state_bytes_per_run < uncapped.state_bytes_per_run / 10
-    # Below the cap, the two agree.
     assert (
         project_evaluation(50, max_stored_per_query_results=200).state_bytes_per_run
         == project_evaluation(50, max_stored_per_query_results=5000).state_bytes_per_run
@@ -95,9 +58,6 @@ def test_running_more_often_costs_proportionally_more_volume() -> None:
 
 
 def test_a_run_that_would_be_truncated_says_so_before_it_is() -> None:
-    """The warning an operator needs *before* provisioning, not after watching
-    a report come back with half its cohorts missing."""
-
     small = project_evaluation(100)
     assert not any("truncated" in warning for warning in small.warnings)
     huge = project_evaluation(20_000)
@@ -106,15 +66,11 @@ def test_a_run_that_would_be_truncated_says_so_before_it_is() -> None:
 
 
 def test_embeddings_are_recorded_as_an_unknown_rather_than_guessed() -> None:
-    """A network embedder's throughput is the provider's rate limit, not
-    pheasant's, and a multiplier derived from the stub would describe nothing."""
-
     from pheasant.capacity import EVALUATION_EMBEDDING_SLOWDOWN
 
     assert EVALUATION_EMBEDDING_SLOWDOWN is None
     projection = project_evaluation(100, embeddings_enabled=True)
     assert any("rate limit" in warning for warning in projection.warnings)
-    # The stated seconds are a floor, not a corrected estimate.
     assert projection.run_seconds == pytest.approx(100 * 6 * 6 * SECONDS_PER_QUERY_VARIANT)
 
 
@@ -136,14 +92,7 @@ def test_the_projection_serializes_for_scan_and_the_api() -> None:
     assert payload["recommended_memory"].endswith("Gi")
 
 
-# --------------------------------------------------------------------------
-# The model against the real thing
-# --------------------------------------------------------------------------
-
-
 def _bulk_seed(engine: Any, queries: int) -> None:
-    """Enough recorded traffic to make a cohort of the requested size."""
-
     target = _artifact(engine, "invoice")
     write_events(
         engine.state,
@@ -180,9 +129,6 @@ def _bulk_seed(engine: Any, queries: int) -> None:
 
 
 def test_the_scan_projection_describes_this_regions_configuration(tmp_path: Path) -> None:
-    """Read off the live config, not the model's defaults: a deployment that
-    trimmed the matrix should see the smaller number it earned."""
-
     engine = _engine(tmp_path)
     try:
         full = engine.scan_source("docs")["evaluation_projection"]
@@ -202,8 +148,6 @@ def test_the_scan_projection_describes_this_regions_configuration(tmp_path: Path
 
 
 def test_no_evaluation_projection_when_evaluation_is_off(tmp_path: Path) -> None:
-    """An operator who has not enabled it does not need a volume estimate."""
-
     engine = _engine(tmp_path)
     try:
         engine.config.evaluation.enabled = False
@@ -214,14 +158,6 @@ def test_no_evaluation_projection_when_evaluation_is_off(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("queries", [40])
 def test_a_real_batch_lands_inside_its_projected_budget(tmp_path: Path, queries: int) -> None:
-    """The model against the machine.
-
-    A budget rather than a benchmark: 40x is enormously loose, because a shared
-    CI runner is noisy and a threshold that cries wolf is a threshold people
-    disable. What it catches is the *shape* changing — a replay loop that went
-    quadratic would blow through this at any cohort size worth running.
-    """
-
     config, path = _write_config(tmp_path)
     config.evaluation.cohorts.anchor_minimum_queries = 5
     config.evaluation.cohorts.maximum_queries_per_cohort = queries
@@ -253,13 +189,6 @@ def test_a_real_batch_lands_inside_its_projected_budget(tmp_path: Path, queries:
 
 
 def test_stored_bytes_per_row_are_the_right_order_of_magnitude(tmp_path: Path) -> None:
-    """The coefficients, checked against real rows rather than trusted.
-
-    Order of magnitude only — the exact size moves with SQLite's page layout
-    and with how much a given corpus puts in an operand bag. Being 3x out is
-    what makes a volume estimate useless, and that is what this catches.
-    """
-
     config, path = _write_config(tmp_path)
     config.evaluation.cohorts.anchor_minimum_queries = 5
     from pheasant.api.app import create_app
@@ -294,9 +223,6 @@ def test_stored_bytes_per_row_are_the_right_order_of_magnitude(tmp_path: Path) -
 
 
 def test_checkpoints_do_not_outlive_the_run_that_needed_them(tmp_path: Path) -> None:
-    """The peak is transient by design. If it were not, the checkpoint table
-    would grow by a copy of every result list, forever, for no reader."""
-
     config, path = _write_config(tmp_path)
     config.evaluation.cohorts.anchor_minimum_queries = 5
     from pheasant.api.app import create_app
@@ -312,20 +238,7 @@ def test_checkpoints_do_not_outlive_the_run_that_needed_them(tmp_path: Path) -> 
         engine.close()
 
 
-# --------------------------------------------------------------------------
-# The benchmark that produces the coefficients
-# --------------------------------------------------------------------------
-
-
 def test_the_benchmark_measures_a_real_batch_and_checks_the_model() -> None:
-    """A model whose numbers nobody checks against a machine is a model that
-    quietly stops describing anything.
-
-    Small on purpose — this runs in the ordinary suite, and the CI job runs it
-    at a size worth publishing. What is under test is that the comparison
-    exists and is honest, not the constants themselves.
-    """
-
     from pheasant.evaluation.benchmark import run_benchmark
 
     report = run_benchmark(queries=8, files=20, seed=7)
@@ -335,9 +248,6 @@ def test_the_benchmark_measures_a_real_batch_and_checks_the_model() -> None:
     assert measured["replays"] > 0
     assert measured["run_seconds"] > 0
     assert measured["ms_per_replay"] > 0
-    # The peak is sampled *during* the run. Measuring afterwards would report
-    # zero, because the checkpoints are cleared on completion — and would call
-    # a transient cost free.
     assert measured["peak_checkpoint_bytes"] > 0
     assert measured["metric_rows"] > 0
 
@@ -345,8 +255,6 @@ def test_the_benchmark_measures_a_real_batch_and_checks_the_model() -> None:
     assert projected["replays_per_run"] > 0
     assert projected["peak_checkpoint_bytes"] > 0
 
-    # The ladder is the table an operator sizing a volume actually reads, so it
-    # has to be ordered and monotonic in the thing it claims to vary.
     ladder = report["ladder"]
     sizes = [row["queries_per_cohort"] for row in ladder]
     assert sizes == sorted(sizes)
@@ -356,13 +264,6 @@ def test_the_benchmark_measures_a_real_batch_and_checks_the_model() -> None:
 
 
 def test_the_modelled_peak_is_not_below_what_a_real_run_holds() -> None:
-    """The one coefficient whose error has a direction that matters.
-
-    Understating the peak is what makes a volume fill mid-run. The first value
-    shipped here was 3x under, found by running this benchmark rather than by
-    reading the code.
-    """
-
     from pheasant.evaluation.benchmark import run_benchmark
 
     report = run_benchmark(queries=8, files=20, seed=11)

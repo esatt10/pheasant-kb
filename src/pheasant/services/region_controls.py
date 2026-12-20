@@ -1,32 +1,3 @@
-"""The operator's controls over one knowledge base: a kill switch and spend limits.
-
-One implementation behind ``GET``/``PUT /region/controls`` and MCP
-``get_region_controls`` / ``set_region_controls`` (rule 13). The mechanisms
-are ``telemetry/spend.py``; this is who may see and change them.
-
-* **Reading** is an Admin's (``security.manage``). The amounts are the
-  operator's, like cost in ``services/usage.py``: an Admin a customer granted
-  sees whether access is suspended and how much of the month's limit is used,
-  never the figures.
-* **Changing** is an *operator admin's*: the shared token, the local operator,
-  or an Admin the deployment pinned (``security.entra.role_assignments``).
-  Not an Admin granted inside the region, who could otherwise lift the limit
-  that bounds what the operator pays, or lock out the people who run it.
-
-The kill switch is enforced at the front door (``api/auth.py``); the limit at
-every model call, at the start of an answer, and by a sync that would embed.
-
-Deep research has two more, in the same row and behind the same rule: what one
-deep answer may spend (``deep_answer_spend_limit``, default 5, read by the
-research loop through ``telemetry/answer_spend.py``) and how many deep answers
-one process runs at once (``max_concurrent_deep_answers``, default 2, read by
-``services.assistant.acquire``). And answers of every kind have one: how many
-one process runs at once (``max_concurrent_answers``, pheasant-kb's default 16,
-read by ``services.answer_admission``). It is not an amount, so any Admin sees
-it; only an operator admin changes it, because it is what bounds the model
-calls one replica holds open.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -52,7 +23,6 @@ from pheasant.telemetry import answer_spend, spend
 
 logger = logging.getLogger(__name__)
 
-#: The longest reason a suspension carries, shown to everyone it refuses.
 MAX_REASON = 280
 FIELDS = (
     "suspended",
@@ -76,8 +46,6 @@ def _next_month(today: date) -> str:
 
 
 def describe(context: ServiceContext) -> dict[str, Any]:
-    """The kill switch and this month's spend against its limit."""
-
     require_permission("security.manage")
     config = context.config
     operator = _is_operator(context)
@@ -117,8 +85,6 @@ def describe(context: ServiceContext) -> dict[str, Any]:
             "remaining": (
                 round(max(0.0, limit - spent), 2) if operator and limit is not None else None
             ),
-            # A share, not an amount: an Admin a customer granted may see how
-            # close the knowledge base is to stopping, not what it costs.
             "percent_used": (
                 round(100.0 * spent / limit, 1)
                 if metered and limit
@@ -139,8 +105,6 @@ def describe(context: ServiceContext) -> dict[str, Any]:
 def _deep_research(
     config: Any, saved: dict[str, Any], operator: bool, metered: bool, currency: str
 ) -> dict[str, Any]:
-    """The per-answer limit (an amount: the operator's) and the per-process cap."""
-
     limit = answer_spend.effective_limit(config, saved)
     note = None
     if not metered:
@@ -165,8 +129,6 @@ def _deep_research(
 
 
 def _answers(config: Any, saved: dict[str, Any]) -> dict[str, Any]:
-    """How many answers one api process runs at once, and how long the next one waits."""
-
     limit = effective_answer_limit(config, saved)
     latency = getattr(getattr(config, "assistant", None), "latency", None)
     wait = float(getattr(latency, "admission_wait_seconds", 0) or 0)
@@ -214,17 +176,6 @@ def _amount(name: str, value: Any, ceiling: float) -> float:
 
 
 def update(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
-    """Turn the kill switch on or off, or set the spend limits (operator admin).
-
-    ``suspended`` (bool), ``reason`` (text shown to everyone refused, at most
-    280 characters), ``monthly_spend_limit`` and ``deep_answer_spend_limit``
-    (figures in the catalog's currency, 0 or more), and
-    ``max_concurrent_deep_answers`` (a whole number, 0 for no separate cap),
-    and ``max_concurrent_answers`` (answers of any kind one process runs at
-    once, 1 to 256). ``null`` returns any of the last four to the deployment's
-    default.
-    """
-
     require_permission("security.manage")
     if not _is_operator(context):
         raise OperatorRequired("change the kill switch or the spend limits")
@@ -268,8 +219,6 @@ def update(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
         if value is None:
             saved.pop("max_concurrent_answers", None)
         else:
-            # Not 0: turning the bound off on a running replica is one setting
-            # away from every question holding model calls open at once.
             saved["max_concurrent_answers"] = _whole(
                 "max_concurrent_answers", value, 1, MAX_ANSWER_CONCURRENCY
             )
@@ -317,10 +266,6 @@ def update(context: ServiceContext, changes: dict[str, Any]) -> dict[str, Any]:
 
 
 def suspension(config: Any) -> AccessSuspended | None:
-    """The refusal a caller gets now if the kill switch is on and they are not
-    an operator admin; ``None`` to let the request through. Read by the front
-    door on every request, so it uses the guard's cached row."""
-
     saved = spend.GUARD.suspended()
     if saved is None:
         return None
@@ -332,10 +277,6 @@ def suspension(config: Any) -> AccessSuspended | None:
 
 
 def require_budget() -> None:
-    """Refuse an operation that is about to spend, before it starts, once the
-    month's spend has reached its limit. The wires refuse each call too; this
-    is what makes an answer say so at once rather than fail part-way."""
-
     refusal = spend.GUARD.over()
     if refusal is not None:
         raise SpendLimitRefused(str(refusal))

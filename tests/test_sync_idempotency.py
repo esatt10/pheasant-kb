@@ -1,5 +1,3 @@
-"""Acceptance tests for idempotent source synchronization."""
-
 from __future__ import annotations
 
 import zipfile
@@ -27,8 +25,6 @@ def test_same_process_writers_share_exclusion_through_the_database(loaded_config
     second = SyncEngine(loaded_config)
     try:
         with first._source_write_lock(source):
-            # The file is a second line of defense. A contender must be
-            # excluded even if it cannot observe that file.
             (first.paths.locks / f"{source}.lock").unlink()
             with pytest.raises(SourceLeaseError, match=source), second._source_write_lock(source):
                 pytest.fail("two writers held the same source lease")
@@ -74,8 +70,6 @@ def test_large_edge_checkpoint_keeps_exact_pairs_and_a_stable_generation(loaded_
         engine._graph_dirty = True
         assert engine.checkpoint_graph()
 
-        # 100 sources with 330 targets each exceeded the driver's signed
-        # parameter count when the checkpoint bound every target separately.
         for source_index in range(100):
             source = f"source-{source_index:03}"
             graph.add_node(source, type="document")
@@ -102,7 +96,6 @@ def test_failed_periodic_checkpoint_waits_before_retrying(loaded_config, monkeyp
     loaded_config.storage.graph_checkpoint_seconds = 10
     engine = SyncEngine(loaded_config)
     manifest = {"artifacts": {}}
-    # Use an exact fake clock origin for the assertions at the retry boundary.
     now = 11.0
     attempts = 0
     save = engine.checkpoint_graph
@@ -253,8 +246,6 @@ def test_fleet_processing_policy_reindexes_once_when_enabled(tmp_path: Path) -> 
 
 
 def test_mixed_zip_members_keep_stable_ids_and_searchable_content(tmp_path: Path) -> None:
-    """A direct ZIP source exposes nested mixed files, then resyncs each independently."""
-
     from tests.test_document_extraction import HANDBOOK
 
     archive_path = tmp_path / "bundle.zip"
@@ -335,8 +326,6 @@ def test_mixed_zip_members_keep_stable_ids_and_searchable_content(tmp_path: Path
 
 
 def test_full_sync_is_idempotent_for_sample_repository(sync_engine: object) -> None:
-    """Running a full sync twice should not duplicate graph/search artifacts."""
-
     first_result = run_sync(sync_engine, source_name="pheasant-repo", mode="full")
     first_counts = sync_result_counts(first_result, sync_engine)
 
@@ -348,10 +337,6 @@ def test_full_sync_is_idempotent_for_sample_repository(sync_engine: object) -> N
 
 
 def test_resync_of_unchanged_content_performs_zero_embedder_calls(tmp_path: Path) -> None:
-    """Synapse 21.4: embed-on-sync is keyed on text_hash via content-addressed
-    chunk ids, so re-syncing unchanged content never re-embeds — in full or
-    incremental mode."""
-
     engine = make_vector_engine(tmp_path)
     run_sync(engine, source_name="notes", mode="full")
     embedder = engine.vectors.embedder
@@ -370,14 +355,6 @@ def test_resync_of_unchanged_content_performs_zero_embedder_calls(tmp_path: Path
 
 
 def test_background_embedding_resyncs_to_the_same_vector_state(tmp_path: Path) -> None:
-    """The engine embeds off the commit loop; the store must not notice.
-
-    A queue of one chunk sends every file's batch to the background thread,
-    which the default queue never does on a corpus this small. After each
-    sync the store holds exactly the chunks the state store holds -- nothing
-    missing, nothing stale -- and an unchanged re-sync embeds nothing.
-    """
-
     engine = make_vector_engine(tmp_path)
     engine.vectors.queue_size = 1
     assert engine.vectors.background is True
@@ -400,12 +377,10 @@ def test_background_embedding_resyncs_to_the_same_vector_state(tmp_path: Path) -
     (notes / "kitchen.md").write_text("# Kitchen\n\nRestock the pantry weekly.\n")
     run_sync(engine, source_name="notes", mode="incremental")
     edited = stored_equals_live()
-    assert edited != first  # the edited file's chunk was replaced, not added beside
+    assert edited != first
 
 
 def test_thread_and_process_executors_index_the_same_state(tmp_path: Path) -> None:
-    """Which executor prepared a file is invisible in what was committed."""
-
     docs = tmp_path / "workspace" / "docs"
     docs.mkdir(parents=True)
     for index in range(12):
@@ -447,7 +422,7 @@ def test_thread_and_process_executors_index_the_same_state(tmp_path: Path) -> No
 
     thread, process = index_with("thread"), index_with("process")
     assert thread == process
-    assert len(thread["artifacts"]) == 12  # the denylisted file under neither
+    assert len(thread["artifacts"]) == 12
     assert thread["resync_indexed"] == 0
 
 
@@ -476,17 +451,6 @@ def test_incremental_noop_does_not_materialize_the_persisted_graph(
 
     assert result.indexed_artifacts == 0
     assert (result.graph_nodes, result.graph_edges) == expected_counts
-
-
-# ---------------------------------------------------------------------------
-# Deferred enrichment (agent-speed memory compaction, Phase 0)
-# ---------------------------------------------------------------------------
-#
-# `memory_write`'s default `sync=True` calls `sync_source(..., enrich="deferred")`
-# so a single interactive write never pays the whole-graph walk
-# (`add_similarity_edges` + `add_cross_source_edges` + `_bridge_memory`,
-# `sync/engine.py:_finalize_index_state`). CLAUDE.md rule 4: any sync change
-# owes idempotency cases here.
 
 
 def _about_edge_count(tools) -> int:
@@ -537,10 +501,6 @@ sources:
 
 
 def test_a_deferred_memory_write_skips_the_whole_graph_walk(tmp_path: Path) -> None:
-    """The write itself must not draw the `about` edge that only
-    `_bridge_memory` (the whole-graph walk) draws, and must mark the source
-    enrichment-dirty so the next pass knows there is work to do."""
-
     tools = _deferred_enrichment_tools(tmp_path)
     try:
         dirty_scope = tools.engine._ENRICH_DIRTY_SCOPE.format(name="agent-memory")
@@ -559,12 +519,6 @@ def test_a_deferred_memory_write_skips_the_whole_graph_walk(tmp_path: Path) -> N
 
 
 def test_the_next_beat_enriches_once_and_a_second_beat_does_nothing(tmp_path: Path) -> None:
-    """`enrich="deferred"` defers, it does not skip: the next `enrich="now"`
-    pass (an ordinary incremental sync — the shape the scheduler beat takes)
-    must produce the same graph a non-deferred write would have, and clear
-    the dirty flag so a second beat with nothing new runs none of the three
-    enrichment steps again."""
-
     tools = _deferred_enrichment_tools(tmp_path)
     try:
         dirty_scope = tools.engine._ENRICH_DIRTY_SCOPE.format(name="agent-memory")
@@ -615,10 +569,6 @@ def test_the_next_beat_enriches_once_and_a_second_beat_does_nothing(tmp_path: Pa
 
 
 def test_a_no_op_memory_write_never_marks_the_source_dirty(tmp_path: Path) -> None:
-    """An exact-duplicate write (`created=False`) indexes nothing new, so it
-    must not mark the source enrichment-dirty — there is nothing for the
-    next pass to pick up."""
-
     tools = _deferred_enrichment_tools(tmp_path)
     try:
         dirty_scope = tools.engine._ENRICH_DIRTY_SCOPE.format(name="agent-memory")
@@ -634,15 +584,6 @@ def test_a_no_op_memory_write_never_marks_the_source_dirty(tmp_path: Path) -> No
 
 
 def test_observing_a_call_never_touches_the_index(tmp_path: Path) -> None:
-    """The boundary, asserted from the sync side.
-
-    An observation is a row with a retention policy. It must not create an
-    artifact, a chunk, a memory record or an enrichment-dirty marker -- if it
-    did, a busy region would be re-indexing itself once per request, and the
-    "unchanged re-sync does no work" pillar would be false for any region with
-    observation on.
-    """
-
     from pheasant.sync.log_queue import hot_row_count, write_events
     from pheasant.telemetry.interactions import InteractionEvent
 
@@ -679,7 +620,6 @@ def test_observing_a_call_never_touches_the_index(tmp_path: Path) -> None:
         assert counts() == before
         assert engine.state.get_fingerprint(dirty_scope) is None
 
-        # And the next incremental sync still finds nothing to do.
         result = tools.sync_source("deferred-enrich", "agent-memory", "incremental")
         assert result["indexed_artifacts"] == 0
         assert counts() == before
@@ -688,28 +628,16 @@ def test_observing_a_call_never_touches_the_index(tmp_path: Path) -> None:
 
 
 def test_a_sync_is_unchanged_when_observation_is_off(sync_engine: object) -> None:
-    """Rule 7, from the other direction: the default config must reach the
-    same state a pre-observation build did, and no ledger table is touched."""
-
     first = sync_result_counts(run_sync(sync_engine, mode="full"), sync_engine)
     second = sync_result_counts(run_sync(sync_engine, mode="full"), sync_engine)
 
     assert second == first
     assert all(value > 0 for value in second.values())
-    # The tables exist (the schema is replayed on every start) and stay empty:
-    # observation is off, so nothing anywhere writes to them.
     assert sync_engine.state.rows("SELECT COUNT(*) AS c FROM interaction_events", ())[0]["c"] == 0
     assert sync_engine.state.rows("SELECT COUNT(*) AS c FROM log_tasks", ())[0]["c"] == 0
 
 
 def test_a_web_collection_resync_is_free_and_state_is_unchanged(tmp_path: Path) -> None:
-    """A listed web page, fetched twice, indexes once and leaves state identical.
-
-    Covers the web connector admitting every listed URL (not just the ones the
-    stock include globs happen to match) and HTML served from an extensionless
-    URL being extracted: neither may make a second sync do work.
-    """
-
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -837,11 +765,6 @@ def test_web_crawl_resumes_discovery_without_reindexing_old_pages(tmp_path, monk
 
 
 def test_a_document_embedding_an_image_resyncs_to_the_same_state(tmp_path: Path) -> None:
-    """The image path adds three things a re-sync must not disturb: an
-    `embeds` edge (resolved in the global post-pass, which re-runs every sync),
-    a stored copy of the image's bytes, and — through both — the published
-    graph generation. An unchanged corpus keeps all three exactly."""
-
     from pheasant.config.schema import PheasantConfig
     from pheasant.ingestion.media import media_store_for_config
     from pheasant.sync.engine import SyncEngine
@@ -901,14 +824,6 @@ def test_a_document_embedding_an_image_resyncs_to_the_same_state(tmp_path: Path)
 
 
 def test_an_edit_that_drops_an_image_link_drops_the_figure(tmp_path: Path) -> None:
-    """Enrichment is upserted, so an `embeds` edge the new text no longer
-    implies would survive an incremental re-index — and an answer would keep
-    showing a figure the document stopped containing. Found on the fleet: edit
-    a page, sync through the queue, and the old image is still a figure.
-
-    Covers the three edits that matter: the link removed, the link pointed at
-    a different image, and an unchanged re-sync (which must keep the edge)."""
-
     from pheasant.config.schema import PheasantConfig
     from pheasant.graph.figures import collect_figures
     from pheasant.sync.engine import SyncEngine
@@ -960,21 +875,12 @@ def test_an_edit_that_drops_an_image_link_drops_the_figure(tmp_path: Path) -> No
     engine.sync_source("docs", "incremental")
     assert shown() == [], "a removed link removes the figure"
 
-    # And the persisted graph agrees with the working set: a serving replica
-    # reads the rows, not the indexer's copy.
     engine.reload_graph()
     assert collect_figures(engine.serving_graph(), [doc]) == []
     engine.close()
 
 
 def test_editing_a_file_incrementally_retracts_its_old_chunk_nodes(tmp_path: Path) -> None:
-    """Chunk ids embed the chunk's sha256, so each edit mints new chunk nodes.
-    The incremental path used to leave the old ones (and their `has_chunk`
-    edges) behind; a full sync cleared the source first and hid it. After any
-    number of edits the artifact must own exactly its current chunks, in the
-    working set and in the persisted rows, and an unchanged re-sync must not
-    move the graph generation."""
-
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     page = workspace / "notes.md"
@@ -1026,11 +932,6 @@ def test_editing_a_file_incrementally_retracts_its_old_chunk_nodes(tmp_path: Pat
 def test_auto_chunking_resyncs_to_the_same_state_and_switching_reindexes_once(
     tmp_path: Path,
 ) -> None:
-    """`chunking.strategy: auto` plans per file, so pillar 1 has to hold per
-    planner version: an unchanged re-sync re-reads nothing and moves no graph
-    generation, turning it on re-indexes exactly once, and the default spelled
-    `fixed` re-indexes nothing at all."""
-
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     (corpus / "tariff.txt").write_text(
@@ -1084,7 +985,6 @@ def test_auto_chunking_resyncs_to_the_same_state_and_switching_reindexes_once(
         headings = [n for n, attrs in graph.iter_nodes() if attrs.get("type") == "heading"]
         assert headings, "auto should emit the outline it chunked by"
 
-        # A full re-index under the same planner reproduces every chunk.
         engine.sync_source("docs", "full")
         assert (
             engine.state.rows("SELECT id, text, heading_path FROM chunks ORDER BY id", ())
@@ -1095,13 +995,6 @@ def test_auto_chunking_resyncs_to_the_same_state_and_switching_reindexes_once(
 
 
 def test_okf_bundle_graph_is_stable_across_resync_and_restart(tmp_path: Path) -> None:
-    """An OKF bundle's relationships are derived from what each concept
-    recorded about itself, so an incremental sync re-reads nothing and still
-    re-plans the bundle from the persisted artifact rows. Re-planning an
-    unchanged bundle -- in the same process, or after a restart that loads the
-    graph back from `/state` -- must upsert identical edges and move neither
-    the edge set nor the published graph generation."""
-
     from tests.test_okf_bundles import write_bundle
 
     corpus = write_bundle(tmp_path / "bundle")
@@ -1139,8 +1032,6 @@ def test_okf_bundle_graph_is_stable_across_resync_and_restart(tmp_path: Path) ->
     reopened = SyncEngine(PheasantConfig.model_validate(payload))
     try:
         assert okf_edges(reopened.serving_graph()) == edges
-        # Touch one file so the finalize pass (and with it the OKF re-plan)
-        # runs over a graph that came back from rows, not from this process.
         readme = corpus / "README.md"
         readme.write_text(readme.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
         assert reopened.sync_source("kb", "incremental").indexed_artifacts == 1
@@ -1150,14 +1041,6 @@ def test_okf_bundle_graph_is_stable_across_resync_and_restart(tmp_path: Path) ->
 
 
 def test_a_full_resync_does_not_leave_a_dropped_edge_in_the_rows(tmp_path: Path) -> None:
-    """A full sync drops the source from the working set and rebuilds it, so
-    each artifact is removed and re-added inside one delta. `add_node` used to
-    take a re-added node back out of the pending removals, which skipped the
-    row writer's cascade -- and an edge the rebuild no longer emitted (here a
-    deleted link's `references`) stayed in `/state`, gone from the working
-    set and back again after the next restart. Found by the OKF pass, whose
-    `graph.okf_bundles: false` retraction came back the same way."""
-
     workspace = tmp_path / "ws"
     workspace.mkdir()
     (workspace / "a.md").write_text("# A\n\nSee [b](b.md).\n", encoding="utf-8")
@@ -1207,11 +1090,6 @@ def test_a_full_resync_does_not_leave_a_dropped_edge_in_the_rows(tmp_path: Path)
 
 
 def test_a_polyglot_repository_resyncs_to_the_same_graph(tmp_path: Path) -> None:
-    """Code analysis for the non-Python languages is part of every sync now, so
-    it owes the spine the same promise Python's does: an unchanged corpus
-    re-syncs for free and leaves the generation alone, and a full rebuild draws
-    exactly the same nodes and edges."""
-
     import shutil
 
     workspace = tmp_path / "ws"
@@ -1252,13 +1130,6 @@ def test_a_polyglot_repository_resyncs_to_the_same_graph(tmp_path: Path) -> None
 
 
 def _edit_corpus(root: Path, *, edited: bool) -> None:
-    """A small polyglot tree, before or after one edit per file.
-
-    The edit removes an import, deletes a call, and renames a function, in
-    Python, TypeScript and Go. `lib.ts` keeps importing `./store` and calling
-    `shared` throughout, so the stub and call target those share survive.
-    """
-
     root.mkdir(parents=True, exist_ok=True)
     (root / "store.py").write_text("x = 1\n")
     (root / "util.py").write_text("y = 1\n")
@@ -1312,12 +1183,6 @@ def _graph_shape(engine: SyncEngine) -> tuple[set[str], set[tuple[str, str, str]
 def test_an_edit_leaves_exactly_the_graph_a_full_sync_of_the_new_text_draws(
     tmp_path: Path,
 ) -> None:
-    """Enrichment used to be upserted and never retracted, so an incremental
-    sync after an edit kept the removed import (and its resolved file edge),
-    the deleted call, and the renamed function beside its replacement — in
-    every language. The property is the strongest one available: after the
-    edit, incremental must equal a fresh full sync of the edited tree."""
-
     workspace = tmp_path / "ws"
     _edit_corpus(workspace, edited=False)
     engine = _graph_engine(tmp_path, "incremental", workspace)
@@ -1339,8 +1204,8 @@ def test_an_edit_leaves_exactly_the_graph_a_full_sync_of_the_new_text_draws(
     nodes, edges = incremental
     labels = " ".join(nodes)
     assert "util" not in {edge[1].rsplit(":", 1)[-1] for edge in edges if edge[2] == "imports"}
-    assert ":run-" not in labels and "gone" not in labels  # renamed symbol, deleted call
-    assert any("shared" in node for node in nodes)  # lib.ts still calls it
+    assert ":run-" not in labels and "gone" not in labels
+    assert any("shared" in node for node in nodes)
 
 
 def test_an_edit_keeps_what_another_file_still_points_at(tmp_path: Path) -> None:
@@ -1349,7 +1214,6 @@ def test_an_edit_keeps_what_another_file_still_points_at(tmp_path: Path) -> None
     engine = _graph_engine(tmp_path, "one", workspace)
     try:
         engine.sync_source("code", "full")
-        # app.ts stops importing ./store and calling shared(); lib.ts still does.
         (workspace / "app.ts").write_text("function start() { other(); }\n")
         engine.sync_source("code", "incremental")
         graph = engine.graph_builder.graph
@@ -1391,10 +1255,6 @@ def _text_hits(engine: SyncEngine, query: str) -> list[str]:
 
 
 def _deletion_corpus(root: Path) -> None:
-    """Files to delete alongside files that stay. `pkg/` empties entirely,
-    `gone.ts` shares the `./store` stub and the `shared` call target with
-    `keep.ts`, and the archive loses one member."""
-
     (root / "pkg").mkdir(parents=True, exist_ok=True)
     (root / "store.ts").write_text("export const a = 1;\n")
     (root / "keep.ts").write_text('import { a } from "./store";\nfunction keep() { shared(); }\n')
@@ -1444,12 +1304,6 @@ def _deletion_engine(tmp_path: Path, name: str, workspace: Path) -> SyncEngine:
 def test_a_deleted_file_leaves_exactly_what_a_full_sync_of_the_remaining_tree_holds(
     tmp_path: Path,
 ) -> None:
-    """An incremental sync used to do nothing about deletions: the file kept
-    its artifact row, its chunks (so every text search still returned it), its
-    vectors and its graph nodes until a full sync. Now an incremental sync
-    after deleting files must hold exactly what a full sync of the remaining
-    tree holds, in the state rows and the graph alike."""
-
     workspace = tmp_path / "ws"
     _deletion_corpus(workspace)
     engine = _deletion_engine(tmp_path, "incremental", workspace)
@@ -1457,10 +1311,9 @@ def test_a_deleted_file_leaves_exactly_what_a_full_sync_of_the_remaining_tree_ho
         engine.sync_source("docs", "full")
         _delete_from(workspace)
         result = engine.sync_source("docs", "incremental")
-        assert result.details.get("removed_artifacts") == 4  # 3 files + 1 member
+        assert result.details.get("removed_artifacts") == 4
         incremental = (_state_shape(engine), _graph_shape(engine))
         assert _text_hits(engine, "zebra") == []
-        # A second pass has nothing left to remove, and moves nothing.
         generation = engine.loaded_graph_generation
         again = engine.sync_source("docs", "incremental")
         assert "removed_artifacts" not in again.details
@@ -1476,19 +1329,14 @@ def test_a_deleted_file_leaves_exactly_what_a_full_sync_of_the_remaining_tree_ho
         reference.close()
 
     nodes, _ = incremental[1]
-    assert not any(":pkg" in node for node in nodes)  # the emptied directory
-    assert not any("onlyhere" in node for node in nodes)  # its call target
-    assert any("call:typescript:shared" in node for node in nodes)  # keep.ts still calls it
+    assert not any(":pkg" in node for node in nodes)
+    assert not any("onlyhere" in node for node in nodes)
+    assert any("call:typescript:shared" in node for node in nodes)
 
 
 def test_archiving_files_equals_a_full_sync_without_them_and_reinstating_undoes_it(
     tmp_path: Path,
 ) -> None:
-    """An archived document (`services.archive`) must leave exactly what
-    deleting its file would, stay out through incremental and full syncs, and
-    cost an unchanged re-sync nothing; reinstating must restore exactly what a
-    full sync of the untouched tree holds."""
-
     from pheasant.services import ServiceContext, archive
 
     workspace = tmp_path / "ws"
@@ -1569,10 +1417,6 @@ def test_a_deleted_file_loses_its_vectors(tmp_path: Path) -> None:
 
 
 def test_an_empty_listing_removes_nothing(tmp_path: Path) -> None:
-    """A source that suddenly lists nothing is far more often a mount that
-    went away than a tree somebody emptied; the whole index is the price of
-    guessing wrong. A full sync is the explicit way to say it is empty."""
-
     workspace = tmp_path / "ws"
     _deletion_corpus(workspace)
     engine = _deletion_engine(tmp_path, "empty", workspace)
@@ -1589,9 +1433,6 @@ def test_an_empty_listing_removes_nothing(tmp_path: Path) -> None:
 
 
 def test_a_connector_that_lists_only_changes_never_prunes(tmp_path: Path) -> None:
-    """`complete_listing` is opt-in: a plugin listing only what changed since
-    its last sync would otherwise read as having deleted everything else."""
-
     from pheasant.sync import connector_registry
     from pheasant.sync.connectors import ConnectorItem, ConnectorPayload, SourceConnector
 
@@ -1623,7 +1464,7 @@ def test_a_connector_that_lists_only_changes_never_prunes(tmp_path: Path) -> Non
     )
     try:
         engine.sync_source("feed", "full")
-        listed[:] = ["two.md"]  # "what changed" this time
+        listed[:] = ["two.md"]
         result = engine.sync_source("feed", "incremental")
         assert "removed_artifacts" not in result.details
         rows = engine.state.rows("SELECT relative_path FROM artifacts ORDER BY relative_path")
@@ -1634,14 +1475,6 @@ def test_a_connector_that_lists_only_changes_never_prunes(tmp_path: Path) -> Non
 
 
 def test_two_names_one_symbol_id_index_both_and_resync_unchanged(tmp_path: Path) -> None:
-    """ctypes' own ``_LARGE_INTEGER = LARGE_INTEGER = c_longlong``.
-
-    The symbol id slugs the name, so both targets minted one id and the second
-    insert broke the ``symbols`` primary key, aborting the file's write (and
-    with it the rest of a stdlib-sized source). Both are recorded now, the
-    plain id is the one it always was, and a re-sync changes nothing.
-    """
-
     code = tmp_path / "workspace" / "lib"
     code.mkdir(parents=True)
     (code / "wintypes.py").write_text(
@@ -1685,21 +1518,13 @@ def test_two_names_one_symbol_id_index_both_and_resync_unchanged(tmp_path: Path)
         engine.close()
 
 
-# ---------------------------------------------------------------------------
-# An item the connector cannot read
-# ---------------------------------------------------------------------------
-
-
 class _FlakySite:
-    """A local site whose pages can be told to fail with a 500."""
-
     def __init__(self) -> None:
         import threading
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
         site = self
         self.broken: set[str] = set()
-        #: A status other than 500 for a broken page, by page name.
         self.codes: dict[str, int] = {}
 
         class Pages(BaseHTTPRequestHandler):
@@ -1776,13 +1601,6 @@ def _site_state(engine: SyncEngine) -> dict[str, list]:
 def test_an_unreadable_page_is_recorded_and_the_rest_of_the_sync_goes_on(
     tmp_path: Path, flaky_site: _FlakySite
 ) -> None:
-    """One page that cannot be fetched used to fail the whole pass, and a
-    queued sync of a large collection was redelivered from its first page,
-    forever. It is that page's failure now, and the sync completes, scored
-    by the share that read (two of three: healthy, at 66.6%), with the page
-    and its error in the source's ``last_sync``, which is where a reader
-    looks."""
-
     from pheasant.services import ServiceContext
     from pheasant.services.inventory_detail import source as describe_source
 
@@ -1805,14 +1623,12 @@ def test_an_unreadable_page_is_recorded_and_the_rest_of_the_sync_goes_on(
         assert described["last_sync"]["unreadable_items"] == 1
         assert described["last_sync"]["unreadable"][0]["path"].endswith("two.txt")
 
-        # A page indexed before keeps its text while it cannot be fetched.
         flaky_site.broken = {"one"}
         engine.sync_source("site", "incremental")
         assert engine.state.rows(
             "SELECT 1 FROM artifacts WHERE relative_path LIKE ?", ("%one.txt",)
         ), "a page that failed to fetch was dropped from the index"
 
-        # And once every page answers, incremental equals a clean full sync.
         flaky_site.broken = set()
         assert engine.sync_source("site", "incremental").status == "healthy"
         assert describe_source(context, "site")["last_sync"]["unreadable_items"] == 0
@@ -1829,9 +1645,6 @@ def test_an_unreadable_page_is_recorded_and_the_rest_of_the_sync_goes_on(
 
 
 def test_a_sync_that_can_read_nothing_still_fails(tmp_path: Path, flaky_site: _FlakySite) -> None:
-    """A network that is down is not one bad page: recording that pass as
-    healthy would hide the outage behind a clean status."""
-
     engine = _web_engine(tmp_path, flaky_site.base, ["one", "two"])
     try:
         flaky_site.broken = {"one", "two"}
@@ -1844,11 +1657,6 @@ def test_a_sync_that_can_read_nothing_still_fails(tmp_path: Path, flaky_site: _F
 def test_a_source_whose_only_page_is_permanently_refused_ends_degraded(
     tmp_path: Path, flaky_site: _FlakySite
 ) -> None:
-    """A page answering 403 (401, 404, 410 alike) was "could not read any",
-    the task failed, was redelivered five times and republished, forever. A
-    retry cannot change it, so the pass finishes ``degraded`` with the page
-    listed unreadable, and a re-sync leaves state exactly as it was."""
-
     from pheasant.services import ServiceContext
     from pheasant.services.inventory_detail import source as describe_source
 
@@ -1877,10 +1685,6 @@ def test_a_source_whose_only_page_is_permanently_refused_ends_degraded(
 def test_a_refused_page_is_an_unreadable_item_on_the_remote_path_too(
     tmp_path: Path, flaky_site: _FlakySite
 ) -> None:
-    """Remote preparation reads each item on the indexer before dispatch. A
-    read error there raised out of the batch, so a 403 failed the task (and
-    redelivered) wherever gRPC workers prepare, whatever the local path did."""
-
     from pheasant.sync.connectors import connector_for_source
 
     engine = _web_engine(tmp_path, flaky_site.base, ["only"])
@@ -1902,8 +1706,6 @@ def test_a_refused_page_is_an_unreadable_item_on_the_remote_path_too(
 def test_a_page_that_answers_503_still_fails_the_pass(
     tmp_path: Path, flaky_site: _FlakySite
 ) -> None:
-    """A 5xx may pass next time, so the task keeps its retry."""
-
     engine = _web_engine(tmp_path, flaky_site.base, ["only"])
     try:
         flaky_site.broken = {"only"}
@@ -1917,13 +1719,6 @@ def test_a_page_that_answers_503_still_fails_the_pass(
 def test_two_urls_that_reduce_to_one_path_are_two_artifacts(
     tmp_path: Path, flaky_site: _FlakySite
 ) -> None:
-    """A page listed with and without its trailing slash, and two titles in a
-    script the path sanitiser reduces to ``_``, used to share one artifact: an
-    incremental sync rewrote it with each page in turn, and a ``full`` sync
-    failed on the duplicate chunk id. Each URL is its own artifact now, and a
-    path no other URL shares is exactly what it was."""
-
-    # "あ" and "い": both sanitise to the same `item` segment.
     pages = ["one", "one/", "%E3%81%82", "%E3%81%84", "two"]
     engine = _web_engine(tmp_path / "site", flaky_site.base, pages)
     try:
@@ -1940,11 +1735,6 @@ def test_two_urls_that_reduce_to_one_path_are_two_artifacts(
         assert _site_state(engine) == after_full, "a re-sync rewrote a shared artifact"
     finally:
         engine.close()
-
-
-# ---------------------------------------------------------------------------
-# A new PDF reader re-reads the documents the old one indexed, once
-# ---------------------------------------------------------------------------
 
 
 def _document_engine(tmp_path: Path) -> SyncEngine:
@@ -1990,14 +1780,6 @@ def _document_engine(tmp_path: Path) -> SyncEngine:
 def test_a_reader_change_rereads_document_sources_once_and_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A document source indexed by the old PDF reader is re-read exactly once.
-
-    Its stored fingerprint was taken with the old reader's identity; installing
-    a new reader must escalate the next incremental sync to one full pass,
-    record the new identity only once that pass succeeds, and then cost
-    nothing. A source of code never names a reader, so it is not touched.
-    """
-
     from pheasant.sync import fingerprint
 
     engine = _document_engine(tmp_path)
@@ -2008,22 +1790,17 @@ def test_a_reader_change_rereads_document_sources_once_and_nothing_else(
         assert engine.sync_source("docs", "incremental").indexed_artifacts == 0
         before = _state_shape(engine)
 
-        monkeypatch.undo()  # the new reader is installed
-        assert engine.sync_source("docs", "incremental").indexed_artifacts == 2  # a full pass
+        monkeypatch.undo()
+        assert engine.sync_source("docs", "incremental").indexed_artifacts == 2
         assert engine.sync_source("code", "incremental").indexed_artifacts == 0
 
-        # Re-read with unchanged text: the state is what it was.
         assert _state_shape(engine) == before
-        # And once recorded, the next sync is free.
         assert engine.sync_source("docs", "incremental").indexed_artifacts == 0
     finally:
         engine.close()
 
 
 def test_a_reader_change_finds_a_pdf_the_configuration_does_not_name(tmp_path: Path) -> None:
-    """A web page served as a PDF from a URL with no suffix: the fingerprint
-    asks the store, not only the globs."""
-
     from pheasant.sync.fingerprint import holds_documents, source_fingerprint
 
     engine = _document_engine(tmp_path)
@@ -2080,11 +1857,6 @@ def test_an_interrupted_reader_pass_is_not_recorded_as_done(
 
 
 def test_chunk_order_sections_and_pages_resync_to_the_same_state(tmp_path: Path) -> None:
-    """The provenance structure (`graph/provenance.py`) is derived again on
-    every index of a document: an unchanged corpus re-syncs to the same rows,
-    and an edited one to what a full sync of the new text draws, pages
-    included."""
-
     pytest.importorskip("pypdfium2")
     from tests.test_chunk_provenance import _corpus, _engine, _guide, _shape
 
@@ -2121,14 +1893,6 @@ def test_chunk_order_sections_and_pages_resync_to_the_same_state(tmp_path: Path)
 def test_a_follow_up_pass_runs_once_reads_the_index_and_never_chains(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A connector that needs what a pass commits gets exactly one pass more.
-
-    The follow-up is an ordinary incremental pass, told it is one; it can read
-    what the first committed through the region's search; asking again from
-    the follow-up does not start a third; and once nothing asks, a re-sync is
-    one pass that changes nothing.
-    """
-
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     (workspace / "notes.md").write_text("# Notes\n\nrotation happens nightly\n", "utf-8")
@@ -2175,13 +1939,12 @@ def test_a_follow_up_pass_runs_once_reads_the_index_and_never_chains(
     engine = SyncEngine(config)
 
     result = engine.sync_source("docs", "incremental")
-    # Two passes, not three, though the follow-up asked again.
     assert [entry["following_up"] for entry in passes] == [False, True]
     assert passes[0]["found"] == 0 and passes[1]["found"] >= 1
     assert result.details["follow_up"]["first_pass"]["indexed_artifacts"] >= 1
     assert (
         result.indexed_artifacts == result.details["follow_up"]["first_pass"]["indexed_artifacts"]
-    )  # the follow-up changed nothing
+    )
     generation = engine.loaded_graph_generation
 
     asking["value"] = False

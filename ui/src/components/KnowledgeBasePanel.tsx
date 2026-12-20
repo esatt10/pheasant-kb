@@ -1,17 +1,8 @@
+import { Button, TextInput } from "./form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 
-/**
- * Edit the live knowledge base's identity.
- *
- * The description is free to change. The name is not cosmetic — it *is* the
- * knowledge-base id: the graph's root node, the prefix of every stable
- * artifact id, and the identity a Synapse router routes to. Renaming is
- * allowed, but the panel says what it costs (a full re-index) rather than
- * accepting it silently and leaving the user with an apparently-empty
- * knowledge base and no explanation.
- */
 export function KnowledgeBasePanel() {
   const queryClient = useQueryClient();
   const kb = useQuery({ queryKey: ["knowledge-base"], queryFn: api.knowledgeBase });
@@ -43,8 +34,8 @@ export function KnowledgeBasePanel() {
     <div className="form-grid">
       <label className="field">
         <span>Name</span>
-        <input
-          className="text-input"
+        <TextInput
+         
           value={name}
           spellCheck={false}
           onChange={(event) => setName(event.target.value)}
@@ -62,8 +53,8 @@ export function KnowledgeBasePanel() {
 
       <label className="field">
         <span>Description</span>
-        <input
-          className="text-input"
+        <TextInput
+         
           value={description}
           onChange={(event) => setDescription(event.target.value)}
         />
@@ -99,13 +90,12 @@ export function KnowledgeBasePanel() {
       ) : null}
 
       <div>
-        <button data-permission="security.manage"
-          className="btn btn--primary"
+        <Button variant="primary" data-permission="security.manage"
           disabled={!dirty || update.isPending || !name.trim()}
           onClick={() => update.mutate()}
         >
           {update.isPending ? "Saving…" : "Save"}
-        </button>
+        </Button>
       </div>
     </div>
   );

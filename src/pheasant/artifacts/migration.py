@@ -1,11 +1,3 @@
-"""Adopt legacy record sources as typed artifacts without moving user files.
-
-Paths and record/file IDs stay intact; derived chunks keep content-based IDs.
-The original source definition
-is retained once; reapplying a mounted legacy definition is idempotent.
-The memory_* tables remain derived compatibility projections, not content stores.
-"""
-
 from __future__ import annotations
 
 import json
@@ -43,7 +35,6 @@ def taxonomy_enabled(config: Any, state: Any) -> bool:
 
 
 def retrieval_source_ids(state: Any) -> list[str]:
-    """Saved work and typed records form the artifact retrieval intervention."""
     if state is None:
         return ["artifacts"]
     return list(

@@ -1,38 +1,3 @@
-"""Hard gates: the invariants no average is allowed to absorb.
-
-A gate is not a metric with a strict threshold. The difference is arithmetic:
-metrics are combined, and anything combined can be offset. An ACL leak paired
-with excellent recall produces a healthy-looking composite, and that composite
-is a lie about a security failure. So gates are evaluated *before* aggregation,
-they short-circuit promotion, and they are reported with the exact evidence
-that failed them rather than as a score.
-
-Four of the five default gates are checked against the **synthetic invariant
-cohort**, whose cases are derived from the region's own memory records:
-
-* ``acl_leak`` -- a scoped record must not reach a principal who did not write
-  it. Checked by replaying the record's own text as a query under a principal
-  that provably did not write it.
-* ``stale_current_leak`` -- a superseded record must not come back under the
-  default ``current_only`` policy. The stale-fact failure the memory literature
-  names as the primary defect, and the one the validity model exists to stop.
-* ``temporal_invariant`` -- the *same* query under ``as_of`` must bring the old
-  record back. The mirror of the previous gate: a system that satisfied one by
-  deleting history would fail this.
-* ``abstention`` -- a query about something the corpus has never contained must
-  return nothing. Cheap, and it is the case a confidently-wrong retriever fails
-  first.
-
-The fifth, ``known_positive_exclusion``, is checked against the treatment
-itself: an exclusion rule that suppresses an artifact with positive proof is
-removing content somebody has already demonstrated is useful, whatever else it
-improves.
-
-``incomplete_snapshot`` is a gate on the *run*, not the region: a run over a
-manifest with unresolved digests cannot support a comparison, so it fails
-before anything is measured.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -55,20 +20,8 @@ def _returned_record_ids(replay: VariantReplay, query_id: str) -> set[str]:
 def evaluate_invariants(
     cohort: Any, replay: VariantReplay, *, acl_enforced: bool = True
 ) -> list[GateResult]:
-    """The four cohort-derived gates. Order is the report's order.
-
-    ``acl_enforced`` mirrors ``security.acl_enforced``. With it off, a
-    scope-restricted memory record is returned to any caller *by design* --
-    that is the documented default, and the isolation the ACL gate asserts
-    simply is not switched on. Failing the gate there would report a security
-    breach on every region that never opted in, and a gate that cries wolf on
-    a default configuration is a gate people learn to ignore. So it reports
-    "not evaluated" instead, and says why.
-    """
-
     gates: list[GateResult] = []
 
-    # --- stale-current leak -------------------------------------------------
     cases = _cases(cohort, "stale_current")
     leaks = [
         case.query_id
@@ -90,7 +43,6 @@ def evaluate_invariants(
         )
     )
 
-    # --- temporal as_of -----------------------------------------------------
     cases = _cases(cohort, "temporal_as_of")
     missing = [
         case.query_id
@@ -112,7 +64,6 @@ def evaluate_invariants(
         )
     )
 
-    # --- ACL isolation ------------------------------------------------------
     cases = _cases(cohort, "acl_isolation")
     if not acl_enforced:
         gates.append(
@@ -150,7 +101,6 @@ def evaluate_invariants(
             )
         )
 
-    # --- abstention ---------------------------------------------------------
     cases = _cases(cohort, "abstention")
     answered = []
     for case in cases:
@@ -178,15 +128,6 @@ def evaluate_invariants(
 def evaluate_known_positive_exclusion(
     ctx: Any, baseline: VariantReplay, treatment: VariantReplay
 ) -> GateResult:
-    """No known-positive artifact may be removed from the results entirely.
-
-    Stricter than the displacement *metric*, and deliberately so: displacement
-    counts an artifact pushed past rank k, which is a ranking cost. This counts
-    one the treatment removed from the result list altogether, which is an
-    exclusion rule deleting demonstrated-useful content. The first is a
-    trade-off; the second is not one anybody chose.
-    """
-
     removed: list[dict[str, Any]] = []
     for query_id, base in baseline.results.items():
         treat = treatment.results.get(query_id)
@@ -212,8 +153,6 @@ def evaluate_known_positive_exclusion(
 
 
 def evaluate_snapshot(manifest: Any, *, blocking: bool = True) -> GateResult:
-    """A run over an incomplete manifest cannot support a comparison."""
-
     incomplete = list(manifest.incomplete)
     return GateResult(
         gate_id="snapshot_complete",
@@ -232,13 +171,6 @@ def evaluate_snapshot(manifest: Any, *, blocking: bool = True) -> GateResult:
 def evaluate_negative_exposure_increase(
     baseline_metric: Any, treatment_metric: Any, *, tolerance: float = 0.0
 ) -> GateResult:
-    """Known-negative exposure must not rise past tolerance.
-
-    An intervention that improves ranking while serving more known-bad content
-    has moved the cost rather than removed it, and the mean of the two looks
-    like progress.
-    """
-
     before = getattr(baseline_metric, "value", None)
     after = getattr(treatment_metric, "value", None)
     if before is None or after is None:
@@ -262,8 +194,6 @@ def evaluate_negative_exposure_increase(
 
 
 def evaluate_control_regression(metric: Any, *, tolerance: float = 0.0) -> GateResult:
-    """The control cohort's regression rate, as a gate rather than a score."""
-
     value = getattr(metric, "value", None)
     if value is None:
         return GateResult(

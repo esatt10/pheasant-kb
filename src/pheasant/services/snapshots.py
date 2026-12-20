@@ -1,41 +1,3 @@
-"""Sealing a knowledge state, and refusing to answer as if it had not moved.
-
-The evaluation plane already computes the hard part. `SnapshotManifest` is a
-set of content digests over every input capable of changing what retrieval
-returns — corpus, graph, lexical and vector index, chunking, fusion, memory,
-steering, ACL — computed identically on any replica with no clock in the id.
-What it has never been is *public*: an outside harness could not ask this
-region to name the state it is about to be measured against, and could not
-find out afterwards whether that state had moved underneath it.
-
-Sealing is that missing fact. It says: somebody has declared this manifest the
-reference state for a run. It is stored separately from the manifest because
-the two have different lifetimes — an evaluation batch seals nothing, and a
-sealed snapshot outlives every run that used it.
-
-**What a seal does and does not promise.** This region holds one version of
-its corpus. It cannot serve a sealed snapshot's results after the corpus behind
-it has changed, and pretending otherwise would take multi-version storage that
-nothing here has. So the guarantee is stated as a refusal rather than as time
-travel:
-
-    a search pinned to a snapshot is answered from that snapshot's state, or
-    it is not answered.
-
-That is weaker than "new ingestion cannot change a sealed snapshot's results"
-and it is *sufficient for the property a scored experiment needs*, which is
-that two runs claiming the same snapshot cannot silently have seen different
-corpora. The distinction is written down here rather than smoothed over,
-because a reader who assumes time travel will design an experiment that
-ingests during a run and reports the results as reproducible.
-
-`as_of` has the same shape and the same honesty. Memory records carry validity
-and a correction supersedes rather than overwrites, so memory genuinely
-replays at an earlier instant; corpus *content* does not, and a pinned
-snapshot is what stands in for it. :func:`verify` reports which of the two a
-caller is getting.
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,11 +10,6 @@ from pheasant.evaluation.store import list_snapshots, load_snapshot, save_snapsh
 from pheasant.services import ServiceContext
 from pheasant.services.errors import SnapshotDrifted, SnapshotNotFound
 
-#: Manifest sections a pinned search compares. Deliberately not every section:
-#: `evaluation` holds the digests of the evaluation plane's own cohorts and
-#: proofs, which change when somebody records a judgement and have no effect on
-#: what retrieval returns. Including it would make every proof submission look
-#: like corpus drift and refuse searches that are entirely reproducible.
 PINNED_SECTIONS = ("corpus", "graph", "retrieval", "memory", "security")
 
 
@@ -70,15 +27,6 @@ class SealRequest:
 
 
 def seal(context: ServiceContext, request: SealRequest) -> dict[str, Any]:
-    """Compute the current manifest, store it, and record the seal.
-
-    Sealing twice over an unchanged region is a no-op that returns the same
-    snapshot id, because the id is a digest of the state and the seal row's
-    primary key is that id. That is the same idempotency `save_snapshot` has
-    always had, and it is what lets a harness seal defensively at the start of
-    every arm without accumulating a snapshot per attempt.
-    """
-
     kb_id = context.knowledge_base(request.knowledge_base)
     manifest = build_snapshot(
         context.state,
@@ -109,8 +57,6 @@ def seal(context: ServiceContext, request: SealRequest) -> dict[str, Any]:
 
 
 def describe(context: ServiceContext, snapshot_id: str) -> dict[str, Any]:
-    """One sealed snapshot, with its manifest and its live drift status."""
-
     manifest = load_snapshot(context.state, snapshot_id)
     if manifest is None:
         raise SnapshotNotFound(snapshot_id)
@@ -135,8 +81,6 @@ def describe(context: ServiceContext, snapshot_id: str) -> dict[str, Any]:
 def catalogue(
     context: ServiceContext, knowledge_base: str | None = None, *, limit: int = 50
 ) -> dict[str, Any]:
-    """Every snapshot this region holds, saying which are sealed."""
-
     kb_id = context.knowledge_base(knowledge_base)
     sealed = {
         str(row["snapshot_id"]): dict(row)
@@ -164,14 +108,6 @@ def catalogue(
 
 
 def verify(context: ServiceContext, snapshot_id: str) -> dict[str, Any]:
-    """Whether the region still stands where this snapshot says it did.
-
-    Reported rather than raised, because "has my corpus moved" is a question a
-    harness asks *between* runs and the answer "yes" is not an error there.
-    :func:`require_current` is the raising form, for the pinned search path
-    where continuing would produce a result attributed to the wrong state.
-    """
-
     manifest = load_snapshot(context.state, snapshot_id)
     if manifest is None:
         raise SnapshotNotFound(snapshot_id)
@@ -184,23 +120,11 @@ def verify(context: ServiceContext, snapshot_id: str) -> dict[str, Any]:
         "current": not drifted,
         "live_snapshot_id": live.snapshot_id,
         "drifted": drifted,
-        # What a caller does about drift depends entirely on which section
-        # moved: `corpus` means somebody indexed, `retrieval` means somebody
-        # applied a tuning bundle, `memory` means a record was written. Naming
-        # the section is the difference between an actionable report and "the
-        # snapshot changed".
         "drifted_sections": sorted({name.split(".", 1)[0] for name in drifted}),
     }
 
 
 def require_current(context: ServiceContext, snapshot_id: str) -> dict[str, Any]:
-    """Verify, and refuse if the region has moved.
-
-    The one place the refusal is raised, so a pinned search on either surface
-    fails the same way with the same text — and so that adding a third caller
-    cannot accidentally introduce a fourth policy.
-    """
-
     report = verify(context, snapshot_id)
     if not report["current"]:
         raise SnapshotDrifted(snapshot_id, report["drifted"])

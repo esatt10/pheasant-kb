@@ -1,14 +1,9 @@
+import { Button, TextInput } from "../components/form";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { AnswerKeyword } from "../api/types";
 
-/**
- * What `@pheasant` reads, written as you would type it. `<…>` is a slot to
- * fill. `tests/test_answer_keywords.py` fills the slots and asserts every one
- * of these is still answered from the index, so the card cannot advertise a
- * phrasing the reader has stopped understanding.
- */
 export const PHEASANT_PHRASES: { phrase: string; does: string }[] = [
   { phrase: "@pheasant list sources", does: "every source, with counts and status" },
   { phrase: "@pheasant source <name>", does: "one source: folders, types, links in and out" },
@@ -32,7 +27,6 @@ export const PHEASANT_PHRASES: { phrase: string; does: string }[] = [
 
 const STORE_KEY = "pheasant.keywordReference";
 const WIDTH = 360;
-/** The narrowest the card gets to stay beside the chat rather than over it. */
 const MIN_WIDTH = 240;
 const GAP = 12;
 
@@ -43,7 +37,6 @@ interface Placement {
 
 interface Stored {
   open?: boolean;
-  /** Set only once the reader has dragged it; until then it docks itself. */
   placement?: Placement | null;
 }
 
@@ -59,11 +52,9 @@ function writeStored(value: Stored) {
   try {
     window.localStorage.setItem(STORE_KEY, JSON.stringify(value));
   } catch {
-    /* a private window: the card still works, it just forgets */
   }
 }
 
-/** Whether the card is open, remembered per browser. */
 export function useKeywordReference() {
   const [open, setOpen] = useState<boolean>(() => readStored().open === true);
   const set = useCallback((next: boolean) => {
@@ -73,21 +64,6 @@ export function useKeywordReference() {
   return { open, setOpen: set, toggle: () => set(!open) };
 }
 
-/**
- * The quick reference for first-word keywords, as a floating card.
- *
- * Non-modal: no scrim, nothing behind it is disabled, and focus stays in the
- * composer. It docks *beside* the chat column, over the graph pane, so the
- * conversation and the sources rail stay in view while you type; where there
- * is no room beside the chat it takes the viewport's right edge. Drag it by
- * its header to put it anywhere; "Dock" puts it back.
- *
- * While the message's first word is an `@…` being typed, the card narrows to
- * the keywords it could become (Tab completes the first). Opened that way it
- * closes again once the first word is done; opened with the button it stays.
- * Clicking a keyword puts it at the front of the message, and clicking an
- * example replaces the message with it.
- */
 export function KeywordReference({
   keywords,
   draft,
@@ -98,9 +74,7 @@ export function KeywordReference({
 }: {
   keywords: AnswerKeyword[];
   draft: string;
-  /** Opened with the button, so it stays until closed. */
   pinned: boolean;
-  /** The chat column, which the card docks beside. */
   anchorRef: RefObject<HTMLElement>;
   onClose: () => void;
   onInsert: (text: string) => void;
@@ -122,8 +96,6 @@ export function KeywordReference({
   const query = typing ? prefix : filter.trim().toLowerCase().replace(/^@/, "");
   const visible = pinned || Boolean(typing);
 
-  // Dock beside the chat column, and follow it when the window or the panes
-  // are resized. A dragged card keeps the place it was put.
   useLayoutEffect(() => {
     if (!visible) return;
     const place = () => {
@@ -131,8 +103,6 @@ export function KeywordReference({
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       const top = Math.max(GAP, (chat?.top ?? 80) + GAP);
       const height = Math.max(240, (chat?.bottom ?? viewport.height) - top - GAP);
-      // Beside the chat, as wide as the room there allows; only when there is
-      // too little room for a readable card does it take the viewport's edge.
       const room = chat ? viewport.width - chat.right - 2 * GAP : 0;
       const width = room >= MIN_WIDTH ? Math.min(WIDTH, room) : Math.min(WIDTH, viewport.width - 2 * GAP);
       const left = room >= MIN_WIDTH ? (chat?.right ?? 0) + GAP : viewport.width - width - GAP;
@@ -224,19 +194,18 @@ export function KeywordReference({
       <header className="keyref__head" onPointerDown={startDrag} title="Drag to move">
         <span className="keyref__title">@ keywords</span>
         {placement ? (
-          <button type="button" className="btn btn--small" onClick={dock}>
+          <Button size="small" type="button" onClick={dock}>
             Dock
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button variant="icon" size="small"
           type="button"
-          className="btn btn--ghost btn--icon btn--small"
           onClick={onClose}
           aria-label="Close the keyword reference"
           title="Close (Esc)"
         >
           ×
-        </button>
+        </Button>
       </header>
       <p className="keyref__rule">
         Start a message with a keyword; several can lead (<code>@detailed @table …</code>).
@@ -245,7 +214,7 @@ export function KeywordReference({
         {typing ? " Tab completes the first match." : ""}
       </p>
       {typing ? null : (
-        <input
+        <TextInput plain
           className="keyref__filter"
           type="search"
           placeholder="Filter…"
@@ -260,7 +229,7 @@ export function KeywordReference({
             <h4>{group}</h4>
             {members.map((keyword) => (
               <div key={keyword.keyword} className="keyref__row">
-                <button
+                <Button variant="plain"
                   type="button"
                   className="keyref__keyword"
                   onMouseDown={(event) => event.preventDefault()}
@@ -268,19 +237,15 @@ export function KeywordReference({
                   title={`Start the message with ${keyword.keyword}`}
                 >
                   {keyword.keyword}
-                </button>
+                </Button>
                 <div className="keyref__about">
-                  {/* Summaries are Markdown for the help answer; plain text here. */}
                   <span>{keyword.summary.replace(/`/g, "")}</span>
-                  {/* Aliases: other spellings the reader accepts for the very same
-                      keyword. Shown because typing one ("@fi") filters to its
-                      keyword ("@doc"), which is otherwise a puzzle. */}
                   {keyword.aliases.length ? (
                     <span className="keyref__aliases">
                       Same as typing {joinOr(keyword.aliases)}
                     </span>
                   ) : null}
-                  <button
+                  <Button variant="plain"
                     type="button"
                     className="keyref__example"
                     onMouseDown={(event) => event.preventDefault()}
@@ -288,7 +253,7 @@ export function KeywordReference({
                     title="Use this example"
                   >
                     {keyword.example}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -298,7 +263,7 @@ export function KeywordReference({
           <section className="keyref__group">
             <h4>@pheasant asks the index</h4>
             {phrases.map((row) => (
-              <button
+              <Button variant="plain"
                 type="button"
                 key={row.phrase}
                 className="keyref__phrase"
@@ -308,7 +273,7 @@ export function KeywordReference({
               >
                 <code>{row.phrase}</code>
                 <span>{row.does}</span>
-              </button>
+              </Button>
             ))}
           </section>
         ) : null}
@@ -321,7 +286,6 @@ export function KeywordReference({
   );
 }
 
-/** The keywords the draft's first word could become, while it is being typed. */
 export function keywordMatches(draft: string, keywords: AnswerKeyword[]): AnswerKeyword[] {
   const typing = /^\s*@([\w-]*)$/.exec(draft);
   if (!typing) return [];
@@ -331,15 +295,9 @@ export function keywordMatches(draft: string, keywords: AnswerKeyword[]): Answer
   );
 }
 
-/**
- * The draft after a click in the card. `=text` replaces the draft (an
- * example); a bare keyword completes an `@…` the reader is typing as the first
- * word, or else goes in front of what they already wrote.
- */
 export function insertKeyword(draft: string, inserted: string): string {
   if (inserted.startsWith("=")) {
     const example = inserted.slice(1);
-    // Slots are for the reader to fill: stop before the first one.
     const slot = example.indexOf("<");
     return slot >= 0 ? example.slice(0, slot) : `${example} `;
   }
@@ -347,7 +305,6 @@ export function insertKeyword(draft: string, inserted: string): string {
   return `${inserted} ${draft.trimStart()}`;
 }
 
-/** `["@a", "@b", "@c"]` → `"@a, @b or @c"`. */
 function joinOr(names: string[]): string {
   return names.length < 2
     ? names.join("")

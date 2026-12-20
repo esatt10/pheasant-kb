@@ -1,15 +1,3 @@
-"""What a file-preparation worker produces, and the process worker's entry point.
-
-The engine prepares files on a pool -- threads, processes or remote workers --
-and commits them one at a time on the single coordinated writer. This module
-is the half that crosses that boundary: `_PreparedItem` is the immutable
-answer a worker hands back, and `_prepare_filesystem_item_process` is the
-function a *process* worker runs, which is why it is a module-level function
-reachable by qualified name rather than a method. Split out of `engine.py`
-when it passed its size ceiling (`tests/test_module_budget.py`); nothing here
-mutates authoritative state.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -32,8 +20,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class _PreparedItem:
-    """Immutable worker output consumed by the single coordinated writer."""
-
     position: int
     item: ConnectorItem
     previous: dict[str, Any] | None
@@ -41,25 +27,9 @@ class _PreparedItem:
     fetched: bool = False
     skipped: bool = False
     transfer_skipped: bool = False
-    #: The `readiness.corpus_denylist` pattern that refused this item. Separate
-    #: from `skipped` because an unchanged file and a refused one are both "not
-    #: indexed" and nothing like each other — a control folded into a routine
-    #: counter is one nobody can see working.
     refused_by: str | None = None
-    #: Why the connector could not read this item -- a page that timed out, a
-    #: redirect loop, a file the process may not open. The item keeps whatever
-    #: the index already holds for it and the sync carries on; before this one
-    #: unreachable page failed the whole pass, and a queued sync of a large web
-    #: collection was redelivered from its first page, forever.
     read_error: str | None = None
-    #: The HTTP status the server answered the read with, when it did
-    #: (`urllib`'s ``HTTPError.code``). Carried beside the message so a
-    #: permanent refusal is told from a transient one without parsing text.
     read_status: int | None = None
-    #: An image's bytes, or a fetched web page's HTML, carried to the single
-    #: writer so it can store them in the media store (`ingestion.media`), under
-    #: the store's size cap. Everything else is text the chunks already hold,
-    #: or a file the viewer can read where it lies.
     media: bytes | None = None
 
 
@@ -75,8 +45,6 @@ def _process_safe_text_path(path: str) -> bool:
 
 
 def _process_cpu_capacity() -> int:
-    """CPU count visible to this process (affinity/cgroup aware where available)."""
-
     process_cpu_count = getattr(os, "process_cpu_count", None)
     if process_cpu_count is not None:
         return max(1, int(process_cpu_count() or 1))
@@ -94,8 +62,6 @@ def _prepare_filesystem_item_process(
     item: ConnectorItem,
     previous: dict[str, Any] | None,
 ) -> _PreparedItem:
-    """Stateless process-worker entry point for ordinary filesystem text."""
-
     if (
         mode == "incremental"
         and previous is not None
@@ -147,34 +113,14 @@ def _prepare_filesystem_item_process(
 
 
 def _remote_inflight_batches(workers: int, batches: int, urls: int, configured: int) -> int:
-    """How many preparation batches one source keeps in flight.
-
-    Two per URL unless ``remote_worker_max_inflight_batches`` says otherwise.
-    That rule is right for a list of individual workers and blind to a URL
-    that is a load-balanced Service, which is why the setting exists; either
-    way it never exceeds ``max_parallel_files`` or the number of batches.
-    """
-
     per_fleet = configured if configured > 0 else urls * 2
     return max(1, min(workers, batches, per_fleet))
 
 
-#: HTTP answers that a retry will not change.
 PERMANENT_HTTP_STATUSES = frozenset({401, 403, 404, 410})
 
 
 class ReadFailures:
-    """The items one pass could not read, and what that means for the pass.
-
-    One unreadable item is that item's failure: it keeps what the index holds,
-    is reported with its path and error (the job's ``failures``, the sync's
-    ``unreadable``), and is read again by the next sync. Before this one page
-    that timed out failed a whole web collection, and a queued sync of 4,698
-    pages was redelivered from its first page, forever. Every item failing is
-    different -- the network or the mount is gone -- and still fails the pass,
-    rather than recording one that saw nothing as healthy.
-    """
-
     def __init__(self, source_name: str) -> None:
         self.source_name = source_name
         self.items: list[tuple[str, str]] = []
@@ -185,8 +131,6 @@ class ReadFailures:
         return len(self.items)
 
     def note(self, prepared: _PreparedItem) -> list[dict[str, str]]:
-        """Record ``prepared`` if it could not be read; its failures for the job."""
-
         if not prepared.read_error:
             return []
         path = prepared.item.relative_path
@@ -202,19 +146,9 @@ class ReadFailures:
         return [{"path": path, "error": prepared.read_error}]
 
     def all_permanent(self) -> bool:
-        """Every unreadable item was refused with a permanent HTTP status."""
-
         return bool(self.statuses) and all(s in PERMANENT_HTTP_STATUSES for s in self.statuses)
 
     def require_some_read(self, total_items: int) -> None:
-        """Fail a pass that read nothing, unless every refusal is permanent.
-
-        Retrying a 401/403/404/410 only repeats it (a task was redelivered five
-        times and republished, forever), so that pass finishes ``degraded`` with
-        the items listed unreadable. A timeout, connection error or 5xx may
-        pass next time and still raises.
-        """
-
         if self.items and len(self.items) == total_items and not self.all_permanent():
             path, error = self.items[0]
             raise RuntimeError(
@@ -230,9 +164,6 @@ class ReadFailures:
         return {
             "unreadable_items": len(self.items),
             "unreadable": [{"path": p, "error": e} for p, e in self.items[:25]],
-            # Every item, path, URL and error, so a removal can take it out of
-            # the source's health score before the next sync, and each file
-            # can say why it is flagged (`sync/health.py`).
             "unreadable_all": [
                 [path, uri, error[:MAX_ERROR_CHARS]]
                 for (path, error), uri in zip(

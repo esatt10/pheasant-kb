@@ -1,5 +1,3 @@
-"""Bounded OTLP application logs. Console collection remains the platform's job."""
-
 from __future__ import annotations
 
 import logging
@@ -27,7 +25,7 @@ def safe_message(message: str) -> str:
 class LogExport(logging.Handler):
     def __init__(self, settings: Any, resource: Any) -> None:
         super().__init__(level=logging.INFO)
-        try:  # `opentelemetry.sdk._logs` is deprecated from 1.46 in favour of `logs`
+        try:
             from opentelemetry.sdk.logs import LoggerProvider
             from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
         except ImportError:
@@ -49,7 +47,6 @@ class LogExport(logging.Handler):
         if not record.name.startswith("pheasant"):
             return
         try:
-            # Copy only standard fields: arbitrary logging extras can contain credentials.
             clean = logging.LogRecord(
                 record.name,
                 record.levelno,
@@ -64,21 +61,9 @@ class LogExport(logging.Handler):
                 clean.msg += " [" + record.exc_info[0].__name__ + "]"
             self.handler.emit(clean)
         except Exception:
-            # Never log an export failure through this same handler.
             pass
 
-    def flush(self) -> None:
-        """``logging``'s flush: never wait for an export here.
-
-        ``logging.shutdown`` calls it -- and ``logging.config.dictConfig``
-        calls that while it holds ``logging``'s module lock (uvicorn does at
-        start). Waiting for the exporter there deadlocks: the export thread's
-        HTTP client checks a log level, which needs that same lock. Every
-        region with an OTLP endpoint hung before serving its first request.
-        Records are delivered by the processor's own thread, and
-        :meth:`drain` (``Tracing.flush`` / ``shutdown``) waits for them.
-        """
-
+    def flush(self) -> None: ...
     def drain(self, timeout_millis: int = 2000) -> None:
         if getattr(self, "provider", None) is not None:
             self.provider.force_flush(timeout_millis=timeout_millis)
@@ -88,22 +73,14 @@ class LogExport(logging.Handler):
         self.provider.shutdown()
 
 
-#: ``logging`` levels to OpenTelemetry severity numbers (the data model's
-#: DEBUG 5, INFO 9, WARN 13, ERROR 17, FATAL 21).
 _SEVERITIES = ((logging.DEBUG, 5), (logging.INFO, 9), (logging.WARNING, 13), (logging.ERROR, 17))
 
 
 def _record_bridge(provider: Any) -> Any:
-    """What turns a cleaned ``logging`` record into an OTLP log record.
-
-    The SDK shipped one (``LoggingHandler``) until 1.46 removed it; where it is
-    gone the record is emitted through the provider's own logger, with the
-    current span's context so a log keeps the trace it was written in.
-    """
     import importlib.util
 
     if importlib.util.find_spec("opentelemetry.sdk.logs") is not None:
-        return _Bridge(provider)  # 1.46+: the public module, and no handler in it
+        return _Bridge(provider)
     from opentelemetry.sdk._logs import LoggingHandler
 
     return LoggingHandler(logger_provider=provider)

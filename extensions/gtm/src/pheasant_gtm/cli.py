@@ -1,5 +1,3 @@
-"""Command-line orchestration and progress reporting for GTM runs."""
-
 from __future__ import annotations
 
 import argparse

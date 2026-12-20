@@ -1,5 +1,3 @@
-"""Acceptance tests for the web-UI-facing HTTP routes."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,7 +12,6 @@ from tests.conftest import seed_source
 
 
 def _client(config) -> TestClient:
-    # No `with` block: the lifespan startup sync is skipped, keeping tests fast.
     return TestClient(create_app(config=config))
 
 
@@ -256,13 +253,6 @@ def test_pure_graph_helpers_traverse_typed_edges() -> None:
 
 
 def test_bounded_traversal_matches_the_unbounded_prefix() -> None:
-    """``max_nodes`` may only stop the walk early — never change what is kept.
-
-    A hub three hops out reaches most of a real graph, so the traversal has to
-    stop at the caller's budget instead of enumerating everything and slicing
-    afterwards. The kept set must stay byte-identical to the old behaviour.
-    """
-
     graph = SimpleMultiDiGraph()
     graph.add_node("hub", id="hub", type="source", label="hub")
     for i in range(60):
@@ -278,15 +268,13 @@ def test_bounded_traversal_matches_the_unbounded_prefix() -> None:
 
 
 def test_adjacency_index_survives_removals() -> None:
-    """out_edges/neighbors read an index, which must track every mutation."""
-
     graph = SimpleMultiDiGraph()
     for node_id in ("a", "b", "c"):
         graph.add_node(node_id, id=node_id, type="file", label=node_id)
     graph.add_edge("a", "b", type="contains")
     graph.add_edge("a", "c", type="references")
 
-    assert graph.neighbors("a") == ["b", "c"]  # insertion order, deterministic
+    assert graph.neighbors("a") == ["b", "c"]
     assert {t for _s, t, _m in graph.out_edges("a")} == {"b", "c"}
 
     graph.remove_edges_from([("a", "b")])
@@ -296,23 +284,18 @@ def test_adjacency_index_survives_removals() -> None:
     assert graph.neighbors("a") == []
     assert graph.out_edges("a") == []
 
-    # Re-adding relinks: the index is rebuilt through the normal write path.
     graph.add_node("c", id="c", type="file", label="c")
     graph.add_edge("a", "c", type="references")
     assert graph.neighbors("a") == ["c"]
 
 
 def test_graph_slice_reports_hop_distance_per_node() -> None:
-    """The canvas rings nodes by distance, so a slice carries its own depths."""
-
     graph = SimpleMultiDiGraph()
     for node_id in ("center", "one", "two", "three"):
         graph.add_node(node_id, id=node_id, type="file", label=node_id)
     graph.add_edge("center", "one", type="contains")
     graph.add_edge("one", "two", type="references")
     graph.add_edge("two", "three", type="references")
-    # A shortcut edge: "three" is reachable in one hop as well as three, and the
-    # nearest sighting is the one that decides which ring it lands in.
     graph.add_edge("center", "three", type="references")
 
     sliced = graph_slice(graph, "center", depth=3)
@@ -324,8 +307,6 @@ def test_graph_slice_reports_hop_distance_per_node() -> None:
 
 
 def test_graph_slice_reports_when_neighbor_budget_omits_nodes() -> None:
-    """A full slice budget must not silently look like the complete graph."""
-
     graph = SimpleMultiDiGraph()
     graph.add_node("document", id="document", type="document", label="document")
     for index in range(4):
@@ -336,14 +317,13 @@ def test_graph_slice_reports_when_neighbor_budget_omits_nodes() -> None:
     capped = graph_slice(graph, "document", depth=1, limit=2)
     complete = graph_slice(graph, "document", depth=1, limit=4)
 
-    assert len(capped["nodes"]) == 3  # center plus two neighbours
+    assert len(capped["nodes"]) == 3
     assert capped["truncated"] is True
     assert len(complete["nodes"]) == 5
     assert complete["truncated"] is False
 
 
 def test_node_content_concatenates_chunks_in_index_order(loaded_config) -> None:
-    """GROUP_CONCAT must respect chunk_index even when rows were written out of order."""
     app = create_app(config=loaded_config)
     state = app.state.state
     seed_source(state, "test", loaded_config.knowledge_base_id)
@@ -351,7 +331,7 @@ def test_node_content_concatenates_chunks_in_index_order(loaded_config) -> None:
         "id": "file:test:ordered.md:branch=main",
         "source_id": "test",
         "type": "document",
-        "path": "/nonexistent/ordered.md",  # forces the chunk-concat fallback
+        "path": "/nonexistent/ordered.md",
         "relative_path": "ordered.md",
         "mime_type": "text/markdown",
         "size_bytes": 10,
@@ -376,7 +356,6 @@ def test_node_content_concatenates_chunks_in_index_order(loaded_config) -> None:
             "summary": f"part-{i}",
             "token_estimate": 2,
         }
-        # Insert in reverse so insertion order disagrees with chunk order.
         for i in (2, 1, 0)
     ]
     state.replace_artifact_chunks(artifact, chunks)
@@ -425,13 +404,6 @@ def test_sync_routes_map_domain_errors_to_4xx(loaded_config) -> None:
 def test_bundle_is_mounted_and_reported_only_when_it_exists(
     loaded_config, tmp_path: Path, monkeypatch, capsys
 ) -> None:
-    """Serving the UI is silent-by-default in both directions; make it legible.
-
-    A missing bundle is invisible — the API answers on the port either way —
-    which is the step people get stuck on between "the CLI works" and "I can
-    see the graph". `app.state.ui_dist` records the outcome and the CLI banner
-    reads it.
-    """
     from pheasant.cli import _report_ui
 
     dist = tmp_path / "dist"
@@ -443,21 +415,16 @@ def test_bundle_is_mounted_and_reported_only_when_it_exists(
     assert app.state.ui_dist == str(dist)
     client = TestClient(app)
     assert "<title>ui</title>" in client.get("/").text
-    # The mount is added last, so API routes still win.
     assert client.get("/health").status_code == 200
     _report_ui(app, loaded_config)
     assert f":{loaded_config.server.port}" in capsys.readouterr().out
 
-    # Nothing built anywhere: the banner has to say so and name the fix. (A
-    # stub app, because this checkout may well have a real ui/dist — the
-    # fallback candidate — sitting next to it.)
     unmounted = SimpleNamespace(state=SimpleNamespace(ui_dist=None))
     _report_ui(unmounted, loaded_config)
     banner = capsys.readouterr().out
     assert "not served" in banner
     assert "npm --prefix ui run build" in banner
 
-    # Explicitly disabled: no mount, and no unsolicited advice either.
     loaded_config.server.ui.enabled = False
     disabled = create_app(config=loaded_config)
     assert disabled.state.ui_dist is None
@@ -466,20 +433,11 @@ def test_bundle_is_mounted_and_reported_only_when_it_exists(
 
 
 def test_hierarchy_survives_a_bounded_horizon() -> None:
-    """A shortcut edge must not crowd the directory tree out of the view.
-
-    A source indexes every artifact directly, so a plain breadth-first walk
-    with a budget spends all of it hopping source→file and never descends the
-    directory chain — the parent/child structure is in the graph but absent
-    from every bounded view of it.
-    """
-
     graph = SimpleMultiDiGraph()
     graph.add_node("kb", id="kb", type="knowledge_base", label="kb")
     graph.add_node("src", id="src", type="source", label="src")
     graph.add_edge("kb", "src", type="contains")
 
-    # One deep directory chain, plus a wide flat fan-out of indexed files.
     parent = "src"
     for level in range(1, 5):
         directory = f"dir:{level}"
@@ -504,21 +462,12 @@ def test_hierarchy_survives_a_bounded_horizon() -> None:
         graph, "kb", depth=6, limit=budget, exclude_edge_types={"indexes"}
     )
     ids = {node["id"] for node in without_shortcut["nodes"]}
-    # The whole chain, and the file at the bottom of it, fit in the budget once
-    # the shortcut is out of the way.
     assert {"dir:1", "dir:2", "dir:3", "dir:4", deep_file} <= ids
     assert not any(node_id.startswith("file:flat") for node_id in ids)
     assert without_shortcut["depths"][deep_file] == 6
 
 
 def test_the_advertised_mcp_endpoint_is_actually_mounted(tmp_path) -> None:
-    """`/mcp/info` advertises a streamable-HTTP URL; it has to exist.
-
-    A live container told an MCP client to connect to `<base>/mcp` and then
-    answered 404/405, because `serve` built the FastAPI app and never mounted
-    the MCP one. Advertising an endpoint that is not served is worse than not
-    offering the transport.
-    """
     pytest.importorskip("mcp")
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
@@ -553,17 +502,11 @@ sources: []
     }
     headers = {"accept": "application/json, text/event-stream"}
     try:
-        # The `with` matters: the SDK's session manager starts in the app's
-        # lifespan, and mounting a sub-app does not run its lifespan for it.
         with fastapi_testclient.TestClient(app, base_url="http://localhost:8765") as client:
             advertised = client.get("/mcp/info").json()
             assert advertised["transports"]["streamable_http"] is True
             assert advertised["streamable_http_url"].endswith("/mcp")
 
-            # Assert a real protocol handshake, not merely "not 404". The
-            # mount reached the session manager long before it could answer,
-            # so a routing-only assertion would have called this fixed twice
-            # over while every client still failed.
             for path in ("/mcp", "/mcp/"):
                 response = client.post(path, json=handshake, headers=headers)
                 assert response.status_code == 200, (
@@ -572,8 +515,6 @@ sources: []
                 )
                 assert response.json()["result"]["serverInfo"]["name"]
 
-            # Mounting an ASGI catch-all at /mcp must not shadow the sibling
-            # routes that share the prefix, nor anything else.
             assert client.get("/mcp/info").status_code == 200
             assert client.get("/health").status_code == 200
     finally:
@@ -581,21 +522,6 @@ sources: []
 
 
 def test_mcp_transport_security_follows_the_configured_cors_origins(tmp_path) -> None:
-    """A container is not reached at `localhost`, and MCP must survive that.
-
-    The SDK's DNS-rebinding guard allows only 127.0.0.1/localhost/[::1] by
-    default, so the same server reached as `http://pheasant:8765` answers 421
-    Misdirected Request to every MCP call. pheasant already has an operator
-    knob for who may reach this API — `server.api.cors_origins` — so the guard
-    is driven from that rather than from a second, separate allow-list.
-
-    The second assertion does more work than it looks like since SDK 2.x: the
-    guard is no longer auto-enabled from a constructor default but from the
-    *real* bind address handed to `streamable_http_app()`, and pheasant binds
-    `0.0.0.0`. Leave transport security to the SDK's default there and DNS
-    rebinding protection is off entirely — every host admitted, no error, and
-    nothing else in the suite the wiser.
-    """
     pytest.importorskip("mcp")
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
@@ -634,8 +560,6 @@ sources: []
     headers = {"accept": "application/json, text/event-stream"}
 
     def handshake_status(host: str) -> int:
-        # A fresh app per call: the SDK's session manager refuses to `run()`
-        # twice, so two TestClient contexts cannot share one app.
         app = create_app(load_config(config_path), config_path=str(config_path))
         try:
             with fastapi_testclient.TestClient(app, base_url=f"http://{host}") as client:
@@ -646,31 +570,11 @@ sources: []
     assert handshake_status("pheasant.internal:8765") == 200, (
         "a host the operator allowed via cors_origins was refused by the MCP transport guard"
     )
-    # Narrowed to the operator's list, not switched off.
     assert handshake_status("evil.example:8765") == 421, "an unlisted host should be refused"
 
 
 @pytest.mark.asyncio
 async def test_the_mounted_mcp_endpoint_speaks_the_modern_protocol_revision(tmp_path) -> None:
-    """The point of the SDK 2.x upgrade, pinned so a slide back is loud.
-
-    Everything else about the MCP surface is revision-agnostic — the same
-    tools, resources and prompts answer on SDK 1.x, whose newest protocol is
-    2025-11-25 — so a dependency that resolved back to 1.x would pass every
-    other MCP test in this file while every 2026-era client renegotiated down.
-
-    It has to be a real client, not a hand-rolled `initialize` POST: the
-    2026-07-28 revision does not use `initialize` at all, so the raw
-    handshake the sibling tests send is inherently a legacy one and is
-    answered — correctly — with the newest *legacy* revision. Driving the
-    mounted app through `httpx2.ASGITransport` connects the way a 2026-era
-    agent will, without a socket.
-
-    The serverInfo assertion pins a second thing the upgrade changed: 1.x
-    reported the *SDK's* version as the server's, so `/mcp` announced itself
-    to every agent as "1.29.1". 2.x reports an empty string unless the server
-    names itself, which pheasant now does.
-    """
     pytest.importorskip("mcp")
     import httpx2
     from mcp import Client
@@ -705,8 +609,6 @@ sources: []
     app = create_app(load_config(config_path), config_path=str(config_path))
     base = "http://localhost:8765"
     try:
-        # The lifespan is what starts the session manager; a mounted sub-app
-        # never runs its own, which is why the API app enters it by hand.
         async with app.router.lifespan_context(app):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app), base_url=base
@@ -727,12 +629,6 @@ sources: []
 
 
 def test_mcp_transport_security_honours_the_cors_escape_hatch(tmp_path) -> None:
-    """`cors_allow_all_origins` opens MCP too, or it opens nothing.
-
-    The knob means "my own authenticating ingress fronts this"; refusing MCP
-    on host grounds while every other route on the same port answers would be
-    an inconsistency an operator has no way to resolve.
-    """
     pytest.importorskip("mcp")
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
@@ -784,18 +680,6 @@ sources: []
 
 
 def test_a_refused_mcp_call_still_carries_its_reason(tmp_path) -> None:
-    """An agent that mistypes a name has to be told which name was wrong.
-
-    MCP SDK 2.x sorts handler exceptions into deliberate refusals
-    (`ToolError`/`ResourceError`, whose text is forwarded) and crashes
-    (everything else, reported as a bare "Error executing tool <name>" with
-    the text kept server-side). `PheasantTools` refuses deliberately but by
-    raising plain `ValueError`/`KeyError`, and 1.x appended every exception's
-    text regardless — so the SDK upgrade silently blanked the reason on every
-    refusal across all 27 tools and 11 resources, leaving a model no way to
-    correct itself. `server.py` translates the facade's anticipated failures
-    at the SDK boundary; this is what says so.
-    """
     pytest.importorskip("mcp")
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
@@ -818,8 +702,6 @@ sources: []
         encoding="utf-8",
     )
     app = create_app(load_config(config_path), config_path=str(config_path))
-    # Stateless mode answers a call that never handshook, so each of these is
-    # one self-contained POST.
     headers = {
         "accept": "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-11-25",
@@ -847,9 +729,6 @@ sources: []
                 f"the refusal reached the agent without its reason: {text!r}"
             )
 
-            # Resources take the other half of the same fork: a `ToolError`
-            # raised in a resource handler is stripped exactly like a crash,
-            # so the wrapper has to raise `ResourceError` there instead.
             resource = client.post(
                 "/mcp/",
                 json={
@@ -869,14 +748,7 @@ sources: []
         app.state.engine.close()
 
 
-# --------------------------------------------------------------------------
-# Deep links into the single-page app
-# --------------------------------------------------------------------------
-
-
 def _app_with_ui(tmp_path: Path, loaded_config, monkeypatch):
-    """An app serving a stub UI bundle, so the fallback has a shell to return."""
-
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "index.html").write_text("<!doctype html><title>ui</title>", encoding="utf-8")
@@ -885,15 +757,6 @@ def _app_with_ui(tmp_path: Path, loaded_config, monkeypatch):
 
 
 def test_a_client_side_route_serves_the_ui_shell(tmp_path, loaded_config, monkeypatch) -> None:
-    """Refreshing any UI page must not return JSON.
-
-    `StaticFiles(html=True)` serves index.html at `/` and 404s everything
-    else, so every deep link into the SPA — /evaluation, /memory, /tuning —
-    returned an error to a browser. That is not only a broken bookmark: it is
-    what a *hard refresh* does, so anyone who reloaded the page they were
-    looking at had to navigate back in from the root.
-    """
-
     app = _app_with_ui(tmp_path, loaded_config, monkeypatch)
     client = TestClient(app)
     for route in ("/evaluation", "/tuning", "/some/deep/client/route"):
@@ -905,28 +768,17 @@ def test_a_client_side_route_serves_the_ui_shell(tmp_path, loaded_config, monkey
 def test_the_fallback_does_not_swallow_api_or_asset_404s(
     tmp_path, loaded_config, monkeypatch
 ) -> None:
-    """Three cases where HTML would be the wrong answer.
-
-    A missing asset served as HTML is the worst of them: it becomes a MIME
-    error in the console, which is far harder to diagnose than a 404.
-    """
-
     app = _app_with_ui(tmp_path, loaded_config, monkeypatch)
     client = TestClient(app)
 
-    # An API client gets JSON, so a missing endpoint still reads as missing.
     assert client.get("/nope", headers={"accept": "application/json"}).status_code == 404
-    # A missing file stays a missing file.
     assert client.get("/assets/gone.js", headers={"accept": "text/html"}).status_code == 404
-    # A mistyped method deserves its 404, not a page.
     assert client.post("/tuning", headers={"accept": "text/html"}).status_code in (404, 405)
 
 
 def test_a_real_api_route_still_wins_over_the_fallback(
     tmp_path, loaded_config, monkeypatch
 ) -> None:
-    """The fallback runs at 404, so routing is untouched."""
-
     app = _app_with_ui(tmp_path, loaded_config, monkeypatch)
     client = TestClient(app)
     response = client.get("/tuning/parameters", headers={"accept": "text/html"})
@@ -937,13 +789,6 @@ def test_a_real_api_route_still_wins_over_the_fallback(
 def test_refreshing_a_tab_that_is_also_an_api_route_loads_the_ui(
     tmp_path, loaded_config, monkeypatch
 ) -> None:
-    """/sources, /graph and /config are UI tabs *and* GET API routes.
-
-    The 404 fallback never reaches them, because routing succeeds - so a
-    browser refreshing the Sources tab was answered by the API and showed
-    JSON. A document navigation gets the shell; everything else is unchanged.
-    """
-
     app = _app_with_ui(tmp_path, loaded_config, monkeypatch)
     client = TestClient(app)
     navigate = {"sec-fetch-mode": "navigate", "accept": "text/html,application/xhtml+xml,*/*"}
@@ -962,7 +807,6 @@ def test_refreshing_a_tab_that_is_also_an_api_route_loads_the_ui(
         response = client.get(route, headers=navigate)
         assert response.status_code == 200, route
         assert "text/html" in response.headers["content-type"], route
-    # No Sec-Fetch headers (an older browser): HTML asked for first still loads it.
     legacy = client.get("/sources", headers={"accept": "text/html,application/xhtml+xml"})
     assert "text/html" in legacy.headers["content-type"]
 
@@ -972,21 +816,16 @@ def test_the_ui_and_api_clients_still_get_data_from_those_paths(
 ) -> None:
     app = _app_with_ui(tmp_path, loaded_config, monkeypatch)
     client = TestClient(app)
-    # The UI's own fetch: Sec-Fetch-Mode cors, Accept */*.
     fetched = client.get("/sources", headers={"sec-fetch-mode": "cors", "accept": "*/*"})
     assert "application/json" in fetched.headers["content-type"]
-    # curl, an agent, a script.
     for headers in ({}, {"accept": "application/json"}, {"accept": "*/*"}):
         response = client.get("/sources", headers=headers)
         assert "application/json" in response.headers["content-type"], headers
-    # Only exact UI routes: a sub-resource is data even when navigated to.
     nested = client.get("/tuning/parameters", headers={"sec-fetch-mode": "navigate"})
     assert "application/json" in nested.headers["content-type"]
 
 
 def test_the_server_knows_every_route_the_ui_router_declares() -> None:
-    """A tab added to App.tsx and not to UI_ROUTES refreshes into JSON again."""
-
     import re
 
     from pheasant.api.app import UI_ROUTES

@@ -1,15 +1,3 @@
-"""Every source's sync pipeline: pacing, schedules, the ledger, both surfaces, the trace.
-
-The Syncs page is A (pipelines with an inspector) and C (the document ledger)
-of the design: what each source's pipeline does and when, how it went, and
-per document when it was read, changed and is checked next and in what state.
-These tests hold the mechanisms under it: a site's crawl delay and a run's
-budget (`sync/web_pacing.py`), the schedule switches every automatic trigger
-asks (`sync/pipeline.py`), the service both surfaces call
-(`services/sync_pipelines.py`) and the OpenTelemetry-shaped trace each run
-writes (`telemetry/sync_trace.py`).
-"""
-
 from __future__ import annotations
 
 import json
@@ -115,9 +103,6 @@ def _context(engine: SyncEngine) -> ServiceContext:
     return ServiceContext(config=engine.config, state=engine.state, searcher=None, engine=engine)
 
 
-# -- pacing ---------------------------------------------------------------------
-
-
 def test_robots_txt_crawl_delay_is_read_for_our_agent_then_for_everyone() -> None:
     text = (
         "User-agent: Googlebot\nAllow: /\n\n"
@@ -196,9 +181,6 @@ def test_a_paced_sync_takes_its_budget_and_the_rest_on_the_next_run(
     assert watermark["crawl_delays"], "the site's crawl delay was not recorded"
 
 
-# -- schedules ----------------------------------------------------------------------
-
-
 def test_only_an_automatic_pipeline_runs_by_itself(tmp_path: Path, site: _Site) -> None:
     engine = _engine(tmp_path, site, ["p0"], paused=True)
     try:
@@ -221,9 +203,6 @@ def test_a_deleted_pipeline_syncs_nothing_even_when_asked(tmp_path: Path, site: 
         engine.close()
     assert result.status == "skipped" and result.details["reason"] == "pipeline deleted"
     assert site.pages == []
-
-
-# -- the service ----------------------------------------------------------------------
 
 
 def test_pipelines_say_how_each_source_syncs_and_how_it_went(tmp_path: Path, site: _Site) -> None:
@@ -343,9 +322,6 @@ def test_both_surfaces_answer_the_same(tmp_path: Path, site: _Site) -> None:
     assert refused.status_code == 422 and "schedule must be" in refused.json()["detail"]
 
 
-# -- the trace --------------------------------------------------------------------------
-
-
 def test_a_sync_run_is_an_otel_shaped_trace_on_stdout(tmp_path: Path, site: _Site, capsys) -> None:
     from pheasant.telemetry.interactions import adopt_trace
 
@@ -368,7 +344,6 @@ def test_a_sync_run_is_an_otel_shaped_trace_on_stdout(tmp_path: Path, site: _Sit
     assert run["status"]["code"] == "OK"
     assert run["attributes"]["pheasant.source"] == "web"
     assert run["attributes"]["pheasant.sync.indexed"] == 1
-    # Enrichment is one stage of several passes; each says what it cost.
     for name in ("cross_source", "okf", "memory"):
         assert run["attributes"][f"pheasant.sync.enrich.{name}_seconds"] >= 0
     stages = [s for s in spans[1:]]
@@ -395,8 +370,6 @@ def test_a_sync_child_hands_its_spans_back_rather_than_printing_them(
 
 
 def test_a_stopped_pipeline_reads_as_stopped_and_a_beat_run_keeps_its_stages(tmp_path):
-    """A manual or paused schedule says so, and a sync with no job still has stages."""
-
     from pheasant.telemetry.sync_trace import SyncTrace
 
     trace = SyncTrace("docs", "incremental")
@@ -418,10 +391,6 @@ def test_a_stopped_pipeline_reads_as_stopped_and_a_beat_run_keeps_its_stages(tmp
 
 
 def test_a_served_beat_skips_paused_pipelines_in_the_child_processes_too(monkeypatch) -> None:
-    """The serving scheduler syncs through WorkerBackedEngine, whose children
-    do not know they are the beat: with a paused source among the enabled ones
-    each other source gets its own child, and the paused one none."""
-
     from types import SimpleNamespace
 
     from pheasant.config.schema import SourceSyncSettings
@@ -446,13 +415,8 @@ def test_a_served_beat_skips_paused_pipelines_in_the_child_processes_too(monkeyp
 def test_the_ledger_is_built_once_per_version_of_the_source(
     tmp_path: Path, site: _Site, monkeypatch
 ) -> None:
-    """A page of the ledger, a filter and one document reuse one build; a
-    recheck (a checkpoint write) or a sync (a new event) makes a new one, and
-    the source's older version is dropped rather than left holding memory."""
-
     from pheasant.services import quality
 
-    # Two hours: only the recheck makes a page due within the hour.
     engine = _engine(tmp_path, site, ["p0", "p1"], interval_seconds=7200)
     context = _context(engine)
     built: list[str] = []
@@ -486,9 +450,6 @@ def test_the_ledger_is_built_once_per_version_of_the_source(
 
 
 def test_a_span_names_the_role_that_ran_the_sync(monkeypatch) -> None:
-    """``pheasant serve`` sets PHEASANT_ROLE; a span (and a sync child, which
-    inherits the environment) carries it as ``resource["pheasant.role"]``."""
-
     from pheasant.telemetry.sync_trace import ROLE_ENV, SyncTrace
 
     monkeypatch.setenv(ROLE_ENV, "indexer")

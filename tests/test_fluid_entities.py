@@ -1,5 +1,3 @@
-"""Scoped entity corrections keep native mentions and enforce current ACLs."""
-
 import pytest
 
 from pheasant.graph.simple import SimpleMultiDiGraph

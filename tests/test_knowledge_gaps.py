@@ -1,13 +1,3 @@
-"""The knowledge gaps queue: questions the region could not answer, worked
-until a document answers them.
-
-Held here: grouping (several wordings are one gap, and a second scan of the
-same ledger changes nothing), the close rule (only a re-ask after a sync that
-finds a *new* document closes a gap, and an untouched corpus asks nothing),
-rejection (reopens only when demand doubles), masking of a cause the caller
-may not see, and that HTTP and MCP give one answer and one refusal.
-"""
-
 from __future__ import annotations
 
 import json
@@ -109,8 +99,6 @@ def _observe(
     modality: str = "mcp",
     at: str | None = None,
 ) -> str:
-    """One ledger row, written the way the observation plane writes it."""
-
     row_id = uuid.uuid4().hex
     attributes = {"answer": answer} if answer is not None else {}
     values = {
@@ -156,13 +144,10 @@ def _ask_three_ways(tools: PheasantTools) -> None:
         _observe(tools, question, principal=f"user{number}")
 
 
-# --- grouping -----------------------------------------------------------------
-
-
 def test_wordings_of_one_question_are_one_gap_and_a_second_scan_changes_nothing(region):
     tools = region["tools"]
     _ask_three_ways(tools)
-    _observe(tools, "where is the deployment guide", result_count=4)  # answered
+    _observe(tools, "where is the deployment guide", result_count=4)
 
     first = _scan(region)
     assert first.enabled and first.created == 1 and first.asks == 3
@@ -196,16 +181,12 @@ def test_an_answer_that_cited_nothing_is_a_gap_and_a_diagram_is_not(region):
     assert "list all sources" not in questions
 
 
-# --- closing on evidence ------------------------------------------------------
-
-
 def test_a_gap_closes_only_when_a_sync_brings_a_document_that_answers_it(region):
     tools = region["tools"]
     _ask_three_ways(tools)
     _scan(region)
     gap_id = tools.list_gaps("gaps")["gaps"][0]["id"]
 
-    # An untouched corpus: the sync indexes nothing and asks nothing again.
     tools.engine.sync_source("docs", "incremental")
     unchanged = gap_store.get(tools.state, "gaps", gap_id)
     assert unchanged["status"] == "open" and int(unchanged["recheck_count"]) == 0
@@ -226,8 +207,6 @@ def _event_ids(state: Any) -> set[str]:
 
 
 def _changes_since(state: Any, seen: set[str]) -> list[Any]:
-    """Finished syncs read the way a cursor over `sync_events` reads them."""
-
     class Change:
         def __init__(self, row: dict[str, Any]):
             self.source_id = row["source_id"]
@@ -247,7 +226,6 @@ def _changes_since(state: Any, seen: set[str]) -> list[Any]:
 
 
 def test_finished_syncs_read_from_the_event_log_close_a_gap_the_same_way(region, monkeypatch):
-    # The engine hook off: only the event-driven entry point can close it.
     monkeypatch.setattr(post_sync, "BUILTIN", ())
     tools = region["tools"]
     _ask_three_ways(tools)
@@ -260,7 +238,7 @@ def test_finished_syncs_read_from_the_event_log_close_a_gap_the_same_way(region,
     unchanged = gap_recheck.after_changes(
         region["config"], tools.state, "gaps", searcher, _changes_since(tools.state, seen)
     )
-    assert unchanged["checked"] == 0  # a sync that changed nothing asks nothing
+    assert unchanged["checked"] == 0
     seen = _event_ids(tools.state)
 
     (region["workspace"] / "guide" / "webhooks.md").write_text(ANSWER, encoding="utf-8")
@@ -309,9 +287,6 @@ def test_a_closed_gap_reopens_when_it_is_asked_again(region):
     assert tools.describe_gap("gaps", gap_id)["status"] == "open"
 
 
-# --- rejection ----------------------------------------------------------------
-
-
 def test_reject_needs_a_reason_and_reopens_only_when_demand_doubles(region):
     tools = region["tools"]
     _ask_three_ways(tools)
@@ -332,9 +307,6 @@ def test_reject_needs_a_reason_and_reopens_only_when_demand_doubles(region):
         _observe(tools, QUESTIONS[2], principal=f"later{number}")
     _scan(region)
     assert tools.describe_gap("gaps", gap_id)["status"] == "open"
-
-
-# --- feedback -----------------------------------------------------------------
 
 
 def test_marking_an_answer_unanswered_opens_its_gap_at_once(region):
@@ -360,9 +332,6 @@ def test_a_mark_with_no_question_is_refused_on_both_surfaces(region):
     with pytest.raises(ServiceError) as raised:
         tools.mark_unanswered("gaps", interaction_id="nothing")
     assert str(raised.value) in response.text
-
-
-# --- surfaces -----------------------------------------------------------------
 
 
 def test_http_and_mcp_list_and_describe_the_same_gaps(region):
@@ -403,9 +372,6 @@ def test_the_mcp_server_registers_the_gap_tools(region):
     assert {"list_gaps", "describe_gap", "update_gap", "recheck_gap", "mark_unanswered"} <= names
 
 
-# --- off ----------------------------------------------------------------------
-
-
 def test_with_the_ledger_off_the_queue_says_why_and_refuses_work(tmp_path):
     region = _region(tmp_path, observability={"interactions": {"enabled": False}})
     tools, client = region["tools"], region["client"]
@@ -426,9 +392,6 @@ def test_the_post_sync_reask_never_runs_with_the_queue_off(tmp_path, monkeypatch
     (region["workspace"] / "guide" / "webhooks.md").write_text(ANSWER, encoding="utf-8")
     region["tools"].engine.sync_source("docs", "incremental")
     assert called == []
-
-
-# --- visibility ---------------------------------------------------------------
 
 
 def test_a_not_visible_cause_is_shown_as_missing_to_anyone_but_an_admin(region):
@@ -461,6 +424,6 @@ def test_a_not_visible_cause_is_shown_as_missing_to_anyone_but_an_admin(region):
     assert seen["cause_detail"] == {}
     assert seen["actions"] == []
 
-    admin_view = tools.describe_gap("gaps", gap_id)  # no identity: the operator
+    admin_view = tools.describe_gap("gaps", gap_id)
     assert admin_view["cause"] == "not_visible"
     assert admin_view["cause_detail"]["documents"][0]["path"] == "secret/plan.md"

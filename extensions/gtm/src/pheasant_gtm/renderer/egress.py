@@ -1,20 +1,3 @@
-"""The renderer's only way out: a CONNECT proxy that admits public TLS hosts.
-
-The browser is launched with this proxy for every scheme and with loopback
-removed from its bypass list, so each connection a page makes -- navigation,
-script, XHR, WebSocket -- arrives here first. A tunnel is admitted when its
-port is 443 and every address its host resolves to is public; the proxy then
-connects to one of *those* addresses itself, so a name that resolves publicly
-when checked and privately a moment later (DNS rebinding) cannot reach an
-internal service through the browser's own lookup. Plain HTTP is refused: an
-absolute-form request on a kept-alive proxy connection can name a different
-host on every request, and relaying it faithfully is more parser than this
-module should be. A page that needs it renders without it.
-
-Each render gets a budget of connections and bytes (``reset``), so a page that
-streams forever or opens sockets in a loop is cut off rather than billed.
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -35,14 +18,12 @@ IDLE_SECONDS = 20
 _HEADER_LIMIT = 8192
 
 
-class Refused(Exception):
-    """A destination the renderer may not reach."""
+class Refused(Exception): ...
 
 
 def admit(
     authority: str, resolve: Callable[[str], list[Address]] = _addresses
 ) -> tuple[str, int, list[Address]]:
-    """``host:port`` -> the host, port and public addresses to connect to."""
     host, sep, port_text = authority.rpartition(":")
     if not sep or not port_text.isdigit():
         raise Refused("tunnel target needs host:port")
@@ -103,9 +84,6 @@ class _Tunnel(socketserver.BaseRequestHandler):
         line = head.split(b"\r\n", 1)[0].decode("latin-1")
         parts = line.split()
         if len(parts) != 3 or parts[0] != "CONNECT":
-            # Closed without an answer: a plain-HTTP request's response would be
-            # handed to the page's script, and a page should not be able to
-            # tell "refused here" from "no network".
             self.server.budget.note_refusal("only CONNECT tunnels to https hosts are admitted")
             return
         if not self.server.budget.open():
@@ -177,8 +155,6 @@ def _relay(left: socket.socket, right: socket.socket, budget: Budget) -> None:
 
 
 class EgressProxy(socketserver.ThreadingTCPServer):
-    """Listens on loopback; ``budget`` is reset by the renderer per page."""
-
     daemon_threads = True
     allow_reuse_address = True
 

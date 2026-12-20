@@ -1,43 +1,3 @@
-"""Typed judgements from the OpenAI Decisions API, for the agent loop's gates.
-
-The agentic workflow asks a model four questions that are *judgements*, not
-writing: is this evidence enough, which passages matter, which follow-up
-search is most promising, and is the finished answer acceptable. Asking them
-through a chat completion means paying for a reply, and for a reasoning model
-the hidden thinking that precedes it — measured on the lab region, a
-sufficiency check through ``/chat/completions`` took 1.20 s p50 and the same
-check through ``/v1/decisions`` took 0.24 s p50. The Decisions API answers in
-probabilities over typed questions and bills input tokens only.
-
-Three things it does not do, which shape everything built on it:
-
-* **It writes nothing.** No answer, no follow-up query, no "what is missing"
-  prose. A follow-up query is therefore *chosen* from candidates built from
-  the evidence, never invented here.
-* **Its probabilities are not labels.** A threshold is set from labelled
-  examples (``scripts/calibrate_decisions.py``), never from the API agreeing
-  with itself — the evaluation plane's "a measurement of what a system chose
-  to show measures its own confidence" applies verbatim.
-* **It is one beta endpoint on one model.** Every failure is a
-  :class:`DecisionUnavailable` the caller falls back from *and reports*; an
-  unusable judgement read as "sufficient" is how a model switch once turned
-  off every follow-up round without anything showing it. A failure that will
-  not fix itself (no key, no model, no endpoint) opens a per-process circuit
-  so a misconfigured region pays one failed call, not one per question.
-
-Requests go through :func:`pheasant.assistant.providers._http_json`, the one
-seam the offline suite patches, and nothing here imports an SDK.
-
-**On Azure AI Foundry** the same judgements come from either of two places.
-A ``gpt-6-luna`` deployment serves this exact API at
-``{resource}/openai/v1/decisions`` (``api: decisions``, a Foundry
-``base_url``; the request is signed with ``api-key``). Microsoft-Decision-1,
-Microsoft's own decision model, serves System One instead (``api:
-systemone``), which :mod:`pheasant.assistant.systemone` translates both ways,
-so a gate cannot tell which model judged — and must not be trusted to, until
-its thresholds are recalibrated for that model.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -45,9 +5,6 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-# The module, not `from pheasant.assistant import providers`: the layering test
-# reads that spelling as importing the (layer-2) package. Module access keeps
-# `_providers._http_json` the one seam the offline suite patches.
 import pheasant.assistant.providers as _providers
 import pheasant.assistant.systemone as _systemone
 from pheasant import foundry
@@ -60,45 +17,25 @@ DEFAULT_MODEL = "gpt-6-luna"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_API_KEY_ENV = "OPENAI_API_KEY"
 
-#: ``beta`` acts on the judgements; ``shadow`` asks them beside the
-#: existing model-written grade and acts on nothing, so the two can be
-#: compared; ``off`` is the workflow exactly as it was before this module.
 MODES = ("beta", "shadow", "off")
 
-#: The four places a judgement replaces (or, in shadow, sits beside) a model
-#: call. ``assistant.decisions.gates`` and the per-request ``decision_gates``
-#: option select from these.
 GATES = ("sufficiency", "followup", "prune", "accept")
-#: What runs when nothing says otherwise (``assistant.decisions.gates``).
 DEFAULT_GATES = ("sufficiency", "followup", "accept")
-#: Tokens kept free of a judgement's input: the questions, the framing and
-#: the decision token itself.
 JUDGE_RESERVED_TOKENS = 2_048
-#: Characters per token when sizing an input, the conservative end.
 CHARS_PER_TOKEN = 3
 
-#: HTTP statuses that will not change by asking again: credentials, access,
-#: a model or endpoint that does not exist here. A 400 is deliberately not
-#: one: a request this module built that the endpoint calls malformed is a
-#: bug to see on every call, not a reason to stop asking.
 _PERMANENT = ("401 ", "403 ", "404 ")
 
 _UNAVAILABLE: dict[tuple[str, str], str] = {}
 _UNAVAILABLE_LOCK = threading.Lock()
 
 
-class DecisionUnavailable(ProviderError):
-    """No usable judgement: the caller falls back and says why."""
+class DecisionUnavailable(ProviderError): ...
 
 
 def reset_circuit() -> None:
-    """Forget every endpoint this process gave up on. For tests."""
-
     with _UNAVAILABLE_LOCK:
         _UNAVAILABLE.clear()
-
-
-# ------------------------------------------------------------------ answers
 
 
 @dataclass(frozen=True)
@@ -130,14 +67,11 @@ class Refusal:
 
 @dataclass
 class DecisionResult:
-    """One request's answers, keyed by the question names that were sent."""
-
     answers: dict[str, Predicate | Choice | Score | Refusal]
     seconds: float
     input_tokens: int | None = None
 
     def probability(self, name: str) -> float | None:
-        """A predicate's probability, or ``None`` if refused or absent."""
         answer = self.answers.get(name)
         return answer.probability if isinstance(answer, Predicate) else None
 
@@ -153,15 +87,11 @@ class DecisionResult:
         return isinstance(self.answers.get(name), Refusal)
 
 
-# ---------------------------------------------------------------- questions
-
-
 def predicate(name: str, instructions: str) -> dict[str, Any]:
     return {"type": "predicate", "name": name, "instructions": instructions}
 
 
 def choice(name: str, instructions: str, options: list[tuple[str, str]]) -> dict[str, Any]:
-    """A choice question. The API refuses fewer than two options."""
     return {
         "type": "choice",
         "name": name,
@@ -171,7 +101,6 @@ def choice(name: str, instructions: str, options: list[tuple[str, str]]) -> dict
 
 
 def score(name: str, instructions: str, levels: list[tuple[str, str]]) -> dict[str, Any]:
-    """Ordered levels, lowest first; the answer is their weighted index."""
     return {
         "type": "score",
         "name": name,
@@ -181,7 +110,6 @@ def score(name: str, instructions: str, levels: list[tuple[str, str]]) -> dict[s
 
 
 def _validate(questions: list[dict[str, Any]]) -> None:
-    """Refuse locally what the endpoint would refuse with a 400."""
     if not questions:
         raise DecisionUnavailable("no questions to ask")
     names = [str(question.get("name") or "") for question in questions]
@@ -230,8 +158,6 @@ def _parse(data: Any) -> dict[str, Predicate | Choice | Score | Refusal]:
                     _float_or_none(raw.get("confidence")),
                 )
             else:
-                # "refusal", and any type this build does not know yet: either
-                # way there is no judgement here to act on.
                 parsed[name] = Refusal(name)
         except (KeyError, TypeError, ValueError):
             parsed[name] = Refusal(name)
@@ -245,13 +171,8 @@ def _float_or_none(value: Any) -> float | None:
         return None
 
 
-# ------------------------------------------------------------------ handle
-
-
 @dataclass
 class Decider:
-    """A resolved, callable Decisions endpoint plus the gate policy for it."""
-
     api_key: str
     model: str = DEFAULT_MODEL
     base_url: str | None = None
@@ -265,13 +186,8 @@ class Decider:
     prune_min_keep: int = 3
     draft_reasoning_effort: str | None = "low"
     max_repairs: int = 1
-    #: Effort per rewrite (``none`` / ``low`` / ``full``); past the end, ``full``.
     repair_efforts: tuple[str, ...] = DEFAULT_REPAIR_EFFORTS
-    #: ``environment`` / ``assistant`` (the answering model's own OpenAI
-    #: credential) / ``managed_identity`` (no key; a Foundry host signed with
-    #: this process's identity) — reported, never the key itself.
     source: str = "environment"
-    #: The judge's context in tokens (``assistant.decisions.context_tokens``).
     context_tokens: int = 32_768
     deadline_monotonic: float | None = None
     last_failure: str | None = field(default=None, compare=False, repr=False)
@@ -282,28 +198,16 @@ class Decider:
 
     @property
     def endpoint(self) -> str:
-        """The URL a judgement is posted to, for this ``api``."""
         if self.api == "systemone":
             return foundry.systemone_url(self.base)
         return f"{foundry.openai_v1_url(self.base)}/decisions"
 
     @property
     def unavailable_reason(self) -> str | None:
-        """Why this process stopped asking this endpoint, if it did."""
         with _UNAVAILABLE_LOCK:
             return _UNAVAILABLE.get((self.endpoint, self.model))
 
     def fit(self, fixed: str, passages: list[str]) -> list[str] | None:
-        """``passages`` cut so ``fixed`` plus them fits the judge's context.
-
-        Passages that fit their fair share keep every character; the rest
-        share what remains equally (water-filling), so one long document cannot
-        crowd out the others. ``None`` when ``fixed`` alone (the question and
-        the answer) leaves no room: a call that cannot fit is not made.
-        Characters per token is the conservative end (code and identifiers run
-        near 3), because an estimate that undercounts is a refused call.
-        """
-
         room = (self.context_tokens - JUDGE_RESERVED_TOKENS) * CHARS_PER_TOKEN - len(fixed)
         if room <= 0:
             return None
@@ -336,12 +240,10 @@ class Decider:
         return replace(self, max_repairs=max_repairs, repair_efforts=efforts)
 
     def repair_effort(self, attempt: int) -> str:
-        """The effort rewrite number ``attempt`` (1-based) is asked for."""
         efforts = self.repair_efforts
         return efforts[attempt - 1] if 0 < attempt <= len(efforts) else "full"
 
     def gate(self, name: str, mode: str = "beta") -> bool:
-        """Is ``name`` a gate this handle runs in ``mode``?"""
         return self.mode == mode and name in self.gates
 
     def describe(self) -> dict[str, Any]:
@@ -362,13 +264,10 @@ class Decider:
         }
 
     def decide(self, input: Any, questions: list[dict[str, Any]]) -> DecisionResult:
-        """One request. Raises :class:`DecisionUnavailable` on any failure."""
-
         reason = self.unavailable_reason
         if reason:
             raise DecisionUnavailable(reason)
         if self.api == "systemone" and not foundry.is_foundry_url(self.base):
-            # Not a failure that asking again could fix, so it opens the circuit.
             reason = "Microsoft-Decision-1 needs a Foundry resource in assistant.decisions.base_url"
             with _UNAVAILABLE_LOCK:
                 _UNAVAILABLE[(self.endpoint, self.model)] = reason
@@ -438,19 +337,6 @@ def _short(message: str) -> str:
 def resolve_decider(
     settings: Any, llm: Any, env: dict[str, str], *, mode: str | None = None
 ) -> Decider | None:
-    """The Decisions handle for this request, or ``None`` (the classic loop).
-
-    ``settings`` is ``assistant``. The key is ``decisions.api_key_env`` when
-    one is named; otherwise the answering model's own credential when that is
-    OpenAI or Azure AI Foundry (a browser session's key included, since it is
-    the same account), otherwise ``OPENAI_API_KEY``. With no key, a Foundry
-    ``base_url`` is called with the process's managed identity where it has
-    one. No key is not an error:
-    the workflow is exactly what it was before this module existed. ``mode`` is the
-    per-request ``decisions`` option, which wins over the configured mode in
-    both directions.
-    """
-
     if settings is None or not getattr(settings, "enabled", True):
         return None
     decisions = getattr(settings, "decisions", None)
@@ -470,8 +356,6 @@ def resolve_decider(
     else:
         api_key = env.get(DEFAULT_API_KEY_ENV)
     if not api_key:
-        # A Foundry resource with its keys switched off is called with this
-        # process's managed identity, as embeddings are.
         if not (base_url and foundry.is_foundry_url(base_url) and _managed_identity()):
             return None
         api_key, source = "", "managed_identity"
@@ -495,12 +379,7 @@ def resolve_decider(
     )
 
 
-# --------------------------------------------------------------- telemetry
-
-
 def record(gate: str, outcome: str, seconds: float | None = None) -> None:
-    """Count one gate outcome. In-memory; never a database write."""
-
     from pheasant.telemetry import metrics
 
     metrics.REGISTRY.inc("pheasant_assistant_decision_total", gate=gate, outcome=outcome)
@@ -509,8 +388,6 @@ def record(gate: str, outcome: str, seconds: float | None = None) -> None:
 
 
 def record_shadow(gate: str, agree: bool) -> None:
-    """Count whether a shadowed judgement agreed with the one that was acted on."""
-
     from pheasant.telemetry import metrics
 
     metrics.REGISTRY.inc(
@@ -520,25 +397,12 @@ def record_shadow(gate: str, agree: bool) -> None:
     )
 
 
-# ------------------------------------------------------------- calibration
-
-
 def choose_threshold(
     samples: list[tuple[float, bool]],
     *,
     false_positive_cost: float = 1.0,
     false_negative_cost: float = 1.0,
 ) -> dict[str, Any]:
-    """The probability cut that minimises expected cost over labelled samples.
-
-    ``samples`` are ``(probability, label)``; a sample is predicted positive
-    when its probability is at or above the threshold. The costs say which
-    mistake is worse — for passage pruning a false *negative* drops evidence
-    the answer needed, so it is weighted up. Candidate cuts are the observed
-    probabilities themselves (plus the two extremes), so the result is a
-    function of the data and the costs alone.
-    """
-
     if not samples:
         return {"threshold": None, "reason": "no labelled samples"}
     positives = sum(1 for _, label in samples if label)
@@ -556,8 +420,6 @@ def choose_threshold(
             "false_negatives": fn,
             "accuracy": (len(samples) - fp - fn) / len(samples),
         }
-        # Ties go to the cut nearest 0.5: the least committal of equally good
-        # answers, rather than whichever extreme the sort reached first.
         if (
             best is None
             or cost < best["cost"]

@@ -1,5 +1,3 @@
-"""Saved-file ACL metadata, derived without parsing generated content."""
-
 from __future__ import annotations
 
 import json

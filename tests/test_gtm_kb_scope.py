@@ -1,5 +1,3 @@
-"""Managed GTM catalogs follow the selected knowledge-base boundary."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -53,7 +51,6 @@ def test_registration_and_catalog_operations_are_isolated_by_selected_kb(loaded_
         alpha = {"X-Pheasant-Knowledge-Base": "team-alpha"}
         foreign = client.get("/gtm/collections/team-bravo~gtm-research", headers=alpha)
         assert foreign.status_code == 404
-        # The pre-publication field fallback must not read another KB's company settings.
         assert (
             client.get(
                 "/gtm/catalogs/team-bravo~gtm-research/companies/acme/fields", headers=alpha

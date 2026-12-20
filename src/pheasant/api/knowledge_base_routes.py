@@ -1,31 +1,3 @@
-"""Pooled knowledge bases over HTTP: `services.knowledge_bases`, and which one a request is about.
-
-Two halves. The routes are adapters, one per operation, the same ones MCP's
-``create_knowledge_base`` / ``manage_knowledge_base`` / ``list_knowledge_bases``
-call. The middleware names the knowledge base a request is about, two ways:
-
-* a path prefix, ``/k/<kb>/search`` (``/api/k/<kb>/...`` too), which is what a
-  bookmark, a script or a second browser tab uses; and
-* the ``X-Pheasant-Knowledge-Base`` header, which is what the web UI's switcher
-  sends with every call, so no URL in the app has to change.
-
-It binds that name for the request (``kb_scope.bind``), and every operation
-that resolves a knowledge base picks it up. With neither, nothing is bound and
-the configured knowledge base answers exactly as it did before.
-
-The middleware also refuses what a request names that the bound knowledge base
-does not own -- a source in the path or the ``source`` / ``source_name``
-query -- as *not found*, because routes written before pooled knowledge bases
-take a source name and act on it directly. And it refuses the whole-region
-graph surfaces for a pooled knowledge base rather than answering them
-unscoped: the graph's shared entity nodes belong to no one source, so a
-"scoped" walk would still cross knowledge bases. Both are spelled as the
-service layer spells a refusal.
-
-It is pure ASGI rather than ``BaseHTTPMiddleware`` so a streamed answer is not
-buffered, and it is added last so it runs first.
-"""
-
 from __future__ import annotations
 
 import json
@@ -53,22 +25,11 @@ _VIRTUAL_POST_READ_PATHS = re.compile(
     r"^/(?:api/)?(?:search(?:/batch)?|assistant/chat(?:/stream)?|mcp(?:/.*)?)/?$"
 )
 _PREFIX = re.compile(r"^(/api)?/k/([^/]+)(/.*)?$")
-#: Paths whose next segment is a source name.
 _SOURCE_PATHS = re.compile(r"^/(?:api/)?(?:sources|sync/pipelines)/([^/]+)")
 _SOURCE_QUERY = ("source", "source_name")
-#: Whole-graph exports a pooled knowledge base is refused rather than answered
-#: unscoped. The other graph views are scoped to its sources
-#: (``services/graph_views.py``).
 _UNSCOPED = re.compile(r"^/(?:api/)?graph/export(?:/|$)")
-#: The heading outline, answered for a pooled knowledge base one source at a time.
 _TAXONOMY = re.compile(r"^/(?:api/)?taxonomy/?$")
-#: Paths under ``/sources/`` that are not a source name.
 _SOURCE_WORDS = {"upload", "quick-add", "types", "defaults"}
-#: Calls between a region's own tiers. They carry a tier's token, not a
-#: person's, and name a source by its stored name, so the knowledge base it
-#: belongs to is already in that name: checking it against the configured one
-#: refused every document submitted to a pooled knowledge base on a fleet,
-#: whose landing zone is reached through ``/internal/ingestion/land``.
 _INTERNAL = re.compile(r"^/(?:api/)?internal(?:/|$)")
 
 
@@ -102,17 +63,16 @@ class UpdateBody(BaseModel):
 
 
 def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source: Any) -> None:
-    """The routes, and the lifecycle beat on the scheduler wherever one runs."""
-
     app.state.scheduler_upkeep = [
         *getattr(app.state, "scheduler_upkeep", []),
         lambda: kb_service.beat(services, remove_source),
     ]
 
-    @app.get("/knowledge-bases")
+    @app.get(
+        "/knowledge-bases",
+        description="Transport adapter. The operation is `services.knowledge_bases.list_all`.",
+    )
     def list_knowledge_bases(include_archived: bool = True, composition_v1: bool = False) -> dict:
-        """Transport adapter. The operation is `services.knowledge_bases.list_all`."""
-
         negotiated = composition_v1 or kb_scope.has_capability("composition_v1")
         return {
             "knowledge_bases": kb_service.list_all(
@@ -140,19 +100,24 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
             ),
         )
 
-    # Static before the id route, or "overview" reads as a knowledge base.
-    @app.get("/knowledge-bases/access")
+    @app.get(
+        "/knowledge-bases/access",
+        description=(
+            "Who can open each knowledge base. The operation is `services.kb_access.access_map`."
+        ),
+    )
     def knowledge_base_access() -> dict:
-        """Who can open each knowledge base. The operation is `services.kb_access.access_map`."""
-
         from pheasant.services import kb_access
 
         return kb_access.access_map(services)
 
-    @app.put("/knowledge-bases/{kb_id}/access")
+    @app.put(
+        "/knowledge-bases/{kb_id}/access",
+        description=(
+            "Visibility, owner and members in one change (`services.kb_access.set_access`)."
+        ),
+    )
     def set_knowledge_base_access(kb_id: str, body: AccessBody) -> dict:
-        """Visibility, owner and members in one change (`services.kb_access.set_access`)."""
-
         from pheasant.services import kb_access
 
         return kb_access.set_access(
@@ -191,16 +156,22 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
     def knowledge_base_removal_impact(kb_id: str) -> dict:
         return kb_service.removal_impact(services, kb_id)
 
-    @app.delete("/knowledge-bases/{kb_id}")
+    @app.delete(
+        "/knowledge-bases/{kb_id}",
+        description=(
+            "Schedules the removal; `cancel-removal` undoes it until the grace period ends."
+        ),
+    )
     def remove_knowledge_base(kb_id: str, acknowledge_dependents: bool = False) -> dict:
-        """Schedules the removal; `cancel-removal` undoes it until the grace period ends."""
-
         return kb_service.schedule_purge(services, kb_id, acknowledge_dependents)
 
-    @app.post("/knowledge-bases/{kb_id}/remove-now")
+    @app.post(
+        "/knowledge-bases/{kb_id}/remove-now",
+        description=(
+            "An admin's override of the grace period; `confirm` names the knowledge base again."
+        ),
+    )
     def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
-        """An admin's override of the grace period; `confirm` names the knowledge base again."""
-
         return kb_service.remove_now(
             services, kb_id, body.confirm, remove_source, body.acknowledge_dependents
         )
@@ -219,8 +190,6 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
 
 
 def _refusal(error: Exception) -> tuple[int, bytes]:
-    """A service refusal, spelled as the HTTP adapter spells every other one."""
-
     body = {
         "detail": str(error),
         "code": getattr(error, "code", "INVALID_REQUEST"),
@@ -230,8 +199,6 @@ def _refusal(error: Exception) -> tuple[int, bytes]:
 
 
 class KnowledgeBaseBinding:
-    """Bind the knowledge base a request names, and refuse what it does not own."""
-
     def __init__(self, app: Any, *, services: Any) -> None:
         self.app = app
         self.services = services
@@ -262,7 +229,6 @@ class KnowledgeBaseBinding:
                     break
         configured = self.services.config.knowledge_base_id
         if requested and requested == self.services.config.knowledge_base_alias:
-            # The configured knowledge base by its label (``pheasant.display_name``).
             requested = configured
         kb_id = requested or configured
         query = scope.get("query_string") or b""
@@ -324,8 +290,6 @@ class KnowledgeBaseBinding:
             if _UNSCOPED.match(path) or (_TAXONOMY.match(path) and not parsed.get("source")):
                 return _refusal(KnowledgeBaseScopeUnsupported(kb_id))
         if is_virtual:
-            # Virtual KBs reference sources owned by origin KBs; fluid_cut enforces
-            # the allowed source/document cut after authentication.
             return None
         names: list[str] = []
         found = _SOURCE_PATHS.match(path)

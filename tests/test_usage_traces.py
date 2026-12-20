@@ -1,22 +1,3 @@
-"""The traces behind the usage totals, and an Admin's default models.
-
-Acceptance:
-
-1. An answer leaves its models, route, tokens and steps on its ledger row,
-   its organization as usage keys it, and the web UI's conversation as its
-   session.
-2. Sessions are read when asked, newest first, filtered by person,
-   organization or model, bounded by the window; a call outside a session is
-   its own, keyed ``trace:<id>``; a window past the ledger's retention says so.
-3. A session's calls come back in order with a KQL query naming their trace
-   ids and the session's own time span; JSON lines export the same rows.
-4. Admin only, on both surfaces; a region with no ledger says so.
-5. An Admin's default models are laid over the catalog for every answer and
-   listing, and ``null`` returns to the deployment's.
-6. A wildcard search (`*`, `?`, case ignored, anywhere) narrows the
-   sessions, a session's calls and the export alike, on both surfaces.
-"""
-
 from __future__ import annotations
 
 import json
@@ -95,9 +76,6 @@ def _write(context, *events):
     StateSink(context.state).write(list(events))
 
 
-# ------------------------------------------------------------------ writing
-
-
 def test_an_answer_leaves_its_shape_on_its_ledger_row():
     buffer = InteractionBuffer(NullSink(), capacity=10, batch_size=99, interval_seconds=99)
     token = bind_identity(
@@ -154,9 +132,6 @@ def test_a_call_without_a_person_is_the_regions_own():
     ) as event:
         pass
     assert event.attributes["tenant_id"] == ""
-
-
-# ------------------------------------------------------------------ reading
 
 
 def test_sessions_are_grouped_filtered_and_bounded_by_the_window(context, admin):
@@ -270,9 +245,6 @@ def test_the_kql_for_a_window_starts_with_the_time_filter():
     assert "it's" not in usage_traces.kql(trace_ids=["it's"])
 
 
-# ------------------------------------------------------------- default models
-
-
 def test_an_admin_default_model_is_laid_over_the_catalog(context, admin):
     provisioned = context.config.models.default_chat
     other = next(m.id for m in context.config.models.chat if m.id != provisioned)
@@ -312,9 +284,6 @@ def test_a_saved_default_the_catalog_no_longer_lists_is_ignored(context, admin):
     models.set_defaults(context, {"chat": other})
     context.config.models.chat = [m for m in context.config.models.chat if m.id != other]
     assert models.effective(context) is context
-
-
-# ------------------------------------------------------------------ surfaces
 
 
 def test_both_surfaces_drill_down_and_set_defaults_alike(region):
@@ -382,8 +351,6 @@ def test_a_selection_past_the_trace_cap_filters_by_time_and_model(context, admin
 
 
 def test_a_streamed_answer_is_annotated_on_its_own_row_not_late_on_the_request():
-    """A stream's request row is handed to the buffer before the answer exists;
-    writing to it then races the flush. The answer goes on its child row."""
     from pheasant.telemetry.interactions import child_event
 
     buffer = InteractionBuffer(NullSink(), capacity=10, batch_size=99, interval_seconds=99)
@@ -401,7 +368,7 @@ def test_a_streamed_answer_is_annotated_on_its_own_row_not_late_on_the_request()
     payload = {"models": {"chat": "gpt-6-sol"}, "steps": [{"name": "plan"}]}
     from pheasant.telemetry import interactions
 
-    reset = interactions._CURRENT_EVENT.set(parent)  # a worker that copied the request's context
+    reset = interactions._CURRENT_EVENT.set(parent)
     try:
         usage_traces.annotate_answer(SimpleNamespace(conversation_id="conv-s"), payload)
     finally:
@@ -426,7 +393,6 @@ def test_a_stream_is_one_call_of_its_session(context, admin):
     listed = usage_traces.sessions(context, days=1)
     assert next(s for s in listed["sessions"] if s["session"] == "conv-t")["calls"] == 1
     found = usage_traces.session(context, "conv-t", days=1)
-    # The request asked the question, so it is shown, with its answer under it.
     assert [(c["operation"], c["depth"]) for c in found["calls"]][-1] == (
         "/assistant/chat/stream",
         1,
@@ -436,13 +402,8 @@ def test_a_stream_is_one_call_of_its_session(context, admin):
     assert len(list(usage_traces.export_lines(context, days=1, session_key="conv-t"))) == 2
 
 
-# ------------------------------------------------------- who may do what
-
-
 @pytest.fixture
 def roles(tmp_path, monkeypatch):
-    """A region with an Admin, a Contributor and a Reader, each with a token."""
-
     from fastapi.testclient import TestClient
 
     from pheasant.api.app import create_app
@@ -500,9 +461,6 @@ def _mcp_refused(reply) -> bool:
 
 @pytest.mark.parametrize("role", sorted(CALLERS))
 def test_traces_and_default_models_are_the_admins_on_both_surfaces(roles, role):
-    """Admin may; Contributor and Reader may not, over HTTP and MCP alike.
-    Everyone may still read the catalog and pick a model for a question."""
-
     app, client = roles
     token = CALLERS[role]
     headers = {"Authorization": f"Bearer {token}"}
@@ -540,8 +498,6 @@ def test_traces_and_default_models_are_the_admins_on_both_surfaces(roles, role):
 
 
 def _poll(index: int, *, minutes_ago: float = 3) -> InteractionEvent:
-    """A request with no question: the UI polling for jobs, as on a live region."""
-
     return InteractionEvent(
         kb_id=KB,
         operation="/jobs",
@@ -555,9 +511,6 @@ def _poll(index: int, *, minutes_ago: float = 3) -> InteractionEvent:
 
 
 def test_the_drill_down_reads_questions_unless_asked_for_every_call(context, admin):
-    """Polling is ~98% of a live ledger; the traces behind the totals are the
-    questions and searches, and ``all`` is there for chasing a fault."""
-
     _write(
         context,
         _event(51, session="conv-q", minutes_ago=4),
@@ -601,9 +554,6 @@ def test_both_surfaces_take_which_calls(roles):
 
 
 def test_mcp_filters_by_the_person_asked_for_not_the_caller(roles):
-    """MCP rebinds a parameter named ``principal`` to the caller, so the filter
-    is ``person`` on both surfaces: an Admin reads someone else's sessions."""
-
     app, client = roles
     StateSink(app.state.state).write(
         [_event(81, session="conv-bob", minutes_ago=1, principal="bob@contoso.com")]
@@ -628,9 +578,6 @@ def test_mcp_filters_by_the_person_asked_for_not_the_caller(roles):
     assert {s["session"] for s in unfiltered["sessions"]} >= {"conv-bob", "conv-r"}
 
 
-# ------------------------------------------------------------------ search
-
-
 def _said(index: int, question: str, answer: str = "", **attributes) -> InteractionEvent:
     event = _event(index, **attributes)
     event.query_text = question
@@ -652,9 +599,6 @@ def test_a_wildcard_search_narrows_sessions_calls_and_the_export(context, admin)
     reason="set PHEASANT_TEST_POSTGRES_DSN to a throwaway database",
 )
 def test_the_search_reads_the_same_on_a_real_postgres(tmp_path, admin):
-    """Postgres's LIKE is case-sensitive and SQLite's is not; LOWER on both
-    sides and the backslash escape have to mean the same thing on each."""
-
     from pheasant.sync.engine import SyncEngine
 
     config = _config(tmp_path)

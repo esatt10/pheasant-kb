@@ -1,18 +1,3 @@
-"""The suite runs on PostgreSQL in every job that runs it.
-
-The state store is PostgreSQL and `tests/conftest.py` clones a migrated
-template database per test, so a pytest job without a server exits before the
-first test. These tests pin the CI shape that follows from it: every job that
-runs pytest starts `deploy/postgres` (PostgreSQL 17 with pg_textsearch
-preloaded) and names it in ``PHEASANT_TEST_POSTGRES_DSN``; the main quality
-job runs the whole suite, unfiltered, on every pull request, with
-``PHEASANT_REQUIRE_PG_TEXTSEARCH`` turning that suite's skips into failures.
-
-History it keeps closed: Postgres once ran only in path-filtered workflows, so
-whether the fleet's backend was tested depended on which files a change
-touched — and `sync/locks.py`, the per-source lease, matched no filter at all.
-"""
-
 from __future__ import annotations
 
 import re
@@ -29,24 +14,15 @@ DSN_VARIABLE = "PHEASANT_TEST_POSTGRES_DSN"
 PYTEST_COMMAND = re.compile(r"(?:^|\s)pytest(?=\s|$)")
 NARROWED_PYTEST_COMMAND = re.compile(rf"{PYTEST_COMMAND.pattern}[^\n|&]*\s(-k\s|tests/)")
 
-#: Images that are a Postgres server, for a job that runs one as a service.
 POSTGRES_IMAGE = re.compile(r"postgres")
 
-#: The step that builds and starts pheasant's own PostgreSQL image
-#: (``deploy/postgres``: PostgreSQL 17 with pg_textsearch preloaded, nothing
-#: else). A step rather than a service, because a service starts before the
-#: job's first step and so cannot run an image the job builds.
 POSTGRES_ACTION = "./.github/actions/pheasant-postgres"
 ACTION_FILE = REPO_ROOT / ".github" / "actions" / "pheasant-postgres" / "action.yml"
 
-#: Set by the job that runs Postgres, so the pg_textsearch suite fails rather
-#: than skips on a server that cannot load the extension.
 REQUIRE_PG_TEXTSEARCH = "PHEASANT_REQUIRE_PG_TEXTSEARCH"
 
 
 def _workflow(name: str) -> dict[str, Any]:
-    # `on:` is the YAML 1.1 boolean True once parsed, which is a trap worth
-    # absorbing here rather than in every caller.
     document = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
     document["on"] = document.get("on", document.get(True))
     return document
@@ -79,8 +55,6 @@ def _sets_the_dsn(job: dict[str, Any]) -> bool:
 
 
 def _unfiltered_postgres_jobs() -> list[tuple[str, str, dict[str, Any]]]:
-    """(workflow, job name, job) for every Postgres job no path filter narrows."""
-
     found: list[tuple[str, str, dict[str, Any]]] = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         document = _workflow(path.name)
@@ -94,8 +68,6 @@ def _unfiltered_postgres_jobs() -> list[tuple[str, str, dict[str, Any]]]:
 
 
 def test_some_job_runs_postgres_on_every_pull_request() -> None:
-    """The property the path filters failed to provide."""
-
     jobs = _unfiltered_postgres_jobs()
     assert jobs, (
         f"no workflow runs a real Postgres with {DSN_VARIABLE} set on an unfiltered "
@@ -117,13 +89,6 @@ def _job_env(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_the_quality_job_runs_the_lexical_default_rather_than_skipping_it() -> None:
-    """The default lexical arm needs an extension stock Postgres lacks.
-
-    On a server without pg_textsearch its suite skips, and a skip reads like a
-    pass. The job must run an image that has it and set the variable that
-    turns those skips into failures.
-    """
-
     job = _quality_job()
     assert str(_job_env(job).get(REQUIRE_PG_TEXTSEARCH)) == "1"
     assert _builds_pheasant_postgres(job), "python-quality does not run deploy/postgres"
@@ -132,8 +97,6 @@ def test_the_quality_job_runs_the_lexical_default_rather_than_skipping_it() -> N
 
 
 def test_every_job_that_runs_pytest_runs_postgres() -> None:
-    """Without a server the conftest exits; a job without one tests nothing."""
-
     missing = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (_workflow(path.name).get("jobs") or {}).items():
@@ -154,7 +117,6 @@ def test_the_postgres_action_builds_the_shipped_image() -> None:
     assert "timescale/timescaledb" not in dockerfile
 
 
-#: Everything this repository ships or runs a database from.
 _SHIPPED = [
     "compose.yaml",
     "deploy/compose/*.yml",
@@ -168,10 +130,6 @@ _SHIPPED = [
 
 
 def test_no_shipped_path_runs_the_timescale_image() -> None:
-    """TimescaleDB's image carries Timescale-licensed components pheasant
-    never used; the shipped stack runs deploy/postgres instead. A manifest
-    that brings it back is caught here, not by a licence review later."""
-
     offenders: list[str] = []
     for pattern in _SHIPPED:
         for path in REPO_ROOT.glob(pattern):
@@ -182,8 +140,6 @@ def test_no_shipped_path_runs_the_timescale_image() -> None:
 
 
 def test_the_quality_job_runs_the_whole_suite_rather_than_a_curated_list() -> None:
-    """A list of tests to run is a list somebody has to remember to update."""
-
     job = _quality_job()
     commands = " ".join(str(step.get("run") or "") for step in job.get("steps") or [])
     assert PYTEST_COMMAND.search(commands)
@@ -195,14 +151,6 @@ def test_the_quality_job_runs_the_whole_suite_rather_than_a_curated_list() -> No
 
 @pytest.mark.parametrize("workflow", ["evaluation.yml", "memory.yml", "tuning.yml"])
 def test_the_filtered_workflows_keep_their_postgres_leg(workflow: str) -> None:
-    """The new job is additive.
-
-    Those three run Postgres against *their* plane's deeper scenarios — a whole
-    evaluation batch, a log-tier roll, a tuning experiment — and dropping them
-    on the grounds that CI now covers the backend would trade depth for
-    breadth. The point was to stop breadth depending on a path filter.
-    """
-
     document = _workflow(workflow)
     matrices = [
         job.get("strategy", {}).get("matrix", {}) for job in (document.get("jobs") or {}).values()
@@ -212,20 +160,10 @@ def test_the_filtered_workflows_keep_their_postgres_leg(workflow: str) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# the `agent` extra: both sides of `workflow: auto`, on every pull request
-# ---------------------------------------------------------------------------
-
 _MATRIX_REF = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
 
 
 def _legs(job: dict[str, Any]) -> list[dict[str, Any]]:
-    """Each matrix leg of ``job`` as its own job, ``${{ matrix.x }}`` substituted.
-
-    Only ``include`` legs and single-axis lists are expanded — what this repo
-    writes. A job with no matrix is one leg.
-    """
-
     matrix = (job.get("strategy") or {}).get("matrix") or {}
     entries: list[dict[str, Any]] = list(matrix.get("include") or [])
     if not entries:
@@ -253,8 +191,6 @@ def _installs_agent(leg: dict[str, Any]) -> bool:
 
 
 def _runs_whole_suite(leg: dict[str, Any]) -> dict[str, Any] | None:
-    """The step that runs every test, unnarrowed, or ``None``."""
-
     for step in leg.get("steps") or []:
         command = str(step.get("run") or "")
         if PYTEST_COMMAND.search(command) and not NARROWED_PYTEST_COMMAND.search(command):
@@ -277,15 +213,6 @@ def _unfiltered_suite_legs() -> list[tuple[str, dict[str, Any]]]:
 
 
 def test_the_agentic_workflow_is_tested_on_every_pull_request() -> None:
-    """The image installs the `agent` extra, so `auto` runs the agent loop.
-
-    Every agentic test importorskips langgraph, and until a leg installed it
-    none of them had ever run in CI — while the planner, the grader and the
-    long-answer outline were exactly what a model switch had silently broken.
-    The leg must also set PHEASANT_REQUIRE_AGENT, or a broken install turns
-    every one of those tests into a skip and the leg into a green check.
-    """
-
     agent_legs = [
         (where, leg)
         for where, leg in _unfiltered_suite_legs()
@@ -300,19 +227,11 @@ def test_the_agentic_workflow_is_tested_on_every_pull_request() -> None:
 
 
 def test_the_workflow_without_the_extra_is_tested_too() -> None:
-    """The other side of `auto`: a region without langgraph falls back to simple.
-
-    Adding the extra everywhere would stop testing the fallback, which is what a
-    minimal `pip install pheasant` runs.
-    """
-
     minimal = [where for where, leg in _unfiltered_suite_legs() if not _installs_agent(leg)]
     assert minimal, "every suite run installs the `agent` extra; the fallback is untested"
 
 
 def test_matrix_legs_are_expanded_with_their_own_values() -> None:
-    """The two tests above read legs, so the reader is checked against the real file."""
-
     job = _workflow("ci.yml")["jobs"]["python-quality"]
     legs = _legs(job)
     assert len(legs) >= 2
@@ -321,14 +240,6 @@ def test_matrix_legs_are_expanded_with_their_own_values() -> None:
 
 
 def test_every_compose_file_names_the_database_image_deploy_postgres_builds() -> None:
-    """One tag, in one file, named everywhere a stack starts its database.
-
-    The tag names the image's contents (PostgreSQL minor, pg_textsearch,
-    revision); `container.yml` publishes exactly deploy/postgres/TAG. A compose
-    file pinned to another tag would pull an image nothing published, or one
-    built from other sources.
-    """
-
     tag = (REPO_ROOT / "deploy" / "postgres" / "TAG").read_text(encoding="utf-8").strip()
     expected = f"ghcr.io/esatt10/pheasant-postgres:{tag}"
     files = [
@@ -346,8 +257,6 @@ def test_every_compose_file_names_the_database_image_deploy_postgres_builds() ->
 
 
 def test_every_job_that_runs_pytest_runs_a_jetstream_broker() -> None:
-    """The work queues are NATS JetStream; the queue tests need a broker."""
-
     missing = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in (_workflow(path.name).get("jobs") or {}).items():

@@ -1,27 +1,3 @@
-"""Serve a repeated question again when its evidence has not changed.
-
-An answer costs its model calls every time it is asked, and the same question
-asked again over the same documents gets the same answer. With
-``assistant.reuse.mode: auto`` (off by default, ``region_settings`` section
-``answer_reuse`` to change it at runtime) an answer is kept, and a repeat is
-served from it when **all** of these hold:
-
-* the same words (case and spacing aside), asked by the same person, in the
-  same knowledge base and scope, with the same depth, visual, intent and model;
-* the question's own search, run now **as the person asking**, returns the
-  same documents with the same contents and chunks (the watched-question
-  fingerprint, ``services/watch_recheck.py``: one function for both);
-* every passage the kept answer cited is still in the index;
-* it is younger than ``ttl_seconds``, and no sync has changed a source it read
-  since (a change-feed consumer deletes those; :func:`register`).
-
-Never reused: a follow-up with ``history``, attachments, live sources, web
-research, explain mode, a question carrying an ``@`` keyword, a composed
-artifact, an inventory answer, and an answer that degraded. ``reuse: off`` on
-a request and ``@fresh`` at the start of a question always ask anew. The
-search still runs on a hit, which is what makes the match safe to serve.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -44,7 +20,6 @@ SECTION = "answer_reuse"
 CHANGEABLE = ("mode", "ttl_seconds")
 CONSUMER = "answer_reuse"
 FRESH = re.compile(r"^\s*@fresh\b\s*", re.IGNORECASE)
-#: Keys of an answer that describe this request rather than the answer.
 _VOLATILE = (
     "artifact",
     "watch",
@@ -56,9 +31,6 @@ _VOLATILE = (
     "query_embedding",
     "model_routing",
 )
-
-
-# --------------------------------------------------------------- settings
 
 
 def _defaults(context: ServiceContext) -> AssistantReuseSettings:
@@ -80,7 +52,7 @@ def current(context: ServiceContext, knowledge_base: str | None = None) -> Assis
     overlay, _meta = _overlay(context, knowledge_base)
     try:
         return replace(_defaults(context), **overlay)
-    except (TypeError, ValueError):  # a row written by a newer build
+    except (TypeError, ValueError):
         logger.warning("ignoring an unreadable answer_reuse setting: %r", overlay)
         return _defaults(context)
 
@@ -95,8 +67,6 @@ def _stored(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def describe(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """What reuse does now, where each value came from, and what is kept."""
-
     require_permission("knowledge.use")
     settings = current(context, knowledge_base)
     overlay, meta = _overlay(context, knowledge_base)
@@ -116,8 +86,6 @@ def update(
     actor: str | None,
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
-    """Change answer reuse for every replica; what is now in force."""
-
     require_permission("settings.manage")
     from pheasant.services import setting_scopes
 
@@ -151,8 +119,6 @@ def update(
 
 
 def clear(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
-    """Forget every kept answer of one knowledge base (an operator admin's)."""
-
     require_permission("settings.manage")
     from pheasant.services.usage import is_operator
 
@@ -164,13 +130,8 @@ def clear(context: ServiceContext, knowledge_base: str | None = None) -> dict[st
     return {"knowledge_base": kb_id, "cleared": before}
 
 
-# --------------------------------------------------------------- lookup
-
-
 @dataclass
 class Probe:
-    """What reuse found for one question, and what it needs to keep the answer."""
-
     asked: str
     hit: dict[str, Any] | None = None
     key: str | None = None
@@ -262,8 +223,6 @@ def lookup(
     live: Any,
     model: Any,
 ) -> Probe:
-    """A kept answer for this question if its evidence is unchanged, else what to keep."""
-
     fresh = bool(FRESH.match(asked))
     if fresh:
         return Probe(asked=FRESH.sub("", asked, count=1), why="@fresh asks anew", fresh=True)
@@ -281,7 +240,7 @@ def lookup(
             list(scope[1] or []),
             scope=_scope(request, scope),
         )
-    except Exception:  # a search that fails here fails again in the answer
+    except Exception:
         logger.debug("reuse fingerprint search failed", exc_info=True)
         return Probe(asked=asked, why="the evidence could not be checked")
     found = watch_recheck.fingerprint(entries)
@@ -353,8 +312,6 @@ def _age(created_at: Any) -> float | None:
 
 
 def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, Any]) -> None:
-    """Keep a fresh answer for the next identical question (when it may be reused)."""
-
     if probe.hit is not None or probe.key is None or probe.fingerprint is None:
         return
     route = payload.get("route") or {}
@@ -388,26 +345,19 @@ def keep(context: ServiceContext, kb_id: str, probe: Probe, payload: dict[str, A
                 datetime.now(UTC).isoformat(timespec="seconds"),
             ),
         )
-    except Exception:  # a cache that cannot keep costs the next repeat, not this answer
+    except Exception:
         logger.warning("could not keep the answer for reuse", exc_info=True)
         return
     payload["reuse"] = {"hit": False, "kept_as": answer_id}
 
 
-# --------------------------------------------------------------- change feed
-
-
 def consume(context: ServiceContext, changes: list[Any]) -> None:
-    """Forget every kept answer that read a source a sync just changed."""
-
     touched = sorted({str(c.source_id) for c in changes if c.source_id and c.changed_content})
     for source in touched:
         context.state.execute("DELETE FROM answer_reuse WHERE sources LIKE ?", (f"%|{source}|%",))
 
 
 def register(feed: Any, context: ServiceContext) -> None:
-    """Add the reuse invalidation to a change-feed runner."""
-
     feed.register(CONSUMER, lambda changes: consume(context, changes))
 
 

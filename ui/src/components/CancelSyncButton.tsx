@@ -1,17 +1,9 @@
+import { Button } from "./form";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { CancelSyncResult } from "../api/types";
 
-/**
- * Stop one source's sync, whether it is running or still waiting for an
- * indexer (`POST /sources/{name}/cancel`).
- *
- * The answer arrives before the stop does: a running sync stops at its next
- * item, a moment later and maybe in another process, so the button says
- * "Stopping…" until the views it refreshes show the run gone. A queued one
- * never starts, and says so. Nothing indexed so far is lost either way.
- */
 export function CancelSyncButton({
   source,
   className = "btn btn--small",
@@ -36,12 +28,10 @@ export function CancelSyncButton({
     },
   });
   const error = cancel.error as Error | null;
-  // Nothing left to stop is not a failure the person needs to act on: the
-  // sync finished (or was stopped by someone else) between render and click.
   const finished = error instanceof ApiError && error.code === "SYNC_NOT_RUNNING";
   return (
     <>
-      <button
+      <Button variant="plain"
         data-permission="sources.manage"
         type="button"
         className={className}
@@ -50,7 +40,7 @@ export function CancelSyncButton({
         title="Stop running and queued syncs for this source. Indexed work is kept."
       >
         {cancel.isPending ? "Cancelling…" : finished ? "Already finished" : (answer ?? label)}
-      </button>
+      </Button>
       {error && !finished ? <span className="error small">{error.message}</span> : null}
     </>
   );

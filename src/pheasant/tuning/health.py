@@ -1,38 +1,3 @@
-"""Stage health from live traffic, between batches.
-
-The tuning plane's diagnosis is computed by replaying a cohort. That is the
-right way to answer "which stage lost the document", because it needs a known
-positive to have lost — but it means a region's picture of its own retrieval is
-only as fresh as its last batch, and a regression introduced by an applied
-bundle stays invisible until somebody runs another one.
-
-This reads the sampled stage digests off the interaction ledger instead. No
-cohort, no replay, no proof: just what the pipeline did on real traffic.
-
-**What that can and cannot say** is the whole design constraint here.
-
-It *can* say: how often each arm contributed, how often a search returned
-nothing and which stage still had candidates when it did, how much each filter
-removed, how often the fused list was longer than what was returned. Every one
-of those is a statement about the machinery, with a denominator, and none of
-them needs anybody to have judged an answer.
-
-It *cannot* say whether retrieval was correct. Nobody told these queries what
-the right answer was. So every metric here is classified ``structural`` — the
-evaluation plane's word for "says what the system did, not whether it helped" —
-and none of them may enter a factual-accuracy claim. Mining "this was served at
-rank 1" out of live traffic as a *positive* would produce a number that
-improves whenever ranking gets more confident regardless of whether it gets
-more correct, which is the one shape this repository has decided repeatedly not
-to build.
-
-The honest use is a **change detector**. An empty-rate that moves from 3% to
-14% after a bundle is applied is a fact about the bundle, and it is actionable
-without anyone having judged a single result. That is what makes this worth
-having between batches, and it is why the health payload always reports the
-bundle each sample ranked under.
-"""
-
 from __future__ import annotations
 
 import json
@@ -43,10 +8,6 @@ from pheasant.search.observability import ARMS, EMPTY_STAGES
 
 logger = logging.getLogger(__name__)
 
-#: Below this many samples nothing is reported at all. A rate over nine
-#: searches is noise wearing a percentage sign, and publishing it invites
-#: somebody to act on it — the same `insufficient_evidence`-rather-than-`0.0`
-#: rule the evaluation plane's metrics follow.
 MINIMUM_SAMPLES = 25
 
 
@@ -57,12 +18,6 @@ def stage_health(
     since: str | None = None,
     limit: int = 5000,
 ) -> dict[str, Any]:
-    """Pipeline behaviour over recently sampled searches.
-
-    Reads only rows that actually carry a digest, and says how many that was —
-    a rate whose denominator is invisible is a rate nobody can argue with.
-    """
-
     rows = _sampled_rows(state, kb_id, since=since, limit=limit)
     samples = len(rows)
     if samples < MINIMUM_SAMPLES:
@@ -118,9 +73,6 @@ def stage_health(
         "classification": "structural",
         "samples": samples,
         "since": since or "",
-        # Every rate carries the count it came from, because "8% empty" and
-        # "8% empty over 25 searches" are different claims and only the second
-        # one is checkable.
         "empty": {
             "count": empty_total,
             "rate": empty_total / samples,
@@ -134,9 +86,6 @@ def stage_health(
             arm: {
                 "observed": arm_present[arm],
                 "contributed": arm_contributed[arm],
-                # Of the searches where this arm ran, how often it returned
-                # anything. A vector arm at 0.02 is a stale or mis-dimensioned
-                # index, and it is costing latency on every hybrid search.
                 "contribution_rate": (
                     arm_contributed[arm] / arm_present[arm] if arm_present[arm] else None
                 ),
@@ -150,9 +99,6 @@ def stage_health(
         },
         "truncation": {"count": truncated, "rate": truncated / samples},
         "results_per_search": returned_total / samples,
-        # Which configuration these samples ranked under. A health payload
-        # spanning an apply is two populations, and reporting it as one would
-        # average away exactly the change somebody is looking for.
         "bundles": bundles,
         "mixed_configurations": len(bundles) > 1,
         "does_not_support": (
@@ -166,8 +112,6 @@ def stage_health(
 
 
 def _sampled_rows(state: Any, kb_id: str, *, since: str | None, limit: int) -> list[dict[str, Any]]:
-    """The stage digests, newest first. Empty when observation is off."""
-
     sql = (
         "SELECT attributes_json FROM interaction_events "
         "WHERE kb_id = ? AND attributes_json IS NOT NULL"
@@ -196,13 +140,6 @@ def _sampled_rows(state: Any, kb_id: str, *, since: str | None, limit: int) -> l
 
 
 def compare_health(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    """Two health payloads, differenced. The change-detector's whole point.
-
-    Deltas only where **both** sides were measured. Differencing against an
-    `insufficient_evidence` payload would produce a number that looks like a
-    regression and is actually an absence of traffic.
-    """
-
     if before.get("status") != "measured" or after.get("status") != "measured":
         return {
             "status": "insufficient_evidence",

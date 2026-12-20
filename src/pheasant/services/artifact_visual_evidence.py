@@ -1,5 +1,3 @@
-"""Structured diagrams share the enclosing artifact's evidence numbering."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -17,8 +15,6 @@ def prepare(payload: dict) -> None:
     for citation in visual:
         matched = next((c for c in citations if identity(c) == identity(citation)), None)
         if matched is None:
-            # Captured evidence may have gained a revision. An unqualified
-            # visual can use it only when its location has one unambiguous match.
             locations = [
                 c
                 for c in citations

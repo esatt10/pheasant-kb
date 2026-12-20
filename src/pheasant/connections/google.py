@@ -1,16 +1,3 @@
-"""Google Drive access: a sign-in, a service account, or a pasted token.
-
-* ``oauth`` -- a person signs in; the flow is ``connections/oauth.py``'s, with
-  :data:`~pheasant.connections.oauth.GOOGLE_DRIVE` as its spec.
-* ``service_account`` -- a JSON key. The region signs a JWT (RS256) and
-  exchanges it for an access token; ``subject`` impersonates a user under
-  domain-wide delegation. Works with no browser, so an agent can connect one.
-* ``token`` -- a pasted access token, used as it is until Google refuses it.
-
-Every network call goes through :func:`_post` (here) or ``oauth._post``,
-which tests replace.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -27,13 +14,10 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 
 
-class GoogleAuthError(oauth.OAuthError):
-    """Google would not issue a token. ``rejected``: the credential itself is bad."""
+class GoogleAuthError(oauth.OAuthError): ...
 
 
 def _post(url: str, form: dict[str, str]) -> dict[str, Any]:
-    """One form POST to Google's token endpoint; module-level so tests replace it."""
-
     try:
         return oauth._post(url, form)
     except oauth.OAuthError as exc:
@@ -73,8 +57,6 @@ def _service_account_assertion(key: dict[str, Any], subject: str | None) -> str:
 
 
 def parse_service_account(text: str) -> dict[str, Any]:
-    """A service account key, refusing anything that is not one."""
-
     try:
         key = json.loads(text)
     except ValueError as exc:
@@ -94,8 +76,6 @@ _lock = threading.Lock()
 def access_token_for(
     secret: dict[str, Any], *, persist: Callable[[dict[str, Any]], None] | None = None
 ) -> str:
-    """A live access token for a Drive connection's sealed secret."""
-
     if secret.get("token"):
         return str(secret["token"])
     if secret.get("refresh_token") or secret.get("access_token"):

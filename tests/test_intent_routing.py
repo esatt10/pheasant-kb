@@ -1,19 +1,3 @@
-"""The intent router: depth and visual beside intent, and what each changes.
-
-Three claims, each with a way to fail:
-
-1. **The rules read questions the way a person would**, on a labelled set —
-   the router's evaluation set. A change that moves any row fails here, which
-   is the point: routing is a product decision, and it should not drift as a
-   side effect of an edit to a regex.
-2. **``short`` is exactly the old behaviour.** No classify step on the simple
-   workflow, the same search size, the same prompt. The default route must not
-   cost the answers pheasant already gives anything.
-3. **``medium`` and ``long`` do what they say**, including the long answer's
-   outline → parallel sections → stitch, a section that fails or overruns
-   degrading to its passages, and every marker keeping the global numbering.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -27,7 +11,6 @@ from pheasant.assistant.retrieval import PheasantRetriever
 from pheasant.assistant.workflows import WorkflowRequest
 from pheasant.assistant.workflows.simple import SimpleWorkflow
 
-# (question, depth, visual) — the router's labelled evaluation set.
 LABELLED = [
     ("what does the sync engine do?", "short", "none"),
     ("briefly, what is a region?", "short", "none"),
@@ -50,7 +33,6 @@ LABELLED = [
     ("Do not draw a timeline, give a detailed explanation", "long", "none"),
     ("Not a brief answer, explain in detail", "long", "none"),
     ("Without a detailed report, compare costs", "medium", "none"),
-    # The false positives the patterns were narrowed against.
     ("how do I configure visual studio code for this repo?", "short", "none"),
     ("help me figure out why sync is slow", "short", "none"),
     ("show me how to figure out the region's generation", "short", "none"),
@@ -70,7 +52,6 @@ def test_a_pinned_axis_wins_over_the_question() -> None:
         "pinned",
     )
     assert routing.classify_visual("draw the pipeline", "none")[0] == "none"
-    # "auto" and junk are both "read the question".
     assert routing.classify_depth("explain in detail", "auto")[0] == "long"
     assert routing.classify_depth("explain in detail", "enormous")[0] == "long"
 
@@ -80,11 +61,6 @@ def test_a_depth_profile_never_overrides_what_the_caller_set() -> None:
     assert merged["max_context_passages"] == 5
     assert merged["max_sections"] == routing.DEPTH_PROFILES["long"]["max_sections"]
     assert routing.depth_options("short", {"a": 1}, set()) == {"a": 1}
-
-
-# ---------------------------------------------------------------------------
-# The simple workflow under each depth
-# ---------------------------------------------------------------------------
 
 
 class _Search:
@@ -166,11 +142,6 @@ def test_the_single_pass_workflow_says_when_it_answers_long_as_medium() -> None:
 
     assert "answered as medium in one call" in result.steps[0].detail
     assert len(llm.calls) == 1
-
-
-# ---------------------------------------------------------------------------
-# Long form: outline → sections → stitch
-# ---------------------------------------------------------------------------
 
 
 def _citations(n: int) -> list[dict]:
@@ -292,7 +263,6 @@ def test_a_long_agentic_answer_is_outlined_written_and_stitched() -> None:
     assert "### Area zero\n\nBody for Area zero [2]." in result.answer
     assert result.route["depth"] == "long" and result.counts["depth"] == "long"
     section_prompts = [p for s, p, _ in llm.calls if "ONE section" in s]
-    # Each section saw only its own passages, under their original numbers.
     zero = next(p for p in section_prompts if "Area zero" in p)
     assert "[2] docs/1.md" in zero and "[1] docs/0.md" not in zero
 

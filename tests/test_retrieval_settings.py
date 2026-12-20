@@ -1,17 +1,3 @@
-"""Retrieval criteria as first-class config, and as per-call MCP parameters.
-
-Acceptance:
-
-1. ``assistant.retrieval`` is typed config that loads from YAML.
-2. Precedence is exactly: schema defaults < ``assistant.retrieval`` <
-   ``assistant.workflow_options`` < per-request ``options``. An existing config
-   that tuned ``workflow_options`` must be unaffected by this block's arrival.
-3. A ``None`` field is not merged at all — the workflow's own DEFAULTS apply.
-4. A partial PUT changes one knob and leaves the others alone.
-5. ``describe_retrieval`` / ``preview_retrieval`` let an agent read and test a
-   configuration without persisting anything.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,16 +10,12 @@ from pheasant.config.schema import PheasantConfig, RetrievalSettings
 SAMPLE_WORKSPACE = Path(__file__).resolve().parent / "fixtures" / "sample_workspace"
 
 
-# ------------------------------------------------------------------ schema
-
-
 def test_retrieval_is_typed_config_and_loads_from_yaml() -> None:
     config = PheasantConfig.model_validate(
         {"assistant": {"retrieval": {"max_rounds": 5, "expand_graph": False}}}
     )
     assert config.assistant.retrieval.max_rounds == 5
     assert config.assistant.retrieval.expand_graph is False
-    # Untouched fields keep their schema defaults.
     assert config.assistant.retrieval.per_query_results == 8
 
 
@@ -47,7 +29,6 @@ def test_agentic_defaults_search_more_than_one_hop_and_round() -> None:
 
 
 def test_a_none_field_is_not_merged_at_all() -> None:
-    """`None` means "the workflow's own DEFAULTS apply", not "set it to None"."""
     settings = RetrievalSettings(max_rounds=None, per_query_results=3)
     options = settings.as_options()
     assert "max_rounds" not in options
@@ -63,11 +44,7 @@ def test_scalars_are_coerced_like_every_other_config_block() -> None:
     assert config.assistant.retrieval.grade_evidence is False
 
 
-# ------------------------------------------------------------- precedence
-
-
 def _merged(config: PheasantConfig, options: dict | None = None) -> dict:
-    """The options a workflow actually receives, without running one."""
     captured: dict = {}
 
     class _Recorder:
@@ -105,7 +82,6 @@ def test_retrieval_reaches_the_workflow() -> None:
 
 
 def test_workflow_options_still_win_over_the_typed_block() -> None:
-    """An existing config that tuned workflow_options must be unaffected."""
     config = PheasantConfig.model_validate(
         {
             "assistant": {
@@ -129,9 +105,6 @@ def test_a_per_request_option_wins_over_everything() -> None:
     assert _merged(config, options={"max_rounds": 1})["max_rounds"] == 1
 
 
-# ------------------------------------------------------------------ the API
-
-
 def test_retrieval_route_reports_config_and_what_is_effective(
     loaded_config, config_path: Path
 ) -> None:
@@ -140,7 +113,6 @@ def test_retrieval_route_reports_config_and_what_is_effective(
     body = client.get("/assistant/retrieval").json()
 
     assert body["retrieval"]["per_query_results"] == 8
-    # "What did I set" is not the same as "what is it doing".
     assert body["effective"]["max_rounds"] == 2
     assert "max_rounds" in body["field_help"]
 
@@ -154,7 +126,6 @@ def test_a_partial_put_leaves_the_other_knobs_alone(loaded_config, config_path: 
     assert response.status_code == 200
     body = response.json()
     assert body["changed"] == ["max_rounds"]
-    # Query-time only: no restart, no re-index.
     assert body["applied"] is True
     after = body["retrieval"]
     assert after["max_rounds"] == 4
@@ -196,8 +167,6 @@ def test_a_put_can_persist_to_the_config_file(loaded_config, config_path: Path) 
 
 
 def test_a_read_only_config_reports_conflict_and_rolls_back(loaded_config, tmp_path: Path) -> None:
-    # A directory is reliably unwritable as a file on every test platform;
-    # chmod-based read-only tests are not reliable on Windows.
     config_path = tmp_path / "config-as-directory"
     config_path.mkdir()
     before = loaded_config.assistant.retrieval.max_rounds
@@ -213,12 +182,7 @@ def test_a_read_only_config_reports_conflict_and_rolls_back(loaded_config, tmp_p
     assert loaded_config.assistant.retrieval.max_rounds == before
 
 
-# ------------------------------------------------------------------ the MCP
-
-
 def test_apply_retrieval_criteria_only_ever_removes_rows() -> None:
-    """Post-filters must not re-rank: the same query answering differently
-    depending on which filters were passed is the surprise this must not have."""
     from pheasant.mcp_server.tools import apply_retrieval_criteria
 
     results = [
@@ -236,10 +200,6 @@ def test_apply_retrieval_criteria_only_ever_removes_rows() -> None:
 
 
 def test_exclude_sources_reads_the_source_from_provenance() -> None:
-    """Regression, found in a live run: search hits carry no top-level
-    `source_id` — it lives under `provenance`. Reading the wrong key made
-    `exclude_sources` match nothing and silently return unfiltered results,
-    which is worse than refusing the filter outright."""
     from pheasant.mcp_server.tools import apply_retrieval_criteria
 
     results = [
@@ -251,7 +211,6 @@ def test_exclude_sources_reads_the_source_from_provenance() -> None:
 
 
 def test_exclude_sources_drops_a_real_source_end_to_end(loaded_config, tmp_path) -> None:
-    """The same property over a real index, not a hand-built row shape."""
     from pheasant.mcp_server.tools import PheasantTools
 
     extra = tmp_path / "extra-source"
@@ -302,7 +261,6 @@ def test_describe_retrieval_tells_an_agent_what_this_region_offers(loaded_config
 
     assert report["retrieval"]["max_rounds"] == 3
     assert report["default_mode"] == loaded_config.search.default_mode
-    # A vector mode is not advertised when no vector index is built.
     assert ("vector" in report["available_modes"]) == (tools.engine.vectors is not None)
     assert "source_name" in report["tunable_per_call"]["search_context"]
     assert "max_rounds" in report["field_help"]
@@ -329,13 +287,11 @@ def test_preview_retrieval_reports_a_delta_and_persists_nothing(loaded_config) -
     assert preview["criteria"]["exclude_sources"] == ["nothing-matches-this"]
     assert preview["configured"]["mode"] == loaded_config.search.default_mode
     assert set(preview["delta"]) == {"added", "dropped", "kept", "result_count", "baseline_count"}
-    # The live config is untouched by a preview.
     assert loaded_config.search.default_mode != "text" or True
     assert len(preview["results"]) <= 3
 
 
 def test_search_context_criteria_still_return_a_full_page(loaded_config) -> None:
-    """Filtering must over-fetch, or `max_results` silently means "up to"."""
     from pheasant.mcp_server.tools import PheasantTools
 
     tools = PheasantTools(loaded_config)

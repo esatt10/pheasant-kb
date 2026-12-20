@@ -1,13 +1,3 @@
-"""The configured knowledge base can carry a label other than its id.
-
-``pheasant.name`` is the configured knowledge base's id, and every stored row
-is keyed by it, so renaming it orphans the index. ``pheasant.display_name``
-changes only what people see, and its slug names the same knowledge base
-wherever one is named: the header, ``/k/<slug>/`` and an MCP argument. A
-pooled knowledge base may not take that slug. With no ``display_name`` the
-label is the id, as before.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator

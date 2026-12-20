@@ -1,26 +1,3 @@
-"""Long answers: an outline, then each section from only its own passages.
-
-One prompt holding two dozen whole files and asked for a report produces a
-worse report than the same model writing five sections from five small piles
-of evidence — long contexts lose the middle, and a single call makes the
-reader wait for the whole thing before seeing any of it. So a ``long`` answer
-is three steps:
-
-1. **Outline** (one call). The model reads short previews of every passage and
-   returns a two-or-three sentence direct answer plus up to ``max_sections``
-   headings, each naming the passage numbers it will draw on.
-2. **Fill** (one call per section, in parallel up to ``section_concurrency``).
-   Each section sees only its own passages — hydrated in full — under their
-   *original* numbers, so the ``[n]`` markers it writes index the one citation
-   list the answer ships with and ``verify_node`` checks them unchanged.
-3. **Stitch**. Deterministic: the overview, then each section under a
-   ``###`` heading, in outline order.
-
-It degrades rather than fails. No usable outline: passages are grouped by
-directory instead. A section that errors or misses the deadline is written
-extractively from its passages, and the step list says which.
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -37,8 +14,7 @@ from pheasant.assistant.workflows import WorkflowStep
 from pheasant.telemetry import answer_spend
 
 
-class AnswerLimitReached(RuntimeError):
-    """A deep answer's spend limit stopped a section before its model call."""
+class AnswerLimitReached(RuntimeError): ...
 
 
 OUTLINE_SYSTEM = """You plan a long, sectioned answer from retrieved passages.
@@ -75,8 +51,6 @@ def outline_prompt(question: str, citations: list[dict], history_text: str = "")
 
 
 def plan_sections(raw: str | None, citations: list[dict], max_sections: int) -> dict[str, Any]:
-    """Validate the outline, or fall back to grouping by directory."""
-
     valid = {int(c["index"]) for c in citations}
     parsed = _parse_json(raw) or {}
     sections: list[dict[str, Any]] = []
@@ -107,8 +81,6 @@ def plan_sections(raw: str | None, citations: list[dict], max_sections: int) -> 
 
 
 def group_by_location(citations: list[dict], max_sections: int) -> list[dict[str, Any]]:
-    """Sections from where the passages live: deterministic and model-free."""
-
     groups: dict[str, list[int]] = {}
     for citation in citations:
         path = str(citation.get("relative_path") or "")
@@ -133,14 +105,6 @@ def write_sections(
     concurrency: int,
     deadline_seconds: float,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Fill every section; return ``(sections, degraded_headings)``.
-
-    ``write(section, its_citations)`` is the model call and may raise;
-    ``fallback(its_citations)`` is the extractive text used when it does or
-    when the deadline passes first. Calls run under a copy of the caller's
-    context so token accounting (a ``ContextVar``) still sees them.
-    """
-
     by_index = {int(c["index"]): c for c in citations}
     jobs = [
         (section, [by_index[n] for n in section["passages"] if n in by_index])
@@ -149,8 +113,6 @@ def write_sections(
     results: list[dict[str, Any]] = []
     degraded: list[str] = []
     started = time.monotonic()
-    # Not a `with` block: leaving one joins every worker, which would make the
-    # deadline a suggestion — the answer would still wait for the slowest call.
     pool = ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(jobs) or 1)))
     try:
         futures = [
@@ -165,7 +127,7 @@ def write_sections(
                 future.cancel()
                 text, reason = fallback(own), "time budget reached"
                 degraded.append(f"{section['heading']} ({reason})")
-            except Exception as exc:  # a failed section must not fail the answer
+            except Exception as exc:
                 text, reason = fallback(own), short(str(exc))
                 degraded.append(f"{section['heading']} ({reason})")
             else:
@@ -213,8 +175,6 @@ def write_long(
     history_text: str,
     evidence: dict,
 ) -> tuple[str, list[WorkflowStep]]:
-    """Outline → sections in parallel → stitch. Raises only if the outline call does."""
-
     llm = ctx["llm"]
     request = ctx.get("request")
     intent = str(state.get("intent") or "knowledge")
@@ -248,8 +208,6 @@ def write_long(
     budget = int(options.get("section_output_tokens") or 1200)
 
     def write(section: dict, own: list[dict]) -> str:
-        # A deep answer at its own spend limit starts no more model calls: the
-        # section is written from its passages, as a late one is.
         spend = answer_spend.current()
         if spend is not None and spend.reached():
             raise AnswerLimitReached(f"{spend.money(spend.limit)} answer limit reached")

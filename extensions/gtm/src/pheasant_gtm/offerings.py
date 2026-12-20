@@ -1,5 +1,3 @@
-"""Company-owned products and services, with bounded evidence for each claim."""
-
 from __future__ import annotations
 
 import re
@@ -108,7 +106,6 @@ _SERVICE_LABELS = {
     "customs services": "Customs services",
 }
 
-# Controlled facets are public. The source wording is stored only in analyst evidence.
 _PATTERNS = {
     "capabilities": {
         "warehouse management": r"\bwarehouse management\b",
@@ -182,7 +179,6 @@ def _marketplace(parts: SplitResult, segments: list[str]) -> bool:
 
 
 def route(address: str) -> tuple[str, str, bool] | None:
-    """Classify an offering route and distinguish a catalog from a detail page."""
     parts = urlsplit(address)
     segments = [unquote(item).casefold() for item in parts.path.split("/") if item]
     if parts.query or set(segments) & _IGNORE or _marketplace(parts, segments):
@@ -253,13 +249,11 @@ _SERVICE_LIST = re.compile(
     re.I,
 )
 _MINOR = frozenset("a an and & of the for to in on with or by at".split())
-# Headings that start the next section of a page: who is served, where, how.
 _NEXT_SECTION = re.compile(
     r"^(?:where we work|who we (?:serve|work with)|(?:our |the )?(?:industries|sectors|markets)"
     r"(?: we serve)?|(?:[\w&'’-]+ ){0,3}(?:methodology|approach))\s*[:?]?$",
     re.I,
 )
-# A careers page describes the work to candidates; its lists are not offerings.
 _CAREERS_PATH = re.compile(
     r"(?:^|/)(?:careers?|hiring|jobs|join(?:-us)?|work-with-us)(?:/|$)", re.I
 )
@@ -273,19 +267,7 @@ def _title_case(text: str) -> bool:
 
 
 def listed_services(lines: list[str]) -> list[tuple[str, str]]:
-    """Services a page lists under its own heading ("Our Services:", "What can
-    we help with?", "Capabilities"). Consultancies publish their offering as a
-    heading and a short list, with no product name for any other rule to find.
-
-    Title-case entries are the service names when at least two have more than
-    one word (the lines beneath each are its scope, tagline or description,
-    and a one-word name such as "Cloud" counts beside them); otherwise a list
-    of three or more short entries is the offering itself. The list ends at
-    the next section's heading (an all-capitals line, one naming industries
-    or a method, or a sentence standing alone) or at prose, two long lines in
-    a row; an entry that only names industries is a market, not a service."""
-
-    from pheasant_gtm.sales import segment_name  # sales imports this module
+    from pheasant_gtm.sales import segment_name
 
     for index, line in enumerate(lines):
         heading = line.strip()
@@ -300,14 +282,11 @@ def listed_services(lines: list[str]) -> list[tuple[str, str]]:
                 or _SERVICE_LIST.match(text)
                 or _NEXT_SECTION.match(text)
                 or (count >= 2 and text.isupper())
-                # A sentence of its own introduces the next section; a card's
-                # description is longer and its tagline has no full stop.
                 or (6 <= count <= 12 and text.endswith("."))
             ):
                 break
             if count > 12:
                 long_run += 1
-                # A card's description follows its name; prose has no names.
                 if long_run >= 2 or not titled:
                     break
                 continue
@@ -332,7 +311,6 @@ def listed_services(lines: list[str]) -> list[tuple[str, str]]:
 
 
 def _candidate_names(doc: Document, vendor: str, lines: list[str]):
-    """Yield a name only with evidence of an offering and the company's role."""
     parts = urlsplit(doc.url)
     segments = [unquote(item).casefold() for item in parts.path.split("/") if item]
     marketplace = _marketplace(parts, segments)
@@ -415,8 +393,6 @@ def _candidate_names(doc: Document, vendor: str, lines: list[str]):
                 )
                 yield owned_name, kind, "provider", line
                 break
-    # A vendor's official product catalog explicitly labels its own offerings.
-    # This also works with catalog pages archived before structured product metadata.
     if (
         not slug
         and kind == "product"
@@ -480,8 +456,6 @@ def inventory(
             )
             row["sources"].add(doc.url)
             traces[key].append({"url": doc.url, "quote": proof[:380], "field": "offering"})
-            # On a portfolio page, attach features only when the line names
-            # this product. A single offering's detail page can use its body.
             dedicated = len(candidates) == 1 and bool(route(doc.url) and route(doc.url)[1])
             for field, patterns in _COMPILED.items():
                 for term, pattern in patterns.items():

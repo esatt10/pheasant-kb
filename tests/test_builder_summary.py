@@ -1,5 +1,3 @@
-"""Exact authorization and fail-closed model behavior for builder summaries."""
-
 from types import SimpleNamespace
 
 import pytest

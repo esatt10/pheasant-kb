@@ -1,5 +1,3 @@
-"""Application operations shared by the GTM research CLI and HTTP API."""
-
 from __future__ import annotations
 
 import json
@@ -25,8 +23,7 @@ class BusyRun(RuntimeError):
     pass
 
 
-class LegacyRun(RuntimeError):
-    """This checkpoint predates the isolated parser."""
+class LegacyRun(RuntimeError): ...
 
 
 class RunNotFound(ServiceError):
@@ -186,8 +183,6 @@ def _change(store: RunStore, run_id: str, operation) -> None:
 
 
 def _advance(store: RunStore, run: dict, config: Any) -> None:
-    # The region's web search with this knowledge base's web research setting
-    # (or why there is none).
     searcher = web_search.for_knowledge_base(config, store.state, store.kb_id)
     if (
         config is None
@@ -207,8 +202,6 @@ def _advance(store: RunStore, run: dict, config: Any) -> None:
             models.effective_config(config, store.state), request.model, request.decision_model
         )
     except (models.UnknownModel, models.ModelSelectionDisabled):
-        # A catalog change between checkpoints must not send evidence to a
-        # different model from the one the caller explicitly selected.
         workflow.advance(run, searcher=searcher)
         return
     env = connection_environment()
@@ -239,8 +232,6 @@ def step(store: RunStore, run_id: str, *, config: Any = None) -> dict:
         return current
 
     def advance(run: dict) -> None:
-        # A span, metrics and GTM's usage channel around the step itself
-        # (after the lease is held), so its model calls are counted as GTM's.
         with telemetry.step(run_id, run) as finished:
             _advance(store, run, config)
             finished(run)

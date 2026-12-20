@@ -1,20 +1,3 @@
-"""Offboarding: disabled people, the directory's word, and short sessions.
-
-Offline, on the fixtures `test_entra_identity.py` builds. What runs is the
-real guard, identity service, offboarding service and both transports; the
-two directory reads (SCIM ``/Users`` and Graph ``accountEnabled``) are fakes
-handed in where the code takes them.
-
-The rules under test: a disabled person is refused at every door at once and
-every credential they held is revoked; enabling them lets them sign in again
-and brings no revoked key back; nobody disables themself, and only an
-operator admin disables an admin the deployment pinned; the identity provider
-disables and restores its own rows and never an Admin's; a failed directory
-read withdraws nobody; a session past its age or idle limit stops working,
-and an Admin can only shorten those limits; a ``group:`` member of a team
-space admits that group.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -82,9 +65,6 @@ def _services(app):
     return ServiceContext(config=app.state.config, state=app.state.state, searcher=None)
 
 
-# --- disabling and enabling a person -----------------------------------------
-
-
 def test_a_disabled_person_is_refused_everywhere_and_their_keys_stay_revoked(region, tenant):
     _, client = region
     admin = _operator(tenant)
@@ -108,8 +88,6 @@ def test_a_disabled_person_is_refused_everywhere_and_their_keys_stay_revoked(reg
 
     enabled = client.delete("/access/disabled/bob@example.com", headers=admin)
     assert enabled.status_code == 200 and enabled.json()["status"] == "enabled"
-    # They sign in again with their grant; the key revoked at the disable stays revoked,
-    # including in the cache of resolutions this process held from before.
     assert _role(client, bob) == "Contributor"
     assert client.get("/auth/me", headers=held).status_code == 401
     assert client.get("/access/disabled", headers=admin).json()["people"] == []
@@ -141,11 +119,9 @@ def test_nobody_disables_themself_and_a_pinned_admin_needs_the_operator(region, 
     assert own.status_code == 422 and "your own account" in own.json()["detail"]
     pinned = client.post("/access/disabled", json={"person": OPERATOR}, headers=alma)
     assert pinned.status_code == 403 and pinned.json()["code"] == "OPERATOR_REQUIRED"
-    # A Contributor manages no security at all.
     _grant(client, "bob@example.com", "Contributor")
     bob = _token(tenant, "bob@example.com", 1)
     assert client.get("/access/disabled", headers=bob).status_code == 403
-    # The operator can, and the pinned admin is then out too.
     done = client.post("/access/disabled", json={"person": OPERATOR}, headers=_operator_header())
     assert done.status_code == 200, done.text
     assert client.get("/auth/me", headers=_operator(tenant)).status_code == 401
@@ -183,9 +159,6 @@ def test_both_surfaces_answer_and_refuse_alike(region, tenant):
         reset_identity(token)
 
 
-# --- the directory's word ----------------------------------------------------
-
-
 def test_the_directory_sync_disables_the_inactive_and_restores_only_its_own(region, tenant):
     from pheasant.security import idp
 
@@ -196,7 +169,6 @@ def test_the_directory_sync_disables_the_inactive_and_restores_only_its_own(regi
     config.security.idp.base_url = "https://scim.example/scim/v2"
     users = {"bob@example.com": False, "carol@example.com": True, "dave@example.com": False}
     _grant(client, "bob@example.com", "Reader")
-    # An Admin disabled dave by hand; the directory saying "active" must not undo it.
     client.post("/access/disabled", json={"person": "dave@example.com"}, headers=_operator(tenant))
 
     def sync():
@@ -208,7 +180,7 @@ def test_the_directory_sync_disables_the_inactive_and_restores_only_its_own(regi
     assert client.get("/auth/me", headers=_token(tenant, "bob@example.com", 1)).status_code == 401
     rows = {p["email"]: p["source"] for p in directory.withdrawn(state, kb)}
     assert rows == {"bob@example.com": "directory", "dave@example.com": "admin"}
-    assert sync()["accounts"] == {"disabled": 0, "restored": 0}  # idempotent
+    assert sync()["accounts"] == {"disabled": 0, "restored": 0}
 
     users.update({"bob@example.com": True, "dave@example.com": True})
     assert sync()["accounts"] == {"disabled": 0, "restored": 1}
@@ -244,7 +216,6 @@ def test_the_account_check_follows_entra_and_withdraws_nobody_on_a_failure(regio
     bob = _token(tenant, "bob@example.com", 1)
     assert client.post("/auth/keys", json={"name": "laptop"}, headers=bob).status_code == 200
 
-    # Off by default: nothing runs.
     assert directory.run_account_check(config, state, lookup=lambda _: False) is None
     config.security.entra.account_check_minutes = 30
 
@@ -259,16 +230,12 @@ def test_the_account_check_follows_entra_and_withdraws_nobody_on_a_failure(regio
     checked = directory.run_account_check(config, state, lookup=enabled.get, force=True)
     assert checked == {"checked": 1, "disabled": 1, "restored": 0}
     assert client.get("/auth/me", headers=bob).status_code == 401
-    # Not due again until its interval has passed.
     assert directory.run_account_check(config, state, lookup=enabled.get) is None
 
     enabled[_oid(1)] = True
     restored = directory.run_account_check(config, state, lookup=enabled.get, force=True)
     assert restored["restored"] == 1
     assert _role(client, bob) == "Reader"
-
-
-# --- session limits ----------------------------------------------------------
 
 
 def _session_row(state, credential: str) -> str:
@@ -306,9 +273,9 @@ def test_a_session_stops_past_its_age_or_idle_limit(region, tenant):
 
     for created, used, live in (
         (timedelta(hours=7), timedelta(minutes=5), True),
-        (timedelta(hours=9), timedelta(minutes=5), False),  # past the 8-hour age
-        (timedelta(hours=2), timedelta(minutes=61), False),  # idle past 60 minutes
-        (timedelta(minutes=30), None, True),  # never used: idle counts from sign-in
+        (timedelta(hours=9), timedelta(minutes=5), False),
+        (timedelta(hours=2), timedelta(minutes=61), False),
+        (timedelta(minutes=30), None, True),
     ):
         _age(state, token_id, created=created, used=used)
         identity_service.forget()
@@ -337,7 +304,6 @@ def test_an_admin_can_only_shorten_the_session_limits(region, tenant):
     events = client.get("/audit", params={"action": "access.sessions_changed"}, headers=admin)
     assert events.json()["events"]
 
-    # A session issued now lasts the shorter time, and one issued earlier stops at it.
     state = app.state.state
     person = Identity("op@host.example", "entra_sso", subject=OPERATOR, tenant_id=TENANT)
     session = app.state.identity.issue_session(person)
@@ -352,15 +318,11 @@ def test_an_admin_can_only_shorten_the_session_limits(region, tenant):
     app.state.identity.forget()
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {session}"}).status_code == 401
 
-    # Zero returns a limit to the configuration's.
     reset = client.put(
         "/access/sessions", json={"session_hours": 0, "session_idle_minutes": 0}, headers=admin
     )
     assert (reset.json()["session_hours"], reset.json()["session_idle_minutes"]) == (8, 60)
     service._forget_policy()
-
-
-# --- groups in a team space --------------------------------------------------
 
 
 def test_a_group_member_admits_the_whole_group(region, tenant):
@@ -389,7 +351,6 @@ def test_a_group_member_admits_the_whole_group(region, tenant):
         token = bind_identity(Identity(who, "entra_token", roles=("Reader",)))
         try:
             assert kb_scope.visible(row, context.state, context.config) is sees, who
-            # Without the configuration nothing can say who is in a group.
             assert kb_scope.visible(row, context.state) is False, who
         finally:
             reset_identity(token)

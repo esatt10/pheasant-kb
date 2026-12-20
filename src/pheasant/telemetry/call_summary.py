@@ -1,17 +1,7 @@
-"""What a call did, said without what it carried.
-
-One summary for both transports (``api/observation_map.py`` for an HTTP
-write, ``mcp_server/observation.py`` for a tool call), so an action taken
-over MCP and the same action over HTTP read alike on the ledger: ids, names
-and flags kept, lists counted, settings named by key, and never a value whose
-key looks like a credential.
-"""
-
 from __future__ import annotations
 
 from typing import Any
 
-#: Values an action summary keeps verbatim; everything else is a count or a key.
 SAFE_KEYS = (
     "name",
     "source_name",
@@ -31,9 +21,7 @@ SAFE_KEYS = (
     "days",
     "format",
 )
-#: Lists an action summary counts rather than copies.
 COUNTED_KEYS = ("urls", "ids", "artifact_ids", "documents", "paths", "folders", "files", "names")
-#: A key whose value is never recorded, whatever the route.
 SECRET_MARKS = ("key", "token", "secret", "password", "credential", "authorization")
 MAX_VALUE = 120
 
@@ -44,8 +32,6 @@ def _secret(key: str) -> bool:
 
 
 def summary(path_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-    """Path parameters, whitelisted scalar fields, and list sizes."""
-
     out: dict[str, Any] = {
         key: str(value)[:MAX_VALUE] for key, value in path_params.items() if not _secret(key)
     }
@@ -61,14 +47,10 @@ def summary(path_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]
 
 
 def changed_keys(path_params: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-    """Which settings a write changed: their names, never their values."""
-
     return {**summary(path_params, {}), "changed_keys": sorted(str(k) for k in body)[:50]}
 
 
 def joined_queries(queries: list[Any]) -> str:
-    """A batch's queries on one row: each to 200 characters, ``; `` between."""
-
     texts = []
     for query in queries:
         text = query.get("query") if isinstance(query, dict) else query

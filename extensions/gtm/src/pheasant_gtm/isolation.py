@@ -1,13 +1,9 @@
-"""Kernel isolation for the trusted parser program, before it reads publisher bytes."""
-
 from __future__ import annotations
 
 import ctypes
 import errno
 import sys
 
-# The worker receives only stdin/stdout/stderr. Disallow all path resolution,
-# sockets, execution, descriptor duplication and creation by default.
 _ALLOWED = """
 read write close fstat lseek brk mmap mmap2 mremap munmap mprotect madvise
 futex futex_time64 rseq getrandom getpid gettid getrusage clock_gettime
@@ -28,7 +24,6 @@ def confine() -> None:
 
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.argtypes = [ctypes.c_int, *([ctypes.c_ulong] * 4)]
-    # PR_SET_NO_NEW_PRIVS is required before an unprivileged seccomp filter.
     if libc.prctl(38, 1, 0, 0, 0):
         raise RuntimeError("could not disable privilege escalation")
     seccomp = ctypes.CDLL("libseccomp.so.2")
@@ -43,7 +38,6 @@ def confine() -> None:
     ]
     seccomp.seccomp_load.argtypes = [ctypes.c_void_p]
     seccomp.seccomp_release.argtypes = [ctypes.c_void_p]
-    # SCMP_ACT_ERRNO(EPERM) and SCMP_ACT_ALLOW.
     context = seccomp.seccomp_init(0x00050000 | errno.EPERM)
     if not context:
         raise RuntimeError("could not initialize syscall filter")

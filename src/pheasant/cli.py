@@ -11,12 +11,6 @@ from pheasant.sync.worker import PROGRESS_MARKER as worker_progress_marker
 
 
 def _print_scan(report: dict) -> None:
-    """Human-readable pre-flight for one source.
-
-    The point of the depth table is that a depth cap should be picked from
-    evidence — "depth 2 gets me 900 files, depth 3 gets me 40,000" — rather
-    than guessed and then discovered by an OOM.
-    """
     name = report.get("source_id")
     if not report.get("scannable"):
         print(f"{name}: not scannable — {report.get('reason')}")
@@ -48,14 +42,6 @@ def _print_scan(report: dict) -> None:
 
 
 def _print_projection(report: dict) -> None:
-    """Turn the scan's counts into a sizing answer (Phase 35.7).
-
-    `scan` already walks without reading and reports files and bytes. Those
-    are exactly the two inputs the capacity model needs, so the projection is
-    free here — and this is the moment it is useful, before anyone has
-    committed to a first index and discovered the answer by OOM.
-    """
-
     from pheasant.capacity import project
 
     projection = report.get("projection")
@@ -79,20 +65,6 @@ def _print_projection(report: dict) -> None:
 
 
 def _print_evaluation_projection(report: dict) -> None:
-    """What an evaluation batch would cost on a corpus this size.
-
-    Printed here because this is the moment an operator is deciding what to
-    provision, and because the evaluation plane scales on a *different axis*
-    from the corpus: it grows with cohort size times the ablation matrix, not
-    with file count. A region with a million files and forty recorded queries
-    has a large index and a trivial evaluation, and the reverse is equally
-    possible — so a single "how big should this be" number would describe
-    neither.
-
-    Only shown when evaluation is switched on: an operator who has not enabled
-    it does not need a volume estimate for it.
-    """
-
     evaluation = report.get("evaluation_projection")
     if not evaluation:
         return
@@ -114,11 +86,6 @@ def _print_evaluation_projection(report: dict) -> None:
 
 
 def _sync_services(engine, cfg, config_path=None, policy=None, jobs=None):
-    """Build the watcher + scheduler pair sharing one sync serialization lock.
-
-    SyncEngine is not safe for concurrent syncs within a process, so both
-    background services funnel their sync calls through the same lock.
-    """
     import threading
 
     from pheasant.sync.scheduler import SchedulerService
@@ -126,8 +93,6 @@ def _sync_services(engine, cfg, config_path=None, policy=None, jobs=None):
 
     sync_lock = threading.Lock()
     if config_path is not None:
-        # Serving: background syncs run in a child process, so a scheduled
-        # re-index never competes with queries for the GIL.
         from pheasant.sync.worker import WorkerBackedEngine
 
         engine = WorkerBackedEngine(engine, config_path)
@@ -138,7 +103,6 @@ def _sync_services(engine, cfg, config_path=None, policy=None, jobs=None):
             cfg,
             sync_lock=sync_lock,
             log_upkeep=_owns_log_upkeep(cfg, policy),
-            # A beat is a job only where its hook takes the worker's events.
             jobs=jobs if config_path is not None else None,
         ),
         sync_lock,
@@ -146,17 +110,6 @@ def _sync_services(engine, cfg, config_path=None, policy=None, jobs=None):
 
 
 def _owns_log_upkeep(cfg, policy) -> bool:
-    """Does this process persist and roll the observation ledger?
-
-    With no log queue, yes: whoever observed a call already wrote it, and the
-    roll needs some timer. With a queue under ``--role all``, also yes -- a
-    single container drains what it publishes, exactly as ``sync_all`` does
-    with the index queue. With a queue in a fleet, no: a ``--role logger``
-    tier owns it, and an indexer doing the same work would put a
-    multi-million-row Parquet roll back on the process holding ``sync_lock``,
-    which is the thing the tier exists to prevent.
-    """
-
     from pheasant.deployment.roles import Role
 
     queue = getattr(
@@ -168,12 +121,6 @@ def _owns_log_upkeep(cfg, policy) -> bool:
 
 
 def _report_ui(app_obj, cfg) -> None:
-    """Say whether the web UI is being served, and how to get it if not.
-
-    Going from "the CLI works" to "I can see the graph" is the step people get
-    stuck on: the API answers on the port either way, so a missing bundle is
-    otherwise silent.
-    """
     host = "localhost" if cfg.server.host in ("0.0.0.0", "::") else cfg.server.host
     if getattr(app_obj.state, "ui_dist", None):
         print(f"Web UI:      http://{host}:{cfg.server.port}")
@@ -186,26 +133,14 @@ def _report_ui(app_obj, cfg) -> None:
         )
 
 
-#: One record, one line: what a log collector (Container Apps' console logs,
-#: `docker logs`) can search and count.
 SERVICE_LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 def _configure_service_logging(cfg) -> None:
-    """Plain one-line logging at ``pheasant.log_level``, before anything else picks.
-
-    Left unset, the first to configure the root logger wins, and that was the
-    MCP SDK: its server constructor calls ``logging.basicConfig`` with Rich's
-    handler, which with no terminal wraps at 80 columns -- so on Container Apps
-    every record arrived as several console-log rows (the level, the message
-    and ``auth.py:119`` on different rows), and no query could match a whole
-    one. Configured here first, the SDK's ``basicConfig`` is a no-op.
-    """
-
     import logging
 
     if logging.getLogger().handlers:
-        return  # a host embedding pheasant (or a test) already chose
+        return
     level = getattr(logging, str(cfg.pheasant.log_level).upper(), logging.INFO)
     logging.basicConfig(level=level, format=SERVICE_LOG_FORMAT)
 
@@ -218,17 +153,15 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
 
     _configure_service_logging(cfg)
     policy = resolve_role(cfg, role)
-    os.environ["PHEASANT_ROLE"] = policy.name  # telemetry.sync_trace.ROLE_ENV: spans' role
+    os.environ["PHEASANT_ROLE"] = policy.name
     app_obj = create_app(cfg, config_path=config_path, role=policy.name)
     if report_ui and policy.serves_ui:
         _report_ui(app_obj, cfg)
     watcher, scheduler, sync_lock = _sync_services(
         app_obj.state.engine, cfg, config_path=config_path, policy=policy, jobs=app_obj.state.jobs
     )
-    # Standalone startup syncs and every background producer share this gate.
-    # Postgres indexers additionally hand it to the leader supervisor below.
     app_obj.state.sync_lock = sync_lock
-    scheduler.upkeep += getattr(app_obj.state, "scheduler_upkeep", [])  # artifact retention
+    scheduler.upkeep += getattr(app_obj.state, "scheduler_upkeep", [])
     drainer = _queue_drainer(cfg, config_path, policy, sync_lock=sync_lock)
     log_drainer = _log_drainer(cfg, app_obj.state.engine, policy)
     refresher = _graph_refresher(cfg, app_obj.state.engine, policy)
@@ -295,8 +228,6 @@ def _serve_app(cfg, config_path: str, *, report_ui: bool = True, role: str | Non
 
 
 def _extension_background(app_obj, cfg, config_path: str, policy) -> list:
-    """Start every installed extension's background service for this process."""
-
     from pheasant.extensions import BackgroundContext, installed_extensions
 
     context = BackgroundContext(
@@ -323,12 +254,6 @@ def _extension_background(app_obj, cfg, config_path: str, policy) -> list:
 
 
 class _OrchestrationSupervisor:
-    """Elect one scheduler and watcher. Partition consumers run on every member.
-
-    Single-lane deployments still serialize producers and consumers under
-    the elected leader. Partitioned lanes fence each claim in PostgreSQL.
-    """
-
     def __init__(
         self,
         state,
@@ -407,10 +332,6 @@ class _OrchestrationSupervisor:
         if self.on_promote is not None and (
             self._promotion_thread is None or not self._promotion_thread.is_alive()
         ):
-            # Reserve the global sync gate before any producer starts. The
-            # promotion worker releases it after startup reconciliation, while
-            # watcher/scheduler/drainer can start immediately and wait behind
-            # it without claiming queue work.
             if self.promotion_lock is not None:
                 self.promotion_lock.acquire()
 
@@ -446,8 +367,6 @@ class _OrchestrationSupervisor:
 
         if not self._leader:
             return
-        # Stop claims first, then producers. This prevents a demoted leader
-        # from beginning another queued source while its successor promotes.
         if self.drainer is not None:
             self.drainer.stop()
         if self.scheduler is not None:
@@ -494,8 +413,6 @@ class _OrchestrationSupervisor:
 
 
 def _durable_backlog_depth(cfg, state) -> int:
-    """Pending/in-flight durable work that should outrank startup scans."""
-
     from pheasant.sync.mutation_tasks import backlog_depth
 
     return backlog_depth(cfg, state)
@@ -512,8 +429,6 @@ def _orchestration_supervisor(
     config_path=None,
     sync_lock=None,
 ):
-    """Elect one of several indexers; other roles keep their direct services."""
-
     from pheasant.deployment.roles import Role
 
     if policy.role is not Role.INDEXER:
@@ -525,11 +440,6 @@ def _orchestration_supervisor(
         from pheasant.sync.background_jobs import run_sync_job
         from pheasant.sync.worker import WorkerBackedEngine
 
-        # Explicit durable work outranks opportunistic on-startup freshness.
-        # After a restart, scanning every repository before reclaiming a task
-        # made recovery take minutes and could repeat the very stress workload
-        # an operator was trying to resume. Watcher/scheduler beats still
-        # reconcile these sources once the backlog is gone.
         queued = _durable_backlog_depth(cfg, app_obj.state.state)
         if queued:
             logging.getLogger("pheasant.cli").info(
@@ -570,12 +480,6 @@ def _orchestration_supervisor(
 
 
 class _QueueDrainer:
-    """Claim and run index tasks for as long as this process serves.
-
-    A background thread dispatches to the reusable writer interpreter. Queue
-    draining belongs to the indexer role, not embedded or read-only engines.
-    """
-
     def __init__(self, cfg, config_path: str, *, sync_lock=None) -> None:
         self.is_orchestrator = lambda: True
         self.cfg = cfg
@@ -595,10 +499,6 @@ class _QueueDrainer:
         if self._stop is not None:
             self._stop.set()
         if self._thread is not None:
-            # Bounded: a task in flight finishes, but a shutdown must not wait
-            # out a multi-hour index. The visibility timeout hands an
-            # unfinished task to the next indexer, which is exactly the
-            # mechanism that makes an abrupt stop safe.
             self._thread.join(timeout=10)
 
     def _run(self) -> None:
@@ -610,8 +510,6 @@ class _QueueDrainer:
         from pheasant.sync.queue import drain, owner_id, queue_from_config
 
         log = logging.getLogger("pheasant.cli")
-        # This long-lived engine coordinates queue/state only. Each claimed
-        # task runs in a reusable child owning graph and vector commits.
         engine = _engine(
             Path(self.config_path),
             load_persisted_graph=False,
@@ -639,7 +537,6 @@ class _QueueDrainer:
         ownership = _own_partitions(queue, engine.state, owner)
 
         def handle(task):
-            # A lane stamped these already; the one-task loop stamps them here.
             payload = getattr(task, "payload", None)
             if isinstance(payload, dict):
                 now = timing_stamp()
@@ -699,8 +596,6 @@ class _QueueDrainer:
             while not self._stop.is_set():
 
                 def drain_once() -> None:
-                    # Durable artifact intents outrank bulk freshness scans.
-                    # Recovery does not depend on a successful broker publish.
                     from pheasant.sync.mutation_tasks import drain_pending
 
                     drain_pending(worker, engine, self.cfg, self._stop, log)
@@ -717,11 +612,6 @@ class _QueueDrainer:
                     if self.sync_lock is None:
                         drain_once()
                     else:
-                        # Acquire before claiming, not inside ``handle``.
-                        # Otherwise this drainer can reserve one of a sync-all
-                        # child's tasks, block on the lock, and split one shared
-                        # graph commit over two child processes after the
-                        # visibility timeout.
                         with self.sync_lock:
                             drain_once()
                 except Exception as exc:  # noqa: BLE001 - see _drain_failed
@@ -742,13 +632,6 @@ class _QueueDrainer:
             engine.close()
 
     def _run_lanes(self, queue, handle, worker, engine, owner, visibility, log) -> None:
-        """Run claimed tasks in per-source lanes (`sync/lanes.py`).
-
-        No ``sync_lock``: the writer runs the lanes side by side and commits
-        each item under its own mutex, and with lanes the beat and startup
-        publish rather than drain, so nothing else claims from this queue.
-        """
-
         from pheasant.registry.kb_names import owner_of
         from pheasant.sync.lanes import LaneScheduler, lane_count
         from pheasant.sync.mutation_tasks import pending_work
@@ -785,12 +668,6 @@ class _QueueDrainer:
 
 
 def _own_partitions(queue, state, owner: str):
-    """Take this indexer's share of the index partitions (`sync/partitions.py`).
-
-    None for a queue that is not partitioned. Every partition this process
-    held is released when it stops, so a successor does not wait out a lease.
-    """
-
     import uuid
 
     from pheasant.sync.partitioned_queue import PartitionedNatsQueue
@@ -813,18 +690,6 @@ DRAIN_RETRY_MAX_SECONDS = 30.0
 
 
 def _drain_failed(log, exc: BaseException, failures: int) -> float:
-    """Say that a drain pass failed, and how long to wait before the next.
-
-    A pass that raises is a broker or state store that is unreachable for
-    now: a rollout restarts NATS beside the indexer, and the indexer's first
-    connect times out. The loop used to end there, in a process whose
-    ``/health`` kept answering, so on prod two tasks published a minute later
-    waited for a claim that never came until somebody restarted the revision.
-    Every pass is retried now, with the delay doubling to
-    ``DRAIN_RETRY_MAX_SECONDS``. Said on the first failure and every sixth,
-    with the traceback on the first, as ``persistence/heartbeat.py`` does.
-    """
-
     import logging
 
     from pheasant.sync.queue import QueueUnavailable
@@ -845,46 +710,12 @@ def _drain_failed(log, exc: BaseException, failures: int) -> float:
 
 
 def _queue_drainer(cfg, config_path: str, policy, *, sync_lock=None):
-    """The drain loop, or ``None`` when this role does not claim tasks."""
-
     if not policy.drains_queue:
         return None
     return _QueueDrainer(cfg, config_path, sync_lock=sync_lock)
 
 
 class _GraphRefresher:
-    """Pick up a graph written by another process.
-
-    On the whole-file backend a process loads the graph once at startup, and
-    the only other reload path runs after a sync **that process** performed.
-    Split the roles and that stops being enough: an api replica never indexes,
-    so without this it answers graph queries from whatever the graph was when
-    the pod started — indefinitely, and silently, while text and vector search
-    stay current from the shared database. Shipping fleet manifests without
-    closing that would be shipping a fleet that quietly disagrees with itself.
-
-    On the ``rows`` backend a serving replica reads the graph out of the same
-    database, so it *cannot* be stale and there is nothing to reload. This
-    still runs: it keeps the process's reported generation in step with the
-    published one, and it is what makes the two backends answer ``/ready``
-    with the same shape. A refresh that finds nothing to do is the correct
-    outcome there, not a missed one.
-
-    Two triggers, and the cheap one is not the primary one (Phase 35.8).
-    An indexer announces each committed generation on the fleet's broker, so
-    a replica reloads at commit latency rather than up to `interval_seconds`
-    later. The poll is **kept** underneath it as a backstop: a dropped
-    message, a broker restart, a region with no broker at all, and a legacy
-    state directory with no publication record all resolve to "notice on the
-    next stat", which is exactly the behavior this had before. That is what
-    lets the event path be at-most-once and stateless.
-
-    The subscription handler only sets an event. Reloading a large graph takes
-    seconds and holds two generations at once; doing that on the broker
-    client's own event loop would stall its keepalive, which is a
-    disconnection with extra steps.
-    """
-
     def __init__(self, engine, interval_seconds: float, notifier=None) -> None:
         import threading
 
@@ -923,14 +754,6 @@ class _GraphRefresher:
             self.notifier.close()
 
     def check_once(self, trigger: str = "poll") -> bool:
-        """Reload if the published graph changed. Returns whether it did.
-
-        Still keyed on the store's own publication stamp even when an event
-        woke it: a notification is a hint to look, never a fact to act on, so
-        a message that arrives twice, arrives for a generation already loaded,
-        or is forged costs one cheap read and nothing else.
-        """
-
         stamp = self._stamp()
         if stamp is None or stamp == self._seen:
             return False
@@ -939,11 +762,6 @@ class _GraphRefresher:
         from pheasant.telemetry import metrics
 
         metrics.REGISTRY.inc("pheasant_graph_reloads_total", trigger=trigger)
-        # The generation swap drops the old graph, but CPython's allocator can
-        # keep hundreds of MiB of its now-empty arenas mapped forever. Repeated
-        # refreshes then make steady RSS look like a leak and eventually erase
-        # the headroom reserved for the next atomic swap. Collection removes
-        # cycles; glibc's optional trim returns fully free pages to the OS.
         import gc
 
         gc.collect()
@@ -953,7 +771,7 @@ class _GraphRefresher:
             trim = getattr(ctypes.CDLL(None), "malloc_trim", None)
             if trim is not None:
                 trim(0)
-        except (AttributeError, OSError, TypeError):  # non-glibc platforms
+        except (AttributeError, OSError, TypeError):
             pass
         return True
 
@@ -962,8 +780,6 @@ class _GraphRefresher:
 
         log = logging.getLogger("pheasant.cli")
         while not self._stop.is_set():
-            # The interval is the ceiling on how long a miss can go unnoticed,
-            # not the cadence: an announcement returns from this immediately.
             woken = self._wake.wait(self.interval)
             self._wake.clear()
             if self._stop.is_set():
@@ -983,21 +799,6 @@ class _GraphRefresher:
 
 
 class _LogDrainer:
-    """The ``--role logger`` loop: claim batches, persist, roll to cold.
-
-    Deliberately its own thread in its own process. Everything it does --
-    a multi-row insert per batch, a Parquet write per day rolled, a bounded
-    delete after it -- is work that would otherwise land on a process that is
-    either answering requests or holding the indexer's ``sync_lock``. Neither
-    can afford it at request rates, and that is the entire argument for the
-    tier.
-
-    The roll runs on its own, longer cadence than the drain: a batch should be
-    persisted within seconds, while rolling a day out of the hot store is
-    hourly work at most.
-    """
-
-    #: How long a claim loop waits for more work before rolling.
     DRAIN_IDLE_SECONDS = 5.0
 
     def __init__(self, engine, queue, *, roll_interval_seconds: float = 300.0) -> None:
@@ -1062,49 +863,28 @@ class _LogDrainer:
 
 
 def _log_drainer(cfg, engine, policy):
-    """The log tier's loop, or ``None`` when this role is not it."""
-
     if not policy.drains_log_queue:
         return None
     from pheasant.sync.log_queue import log_queue_from_config
 
     queue = log_queue_from_config(cfg, engine.state)
     if queue is None:
-        # `validate_role` already refuses this combination at startup, so
-        # reaching here means the config changed underneath us.
         return None
     return _LogDrainer(engine, queue)
 
 
 def _graph_refresher(cfg, engine, policy):
-    """The refresh loop, or ``None`` when this role indexes its own graph."""
-
     from pheasant.sync.graph_events import notifier_from_config
 
     interval = float(getattr(cfg.server.api, "graph_refresh_seconds", 0) or 0)
-    # A remote API has no local snapshot by design. Starting its legacy file
-    # refresher would quietly re-materialize the full graph and erase the
-    # memory isolation this deployment mode exists to provide.
     if policy.name == "api" and getattr(cfg.graph, "query_service_url", None):
         return None
     if not policy.refreshes_graph or interval <= 0:
         return None
-    # Its own client rather than the engine's: the engine's exists to publish
-    # and belongs to processes that write graphs, this one exists to listen
-    # and belongs to processes that do not. No process does both — an `all`
-    # container reloads its own graph in-process and has no refresher at all.
     return _GraphRefresher(engine, interval, notifier=notifier_from_config(cfg))
 
 
 def _print_evaluation_status(payload: dict) -> None:
-    """One line of live progress, read from the row rather than from a process.
-
-    This is the surface an operator uses when the batch is running somewhere
-    else -- another container, another terminal, or a process that has since
-    been restarted. It says `interrupted` for a run whose heartbeat expired
-    rather than printing a bar that will never move.
-    """
-
     status = str(payload.get("status") or "unknown")
     if status == "none":
         print(payload.get("detail") or "No evaluation batch has run for this knowledge base.")
@@ -1134,13 +914,6 @@ def _print_evaluation_status(payload: dict) -> None:
 
 
 def _print_stage_histogram(histogram: dict, *, summary: str = "") -> None:
-    """The diagnosis, as a person reads it.
-
-    Ordered by count and labelled with whether a parameter can reach the stage,
-    because that is the only thing a reader has to decide: tune, or go fix
-    indexing. A bare histogram invites the first answer regardless.
-    """
-
     from pheasant.tuning.stages import ACTIONABLE_STAGES
 
     evaluated = int(histogram.get("evaluated") or 0)
@@ -1218,13 +991,6 @@ def _print_tuning_status(payload: dict) -> None:
 
 
 def _tune_command(args) -> int:
-    """Every `pheasant tune` subcommand.
-
-    Only `run` and `diagnose` load the persisted graph. The rest read rows,
-    and materializing a whole corpus's graph to print a table would cost the
-    region's memory for nothing -- the same call `pheasant eval status` makes.
-    """
-
     import json as _json
     import time as _time
     from pathlib import Path as _Path
@@ -1241,10 +1007,6 @@ def _tune_command(args) -> int:
     try:
         if command in {"run", "diagnose"}:
             if command == "diagnose":
-                # A diagnosis is a run with no trial budget: it replays the
-                # cohort, attributes the misses and stops. Spelled as a budget
-                # rather than a flag so there is one code path, and so what
-                # `diagnose` does is exactly the first movement of `run`.
                 from pheasant.tuning.strategy import Budget
 
                 outcome = tuning.run(
@@ -1295,9 +1057,6 @@ def _tune_command(args) -> int:
                 _print_tuning_summary(outcome.report)
                 if outcome.applied:
                     print(f"\nApplied bundle {outcome.bundle_id} — every replica picks it up.")
-            # A batch that proposed nothing, or whose winner failed a gate, is
-            # a *result*, not an error: exiting non-zero would make a CI job
-            # fail for correctly declining to change anything.
             return 0
 
         if command == "status":
@@ -1368,8 +1127,6 @@ def _tune_command(args) -> int:
             for name, value in sorted(active["values"].items()):
                 stage = PARAMETER_STAGES.get(name, "?")
                 change = changes.get(name)
-                # Base shown beside anything the overlay moved, so "what would
-                # a rollback give me" is answerable without a second command.
                 suffix = f"  (was {change['base']:g} in the base)" if change else ""
                 print(f"    {name:<20} {value:<10g} ({stage}){suffix}")
             if changes:
@@ -1454,15 +1211,6 @@ def _tune_command(args) -> int:
 
 
 def _print_evaluation_summary(report: dict, *, kb: str) -> None:
-    """The terminal view of a run: the vector, the gates, and the caveat.
-
-    The end-user paragraph is printed verbatim rather than re-summarized here.
-    It is generated from the same numbers this prints, and writing a second
-    prose summary in the CLI is how the two start disagreeing -- with the
-    terminal one, which is what people actually read, being the one nobody
-    checks against the metrics.
-    """
-
     from pheasant.evaluation.report import HEALTH_VECTOR
 
     identity = report.get("run_identity", {})
@@ -1475,11 +1223,6 @@ def _print_evaluation_summary(report: dict, *, kb: str) -> None:
     )
 
     print("\nHealth vector (a vector, deliberately — there is no single accuracy score):")
-    # Rendered in the registry's own order, not the payload's. A stored report
-    # is JSON with sorted keys, so iterating the mapping would put
-    # `control_regression` first here and `evidence_coverage` first after a
-    # fresh run — two orders for one vector that is meant to be read top to
-    # bottom, with its coverage caveat before its scores.
     vector = report.get("health_vector") or {}
     ordered = [label for _metric, label in HEALTH_VECTOR if label in vector]
     ordered += [label for label in vector if label not in set(ordered)]
@@ -1548,34 +1291,14 @@ def _engine(
     )
 
 
-#: Re-exported from the worker that parses it. The CLI emits these lines and
-#: `sync.worker` reads them, so the constant belongs on the reading side; it
-#: keeps its name here because callers and tests import it from the CLI.
 PROGRESS_MARKER = worker_progress_marker
 
 
 def _progress_emitter():
-    """A progress hook that writes one NDJSON line per update to stdout.
-
-    This is the wire between the indexing child process and the server's job
-    registry (:mod:`pheasant.jobs`). Flushed per line: the whole point is that
-    the parent sees movement *while* the sync runs, and Python buffers stdout
-    when it is a pipe, which is exactly the case here.
-
-    Throttled by design — a progress line per file over 50,000 files is 50,000
-    writes the sync pays for and nobody reads. Updates are emitted on phase
-    changes, then at most every 25 items or once a second.
-    """
     import threading as _threading
     import time as _time
 
-    # Throttle per source, not globally: with `max_parallel_sources > 1` a
-    # single counter meant a fast source could suppress every update from a
-    # slow one, which is precisely the source a watcher cares about.
     last: dict[str, dict[str, float | int | str]] = {}
-    # Called from several threads -- one per source, and the background
-    # embedder's -- and `print` writes the line and its newline separately,
-    # so two emitters could splice a line the parent then cannot parse.
     lock = _threading.Lock()
 
     def emit(
@@ -1622,12 +1345,6 @@ def _progress_emitter():
 
 
 def _run_setup(args) -> int:
-    """Drive :mod:`pheasant.setup_wizard` and write everything it produced.
-
-    Kept out of ``main`` because it is the only subcommand with real
-    control flow, and because the tests drive it through here rather than
-    through ``input()``.
-    """
     from pheasant.setup_wizard import (
         PROGRESS_FILENAME,
         Prompter,
@@ -1651,9 +1368,6 @@ def _run_setup(args) -> int:
         preset = json.loads(Path(args.answers).read_text(encoding="utf-8"))
     progress_path = output.parent / PROGRESS_FILENAME
     resumed_answers, resumed_sources = load_progress(progress_path)
-    # An explicit --answers file beats a stale resume file: the user just said
-    # what they want, and silently preferring yesterday's half-run would be a
-    # surprising way to ignore them.
     merged = {**resumed_answers, **preset}
 
     wizard = Wizard(
@@ -1710,7 +1424,6 @@ def _run_setup(args) -> int:
     return 0
 
 
-#: Commands that serve requests: each request is metered as its own surface.
 _SERVING_COMMANDS = frozenset({"serve", "worker", "mcp", "start"})
 
 
@@ -1827,14 +1540,6 @@ def main(argv: list[str] | None = None) -> int:
     scan_p.add_argument("--source", "-s", help="source to scan (default: every enabled source)")
     scan_p.add_argument("--depth", type=int, default=None, help="cap directory depth for the scan")
     scan_p.add_argument("--json", action="store_true", help="emit the raw report as JSON")
-    # `PHEASANT_CONFIG` is the container's documented way to relocate the
-    # config (Dockerfile sets it, docker-entrypoint.sh reads it,
-    # troubleshooting.md tells you to check it) — and pheasant's *own*
-    # generated MCP client configs put it in the agent's environment
-    # (`mcp_client/vscode.py`). These two servers
-    # hardcoded the default instead, so an agent pointed at a non-default
-    # config silently got `/config/pheasant.yaml`: the wrong knowledge base,
-    # reported as if it were the right one. Explicit `--config` still wins.
     server_config_default = os.environ.get("PHEASANT_CONFIG", "/config/pheasant.yaml")
     serve_p = sub.add_parser("serve")
     serve_p.add_argument("--config", "-c", default=server_config_default)
@@ -1937,10 +1642,6 @@ def main(argv: list[str] | None = None) -> int:
             "weekend of copying. Nothing is applied and no data moves."
         ),
     )
-    # Imported at parser-build time so `--help` can enumerate the tables from
-    # the one place they are declared. Safe on every other command too:
-    # `pheasant.analytics` pulls in stdlib and the schema module only —
-    # DuckDB itself is imported lazily, inside the functions that need it.
     from pheasant.analytics import EXPORTABLE
 
     readiness_p = sub.add_parser(
@@ -2049,11 +1750,6 @@ def main(argv: list[str] | None = None) -> int:
     eval_tax_p = eval_sub.add_parser(
         "taxonomy", help="Print the evidence taxonomy: every event type and what it licenses."
     )
-    # Takes a config like every sibling, and for a reason beyond uniformity:
-    # the closing line about exposure and non-selection is a claim about
-    # `evaluation.proof`, which a deployment can re-polarize. Printed without
-    # reading it, that claim can be false for the very region the command was
-    # pointed at -- while `GET /evaluation/taxonomy` reports the real values.
     eval_tax_p.add_argument("--config", "-c", default="pheasant.yaml", help="Path to pheasant.yaml")
     eval_status_p = eval_sub.add_parser(
         "status", help="What an evaluation batch is doing right now."
@@ -2227,9 +1923,6 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command not in _SERVING_COMMANDS:
-        # A command run by hand is the `cli` surface for whatever it meters
-        # (a sync's embeddings name their own channel inside it). The serving
-        # commands do not: every request they take names its own.
         from pheasant.telemetry.usage import enter_channel
 
         enter_channel("cli")
@@ -2327,7 +2020,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
     if args.command == "sync":
-        os.environ.setdefault("PHEASANT_ROLE", "cli")  # a serve's sync child keeps its role
+        os.environ.setdefault("PHEASANT_ROLE", "cli")
         from pheasant.sync.locks import SourceLeaseError
 
         on_progress = _progress_emitter() if getattr(args, "progress", False) else None
@@ -2336,14 +2029,8 @@ def main(argv: list[str] | None = None) -> int:
 
         configure_tracing(engine.config.observability)
         if args.wait_for_lease is not None:
-            # How long a source's lease is waited for (`_source_write_lock`).
             engine.config.sync.concurrency.lock_timeout_seconds = max(0.0, args.wait_for_lease)
         try:
-            # This process owns the CPU cost of indexing, so it also owns
-            # building the graph search index when it is missing (after an
-            # upgrade, or a wiped cache). Doing it here keeps that work out of
-            # the server, which is the whole point of running sync out of
-            # process.
             engine.ensure_node_index()
             if args.task_payload or args.task_payload_file:
                 import base64
@@ -2351,7 +2038,6 @@ def main(argv: list[str] | None = None) -> int:
 
                 from pheasant.sync.queue import IndexTask
 
-                # `run_sync` sends a file: Linux refuses an argument over 128 KiB.
                 task_payload = (
                     _json.loads(Path(args.task_payload_file).read_text(encoding="utf-8"))
                     if args.task_payload_file
@@ -2394,8 +2080,6 @@ def main(argv: list[str] | None = None) -> int:
             engine.close()
             TRACING.shutdown()
         if getattr(args, "json", False):
-            # One line, last: the server runs this command as a subprocess and
-            # reads the report off stdout.
             import json as _json
 
             payload = {
@@ -2416,12 +2100,6 @@ def main(argv: list[str] | None = None) -> int:
             print(_json.dumps(payload))
             exit_code = 0 if all(r.status != "limit_exceeded" for r in results) else 1
             if args.worker_child:
-                # Every store, lease and vector writer was explicitly closed
-                # above. Letting CPython recursively destroy a million-node
-                # graph after reporting success adds tens of seconds to the
-                # queue ack and looks like a save hang. This flag is hidden
-                # and only supplied by the supervised subprocess boundary, so
-                # an embedded/public ``main([...])`` call is never terminated.
                 sys.stdout.flush()
                 sys.stderr.flush()
                 os._exit(exit_code)
@@ -2429,9 +2107,6 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = 0
         for r in results:
             if r.status == "limit_exceeded":
-                # A refused sync is a failure the caller must see — both in the
-                # message and in the exit code, so a scripted sync does not
-                # sail past it reporting "0 indexed" as if that were success.
                 print(f"ERROR: {r.details.get('error', 'sync limit exceeded')}", file=sys.stderr)
                 exit_code = 1
                 continue
@@ -2459,9 +2134,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for report in reports:
             _print_scan(report)
-        # Once, after the sources. The evaluation plane is a property of the
-        # *region*, not of any one source, and printing it per source would
-        # repeat one number as though it were several.
         _print_evaluation_projection(
             next((r for r in reports if r.get("evaluation_projection")), {})
         )
@@ -2479,7 +2151,6 @@ def main(argv: list[str] | None = None) -> int:
         engine = _engine(Path(args.config))
         queue = None
         try:
-            # The configured queue (NATS JetStream), or None when queueing is off.
             queue = queue_from_config(engine.config, engine.state)
             if queue is None:
                 print(
@@ -2538,18 +2209,12 @@ def main(argv: list[str] | None = None) -> int:
         engine = _engine(Path(args.config))
         sizes = []
         try:
-            # UI/API registrations live in the durable source registry and do
-            # not have to be written back into the read-only fleet YAML.  Plan
-            # from the engine's hydrated view so the command sees the same
-            # corpus the scheduler and queue drain actually index.
             for source in engine.enabled_sources():
                 if not source.enabled:
                     continue
-                # `scan` walks without reading, so planning a split of a corpus
-                # you have not indexed yet costs a directory walk, not an index.
                 try:
                     report = engine.scan_source(source.name)
-                except Exception as exc:  # an unwalkable source is not fatal
+                except Exception as exc:
                     print(f"WARNING: could not scan {source.name}: {exc}", file=sys.stderr)
                     continue
                 if not report.get("scannable"):
@@ -2580,10 +2245,6 @@ def main(argv: list[str] | None = None) -> int:
             if not artifacts:
                 print("Nothing to emit: the plan proposes no regions.", file=sys.stderr)
                 return 1
-            # Refuse rather than overwrite. These are files an operator edits
-            # — a filled-in .env, a hand-tuned mem_limit — and a re-run that
-            # silently replaced them would be the second-worst outcome after
-            # not having them at all.
             existing = [name for name in artifacts if (target / name).exists()]
             if existing:
                 print(
@@ -2628,11 +2289,6 @@ def main(argv: list[str] | None = None) -> int:
         _print_readiness_contract(contract)
         return 0
     if args.command == "readiness" and args.readiness_command == "check":
-        # `PheasantTools` is the same facade the MCP surface drives, and that is
-        # the reason `cli.py` is a composition root at all: a third assembly of
-        # searcher, graph and engine is a third thing that can be assembled
-        # differently, and a readiness check has to exercise what this region
-        # actually serves.
         from pheasant.config.loader import load_config
         from pheasant.mcp_server.tools import PheasantTools
         from pheasant.readiness.runner import render_report
@@ -2648,10 +2304,6 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, indent=2, sort_keys=True, default=str))
         else:
             print(render_report(report))
-        # A non-zero exit for anything short of "go", `core-only` included: a
-        # green CI signal for a run whose swarm gates failed is the shape the
-        # evaluation plane's skipped-run incident already cost this codebase
-        # once.
         return 0 if report["verdict"] == "go" else 1
     if args.command == "eval" and args.eval_command == "taxonomy":
         from pheasant.evaluation.proof import DEFAULT_TAXONOMY
@@ -2660,11 +2312,6 @@ def main(argv: list[str] | None = None) -> int:
         for kind in DEFAULT_TAXONOMY.values():
             print(f"{kind.event_type:<32} {kind.polarity:<9} {kind.strength:<11} {kind.note}")
         print()
-        # The taxonomy above is the shipped one; these two are the knobs a
-        # deployment can turn, so they are read from the region rather than
-        # asserted about it. An unreadable config is not an error here -- the
-        # table is still worth printing -- but the line about it says so
-        # instead of stating a default the region may not be running.
         proof_settings = None
         try:
             from pheasant.config.loader import load_config
@@ -2729,8 +2376,6 @@ def main(argv: list[str] | None = None) -> int:
         from pheasant.config.loader import load_config
 
         cfg = load_config(Path(args.config))
-        # The graph *is* loaded here: replay goes through the real hybrid path,
-        # and a graph-less run silently measures a two-arm region.
         engine = _engine(Path(args.config))
         try:
             outcome = evaluation.run(
@@ -2783,8 +2428,6 @@ def main(argv: list[str] | None = None) -> int:
         from pheasant.evaluation.store import TERMINAL_RUN_STATUSES
 
         cfg = load_config(Path(args.config))
-        # No graph: this reads one row. Materializing a graph to print a
-        # progress line would cost the whole corpus's memory for nothing.
         engine = _engine(Path(args.config), load_persisted_graph=False)
         terminal = (*TERMINAL_RUN_STATUSES, "none", "unknown")
         try:
@@ -2829,8 +2472,6 @@ def main(argv: list[str] | None = None) -> int:
         from pheasant.evalset import bootstrap
 
         cfg = load_config(Path(args.config))
-        # No graph: this reads the ledger and writes a JSON file. Materializing
-        # a graph for it would cost the whole corpus's memory for nothing.
         engine = _engine(Path(args.config), load_persisted_graph=False)
         try:
             target = (
@@ -2877,8 +2518,6 @@ def main(argv: list[str] | None = None) -> int:
                 for name in sorted(EXPORTABLE):
                     print(f"{name.ljust(width)}  {EXPORTABLE[name]}")
                 return 0
-            # The live tables when a config points at real state, so
-            # migration-added columns show up; the declared schema otherwise.
             state = None
             if args.config:
                 from pheasant.config.loader import load_config
@@ -2889,9 +2528,6 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     state = open_state(cfg)
                 except StateUnavailable as exc:
-                    # Printing the declared schema is still useful — the point
-                    # of --schema is usually "what will I get", asked before
-                    # there is any state to read.
                     print(f"WARNING: {exc} Showing the declared schema.", file=sys.stderr)
             try:
                 report = export_schema(state)
@@ -2916,10 +2552,6 @@ def main(argv: list[str] | None = None) -> int:
             except ValueError as exc:
                 print(f"ERROR: {exc}", file=sys.stderr)
                 return 1
-            # The export reads state; it never creates it. `open_state` turns
-            # every way that can fail — missing file, absent DSN, unreachable
-            # or never-synced database — into one actionable line instead of a
-            # traceback out of sqlite3 or the PostgreSQL driver.
             try:
                 state = open_state(cfg)
             except StateUnavailable as exc:
@@ -2927,19 +2559,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             out = Path(args.out) if args.out else export_dir_for(paths.exports, kb_id)
             try:
-                # Only pay for loading the graph when a graph table was asked
-                # for. Inside the try so a failure here still returns the
-                # state store's connection — on Postgres that is a pooled
-                # server-side process, not just a file handle.
                 graph = (
                     GraphStore(paths.graphs, state=state).load(kb_id)
                     if any(name in GRAPH_TABLES for name in selected)
                     else None
                 )
                 if graph is not None and not graph.number_of_nodes():
-                    # An empty graph exports as an empty file, which reads as
-                    # "this corpus has no structure" rather than "the graph was
-                    # not where I looked". Say which it is.
                     print(
                         f"WARNING: the published graph for {kb_id} is empty; "
                         "graph_nodes/graph_edges will be empty.",
@@ -2989,8 +2614,6 @@ def main(argv: list[str] | None = None) -> int:
         from pheasant.deployment.roles import RoleConfigurationError
 
         cfg = load_config(Path(args.config))
-        # `serve` is the container entrypoint, where the UI is a separate
-        # sidecar workload — an npm hint in the image's logs would be noise.
         try:
             _serve_app(cfg, args.config, report_ui=False, role=args.role)
         except RoleConfigurationError as exc:
@@ -3013,13 +2636,7 @@ def main(argv: list[str] | None = None) -> int:
             level=level,
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
-        # The same allow-list `serve --role worker` runs. This command is the
-        # one Compose actually uses for the tier, so it was the one path where
-        # a worker could hold the database URL and never be told.
         try:
-            # `serves_http=False`: this command binds a gRPC port and never
-            # starts the HTTP app, so there is no knowledge-base API here to
-            # demand a token for. What it may *hold* is checked either way.
             validate_worker_role(POLICIES[Role.WORKER], cfg, serves_http=False)
         except RoleConfigurationError as exc:
             print(f"Refusing to start: {exc}")
@@ -3136,13 +2753,6 @@ def app() -> None:
 
 
 def _print_readiness_contract(contract: dict) -> None:
-    """The contract as a table, failures and refusals first.
-
-    A reader running this is deciding whether to start an experiment, so what
-    they need at the top is what this region *cannot* do — the supported rows
-    are the ones they can skip.
-    """
-
     print(f"pheasant {contract['server_version']} — {contract['knowledge_base']}")
     print(f"contract {contract['digest']}")
     enabled = "on" if contract["readiness_enabled"] else "off (readiness.enabled)"

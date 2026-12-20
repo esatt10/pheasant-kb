@@ -1,37 +1,3 @@
-"""Questions about the knowledge base itself, answered from the index directly.
-
-"List all documents", "which sources are there", "how many PDFs" and "sync
-status" are questions about the knowledge base, not about its content.
-Retrieval cannot answer them. A search for "list all documents" returns the
-eight passages that best match those three words, and a model writing from
-them invents a catalogue. This module reads such a question and answers it
-from ``services.inventory``, the same operation behind the MCP
-``describe_knowledge_base`` / ``list_documents`` tools and HTTP
-``GET /knowledge-base/overview`` / ``GET /documents``. So the chat answer is
-the tool's answer, rendered.
-
-Two ways in, both read before the history rewrite so neither costs a model
-call:
-
-* **``@pheasant``** anywhere in the question. The explicit form is
-  unambiguous, so it always routes here. A request it cannot read gets the
-  list of what it can, and is never sent to a search. It is the documented
-  way in, and every answer from here says so. That way a reader who finds the
-  automatic reading wrong, or a deployment that set
-  ``assistant.inventory.mode: keyword``, still has a reliable path.
-* **Rules**, when ``mode`` is ``auto`` (the default). They are deliberately
-  narrow, because a false positive replaces a grounded answer with a listing.
-  Every pattern is anchored to the whole question, and a qualifier the rules
-  cannot resolve (for example "list the files *in the auth module*", which
-  names no source) falls through to retrieval. "What is this knowledge base
-  about?" is a question about content, and so is "which files mention X".
-  ``tests/test_assistant_inventory.py`` holds both sides on a labelled set.
-
-A question the rules turned down but that looks close to one gets a hint
-naming ``@pheasant``. The answer text is unchanged, so retrieval baselines
-stay comparable.
-"""
-
 from __future__ import annotations
 
 import json
@@ -56,29 +22,19 @@ ACTIONS = (
     "types",
     "recent",
     "sync",
-    # One source, one document, the links between documents, and the next
-    # page of a listing (`assistant.inventory_focus`).
     "source",
     "document",
     "links",
     "more",
-    # One folder of a source, as a file collection (`services.source_browser`).
     "taxonomy",
 )
-#: Actions whose answer is a page of a longer list.
 PAGED_ACTIONS = ("documents", "recent", "links", "taxonomy")
-#: Words that, after ``@pheasant``, ask for one folder of a source.
 BROWSE_WORDS = frozenset({"taxonomy", "browse", "folders", "folder", "tree"})
-#: Documents shown for "recent" when the question names no number.
 RECENT_DEFAULT = 10
 
 _KEYWORD_RE = re.compile(r"(?<![\w@])@pheasant\b[:,]?", re.IGNORECASE)
-#: "… page 3", "… (p. 3)": which page of a listing, read off the end.
 _PAGE_RE = re.compile(r"(?:,? ?\(?(?:page|pg\.?|p\.) ?(?P<page>\d{1,4})\)?)$")
 
-#: Words naming a kind of document, and the extensions each one means. A
-#: language name from ``CODE_LANGUAGES`` works too ("list the python files"),
-#: except one-letter ones, which collide with ordinary words.
 _TYPE_WORDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "pdf": ("PDF", (".pdf",)),
     "markdown": ("Markdown", (".md", ".markdown", ".mdx")),
@@ -108,8 +64,6 @@ for _ext, _language in sorted(CODE_LANGUAGES.items()):
         _TYPE_WORDS[_language] = (label, (*known, _ext))
 
 _TYPE = "(?:" + "|".join(re.escape(w) for w in sorted(_TYPE_WORDS, key=len, reverse=True)) + ")"
-# Strict names only, for patterns about the knowledge base as a whole: "what is
-# in the index" is as often about a database index as about this one.
 _KB_STRICT = r"(?:(?:the|this|your|my|our) )?(?:knowledge ?base|kb)"
 _KB = r"(?:(?:the|this|your|my|our) )?(?:knowledge ?base|kb|index|corpus|region)"
 _SRC = r"(?:data )?(?:sources?|repositories|repos|connectors)"
@@ -121,7 +75,6 @@ _STATE = (
 )
 _LIST = r"(?:list|show|display|enumerate|give|get|print|return|name|what are|which are)(?: me| us)?"
 _HOLD = r"(?:have|has|hold|holds|contain|contains|index|indexes|indexed|know about|got|use|uses)"
-# Not "it": after an earlier turn, "what files does it touch" is about a module.
 _SUBJECT = rf"(?:you|we|i|{_KB})"
 _IN_KB = rf"(?: (?:in|on|inside|within|from|of) {_KB})?"
 
@@ -151,8 +104,6 @@ _SOURCES = (
 )
 _DOCUMENT_LIST = _rx(
     rf"{_LIST} {_DET}{_STATE}(?:(?P<type>{_TYPE}) )?"
-    # A bare type word only in the plural: "list the pdfs" is a listing, and
-    # "show me the code" is not.
     rf"(?:{_DOC}|(?P<type_noun>{_TYPE})s)(?P<tail>(?: .+)?)"
 )
 _DOCUMENT_QUESTION = _rx(
@@ -182,7 +133,6 @@ _TYPES = (
         rf"(?:(?:are|is|do|does) )?(?:there|{_SUBJECT} (?:have|has|hold|index|indexes|contain)|"
         rf"(?:in|on) {_KB}|indexed|stored){_IN_KB}"
     ),
-    # "file" is required: in a code corpus "list the types" means data types.
     _rx(rf"{_LIST} {_DET}(?:file|document) (?:types|formats|extensions){_IN_KB}"),
 )
 _RECENT = (
@@ -227,14 +177,11 @@ _OVERVIEW = (
     ),
     _rx(rf"{_KB_STRICT}(?:'s)? (?:stats|statistics|inventory|info|information|overview|summary)"),
 )
-#: Close to an inventory question without being one the rules will take:
-#: "list the documents about deployment", "which files cover rotation".
 _WEAK = re.compile(
     rf"\b(?:list|how many|enumerate|catalog(?:ue)?|inventory)\b.*\b(?:{_DOC}|{_SRC})\b"
     rf"|\b{_KB_STRICT}\b.*\b(?:{_DOC}|{_SRC})\b"
 )
 
-#: One-word commands after ``@pheasant`` ("@pheasant sources").
 _COMMANDS = {
     "help": "help",
     "commands": "help",
@@ -267,39 +214,24 @@ _COMMANDS = {
 
 @dataclass(frozen=True)
 class InventoryQuestion:
-    """How a question was read as one about the knowledge base itself."""
-
     action: str
-    trigger: str  # "keyword" or "rule"
+    trigger: str
     why: str
     source_name: str | None = None
     extensions: tuple[str, ...] = ()
     type_label: str | None = None
     path_contains: str | None = None
     limit: int | None = None
-    #: Set when ``@pheasant`` arrived with a request this module could not
-    #: read, so the answer can say so instead of guessing.
     unread: str | None = None
     notes: tuple[str, ...] = ()
-    #: ``document``: the path asked about; ``direction`` is ``in`` ("what links
-    #: to it"), ``out`` ("what does it link to") or ``None`` (both).
     path: str | None = None
     direction: str | None = None
-    #: ``links``: the second source, edge types, and whether to keep only
-    #: links that cross from one source to another.
     other_source: str | None = None
     edge_types: tuple[str, ...] = ()
     cross_source_only: bool = False
-    #: Which page of a listing, 1-based. ``None`` is the first.
     page: int | None = None
-    #: The request as read: the question without ``@pheasant`` and without
-    #: its page, normalized. ``@pheasant {text} page N`` reads back the same.
     text: str = ""
-    #: The keyword it was asked with, when that was a shorthand (``@doc``)
-    #: rather than ``@pheasant`` itself, so the answer can say which.
     keyword: str | None = None
-    #: A folder or file the listing is narrowed to, and ``source/path`` of
-    #: documents it leaves out (``@dir`` / ``@current`` / ``@exclude``).
     path_prefix: str | None = None
     exclude: tuple[str, ...] = ()
 
@@ -314,14 +246,6 @@ def read_question(
     mode: str = "auto",
     sources: Iterable[str] | Callable[[], Iterable[str]] = (),
 ) -> InventoryQuestion | None:
-    """The inventory reading of ``question``, or ``None`` to answer it by retrieval.
-
-    ``sources`` names the registered sources, so "list the documents in notes"
-    can be read as a filter rather than as a phrase to search for. It may be a
-    callable, which is only called once a pattern matched. Most questions never
-    match, and they never pay for the lookup.
-    """
-
     mode = str(mode or "auto").strip().lower()
     if mode == "off":
         return None
@@ -329,8 +253,6 @@ def read_question(
     if not keyword and mode != "auto":
         return None
     raw = _KEYWORD_RE.sub(" ", question or "") if keyword else question
-    # Viewer selections are literal paths, not prose. Preserve their case,
-    # repeated spaces and words such as "page 2" before normalizing grammar.
     literal = (
         re.fullmatch(
             r'\s*(?:document|doc|file|artifact)\s+("(?:\\.|[^"\\])*"|`[^`]+`|\'[^\']+\')\s*',
@@ -373,7 +295,6 @@ def read_question(
         )
     found = _read(text, keyword=keyword, sources=resolver)
     if found is None and keyword and text:
-        # "@pheasant pdfs in notes" is a listing without its verb.
         found = _read(f"list {text}", keyword=True, sources=resolver)
     if found is not None:
         action, why, filters = found
@@ -402,8 +323,6 @@ def read_question(
 
 
 def looks_close(question: str) -> bool:
-    """True for a question that did not route here but reads near one."""
-
     return bool(_WEAK.search(_normalize(question)))
 
 
@@ -441,15 +360,6 @@ class _SourceResolver:
 
 
 def _browse_target(rest: str, sources: _SourceResolver) -> dict[str, Any]:
-    """``{source_name, path}`` from what follows ``@pheasant taxonomy``.
-
-    ``notes``, ``notes guides/setup``, ``notes/guides/setup`` and ``the notes
-    source`` all name the source ``notes``; a first word that is no source is
-    the start of a folder inside whichever source the request is scoped to,
-    which ``assistant.answering`` fills in. The folder is matched without
-    regard to case, so the lower-casing of the reading costs nothing.
-    """
-
     words = re.sub(rf"^(?:the |in |of |for )+|\b{_SRC}\b", " ", rest).split()
     if not words:
         return {}
@@ -491,8 +401,6 @@ _TAIL_PATH = _rx(r"(?:matching|containing|named|called|like|with|about|under) (?
 
 
 def _tail_filters(tail: str, *, keyword: bool, sources: _SourceResolver) -> dict[str, Any] | None:
-    """Filters a listing's qualifier names, or ``None`` if it names something else."""
-
     tail = tail.strip()
     if not tail or _TAIL_KB.match(tail):
         return {}
@@ -512,8 +420,6 @@ def _tail_filters(tail: str, *, keyword: bool, sources: _SourceResolver) -> dict
                 "path_contains": located.group("name"),
                 "notes": (f"no source is named “{located.group('name')}”; matched paths instead",),
             }
-        # "the files in the auth module" names a part of the content, not a
-        # source. Retrieval reads it better than a path filter would.
         return None
     if keyword:
         wanted = _TAIL_PATH.match(tail)
@@ -584,18 +490,6 @@ def route(
     visual: str = "none",
     history: Iterable[Any] = (),
 ) -> InventoryQuestion | None:
-    """:func:`read_question` for the answering pipeline: never raises.
-
-    A rule-matched question that also asked for a picture ("draw a diagram of
-    the sources") is left to the workflow, which can draw. ``@pheasant`` is
-    explicit and always routes here. Source names are read from ``state``
-    only once a pattern has matched, and at most once per call.
-
-    ``@pheasant more`` is read against ``history``, the turns the caller sent:
-    the region keeps no chat state, so "the next page" is the page after the
-    one the conversation last asked for (:func:`continue_from`).
-    """
-
     known: list[str] | None = None
 
     def sources() -> list[str]:
@@ -607,7 +501,7 @@ def route(
             return known
         try:
             known = [str(row["name"]) for row in state.rows("SELECT name FROM sources")]
-        except Exception:  # a filter it cannot resolve falls through to retrieval
+        except Exception:
             logger.debug("source names unavailable for inventory routing", exc_info=True)
         return known
 
@@ -615,7 +509,7 @@ def route(
         asked = read_question(question, mode=mode, sources=sources)
         if asked is not None and asked.action == "more":
             asked = continue_from(history, mode=mode, sources=sources)
-    except Exception:  # routing must never take an answer down
+    except Exception:
         logger.exception("inventory routing failed; answering by retrieval")
         return None
     if asked is not None and asked.trigger == "rule" and visual != "none":
@@ -629,14 +523,6 @@ def continue_from(
     mode: str = "auto",
     sources: Iterable[str] | Callable[[], Iterable[str]] = (),
 ) -> InventoryQuestion:
-    """The next page of the listing the conversation last asked for.
-
-    Walks back over the turns: each ``@pheasant more`` before the listing
-    moves one page further on, so "list documents", "more", "more" asks for
-    page 4. A turn that was not about the index ends the walk, because "more"
-    after a search answer is not a request to page through an older listing.
-    """
-
     from pheasant.assistant.keywords import inventory_form
 
     skipped = 0

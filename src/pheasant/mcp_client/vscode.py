@@ -14,8 +14,6 @@ def docker_exec_stdio_config(
     container_name: str = "pheasant",
     config_path: str = "/config/pheasant.yaml",
 ) -> dict[str, Any]:
-    """Return a VS Code MCP server config that attaches to a running container."""
-
     return {
         "servers": {
             server_name: {
@@ -47,8 +45,6 @@ def docker_run_stdio_config(
     state_volume: str = "pheasant-state",
     exports_volume: str = "pheasant-exports",
 ) -> dict[str, Any]:
-    """Return a VS Code MCP server config that starts a foreground Docker container."""
-
     image = image or DEFAULT_IMAGE
 
     return {
@@ -86,6 +82,4 @@ def docker_run_stdio_config(
 
 
 def render_vscode_mcp_json(config: dict[str, Any]) -> str:
-    """Render a stable, human-editable VS Code MCP JSON file."""
-
     return json.dumps(config, indent=2, sort_keys=False) + "\n"

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { GtmScrollArea } from "./GtmScrollArea";
 import type { GtmCompanyProfile, GtmIndustry, GtmOffering } from "./types";
+import { Button, Select } from "@pheasant/ui/components/form";
 
 const RELATIONSHIPS: Record<string, string> = {
   internal_use: "Internal use",
@@ -31,7 +32,6 @@ const COVERAGE_LABELS: Record<string, string> = {
   not_available_from_public_sources: "Unavailable from public sources",
 };
 
-/** How a classification was reached, and how far to trust it. */
 export function classificationLabel(industry: GtmIndustry): string {
   if (industry.source === "operator") return "Catalog assignment";
   if (industry.source === "reported") return "Reported";
@@ -54,7 +54,6 @@ export function classificationTitle(industry: GtmIndustry): string {
   ].filter(Boolean).join(". ");
 }
 
-/** A field's value as a reader should take it: an estimate or a manual value says so. */
 export function fieldValueText(field?: GtmCompanyProfile["fields"][string]): string | null {
   if (field?.value == null) return null;
   const text = formatGtmValue(field.value);
@@ -77,7 +76,6 @@ function values(profile: GtmCompanyProfile, field: string): string[] {
 
 export function GtmAccountBrief({ profile, openDocument }: {
   profile: GtmCompanyProfile;
-  /** Open an indexed document of this source in the taxonomy view. */
   openDocument: (path: string) => void;
 }) {
   const [relationship, setRelationship] = useState("");
@@ -121,9 +119,9 @@ export function GtmAccountBrief({ profile, openDocument }: {
     return ids.map((id) => {
       const item = evidence.get(id);
       if (!item) return null;
-      return <button key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
+      return <Button variant="plain" key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
         {item.publisher} · {item.kind}{item.published ? ` · ${item.published}` : " · undated"}
-      </button>;
+      </Button>;
     });
   }
 
@@ -247,10 +245,10 @@ export function GtmAccountBrief({ profile, openDocument }: {
       <div className="gtm-brief-heading">
         <h3>Technology landscape</h3>
         {technologies.length ? <label className="gtm-technology-filter"><span className="sr-only">Technology evidence type</span>
-          <select className="text-input" value={relationship} onChange={(event) => setRelationship(event.target.value)}>
+          <Select value={relationship} onChange={(event) => setRelationship(event.target.value)}>
             <option value="">All evidence types</option>
             {Object.entries(RELATIONSHIPS).filter(([key]) => usedRelations.has(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
+          </Select>
         </label> : null}
       </div>
       {descriptions("technology_stack")}

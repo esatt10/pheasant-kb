@@ -1,14 +1,3 @@
-"""pheasant's PostgreSQL driver layer (`persistence/pg_driver.py`) on its own.
-
-The offline half pins what a deployment's DSN means, how a statement's
-placeholders are rewritten, and which parameter types are sent -- each the
-thing psycopg used to decide, and each a way to change behaviour silently by
-changing drivers. The real-server half (``PHEASANT_TEST_POSTGRES_DSN``) counts
-round trips, because "one statement, one round trip" and "executemany is
-pipelined" are the properties that kept commits cheap at Azure's 10-40 ms, and
-a loopback test of wall time cannot see them.
-"""
-
 from __future__ import annotations
 
 import os
@@ -28,11 +17,6 @@ DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
 postgres = pytest.mark.skipif(not DSN, reason="set PHEASANT_TEST_POSTGRES_DSN to run")
 
 
-# ---------------------------------------------------------------------------
-# DSNs
-# ---------------------------------------------------------------------------
-
-
 def test_the_url_every_deployment_builds_parses() -> None:
     params = pg_driver.parse_dsn("postgresql://pheasant:s3cret@postgres:5432/pheasant", environ={})
     assert (params.user, params.password, params.host, params.port, params.database) == (
@@ -42,7 +26,7 @@ def test_the_url_every_deployment_builds_parses() -> None:
         5432,
         "pheasant",
     )
-    assert params.sslmode == "prefer"  # libpq's default, and pg8000's own fallback
+    assert params.sslmode == "prefer"
     assert "s3cret" not in repr(params) and "s3cret" not in params.redacted()
 
 
@@ -112,7 +96,6 @@ def test_sslmodes_map_without_weakening_verification(tmp_path: Any) -> None:
     assert full.verify_mode == ssl.CERT_REQUIRED and full.check_hostname
     ca = context("verify-ca", sslrootcert="system")
     assert ca.verify_mode == ssl.CERT_REQUIRED and not ca.check_hostname
-    # libpq: `require` with a root certificate verifies the chain.
     root = tmp_path / "root.crt"
     root.write_text(ssl.get_server_certificate(("localhost", 1)) if False else _self_signed())
     chained = context("require", sslrootcert=str(root))
@@ -122,8 +105,6 @@ def test_sslmodes_map_without_weakening_verification(tmp_path: Any) -> None:
 
 
 def _self_signed() -> str:
-    # A syntactically valid certificate (python's own test CA is not shipped),
-    # generated once with `cryptography`, a core dependency.
     import datetime
 
     from cryptography import x509
@@ -147,11 +128,6 @@ def _self_signed() -> str:
     return certificate.public_bytes(serialization.Encoding.PEM).decode()
 
 
-# ---------------------------------------------------------------------------
-# Statements and parameters
-# ---------------------------------------------------------------------------
-
-
 def test_placeholders_are_rewritten_outside_literals_identifiers_and_comments() -> None:
     compiled = POSTGRES.compile(
         "SELECT \"odd?name\", x::text FROM t WHERE a = ? AND b LIKE '%?%' "
@@ -162,7 +138,6 @@ def test_placeholders_are_rewritten_outside_literals_identifiers_and_comments() 
         "AND c = $2 -- trailing ? comment\nAND d = $3"
     )
     assert compiled.names is None
-    # `%` is the server's again: nothing is escaped any more.
     assert POSTGRES.translate("SELECT 1 WHERE p LIKE '%/%'") == "SELECT 1 WHERE p LIKE '%/%'"
 
 
@@ -177,12 +152,8 @@ def test_named_placeholders_bind_by_name_and_reuse_their_number() -> None:
 
 
 def test_parameter_types_are_the_ones_psycopg_sent() -> None:
-    """Measured against psycopg 3.3 on PostgreSQL 17 before it was removed:
-    ``pg_typeof(%s)`` of each value. A different choice changes which
-    operator a statement resolves to, so it is a behaviour change."""
-
     oid = pg_driver.param_oid
-    assert oid("text") == 0 and oid(None) == 0  # untyped: the server infers
+    assert oid("text") == 0 and oid(None) == 0
     assert oid(5) == 21 and oid(70_000) == 23 and oid(2**40) == 20 and oid(2**70) == 1700
     assert oid(1.5) == 701 and oid(True) == 16 and oid(b"ab") == 17
     assert oid([1, 2]) == 1005 and oid([2**40]) == 1016
@@ -190,10 +161,6 @@ def test_parameter_types_are_the_ones_psycopg_sent() -> None:
 
 
 def test_the_pg8000_internals_the_driver_reads_still_exist() -> None:
-    """pg_driver writes the protocol itself and reads replies with pg8000's
-    handlers; an upgrade that renames one of these must fail here, not in a
-    commit on a fleet."""
-
     pytest.importorskip("pg8000")
     import pg8000.converters
     import pg8000.core
@@ -235,14 +202,7 @@ def test_psycopg_is_not_a_dependency() -> None:
     assert {"pg8000", "sqlalchemy"} <= core, "the state store's driver is a core dependency"
 
 
-# ---------------------------------------------------------------------------
-# A real server
-# ---------------------------------------------------------------------------
-
-
 class _Trips:
-    """Count requests by counting flushes of the connection's socket."""
-
     def __init__(self, conn: pg_driver.Connection):
         self.count = 0
         sock = conn._raw._sock
@@ -263,7 +223,7 @@ def test_a_statement_is_one_round_trip_and_executemany_is_pipelined() -> None:
         )
         conn.commit()
         trips = _Trips(conn)
-        conn.execute("INSERT INTO pg_driver_trips VALUES ($1, $2)", (1, "a"))  # BEGIN rides along
+        conn.execute("INSERT INTO pg_driver_trips VALUES ($1, $2)", (1, "a"))
         assert trips.count == 1
         rows = [(n, "x" * 40) for n in range(2, 302)]
         assert conn.executemany("INSERT INTO pg_driver_trips VALUES ($1, $2)", rows) == 300
@@ -365,7 +325,6 @@ def test_a_text_run_five_times_is_prepared_and_still_answers() -> None:
         for value in range(8):
             assert conn.execute("SELECT $1::bigint + 1", (value,)).rows == [[value + 1]]
         assert len(conn._prepared) == 1
-        # A schema change under a prepared statement: forgotten, re-planned.
         conn.execute_script(
             "DROP TABLE IF EXISTS pg_driver_prep; CREATE TABLE pg_driver_prep(a int)"
         )
@@ -400,8 +359,6 @@ def test_the_pool_bounds_connections_and_honours_each_callers_deadline() -> None
 
 @postgres
 def test_waiters_beyond_the_pool_complete_or_time_out_and_nothing_leaks() -> None:
-    # Its own application name: every pheasant connection is "pheasant", and
-    # other tests run against the same server at once under pytest -n.
     pool = pg_driver.ConnectionPool(
         DSN, max_size=2, application_name=f"pheasant-waiters-{uuid.uuid4().hex[:8]}"
     )
@@ -444,9 +401,6 @@ def test_waiters_beyond_the_pool_complete_or_time_out_and_nothing_leaks() -> Non
 
 
 def test_a_connect_to_a_blackholed_address_gives_up_on_time() -> None:
-    """TEST-NET-1 routes nowhere: the connect must fail within its timeout,
-    not hang a pool checkout behind it."""
-
     pytest.importorskip("pg8000")
     started = time.monotonic()
     with pytest.raises(pg_driver.ConnectionLost, match="could not connect"):

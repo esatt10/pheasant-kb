@@ -1,34 +1,3 @@
-"""Company descriptions written by the region's own answering workflow.
-
-GTM's crawl finds raw evidence and registers it: each admitted page is an
-ordinary document of the GTM source (``<company>/pages/...``). Once those pages
-are indexed, a narrative field is answered the way a person asking the
-knowledge base would get it answered: ``services.assistant.answer`` with the
-field's question, scoped by ``path_prefix`` to that company's pages. The
-workflow searches, reads whole documents, judges the evidence and the answer
-(the Decisions API: ``ms-decision-1`` when the catalog lists it) and writes
-with the region's chat model, citing each claim. A field whose answer the
-acceptance gate rejects is asked once more of a stronger model
-(``gpt-6.1-terra`` when listed), and only while a per-pass budget lasts.
-
-Three things keep it cheap across a catalog:
-
-* **One search wording per field, for every company.** The question the writer
-  answers names the company; the first search does not
-  (``options.search_question``), because the path scope already says which
-  company. So each field's query embedding is computed once and reused.
-* **Those vectors outlive the process** (``gtm_query_vectors``): a sync child
-  seeds them into the searcher's cache before asking, so a catalog's syncs
-  embed each template once per embedding model, ever.
-* **An unchanged company is not asked again.** A field's answer is keyed by the
-  template, the models, the field's definition and the indexed pages' digests.
-
-Pages are indexed by the same sync that admits them, after the connector has
-listed them, so a company researched for the first time is described by the
-earlier (packet) method and the connector asks the engine for one follow-up
-pass (``SourceConnector.follow_up``), which describes it from the index.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -48,25 +17,10 @@ from pheasant_gtm.guard import suspicious
 
 logger = logging.getLogger(__name__)
 
-#: Bumped when a template's wording or the claim conversion changes, so every
-#: cached answer is asked again.
 VERSION = 3
-#: How an answer is judged publishable (`_thin`). A cached answer rejected
-#: under an earlier rule is asked once more; every other one is reused.
 JUDGED = 2
-#: How an answer is read into claims (`_said`). A cached answer that was
-#: publishable (accepted, or thin) and yielded nothing under an earlier
-#: reading is asked once more.
 PARSED = 2
-#: The share of a company's current pages that must be indexed, at the digest
-#: the crawl admitted, before its fields are answered from the index.
 READY_SHARE = 0.8
-#: How a weak field is asked a second time, and how the industry is asked
-#: always: deep research's retrieval through the region's own answer service
-#: -- the planner writes one query per aspect and the loop follows up while the
-#: evidence is short -- with the field's short write. One search worded like the
-#: field finds whatever the folder's vocabulary favours (Fifth Third's products
-#: search found its naming rights); several aspects find the business lines.
 RESEARCH_OPTIONS = {
     "staged_retrieval": False,
     "defer_graph_until_insufficient": False,
@@ -78,17 +32,8 @@ RESEARCH_OPTIONS = {
     "per_query_results": 10,
     "max_context_passages": 24,
 }
-#: Weak fields asked again with research per company per pass.
 RESEARCH_FIELDS = 4
-#: Stamped on every answer written since research existed, researched or not.
-#: A cached weak answer (rejected, thin, or read as nothing) without it is
-#: asked once more; one that missed this pass's research budget has it, so it
-#: waits for its pages to change like any other answer rather than being asked
-#: on every pass.
 RESEARCHED = 1
-#: GTM answers one process runs at once. They take the api's answer slots,
-#: which are people's first: a catalog researching sixteen companies must not
-#: hold every slot a person's question needs.
 _ANSWER_SLOTS = threading.BoundedSemaphore(
     max(1, int(os.getenv("PHEASANT_GTM_ANSWER_SLOTS", "4") or 4))
 )
@@ -104,19 +49,14 @@ _PLAIN = (
     " Answer from the cited sources only, in plain prose for a sales team: no headings, "
     "no lists, no links. If the sources do not say, say so in one sentence."
 )
-#: A field holding several values is answered one line per value, so its values
-#: come from the answer, not only from headings the pages happen to have.
 _LISTED = (
     " Answer from the cited sources only, for a sales team, as a list: one line per "
     "item, each starting with '- ', then the item's short name, a colon, and one "
     "sentence on what it is, citing its sources. No headings, no links, at most 10 "
     "items. If the sources do not say, say so in one sentence."
 )
-#: An item line's name: "Name: what it is" or "Name - what it is".
 _ITEM = re.compile(r"^(?P<name>[^:–—]{2,80}?)\s*(?::|\s[-–—]\s)\s*\S")
 _ITEM_LIMIT = 12
-#: An item line that says what the sources lack ("Other industries: the sources
-#: do not identify any") names no item, however it is laid out.
 _UNSAID = re.compile(
     r"\b(?:sources?|passages?|pages?|documents?)\b[^.]{0,40}?\b(?:do|does|did)\s+not\b"
     r"|\bnot\s+(?:identif|name|specif|state|mention|list|say|describe)",
@@ -126,15 +66,11 @@ _UNSAID = re.compile(
 
 @dataclass(frozen=True)
 class Template:
-    #: What is searched. Names no company: the path scope does.
     search: str
-    #: What the writer answers, with ``{company}``.
     question: str
     words: int = 150
 
 
-#: The built-in narrative fields, worded the way a person asks the knowledge
-#: base. A custom field is asked its own definition (:func:`template`).
 TEMPLATES = {
     "description": Template(
         "what the company does: its core business, main products and services, "
@@ -190,8 +126,6 @@ TEMPLATES = {
 
 
 def listed(spec: FieldSpec) -> bool:
-    """Whether a field is answered as items: free text holding several values."""
-
     return bool(spec.multiple) and spec.type == "text" and not spec.options
 
 
@@ -205,8 +139,6 @@ def template(spec: FieldSpec) -> Template:
 
 @dataclass
 class Budget:
-    """Escalations to the stronger model left in this sync pass, across threads."""
-
     remaining: int
     used: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -231,8 +163,6 @@ class Models:
 
 
 def _catalog_id(entries, requested: str | None, model: str) -> str | None:
-    """A catalog entry by id, or the one serving ``model`` when ``auto``."""
-
     if requested in (None, "off"):
         return None
     if requested != "auto":
@@ -257,8 +187,6 @@ def models(config, policy: Enrichment) -> Models:
 
 
 def selectable(config) -> Any:
-    """GTM picks its own models: the catalog's selection switch is for people."""
-
     catalog = getattr(config, "models", None)
     if catalog is None or getattr(catalog, "selectable", True):
         return config
@@ -268,11 +196,6 @@ def selectable(config) -> Any:
 
 
 def writer_available(config, writer: str | None) -> bool:
-    """Whether the answer workflow would write with a model, not extractively.
-
-    Without one it quotes passages, which is not a description.
-    """
-
     from pheasant.assistant.answering import resolve_llm
     from pheasant.connections import environment
     from pheasant.services import models as model_catalog
@@ -288,12 +211,6 @@ def writer_available(config, writer: str | None) -> bool:
 
 
 def classifier(config, state, policy: Enrichment) -> Any:
-    """The describer's judge (ms-decision-1), for the NAICS question a catalog asks.
-
-    ``None`` when GTM describes nothing here or the judge cannot be reached:
-    the activity rules classify then, and only when they are confident.
-    """
-
     if config is None or not policy.enabled or not policy.native:
         return None
     from pheasant.assistant.answering import resolve_llm
@@ -313,12 +230,7 @@ def classifier(config, state, policy: Enrichment) -> Any:
     except Exception:  # noqa: BLE001 - the rules still classify, more cautiously
         logger.warning("GTM could not reach the NAICS judge", exc_info=True)
         return None
-    # Each question is bounded by the judge's own timeout; an absolute deadline
-    # here started before a long extract phase and expired before the question.
     return decider
-
-
-# --------------------------------------------------------------- readiness
 
 
 def page_prefix(company: str | None) -> str:
@@ -326,8 +238,6 @@ def page_prefix(company: str | None) -> str:
 
 
 def indexed_pages(state, source: str, prefix: str) -> dict[str, str]:
-    """``{page key: sha256}`` for the pages this source has indexed under ``prefix``."""
-
     rows = state.rows(
         "SELECT relative_path, sha256 FROM artifacts "
         "WHERE source_id=? AND substr(relative_path,1,?)=?",
@@ -341,24 +251,13 @@ def indexed_pages(state, source: str, prefix: str) -> dict[str, str]:
 
 
 def ready(pages: dict, indexed: dict[str, str]) -> bool:
-    """Whether enough of the crawl's current pages are indexed as admitted."""
-
     if not pages:
         return False
     current = sum(indexed.get(key) == page["sha256"] for key, page in pages.items())
     return current >= max(1, READY_SHARE * len(pages))
 
 
-# ------------------------------------------------------- template vectors
-
-
 def seed_vectors(state, searcher, searches: list[str]) -> int:
-    """Put each search wording's vector in the searcher's cache; embed only new ones.
-
-    Returns how many were embedded now. A store that cannot be read or written
-    costs a re-embedding, never the description.
-    """
-
     vector = getattr(searcher, "vector", None)
     if vector is None or not searches:
         return 0
@@ -380,7 +279,7 @@ def seed_vectors(state, searcher, searches: list[str]) -> int:
     missing = [text for text in wanted if text not in stored]
     if not missing:
         return 0
-    embedded = vector.embed_queries(missing)  # one provider request for all of them
+    embedded = vector.embed_queries(missing)
     for text, values in zip(missing, embedded, strict=True):
         try:
             state.execute(
@@ -393,24 +292,12 @@ def seed_vectors(state, searcher, searches: list[str]) -> int:
     return len(missing)
 
 
-# ------------------------------------------------------------ the answers
-
-
 def _rejected(payload: dict) -> bool:
     judged = payload.get("decisions") or {}
     return bool(payload.get("degraded") or judged.get("accepted") is False)
 
 
 def _thin(payload: dict) -> bool:
-    """An answer the judge accepted although the evidence fell short of all it
-    asked: published, labelled low confidence, rather than thrown away.
-
-    Prod pre.12: Chevron's description was correct and accepted (grounded
-    p=0.78, responsive p=0.99), but its Wikipedia article does not say who
-    Chevron sells to or how it prices, so sufficiency read p=0.005 and the
-    company was published with no description. Only thin evidence qualifies:
-    an error, a failed retrieval arm or a rejection still discards it."""
-
     judged = payload.get("decisions") or {}
     return (
         payload.get("termination_reason") == "insufficient_evidence"
@@ -420,15 +307,6 @@ def _thin(payload: dict) -> bool:
 
 
 def _ask(context, request) -> dict | None:
-    """One answer, or ``None`` when the region did not answer it.
-
-    A refusal (busy, spend limit...) is not an answer, and neither is a reply
-    the workflow wrote after failing (``error`` set: it fell back to a single
-    search). Read as a rejected answer, that reply would be cached as "not
-    settled" and never asked again while the pages stay the same; returned as
-    ``None`` it is asked again on the next pass and the last answer stands.
-    """
-
     from pheasant.services.assistant import answer
     from pheasant.services.errors import ServiceError
 
@@ -445,20 +323,12 @@ def _ask(context, request) -> dict | None:
 
 
 def _researched(request):
-    """``request`` asked with deep research's retrieval (:data:`RESEARCH_OPTIONS`),
-    the company's secondary pages back in what it may read."""
-
     return replace(
         request, options={**(request.options or {}), **RESEARCH_OPTIONS}, exclude_documents=None
     )
 
 
 def secondary_pages(pages: dict, indexed: dict[str, str], prefix: str) -> list[str] | None:
-    """The indexed secondary pages (credible web pages off the company's site,
-    ``credibility.SECONDARY``) a field's first ask leaves out, so it is answered
-    from the company's own pages and known references first; a re-ask reads
-    them. ``None`` when there are none, or nothing else would be left."""
-
     from pheasant.services.scope import MAX_EXCLUDE_NAMES
     from pheasant_gtm.credibility import SECONDARY
     from pheasant_gtm.web_archive import page_file
@@ -473,15 +343,10 @@ def secondary_pages(pages: dict, indexed: dict[str, str], prefix: str) -> list[s
 
 
 def _standing(payload: dict, claims: list) -> tuple:
-    """How publishable an answer is, for choosing between two of one field:
-    accepted over thin over rejected, then more claims."""
-
     return (not _rejected(payload), _thin(payload), len(claims))
 
 
 def _weak(payload: dict, claims: list) -> bool:
-    """An answer worth researching: rejected, thin, or read as nothing."""
-
     return _rejected(payload) or not claims
 
 
@@ -496,17 +361,10 @@ def _cited_urls(payload: dict, pages: dict) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
-#: Where an item's sentence turns from what it is to what the sources lack.
 _CLAUSE = re.compile(r";\s*|,?\s+(?:but|though|although|however)\s+|\.\s+(?=\S)", re.I)
 
 
 def _said(line: str) -> str | None:
-    """An item line without what it says the sources lack, or ``None`` when
-    that is all it says. "Fuels: Chevron sells fuels; their uses are not
-    stated" names a product, where "Other segments: the sources do not
-    identify any" names none; dropping the first with the second left a
-    company whose every product line noted a gap with no products at all."""
-
     match = _ITEM.match(line)
     if not match:
         return None if _UNSAID.search(line) else line
@@ -519,8 +377,6 @@ def _said(line: str) -> str | None:
 
 
 def _item(text: str) -> str | None:
-    """An item line's name, or ``None`` for a sentence that names no item."""
-
     match = _ITEM.match(text)
     name = match.group("name") if match else ""
     name = " ".join(name.split()).strip(" .;,'\"")
@@ -528,8 +384,6 @@ def _item(text: str) -> str | None:
 
 
 def _units(text: str, as_items: bool) -> list[str]:
-    """The answer's paragraphs or, for an itemized answer, its bulleted lines."""
-
     if as_items and (lines := [line for line in text.splitlines() if _BULLET.match(line)]):
         return lines
     return re.split(r"\n\s*\n", text)
@@ -543,11 +397,6 @@ def _claims(
     *,
     as_items: bool = False,
 ) -> list[dict]:
-    """The answer's paragraphs (or items) as GTM claims, each citing its pages.
-
-    An itemized claim also carries ``item``, the value it names, once per name.
-    """
-
     by_index = {
         int(cite["index"]): cite
         for cite in payload.get("citations") or []
@@ -592,10 +441,6 @@ def _claims(
 
 
 def _still_cited(claims: list[dict] | None, pages: dict) -> list[dict]:
-    """The claims of an earlier accepted answer whose every cited page the
-    company still holds. A judge rejecting a new answer is no reason to publish
-    a weaker description than the one it accepted before."""
-
     held = {page.get("url") for page in pages.values() if isinstance(page, dict)}
     return [
         claim
@@ -623,15 +468,6 @@ def describe(
     company_id: str | None,
     budget: Budget,
 ) -> dict | None:
-    """Answer each narrative field from the indexed pages.
-
-    ``None`` means one thing only: the company's current pages are not indexed
-    yet, so a later pass can answer them (the connector asks for one).
-
-    The result is the shape :func:`pheasant_gtm.enrichment.apply` takes, plus
-    ``answers`` (the per-field trace) and ``native_fields``.
-    """
-
     if not policy.enabled or not policy.native or searcher is None or config is None:
         return _nothing()
     from pheasant.services import ServiceContext
@@ -648,7 +484,6 @@ def describe(
         and (not policy.native_fields or spec.key in policy.native_fields)
         and (report["fields"].get(spec.key) or {}).get("status") not in {"not_applicable"}
     ]
-    # Checked before readiness: what can never be answered must not wait for it.
     if not wanted or not company or suspicious(company):
         return _nothing()
     if not writer_available(config, chosen.writer):
@@ -667,20 +502,16 @@ def describe(
         ).hexdigest()
         for spec in wanted
     }
-    # The connector keeps the last result as it was returned (``native_cache``).
     previous = cache or {}
     fields: dict[str, list] = {}
     answers: dict[str, dict] = {}
     for spec in wanted:
         trace = previous.get("answers", {}).get(spec.key, {"cached": True})
-        # Publishable: accepted, or accepted from thin evidence (stored as
-        # not accepted, because its answer is degraded, with ``thin`` set).
         publishable = trace.get("accepted") is True or bool(trace.get("thin"))
         held = previous.get("fields", {}).get(spec.key)
         stale = (
             (trace.get("accepted") is False and not publishable and trace.get("judged") != JUDGED)
             or (publishable and not held and trace.get("parsed") != PARSED)
-            # Weak, and asked before research existed: researched once.
             or (
                 "accepted" in trace
                 and (trace.get("accepted") is False or not held)
@@ -714,14 +545,10 @@ def describe(
             save=False,
             artifacts="exclude",
             channel="gtm",
-            # A re-ask wants a new reading, never the last one (`answer_reuse`).
             reuse="off",
             model=chosen.writer,
             decision_model=chosen.decision,
             options={
-                # The judge is asked even where the region's chat runs without
-                # one: what decides an answer is publishable here is the
-                # acceptance gate, and the sufficiency grade stops a thin round.
                 **({"decisions": "beta"} if chosen.decision else {}),
                 "search_question": asked.search,
                 "answer_max_words": {"short": asked.words},
@@ -730,8 +557,6 @@ def describe(
         )
         payload = _ask(context, request)
         trace: dict[str, Any] = {}
-        # A rejected field that escalates is researched by the stronger model
-        # (below), not first by this one as well.
         escalating = bool(
             escalate
             and chosen.escalation
@@ -742,7 +567,6 @@ def describe(
             first = _claims(payload, pages, outcomes, company, as_items=as_items)
             deepened = False
             if not escalating and _weak(payload, first) and research.take():
-                # One search worded like the field found too little: research it.
                 deeper = _ask(context, _researched(request))
                 deepened = True
                 if deeper is not None:
@@ -773,13 +597,11 @@ def describe(
                     "escalated": True,
                 }
         if payload is None:
-            continue  # Refused, not answered: asked again on the next pass.
+            continue
         answers[spec.key] = trace
         if _rejected(payload) and _thin(payload):
             trace["thin"] = True
         elif _rejected(payload):
-            # The last accepted answer stands while the pages it cites are
-            # still the company's; otherwise the earlier method's claims do.
             if kept := _still_cited(previous.get("fields", {}).get(spec.key), pages):
                 fields[spec.key] = kept
                 trace["kept"] = True
@@ -798,27 +620,17 @@ def describe(
     }
 
 
-# ------------------------------------------------------------ the industry
-
-#: What the industry is asked. The answer service searches every document the
-#: company's folder holds -- its own pages, its Wikipedia article, its registry
-#: records -- with the research planner, so a reference work is one source the
-#: search weighs, not an override.
 CLASSIFY = Template(
     "the company's main line of business: what it makes, sells, provides or operates, and for whom",
     "What is {company}'s main line of business? In two or three sentences, say what it "
     "makes, sells, provides or operates and for whom, starting with its primary activity.",
     words=90,
 )
-#: Bumped when how the industry is asked or decided changes.
 CLASSIFIED = 3
-#: Earlier unsettled results could have come from a failed answer workflow.
 UNSETTLED_REVISION = 1
 
 
 def has_stated_classification(report: dict) -> bool:
-    """Whether the operator or the company's own sources supplied the code."""
-
     return (report.get("classification") or {}).get("source") in {
         "operator",
         "reported",
@@ -838,20 +650,6 @@ def classify(
     source: str,
     company_id: str | None,
 ) -> dict | None:
-    """The company's NAICS classification, answered from its indexed folder.
-
-    The research workflow classifies a company before its pages are indexed,
-    from the raw documents, by rule (`workflow.inferred_classification`); that
-    is published first. Once the pages are indexed the region's own answer
-    service is asked what the company's main line of business is, with the
-    research planner, and the judge chooses the code that answer describes
-    from those its wording names, the activity rules over it, and the
-    research workflow's own code. Returns ``{"key", "classification",
-    "trace"}`` to keep, with ``classification`` ``None`` when the judge did
-    not settle it (the research workflow's stands); ``None`` when nothing was
-    asked (not ready, refused, nothing to ask with).
-    """
-
     if has_stated_classification(report):
         return None
     provisional = report.get("classification") or {}
@@ -898,7 +696,6 @@ def classify(
         save=False,
         artifacts="exclude",
         channel="gtm",
-        # A re-ask wants a new reading, never the last one (`answer_reuse`).
         reuse="off",
         model=chosen.writer,
         decision_model=chosen.decision,
@@ -912,7 +709,7 @@ def classify(
     )
     payload = _ask(context, request)
     if payload is None:
-        return None  # Refused: asked again on the next pass.
+        return None
     trace: dict[str, Any] = {
         "accepted": not _rejected(payload),
         "thin": _thin(payload),
@@ -946,14 +743,11 @@ def classify(
     trace["review"] = review
     if review.get("status") != "proposed":
         if review.get("status") == "decision_unavailable":
-            return None  # Asked again on the next pass.
+            return None
         return result
     code, probability = review["code"], float(review["probability"])
     held = provisional.get("code")
     if held in naics.titles() and held != code and naics.contains(code, held):
-        # The answer stops above research's more specific code: it confirms
-        # it rather than replacing it with less (Caterpillar's 333120 under
-        # 3331, where construction and mining machinery split the judge).
         trace["confirmed"] = held
         return result
     titles = naics.titles()
@@ -978,7 +772,6 @@ def classify(
                 "evidence_urls": urls,
             }
         ],
-        # Where the walk stopped, what the judge weighed below this code.
         "alternatives": review.get("split") or [],
         **(
             {"replaced": provisional.get("code")}

@@ -1,5 +1,3 @@
-"""Conservative English extraction from complete, independently citable lines."""
-
 import ast
 import hashlib
 import re
@@ -37,7 +35,6 @@ def _digest(data: bytes) -> str:
 
 
 def valid_span(evidence: dict, text: str) -> bool:
-    """Resolve half-open UTF-8 offsets, rejecting partial characters and clipping."""
     try:
         loc = evidence["locator"]
         start, end = loc["start"], loc["end"]
@@ -89,11 +86,6 @@ def _question(kind: str, subject: str) -> str:
 
 
 def validate_statement(question: str, answer: str, evidence: str) -> bool:
-    """Independently parse a supported statement and check its subject and value.
-
-    An FAQ question is never evidence: its answer must itself be a complete
-    supported assertion, and the generated question must name that subject.
-    """
     if evidence.startswith("A: "):
         evidence = evidence[3:]
     if _SKIP.search(evidence) or _INSTRUCTION.search(evidence):
@@ -136,7 +128,6 @@ def validate_statement(question: str, answer: str, evidence: str) -> bool:
 def _python_signatures(
     lineage: str, revision: str, path: str, chunks: list[dict], max_questions: int
 ):
-    """Use parsed declarations only. Never evaluate annotations, defaults or bodies."""
     seen = set()
     rows = []
     deferred = len(chunks) > 256
@@ -163,7 +154,6 @@ def _python_signatures(
         for node in tree.body:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            # Exclude string literals and complex defaults from public display.
             end_line = node.body[0].lineno - 1
             if end_line < node.lineno or end_line - node.lineno > 8:
                 continue
@@ -233,7 +223,6 @@ def _python_signatures(
                     ],
                 }
             )
-    # Multiple declarations cannot safely share an unqualified signature intent.
     names = [row["id"] for row in rows]
     rows = [row for row in rows if names.count(row["id"]) == 1]
     if deferred:
@@ -250,7 +239,6 @@ def generate(
     chunk_offset: int = 0,
     max_questions: int = 32,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Round-robin sections. Conflicting values abstain instead of choosing one."""
     if chunk_offset < 0 or not 1 <= max_questions <= 4096:
         raise ValueError("invalid generation window")
     path = path.replace("\\", "/")

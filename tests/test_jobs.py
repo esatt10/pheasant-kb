@@ -1,16 +1,3 @@
-"""Background work you can watch.
-
-Acceptance:
-
-1. A job records a phase, a counter and a terminal outcome, and always reaches
-   a terminal state — a source can never be stuck showing "syncing" forever.
-2. A progress callback can never fail the sync that calls it.
-3. The child process's progress reaches the parent *while* the sync runs
-   (streamed), not after it.
-4. The registry is bounded: finished jobs are evicted, running ones never are.
-5. The HTTP surface exposes it, including a source's live job.
-"""
-
 from __future__ import annotations
 
 import json
@@ -27,9 +14,6 @@ from pheasant.mcp_server.tools import PheasantTools
 from pheasant.sync.engine import _progress_reporter
 
 SAMPLE_WORKSPACE = Path(__file__).resolve().parent / "fixtures" / "sample_workspace"
-
-
-# ------------------------------------------------------------------ registry
 
 
 def test_a_job_moves_through_phases_to_a_terminal_state() -> None:
@@ -55,7 +39,6 @@ def test_a_job_moves_through_phases_to_a_terminal_state() -> None:
 
 
 def test_an_unknown_total_reports_no_fraction() -> None:
-    """A denominator nobody knows yet must not be invented as 0%."""
     registry = JobRegistry()
     job = registry.create("sync", "Indexing", ["docs"])
     registry.progress(job.id, phase="listing", current=0)
@@ -63,7 +46,6 @@ def test_an_unknown_total_reports_no_fraction() -> None:
 
 
 def test_named_progress_replaces_the_multi_source_bootstrap_placeholder() -> None:
-    """A live source must not remain paired with a synthetic waiting row."""
     registry = JobRegistry()
     job = registry.create("sync", "Indexing all", ["docs", "code"])
 
@@ -105,7 +87,6 @@ def test_a_new_unknown_total_phase_drops_the_previous_denominator() -> None:
 
 
 def test_finishing_completes_the_bar() -> None:
-    """A sync that succeeded with 812/1000 (the rest skipped) is not stopped."""
     registry = JobRegistry()
     job = registry.create("sync", "Indexing", ["docs"])
     registry.progress(job.id, current=812, total=1000)
@@ -121,7 +102,6 @@ def test_a_failed_job_keeps_its_error_after_it_finishes() -> None:
 
 
 def test_progress_for_an_unknown_or_finished_job_is_ignored_not_raised() -> None:
-    """This fires from inside the indexing loop; it must never be fatal."""
     registry = JobRegistry()
     registry.progress("does-not-exist", phase="indexing")
     job = registry.create("sync", "Indexing", ["docs"])
@@ -181,7 +161,6 @@ def test_subscribers_receive_updates_and_a_slow_one_cannot_block_the_job() -> No
         seen.append(queue.get_nowait())
     assert [item["status"] for item in seen][-1] == "succeeded"
 
-    # A queue nobody drains must not wedge the producer.
     small = registry.subscribe()
     for _ in range(500):
         registry.progress(job.id, detail="x")
@@ -196,15 +175,12 @@ def test_active_jobs_sort_ahead_of_finished_ones() -> None:
     assert registry.list()[0]["id"] == live.id
 
 
-# ------------------------------------------------------------ the engine hook
-
-
 def test_a_broken_progress_hook_cannot_fail_a_sync() -> None:
     def explode(*_args):
         raise RuntimeError("callback is broken")
 
     report = _progress_reporter(explode, "docs")
-    report("indexing", 1, 10, "a.md")  # must not raise
+    report("indexing", 1, 10, "a.md")
 
 
 def test_no_hook_is_a_cheap_no_op() -> None:
@@ -237,12 +213,8 @@ def test_the_engine_reports_progress_through_a_real_sync(loaded_config) -> None:
     assert "listing" in phases
     assert "indexing" in phases
     assert "saving" in phases
-    # The denominator appears once listing has produced it, and never before.
     indexing = [event for event in events if event[0] == "indexing"]
     assert indexing[-1][2] is not None and indexing[-1][2] > 0
-
-
-# ------------------------------------------------------- the NDJSON wire
 
 
 def test_the_cli_emitter_writes_marked_ndjson(capsys) -> None:
@@ -256,7 +228,6 @@ def test_the_cli_emitter_writes_marked_ndjson(capsys) -> None:
 
 
 def test_the_emitter_throttles_but_always_reports_a_phase_change(capsys) -> None:
-    """50,000 progress lines over 50,000 files is work nobody reads."""
     emit = _progress_emitter()
     emit("indexing", 1, 1000, "a.md")
     for index in range(2, 20):
@@ -269,17 +240,10 @@ def test_the_emitter_throttles_but_always_reports_a_phase_change(capsys) -> None
 
 
 def test_worker_forwards_progress_lines_and_still_parses_the_report() -> None:
-    """A progress line and the final report are both JSON on stdout.
-
-    The marker is what tells them apart — without it the parser would take a
-    progress line as the report, or the forwarder would replay the report as
-    progress.
-    """
     from pheasant.sync.worker import _parse_report
 
     progress = json.dumps({"marker": PROGRESS_MARKER, "phase": "indexing", "current": 1})
     report = json.dumps({"status": "ok", "results": [{"source_id": "docs"}]})
-    # The forwarder consumes progress lines, so only the report reaches here.
     assert _parse_report(report, "docs")["results"][0]["source_id"] == "docs"
     assert json.loads(progress)["marker"] == PROGRESS_MARKER
 
@@ -300,7 +264,6 @@ def test_server_worker_waits_for_an_existing_index_writer(monkeypatch) -> None:
 
 
 def test_run_streaming_forwards_progress_before_the_process_exits(tmp_path: Path) -> None:
-    """The point of streaming is seeing movement *during* a long sync."""
     import sys
 
     from pheasant.sync.worker import _run_streaming
@@ -320,14 +283,11 @@ def test_run_streaming_forwards_progress_before_the_process_exits(tmp_path: Path
     )
     assert code == 0
     assert [event["current"] for event in seen] == [0, 1, 2]
-    # Progress lines are consumed, so the report is what is left to parse.
     assert "results" in stdout
     assert PROGRESS_MARKER not in stdout
 
 
 def test_run_streaming_terminates_a_silent_child(tmp_path: Path, monkeypatch) -> None:
-    """A live process with an open stdout pipe must not evade the watchdog."""
-
     import sys
 
     from pheasant.sync import worker
@@ -340,9 +300,6 @@ def test_run_streaming_terminates_a_silent_child(tmp_path: Path, monkeypatch) ->
     with pytest.raises(worker.SyncWorkerStalled):
         worker._run_streaming([sys.executable, str(script)], 30, lambda _event: None)
     assert time.monotonic() - started < 5
-
-
-# ------------------------------------------------------------------ the API
 
 
 def test_jobs_routes_expose_the_registry(loaded_config, config_path: Path) -> None:
@@ -394,8 +351,6 @@ def test_finished_job_notifications_can_be_cleared(loaded_config, config_path: P
 
     assert client.delete(f"/jobs/{active.id}").status_code == 409
     assert client.delete(f"/jobs/{finished.id}").json() == {"cleared": 1}
-    # Cleared from the tray, still read by its id: a person dismissing their
-    # notifications must not delete a result an agent was handed the id of.
     assert client.get(f"/jobs/{finished.id}").json()["status"] == "succeeded"
     assert client.delete(f"/jobs/{finished.id}").json() == {"cleared": 0}
 
@@ -409,8 +364,6 @@ def test_finished_job_notifications_can_be_cleared(loaded_config, config_path: P
 def test_finished_job_clear_delegates_to_the_indexer_service(
     loaded_config, config_path: Path
 ) -> None:
-    """An API replica cannot unlink its read-only shared job snapshots itself."""
-
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
 
     class ClearService:
@@ -433,15 +386,6 @@ def test_finished_job_clear_delegates_to_the_indexer_service(
 def test_the_stream_route_is_registered_before_the_job_id_route(
     loaded_config, config_path: Path
 ) -> None:
-    """`/jobs/stream` must not be matched as a job whose id is "stream".
-
-    FastAPI matches routes in declaration order, so registering
-    `/jobs/{job_id}` first would make this endpoint a 404 forever. Asserted
-    against the route table rather than by opening the stream: an SSE
-    response never ends, and `TestClient` has no way to consume a bounded
-    prefix of one without blocking on the rest — the check that matters here
-    is the ordering, and this tests exactly that.
-    """
     app = create_app(config=loaded_config, config_path=config_path)
     paths = [getattr(route, "path", "") for route in app.routes]
     assert "/jobs/stream" in paths
@@ -451,13 +395,6 @@ def test_the_stream_route_is_registered_before_the_job_id_route(
 def test_the_stream_handler_is_async_so_a_dropped_client_cannot_leak_a_thread(
     loaded_config, config_path: Path
 ) -> None:
-    """Regression: the handler must not be a sync generator.
-
-    Starlette runs a sync generator in a threadpool it cannot interrupt. The
-    first version of this endpoint blocked on `queue.get(timeout=…)` there, so
-    every disconnected browser left a thread spinning on a queue nobody would
-    ever write to again. An async generator is cancelled at its next `await`.
-    """
     import inspect
 
     app = create_app(config=loaded_config, config_path=config_path)
@@ -479,8 +416,6 @@ def test_a_source_row_carries_its_live_job(loaded_config, config_path: Path) -> 
 
     registry.finish(job.id, "failed", error="boom")
     row = next(item for item in client.get("/sources").json() if item["name"] == name)
-    # `syncing` alone flickers to nothing exactly when the caller most wants
-    # to know whether it worked.
     assert row["syncing"] is False
     assert row["sync_error"] == "boom"
 
@@ -508,7 +443,6 @@ def test_a_background_sync_produces_a_followable_job(
 
 
 def test_mcp_background_sync_is_followable(loaded_config) -> None:
-    """Agents get the same immediate acknowledgement and progress contract."""
     tools = PheasantTools(loaded_config)
     try:
         source = loaded_config.sources[0].name
@@ -566,10 +500,6 @@ def _age(path, seconds: float) -> None:
 
 
 def test_a_running_snapshot_whose_process_died_reads_as_failed_and_can_be_cleared(tmp_path):
-    """An indexer killed mid-sync left its snapshot saying "running" forever,
-    and `/jobs` refuses to clear a running job. Silence past the staleness
-    window is the evidence the process is gone."""
-
     from pheasant import job_snapshots
     from pheasant.jobs import JobRegistry
 
@@ -579,7 +509,7 @@ def test_a_running_snapshot_whose_process_died_reads_as_failed_and_can_be_cleare
     snapshot = tmp_path / "jobs" / "idx-dead.json"
 
     reader = JobRegistry(shared_path=tmp_path / "jobs")
-    assert reader.get("idx-dead")["active"] is True  # fresh: a live job
+    assert reader.get("idx-dead")["active"] is True
 
     _age(snapshot, job_snapshots.SNAPSHOT_STALE_SECONDS + 5)
     seen = reader.get("idx-dead")
@@ -588,7 +518,6 @@ def test_a_running_snapshot_whose_process_died_reads_as_failed_and_can_be_cleare
     assert all(not source["active"] for source in seen["sources"])
     assert not reader.list(active_only=True)
 
-    # The writable side rewrites it, so it can be cleared like any finished job.
     reader._shared.reap_stale(keep=set())
     assert json.loads(snapshot.read_text())["active"] is False
     assert reader._shared.clear_finished("idx-dead") == {"idx-dead"}
@@ -632,11 +561,6 @@ def test_the_heartbeat_reaps_an_orphan_but_never_its_own_job(tmp_path, monkeypat
 
 
 def test_clearing_the_tray_does_not_take_an_agents_result(loaded_config, config_path: Path) -> None:
-    """Found on production: an agent's ``compose_artifact`` finished, the person
-    watching the web UI cleared their finished notifications 14 s later, and the
-    agent's next ``get_job`` was "Unknown job" -- the result deleted before it
-    was read, and ``list_jobs`` empty. A clear dismisses; the id still reads."""
-
     client = TestClient(create_app(config=loaded_config, config_path=config_path))
     agent = PheasantTools(loaded_config)
     try:

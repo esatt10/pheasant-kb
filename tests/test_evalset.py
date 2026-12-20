@@ -1,12 +1,3 @@
-"""Building an evaluation case set from real traffic, without exporting people.
-
-`analytics.py` excludes `source_audit_events` and `idp_groups` from Parquet
-exports on principle: *"who a principal is, which groups they are in, and what
-they did. An export is a file people pass around; identity and audit data is
-not that."* An interaction ledger is exactly that category, so the interesting
-assertions here are about what does **not** leave.
-"""
-
 from __future__ import annotations
 
 import json
@@ -62,10 +53,6 @@ def _ask(
 def test_a_repeated_question_is_one_case_weighted_by_how_often_it_was_asked(
     tmp_path: Path,
 ) -> None:
-    """Distinct questions, not rows: the same query asked forty times is one
-    case with `asked: 40` -- a smaller file and a better weight for a harness
-    that wants what matters rather than what repeated."""
-
     state = _state(tmp_path)
     for index in range(5):
         _ask(state, "where is the watcher", index=index)
@@ -85,7 +72,6 @@ def test_identity_leaves_as_a_pseudonym_never_as_itself(tmp_path: Path) -> None:
 
     assert case.principal not in (None, "user:ada")
     assert case.session not in ("", "sess-secret")
-    # Opaque and fixed-width: a token, not a redaction that leaks its length.
     assert len(case.session) == 16
     assert len(case.principal) == 16
 
@@ -93,10 +79,6 @@ def test_identity_leaves_as_a_pseudonym_never_as_itself(tmp_path: Path) -> None:
 def test_two_exports_cannot_be_joined_to_re_identify_anyone(
     tmp_path: Path, fresh_database: Callable[[], str]
 ) -> None:
-    """The salt is per-export and random, so intersecting two files gives an
-    attacker nothing -- which is the difference between a pseudonym and a
-    stable identifier wearing a hash."""
-
     state = _state(tmp_path)
     _ask(state, "a question", index=1, principal="user:ada")
 
@@ -105,7 +87,6 @@ def test_two_exports_cannot_be_joined_to_re_identify_anyone(
 
     assert first.principal != second.principal
     assert first.session != second.session
-    # But stable *within* one export, which is the property an eval needs.
     state2 = _state(tmp_path / "two", fresh_database())
     _ask(state2, "one", index=1, session="s", principal="p")
     _ask(state2, "two", index=2, session="s", principal="p")
@@ -114,9 +95,6 @@ def test_two_exports_cannot_be_joined_to_re_identify_anyone(
 
 
 def test_nothing_else_identifying_leaves(tmp_path: Path) -> None:
-    """No trace ids, no client ids, no timings -- a case is a question and what
-    came back, and nothing that answers "who, from where, when"."""
-
     state = _state(tmp_path)
     _ask(state, "a question", index=1)
 
@@ -139,8 +117,6 @@ def test_a_case_carries_what_the_region_actually_returned(tmp_path: Path) -> Non
 
 
 def test_a_question_that_found_nothing_is_kept_and_counted(tmp_path: Path) -> None:
-    """The most useful case in the set: it is the one the region fails."""
-
     state = _state(tmp_path)
     _ask(state, "answered", index=1, hits=1)
     _ask(state, "unanswered", index=2, hits=0)
@@ -165,9 +141,6 @@ def test_the_file_says_what_it_is(tmp_path: Path) -> None:
 
 
 def test_a_promoted_gap_becomes_an_answer_key(tmp_path: Path) -> None:
-    """The nearest thing to ground truth the ledger can offer: somebody looked
-    at the evidence behind this question and said "yes, remember that"."""
-
     state = _state(tmp_path)
     _ask(state, "how do I rotate the seal", index=1, hits=0)
     state.upsert_memory_candidate(
@@ -200,9 +173,6 @@ def test_a_promoted_gap_becomes_an_answer_key(tmp_path: Path) -> None:
 
 
 def test_building_a_set_works_without_formation_ever_having_run(tmp_path: Path) -> None:
-    """An eval set is useful on its own; it must not require the review queue
-    to exist."""
-
     state = _state(tmp_path)
     _ask(state, "a question", index=1)
 

@@ -1,11 +1,7 @@
-"""The workplace contribution to Pheasant's versioned extension API."""
-
 from pheasant.extensions import Extension
 from pheasant_workplace.permissions import HTTP, MCP, PUBLIC
 from pheasant_workplace.schema import MIGRATIONS
 
-#: Roles that send notices. An indexer or worker never does; replicas that
-#: both send are kept to one message per notice by ``store.start_sending``.
 DELIVERY_ROLES = frozenset({"all", "api"})
 
 

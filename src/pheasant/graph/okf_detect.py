@@ -1,26 +1,3 @@
-"""Which directories of a source are Open Knowledge Format bundles.
-
-Split from ``graph/okf.py`` (which plans a bundle's graph) because deciding
-*whether* a directory is a bundle is its own question, answered over every
-file of the source at once. Deterministic, OKF v0.2 §3, §8, §11, §12:
-
-1. ``explicit``: a directory whose ``index.md`` declares ``okf_version``.
-2. ``index``: a directory whose ``index.md`` is an OKF listing (no
-   frontmatter, §8) and whose listed scope is conformant (below).
-3. ``conformant_tree``: failing both, the shallowest directory whose subtree
-   is conformant *and* corroborated by a key only an OKF producer writes
-   (``sources``, ``generated``, ``verified``, ...) or by an OKF ``log.md``.
-
-A scope is *conformant* when it holds at least ``MIN_CONCEPTS`` concepts and
-at least ``MIN_CONCEPT_SHARE`` of its Markdown is concepts. For a directory
-with an index, the scope is what the index lists (its entries' folders and
-files, plus its own folder), so a repository that *is* a bundle is not sunk by
-the developer docs beside it. Repository boilerplate (``README.md``,
-``CHANGELOG.md`` ...) and hidden folders (``.github/`` ...) count either way.
-The shallowest qualifying directory wins, and nothing nested in a bundle is a
-second bundle.
-"""
-
 from __future__ import annotations
 
 import posixpath
@@ -32,8 +9,6 @@ from pheasant.ingestion.okf import INDEX_FILENAME, LOG_FILENAME
 MIN_CONCEPTS = 2
 MIN_CONCEPT_SHARE = 0.8
 
-#: Files a repository carries whatever it holds. Neither concepts nor
-#: evidence against a bundle.
 BOILERPLATE_FILENAMES = frozenset(
     {
         "readme.md",
@@ -48,8 +23,6 @@ BOILERPLATE_FILENAMES = frozenset(
 
 @dataclass(frozen=True)
 class SourceArtifact:
-    """One artifact of the source, as the planner needs it."""
-
     node_id: str
     relative_path: str
     okf: dict[str, Any] | None
@@ -71,10 +44,6 @@ class _DirStats:
 
 
 def detect_bundles(artifacts: list[SourceArtifact]) -> list[Bundle]:
-    """The bundle roots in one source, shallowest first. Pure and deterministic."""
-
-    # Hidden directories (`.github/`, `.changeset/`) are a repository's
-    # tooling: neither concepts nor evidence against a bundle.
     markdown = [
         a
         for a in artifacts
@@ -83,7 +52,6 @@ def detect_bundles(artifacts: list[SourceArtifact]) -> list[Bundle]:
     ]
     stats: dict[str, _DirStats] = {}
     listings: dict[str, dict[str, Any]] = {}
-    #: Every counted Markdown file as (path, is concept), for a listing's scope.
     counted: list[tuple[str, bool]] = []
     for artifact in markdown:
         path = _norm(artifact.relative_path)
@@ -119,16 +87,6 @@ def detect_bundles(artifacts: list[SourceArtifact]) -> list[Bundle]:
         return entry.concepts / (entry.concepts + entry.others) >= MIN_CONCEPT_SHARE
 
     def listed_conformant(directory: str, minimum: int = MIN_CONCEPTS) -> bool:
-        """Conformance over what a directory's index lists, when it lists anything.
-
-        A repository that *is* a bundle carries developer docs beside its
-        concepts, and measured over everything beneath the root they sink it
-        below the share. The index is the bundle's own statement of what it
-        holds (OKF §8), so the share is taken over the folders and files its
-        entries name, plus the index's own folder. An index that lists nothing
-        inside the tree falls back to the whole subtree.
-        """
-
         folders, files = _listed_scope(directory, listings.get(directory) or {})
         if not folders and not files:
             return conformant(directory, minimum)
@@ -181,16 +139,12 @@ def _norm(path: str) -> str:
 
 
 def _listed_scope(directory: str, listing: dict[str, Any]) -> tuple[set[str], set[str]]:
-    """The folders and files an index's entries name inside its own tree."""
-
     folders: set[str] = set()
     files: set[str] = set()
     for entry in listing.get("entries") or []:
         target = str(entry.get("target") or "").split("#", 1)[0].strip()
         if not target or _is_external(target):
             continue
-        # A leading `/` is bundle-relative (§6.1), and this index's folder is
-        # the candidate bundle root.
         joined = posixpath.join(directory, target.lstrip("/"))
         resolved = _norm(posixpath.normpath(joined)) if joined else ""
         resolved = "" if resolved == "." else resolved
@@ -209,8 +163,6 @@ def _listed_scope(directory: str, listing: dict[str, Any]) -> tuple[set[str], se
 
 
 def _ancestors(directory: str) -> list[str]:
-    """``a/b`` → ``["", "a", "a/b"]``: every directory a file is under."""
-
     parts = [part for part in directory.split("/") if part]
     return [""] + ["/".join(parts[: index + 1]) for index in range(len(parts))]
 

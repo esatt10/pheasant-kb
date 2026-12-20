@@ -1,5 +1,3 @@
-"""Delta pages never promote partial work or send tokens to another host."""
-
 import pytest
 
 from pheasant.connectors import graph_client, sharepoint_delta

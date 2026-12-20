@@ -1,13 +1,3 @@
-"""Acceptance tests for Phase 35.4 — per-source leases and shard planning.
-
-Two things this step exists to make true:
-
-1. **Two indexers can write two different sources at once**, which is what the
-   35.2 Postgres seam was for. One knowledge base, one writer process, was the
-   ceiling.
-2. **A split is a proposal you can read**, not a manual arithmetic exercise.
-"""
-
 from __future__ import annotations
 
 import os
@@ -27,24 +17,7 @@ DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
 postgres = pytest.mark.skipif(not DSN, reason="set PHEASANT_TEST_POSTGRES_DSN to run")
 
 
-# ---------------------------------------------------------------------------
-# Shard planning — offline, no database
-# ---------------------------------------------------------------------------
-
-
 def test_a_split_balances_by_packing_whole_sources() -> None:
-    """Whole sources, never split, because cross-source edges live inside one.
-
-    Hashing paths across shards balances perfectly and severs every
-    `references`/`imports` edge — even balance is the wrong objective when the
-    thing being balanced is a graph.
-    """
-
-    # Named so that alphabetical order is *ascending* size. A fixture whose
-    # names happen to sort by descending size makes "largest-first" and "in
-    # whatever order they arrived" indistinguishable — mutation testing caught
-    # exactly that, and the first version of this test passed with the sort
-    # replaced by name order.
     plan = plan_shards(
         [
             SourceSize("a", 3_000),
@@ -59,13 +32,10 @@ def test_a_split_balances_by_packing_whole_sources() -> None:
     placed = [name for shard in plan["shards"] for name in shard["sources"]]
     assert sorted(placed) == ["a", "b", "c", "d", "e"], "a source was dropped or duplicated"
 
-    # The property LPT buys is balance. Ascending order gives 11k/7k here;
-    # largest-first gives 10k/8k.
     sizes = sorted(shard["files"] for shard in plan["shards"])
     assert sizes[-1] - sizes[0] <= 2_000, f"poorly balanced split: {sizes}"
     assert sum(sizes) == 18_000
 
-    # And whole sources, never split across regions.
     for shard in plan["shards"]:
         assert shard["files"] == sum(
             size
@@ -75,22 +45,16 @@ def test_a_split_balances_by_packing_whole_sources() -> None:
 
 
 def test_the_shard_count_is_derived_from_the_node_budget() -> None:
-    """Without an explicit count, pick the fewest regions that fit."""
-
     plan = plan_shards(
         [SourceSize(f"repo-{index}", 100_000) for index in range(6)],
         max_nodes_per_shard=1_500_000,
     )
-    # 600k files -> 3.78M nodes; at 1.5M per shard that needs 3.
     assert plan["total_nodes"] == int(600_000 * 6.3)
     assert plan["shard_count"] == 3
     assert all(shard["nodes"] <= 1_500_000 for shard in plan["shards"])
 
 
 def test_one_oversized_source_is_reported_not_silently_split() -> None:
-    """No arrangement of whole sources fixes a single source over budget. The
-    planner has to say so rather than propose a split it cannot honour."""
-
     plan = plan_shards([SourceSize("monorepo", 500_000)], max_nodes_per_shard=1_500_000)
     assert len(plan["shards"]) == 1
     assert plan["warnings"], "an over-budget source produced no warning"
@@ -106,14 +70,10 @@ def test_asking_for_more_shards_than_sources_says_so() -> None:
 
 
 def test_memory_recommendations_carry_headroom_and_round_to_real_sizes() -> None:
-    """A 10% underestimate is an OOM kill mid-sync; a 50% overestimate is
-    cheap. The recommendation is deliberately generous."""
-
     plan = plan_shards([SourceSize("repo", 240_000)], shards=1)
     shard = plan["shards"][0]
     assert shard["projected_rss_bytes"] > shard["nodes"] * 2400
     assert shard["recommended_memory"].endswith("Gi")
-    # Comfortably above the raw projection, and a size a human would type.
     recommended_gib = float(shard["recommended_memory"].removesuffix("Gi"))
     assert recommended_gib >= shard["projected_rss_bytes"] / 1024**3
 
@@ -136,8 +96,6 @@ def test_planning_an_empty_corpus_is_not_an_error() -> None:
 def test_cli_plans_sources_registered_at_runtime(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The fleet YAML is read-only; UI-added sources exist only in state."""
-
     from pheasant.cli import main
     from pheasant.sync.engine import SyncEngine
 
@@ -202,11 +160,6 @@ def test_cli_plans_sources_registered_at_runtime(
     assert "Nothing to plan" not in output
 
 
-# ---------------------------------------------------------------------------
-# Per-source leases — needs a real database
-# ---------------------------------------------------------------------------
-
-
 def _store() -> StateStore:
     store = StateStore(backend=PostgresBackend(os.environ["PHEASANT_DATABASE_URL"]))
     store.migrate()
@@ -215,9 +168,6 @@ def _store() -> StateStore:
 
 @postgres
 def test_two_writers_can_hold_two_different_sources_at_once() -> None:
-    """The ceiling this step lifts. One writer per knowledge base was the
-    limit; two sources have no reason to wait for each other."""
-
     store = _store()
     try:
         docs = SourceLease(store, "docs", owner="writer-a")
@@ -233,9 +183,6 @@ def test_two_writers_can_hold_two_different_sources_at_once() -> None:
 
 @postgres
 def test_two_writers_cannot_hold_the_same_source() -> None:
-    """A source's artifacts, chunks, graph nodes and manifest are one
-    consistent set; two writers would interleave them."""
-
     store = _store()
     try:
         first = SourceLease(store, "shared", owner="writer-a")
@@ -266,15 +213,12 @@ def test_a_released_lease_is_immediately_available() -> None:
 
 @postgres
 def test_a_dead_writers_lease_is_taken_over_once_it_goes_stale() -> None:
-    """Otherwise an OOM-killed indexer locks its source out forever."""
-
     store = _store()
     try:
         dead = SourceLease(store, "stale", owner="dead-writer", stale_after_s=0.0)
         assert dead.try_acquire() is True
-        dead._heartbeat.stop()  # stop heartbeating, as a killed process would
+        dead._heartbeat.stop()
 
-        # stale_after_s=0 makes every heartbeat instantly ancient.
         taker = SourceLease(store, "stale", owner="live-writer", stale_after_s=0.0)
         assert taker.try_acquire() is True
         rows = store.rows("SELECT owner FROM source_leases WHERE source_id=?", ("stale",))
@@ -286,9 +230,6 @@ def test_a_dead_writers_lease_is_taken_over_once_it_goes_stale() -> None:
 
 @postgres
 def test_releasing_a_lease_we_already_lost_does_not_steal_it_back() -> None:
-    """A takeover means someone else owns the row. Deleting it on our way out
-    would hand a third writer a source that is actively in use."""
-
     store = _store()
     try:
         loser = SourceLease(store, "contested", owner="loser", stale_after_s=0.0)
@@ -297,7 +238,7 @@ def test_releasing_a_lease_we_already_lost_does_not_steal_it_back() -> None:
         winner = SourceLease(store, "contested", owner="winner", stale_after_s=0.0)
         assert winner.try_acquire() is True
 
-        loser.release()  # the loser tidying up after itself
+        loser.release()
 
         rows = store.rows("SELECT owner FROM source_leases WHERE source_id=?", ("contested",))
         assert rows and rows[0]["owner"] == "winner", "the loser deleted the winner's lease"
@@ -308,18 +249,10 @@ def test_releasing_a_lease_we_already_lost_does_not_steal_it_back() -> None:
 
 @postgres
 def test_concurrent_claims_produce_exactly_one_winner() -> None:
-    """The exclusion is a single conditional UPDATE precisely so the database
-    arbitrates; a read-then-write in Python would let both threads win."""
-
     store = _store()
     winners: list[str] = []
     held: list[SourceLease] = []
     lock = threading.Lock()
-    # Every thread claims at the same instant. Without this they queue up, and
-    # since a winner that releases frees the row, several would legitimately
-    # "win" in turn — which is not the property under test. (That is exactly
-    # what the first version of this test measured, and it looked like a
-    # concurrency bug in the lease rather than a bug in the test.)
     start = threading.Barrier(6)
 
     def claim(name: str) -> None:
@@ -333,7 +266,6 @@ def test_concurrent_claims_produce_exactly_one_winner() -> None:
         with lock:
             if won:
                 winners.append(name)
-                # Hold it. Releasing here would let the next thread win too.
                 held.append(lease)
         if not won:
             lease.state.close()
@@ -355,8 +287,6 @@ def test_concurrent_claims_produce_exactly_one_winner() -> None:
 
 
 class _Clock:
-    """A hand-wound monotonic clock, so a five-minute window costs no seconds."""
-
     def __init__(self) -> None:
         self.now = 1000.0
 
@@ -385,12 +315,6 @@ def test_saturation_is_the_busy_fraction_of_the_window() -> None:
 
 
 def test_it_publishes_nothing_before_it_has_seen_enough() -> None:
-    """Two busy seconds in a pod's first four are not 50% saturation.
-
-    A gauge that said so would invite sharding a region that is doing nothing,
-    which is the most expensive possible response to a misread number.
-    """
-
     clock = _Clock()
     meter = _meter(clock, window_seconds=100.0, minimum_seconds=60.0)
     with meter.busy():
@@ -401,12 +325,6 @@ def test_it_publishes_nothing_before_it_has_seen_enough() -> None:
 
 
 def test_concurrent_sources_cannot_report_more_than_full() -> None:
-    """An indexer runs several sources through a pool; the spans overlap.
-
-    Summing durations would report 300% busy on a three-source pass — a
-    number that cannot be true of wall time and would trip every threshold.
-    """
-
     clock = _Clock()
     meter = _meter(clock, window_seconds=100.0, minimum_seconds=10.0)
     meter._spans.extend([(1000.0, 1040.0), (1010.0, 1050.0), (1020.0, 1030.0)])
@@ -416,20 +334,15 @@ def test_concurrent_sources_cannot_report_more_than_full() -> None:
 
 
 def test_a_source_still_indexing_counts_while_it_runs() -> None:
-    """Otherwise one multi-hour source reports zero saturation for its whole
-    duration — which is exactly the run somebody would be looking at."""
-
     clock = _Clock()
     meter = _meter(clock, window_seconds=100.0, minimum_seconds=10.0)
-    clock.advance(20.0)  # idle first, so the window has something to divide by
+    clock.advance(20.0)
     with meter.busy():
         clock.advance(80.0)
         assert meter.saturation() == 0.8
 
 
 def test_the_window_rolls() -> None:
-    """A region that indexed hard this morning is not saturated this afternoon."""
-
     clock = _Clock()
     meter = _meter(clock, window_seconds=100.0, minimum_seconds=10.0)
     with meter.busy():
@@ -440,8 +353,6 @@ def test_the_window_rolls() -> None:
 
 
 def test_a_nested_sync_does_not_restart_the_clock() -> None:
-    """`sync_all` calls `sync_source`; the outer span is the one that counts."""
-
     clock = _Clock()
     meter = _meter(clock, window_seconds=100.0, minimum_seconds=10.0)
     with meter.busy():
@@ -455,20 +366,14 @@ def test_a_nested_sync_does_not_restart_the_clock() -> None:
 
 
 def test_the_capacity_model_warns_before_a_corpus_reaches_the_ceiling() -> None:
-    """The ceiling stated as a number, beside the other coefficients."""
-
     from pheasant.capacity import COMMIT_AUTHORITY_WARN_HOURS, SHARD_ON_SATURATION, project
     from pheasant.sync.saturation import SHARD_THRESHOLD
 
-    # One home for the threshold: a report and a live gauge that disagreed
-    # about where the line is would be worse than neither.
     assert SHARD_ON_SATURATION == SHARD_THRESHOLD
 
     small = project(10_000, 0)
     assert not any("commit capacity" in warning for warning in small.warnings)
 
-    # Just past the documented window, from the same measured
-    # seconds-per-1k-files the projection already uses.
     from pheasant.capacity import SECONDS_PER_1K_FILES
 
     files = int((COMMIT_AUTHORITY_WARN_HOURS * 3600 / SECONDS_PER_1K_FILES) * 1000) + 1_000
@@ -477,11 +382,6 @@ def test_the_capacity_model_warns_before_a_corpus_reaches_the_ceiling() -> None:
     assert ceiling, large.warnings
     assert "pheasant_commit_authority_saturation" in ceiling[0]
     assert "shard plan" in ceiling[0]
-
-
-# ---------------------------------------------------------------------------
-# The emitted split
-# ---------------------------------------------------------------------------
 
 
 def _plan_config(tmp_path: Path, names: list[str]) -> PheasantConfig:
@@ -498,8 +398,6 @@ def _plan_config(tmp_path: Path, names: list[str]) -> PheasantConfig:
 
 
 def test_emitting_a_split_produces_one_project_per_region(tmp_path: Path) -> None:
-    """`shard plan` proposed a split and left the work of making it real."""
-
     from pheasant.sharding import render_artifacts
 
     config = _plan_config(tmp_path, ["docs", "code", "tickets"])
@@ -519,13 +417,6 @@ def test_emitting_a_split_produces_one_project_per_region(tmp_path: Path) -> Non
 
 
 def test_each_region_gets_its_own_knowledge_base_id(tmp_path: Path) -> None:
-    """The one mistake that cannot be fixed by editing a file afterwards.
-
-    Every stable ID starts with `pheasant.name`, so two regions sharing it
-    would already have collided inside their persisted graphs by the time
-    anyone noticed.
-    """
-
     import yaml
 
     from pheasant.sharding import render_artifacts
@@ -546,12 +437,6 @@ def test_each_region_gets_its_own_knowledge_base_id(tmp_path: Path) -> None:
 def test_a_region_carries_only_its_own_sources_and_the_same_retrieval(
     tmp_path: Path,
 ) -> None:
-    """A split must not quietly become a second product.
-
-    Shards that ranked differently would answer differently for reasons
-    invisible in the plan that produced them.
-    """
-
     import yaml
 
     from pheasant.sharding import render_artifacts
@@ -573,8 +458,6 @@ def test_a_region_carries_only_its_own_sources_and_the_same_retrieval(
 
 
 def test_two_regions_do_not_collide_on_volumes_or_ports(tmp_path: Path) -> None:
-    """Two compose projects sharing a volume name share a state directory."""
-
     from pheasant.sharding import render_artifacts
 
     config = _plan_config(tmp_path, ["docs", "code"])
@@ -590,8 +473,6 @@ def test_two_regions_do_not_collide_on_volumes_or_ports(tmp_path: Path) -> None:
 
 
 def test_the_emitted_secrets_are_stubs_and_say_how_many(tmp_path: Path) -> None:
-    """A generated file that carried a real value would be a generated leak."""
-
     from pheasant.sharding import render_artifacts
 
     config = _plan_config(tmp_path, ["docs"])
@@ -601,13 +482,10 @@ def test_the_emitted_secrets_are_stubs_and_say_how_many(tmp_path: Path) -> None:
     env = artifacts["atlas-shard-1/.env.example"]
     assert "PHEASANT_API_TOKEN=" in env
     assert "openssl rand" in env
-    # Every line is commented out or empty: nothing here is a usable secret.
     assert all(not line.strip() or line.startswith("#") for line in env.splitlines())
 
 
 def test_the_readme_says_what_the_emission_did_not_do(tmp_path: Path) -> None:
-    """Automation that implied the data had moved would be the dangerous kind."""
-
     from pheasant.sharding import render_artifacts
 
     config = _plan_config(tmp_path, ["docs", "code"])
@@ -619,12 +497,6 @@ def test_the_readme_says_what_the_emission_did_not_do(tmp_path: Path) -> None:
 
 
 def test_the_emitted_compose_is_a_file_docker_will_accept(tmp_path: Path) -> None:
-    """A generated compose file that fails to parse is worse than none.
-
-    `mem_limit` takes an integer with a suffix, so the ladder's `0.5Gi` first
-    rung — which is what a small shard gets — is not a value it accepts.
-    """
-
     import yaml
 
     from pheasant.sharding import _compose_memory, render_artifacts
@@ -638,16 +510,11 @@ def test_the_emitted_compose_is_a_file_docker_will_accept(tmp_path: Path) -> Non
 
     service = compose["services"]["pheasant"]
     assert service["mem_limit"].endswith("m")
-    # The container paths the emitted config names must be the ones mounted.
     mounted = {entry.split(":")[1] for entry in service["volumes"]}
     assert {"/state", "/workspace", "/exports"} <= mounted
 
 
 def test_an_emitted_region_runs_its_own_database_and_one_process(tmp_path: Path) -> None:
-    """2.0 has no file-backed state store, so a region without a database
-    cannot start; and a copied pheasant-kb config names a queue, a graph
-    service and workers that do not exist beside one container."""
-
     import yaml
 
     from pheasant.sharding import POSTGRES_IMAGE, render_artifacts
@@ -670,7 +537,6 @@ def test_an_emitted_region_runs_its_own_database_and_one_process(tmp_path: Path)
     assert region["graph"]["query_service_url"] is None
     assert region["sync"]["concurrency"]["file_executor"] == "thread"
     assert region["observability"]["interactions"]["queue"]["enabled"] is False
-    # Retrieval is copied, not reset.
     assert region["search"]["ranking"]["rrf_k"] == 42
     PheasantConfig.model_validate(region)
 
@@ -683,8 +549,6 @@ def test_the_emitted_database_image_is_the_one_deploy_postgres_builds() -> None:
 
 
 def test_a_region_config_names_container_paths(tmp_path: Path) -> None:
-    """Not wherever the planning machine happened to keep its state."""
-
     import yaml
 
     from pheasant.sharding import render_artifacts
@@ -698,13 +562,6 @@ def test_a_region_config_names_container_paths(tmp_path: Path) -> None:
 
 
 def test_host_source_paths_are_named_but_never_assumed(tmp_path: Path) -> None:
-    """This machine's paths are not necessarily the deploying machine's.
-
-    A compose file that silently bind-mounted a guess would either fail to
-    start or index the wrong directory. Naming them is help; assuming them
-    is not — so they are emitted commented out.
-    """
-
     from pheasant.sharding import render_artifacts
 
     config = _plan_config(tmp_path, ["docs"])

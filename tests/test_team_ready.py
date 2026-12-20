@@ -1,11 +1,3 @@
-"""Team ready: answers follow sharing, team spaces, verified answers, audit trail.
-
-Each part reuses something the region already had: the ACL filter reads the
-sharing a connector already lists, a team space is a pooled knowledge base
-with member grants, a verification rides a watched question's re-check, and
-the audit trail is one append-only table.
-"""
-
 from __future__ import annotations
 
 import json
@@ -73,9 +65,6 @@ def _acl_of(context: ServiceContext, source: str, path: str) -> dict | None:
         "SELECT acl FROM artifacts WHERE source_id=? AND relative_path=?", (source, path)
     )
     return json.loads(rows[0]["acl"]) if rows and rows[0]["acl"] else None
-
-
-# --- answers follow sharing --------------------------------------------------
 
 
 def test_drive_sharing_becomes_principals() -> None:
@@ -160,9 +149,6 @@ def test_a_refresh_is_refused_for_a_source_without_sharing(context) -> None:
     assert audit.list_events(context.state, action="source.permissions_refresh")["events"]
 
 
-# --- team spaces and owners --------------------------------------------------
-
-
 def test_a_source_owner_is_set_shown_and_audited(context) -> None:
     _drive_source(context)
     assert team.source_block(context, "drive", "gdrive")["owner"] is None
@@ -228,9 +214,6 @@ def test_a_members_space_is_seen_by_its_owner_and_members_only(context) -> None:
         reset_identity(token)
 
 
-# --- audit trail -------------------------------------------------------------
-
-
 def test_audit_events_list_filter_and_export(context) -> None:
     audit.record(
         context.state, "access.granted", "grant", "dana@example.com", actor="ana@example.com"
@@ -273,9 +256,6 @@ def test_no_statement_in_the_tree_updates_or_deletes_audit_events() -> None:
         if pattern.search(path.read_text(encoding="utf-8")) and path.name != "team_schema.py"
     ]
     assert offenders == []
-
-
-# --- verified answers --------------------------------------------------------
 
 
 @pytest.fixture()

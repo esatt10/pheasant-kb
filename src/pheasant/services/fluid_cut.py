@@ -1,35 +1,3 @@
-"""Composed and task knowledge bases: a saved selection read as a knowledge base.
-
-A *composed* knowledge base is one of the caller's saved compositions
-(``services/fluid.py``) named where a knowledge base is named: the switcher,
-``X-Pheasant-Knowledge-Base``, ``knowledge_base`` / ``knowledge_bases`` on a
-search or an answer, ``/k/<id>/mcp``. A *task* knowledge base
-(``task--<id>``) is a leased task workspace (``services/fluid_canvas.py``)
-named the same way until its lease runs out.
-
-Neither owns a source, a cursor or a writer. Each resolves, per call, to a
-*cut*: the exact authorized document revisions its expression selects now,
-re-read with the caller's current access. That cut is the whole contract:
-
-* **Reading.** Search and answers run the ordinary hybrid retrieval over the
-  sources the cut spans and keep only hits whose ``(source, path)`` the cut
-  admits (:class:`CutSearcher`). A cut whose best passages the hybrid arms do
-  not rank high enough is filled from an exact lexical pass over just its
-  revisions, so a small cut inside a large source still answers.
-* **Freshness.** The cut is resolved again after retrieval; a changed
-  selection, access or revision refuses the result (``COMPOSITION_CHANGED``)
-  rather than delivering evidence the caller may no longer read.
-* **Writing.** Refused (``READ_ONLY_COMPOSITION``). What a composed knowledge
-  base selects changes in Knowledge Builder, through a previewed plan.
-* **Negotiation.** A client names one only after it says ``composition_v1``
-  (``X-Pheasant-Capabilities`` or the ``composition_v1`` parameter): a client
-  written before compositions would otherwise misread one as a knowledge base
-  that owns sources.
-
-Only while the fluid pilot is on (``PHEASANT_FLUID_PILOT=1``); with it off no
-name resolves here and every path is the one it was.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -44,9 +12,7 @@ from pheasant.registry.kb_names import KB_ID
 
 CAPABILITY = "composition_v1"
 TASK_PREFIX = "task--"
-#: The most knowledge bases, native and composed, one union may name.
 MAX_UNION = 500
-#: Hits asked of the arms per hit returned, before the cut filters them.
 OVERFETCH = 4
 MAX_FETCH = 5000
 
@@ -62,18 +28,11 @@ def is_task_name(name: str) -> bool:
 def _rows(state: Any, sql: str, params: tuple) -> list[Any]:
     try:
         return list(state.rows(sql, params))
-    except Exception:  # the pilot's tables do not exist until it is first used
+    except Exception:
         return []
 
 
 def known_virtual_kb(state: Any, name: str | None) -> bool:
-    """Whether ``name`` could be a composed or task knowledge base here.
-
-    A cheap, unauthenticated existence check for the binding middleware, which
-    runs before the caller is known: whose composition it is, and whether the
-    caller may read it, is decided by :func:`resolve` once they are.
-    """
-
     name = (name or "").strip()
     if not pilot_enabled() or not name or not KB_ID.match(name):
         return False
@@ -87,8 +46,6 @@ def known_virtual_kb(state: Any, name: str | None) -> bool:
 
 
 def is_virtual(context: Any, name: str | None) -> bool:
-    """A name that is not a native knowledge base but is a known virtual one."""
-
     from pheasant.services import kb_scope
 
     name = (name or "").strip()
@@ -109,16 +66,11 @@ def require_capability(name: str, composition_v1: bool = False) -> None:
 
 
 def refuse_native(context: Any, name: str) -> None:
-    """Called where a native operation met a name with no lifecycle row."""
-
     from pheasant.services.errors import ReadOnlyComposition
 
     if known_virtual_kb(context.state, name):
         require_capability(name)
         raise ReadOnlyComposition(name)
-
-
-# --- the cut ---------------------------------------------------------------
 
 
 def _digest(documents: Iterable[dict[str, Any]], revision: Any) -> str:
@@ -132,10 +84,8 @@ def _digest(documents: Iterable[dict[str, Any]], revision: Any) -> str:
 
 @dataclass(frozen=True)
 class ResolvedCut:
-    """The exact document revisions one composed or task knowledge base selects now."""
-
     kb_id: str
-    kind: str  # "composition" or "task"
+    kind: str
     documents: tuple[dict[str, Any], ...]
     revision: int | None
     digest: str
@@ -205,14 +155,6 @@ class ResolvedCut:
 
 @contextmanager
 def _unbound() -> Any:
-    """The composition store's actor is the caller's, not the virtual name's.
-
-    ``fluid._bind_context`` narrows the origins a resolution may read to the
-    requested knowledge base and ``kb_scope.across()``; clearing both keeps
-    the actor stable across endpoints while :func:`_enforce_endpoint` applies
-    the endpoint's real restriction to the resolved origins.
-    """
-
     from pheasant.services import kb_scope
 
     with kb_scope.bound(None), kb_scope.unscoped_across():
@@ -248,8 +190,6 @@ def builder(context: Any) -> tuple[Any, str]:
 
 
 def resolve(context: Any, name: str, *, composition_v1: bool = False) -> ResolvedCut:
-    """``name``'s cut for the caller now, or the refusal a native name would get."""
-
     from pheasant.services.errors import UnknownKnowledgeBase
 
     name = (name or "").strip()
@@ -280,8 +220,6 @@ def resolve(context: Any, name: str, *, composition_v1: bool = False) -> Resolve
 
 
 def _leaf_origins(service: Any, actor: str, name: str) -> tuple[str, ...]:
-    """The knowledge bases a composition's expression names, empty or not."""
-
     found: set[str] = set()
     try:
         with service.state.backend.conn as conn:
@@ -357,12 +295,7 @@ def verify_unchanged(context: Any, cut: ResolvedCut) -> None:
         raise CompositionChanged(cut.kb_id)
 
 
-# --- listing ---------------------------------------------------------------
-
-
 def list_virtual(context: Any) -> list[dict[str, Any]]:
-    """The caller's composed and live task knowledge bases, as listing entries."""
-
     from pheasant.services import kb_scope
 
     if not pilot_enabled():
@@ -439,13 +372,8 @@ def _entry(cut: ResolvedCut, label: str) -> dict[str, Any]:
     }
 
 
-# --- a union of native and composed knowledge bases ------------------------
-
-
 @dataclass(frozen=True)
 class Union:
-    """What one read spans: native knowledge bases whole, and composed cuts."""
-
     native: tuple[str, ...]
     cuts: tuple[ResolvedCut, ...]
 
@@ -455,8 +383,6 @@ class Union:
 
     @property
     def retrieval_names(self) -> list[str]:
-        """The native knowledge bases the arms search: the natives and every cut's origins."""
-
         names = list(self.native)
         for cut in self.cuts:
             names.extend(origin for origin in cut.origins if origin not in names)
@@ -467,8 +393,6 @@ class Union:
         return not self.native and all(cut.is_empty for cut in self.cuts)
 
     def tag(self, context: Any, hit: dict[str, Any]) -> dict[str, Any] | None:
-        """The hit labelled with the member that admits it, or None."""
-
         from pheasant.search.criteria import path_of, source_of
         from pheasant.services import kb_scope
 
@@ -522,8 +446,6 @@ def resolve_union(context: Any, names: Iterable[str], *, composition_v1: bool = 
 
 
 def involves_virtual(context: Any, single: str | None, many: Iterable[str] | None) -> bool:
-    """Whether a read names a composed or task knowledge base (cheap when it does not)."""
-
     from pheasant.services import kb_scope
 
     if not pilot_enabled():
@@ -550,9 +472,6 @@ def verify_union(context: Any, union: Union) -> None:
         verify_unchanged(context, cut)
 
 
-# --- retrieval over a union (delegated to fluid_cut_views) ----------------
-
-
 def CutSearcher(inner: Any, context: Any, union: Union) -> Any:  # noqa: N802
     from pheasant.services import fluid_cut_views
 
@@ -575,9 +494,6 @@ def search_batch(context: Any, request: Any, queries: tuple[str, ...]) -> dict[s
     from pheasant.services import fluid_cut_views
 
     return fluid_cut_views.search_batch(context, request, queries)
-
-
-# --- listings over a cut (delegated to fluid_cut_views) --------------------
 
 
 def documents(context: Any, cut: ResolvedCut, request: Any) -> dict[str, Any]:
@@ -619,7 +535,6 @@ def maybe_search_batch(
 
 
 def prepare_answer(context: Any, request: Any) -> tuple[Any, str, Any, Any, Any]:
-    """Resolve optional union/cut scope for ``services.assistant.answer``."""
     if request.knowledge_bases or involves_virtual(context, request.knowledge_base, None):
         union = union_for(
             context, request.knowledge_base, request.knowledge_bases, request.composition_v1

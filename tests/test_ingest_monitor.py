@@ -1,22 +1,3 @@
-"""Activity's ingest monitor and its fixes, on both surfaces.
-
-A web collection over a local site with one readable page, one script shell
-(markup and a script, no text) and one that answers 503, beside a Markdown
-folder. What it holds down:
-
-* ``GET /ingest/monitor`` and MCP ``get_ingest_monitor`` answer alike: each
-  source's lane (its partition), its freshness (the watermark its last sync
-  moved), whether its links are catching up, and what did not read;
-* each item offers only the fixes that can work: *Retry tonight* for a web
-  page that was refused or busy, *Use rendered fetch* only for a shell and only
-  with a page renderer installed, *Upload as files* always;
-* ``recheck_documents`` (``POST .../documents/recheck``) with ``when:
-  tonight`` makes a never-read page due at 02:00 UTC and starts nothing, and is
-  refused, with one text on both surfaces, for a folder;
-* ``fetch: rendered`` reads the shell again through the renderer, and the
-  rendered text is what gets indexed.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -128,8 +109,6 @@ pytestmark = pytest.mark.module_database
 
 
 def _steady(view: dict[str, Any]) -> dict[str, Any]:
-    """The monitor less what moves with the clock between two reads."""
-
     for row in view["sources"]:
         row["freshness"].pop("seconds", None)
     return view
@@ -156,7 +135,6 @@ def test_each_source_says_its_lane_and_freshness(region: dict[str, Any]) -> None
         row = _row(view, name)
         assert row["lane"]["partition"] == partitions.partition_of(region["kb"], name)
         assert row["lane"]["reserved"] is False
-        # A finished sync moved the watermark: what a search reads is dated.
         assert row["freshness"]["committed_at"], row
         assert row["freshness"]["seq"] is not None
         assert row["links"] == {"catching_up": False}
@@ -201,14 +179,11 @@ def test_each_source_states_its_freshness_target_beside_what_was_measured(
     scheduler.enabled = False
     assert "disabled" in target_for(remote, context)["label"]
     assert target_for({"type": "gtm_research"})["kind"] == "scheduled"
-    # Both syncs committed documents today, so the median is measured.
     measured = notes["freshness"]["measured"]
     assert measured and measured["documents"] >= 1 and measured["p50_seconds"] is not None
 
 
 def test_a_member_past_its_lease_is_gone_not_standing_by(region: dict[str, Any]) -> None:
-    """Found on prod: the revision a rollout replaced read "standby" for good."""
-
     from datetime import UTC, datetime, timedelta
 
     state = region["tools"].engine.state
@@ -242,7 +217,6 @@ def test_unreadable_items_offer_only_the_fixes_that_can_work(region: dict[str, A
     assert _actions(busy) == ["retry_now", "retry_tonight", "upload_as_files"]
     shell = next(item for key, item in items.items() if key.startswith("app"))
     assert shell["reason"] == "script_shell"
-    # No renderer installed: rendered fetch is not offered.
     assert _actions(shell) == ["retry_now", "upload_as_files"]
     assert web["unreadable"]["total"] >= 2
     assert _row(region["tools"].get_ingest_monitor(region["kb"]), "notes")["unreadable"] == {
@@ -267,7 +241,6 @@ def test_retry_tonight_makes_a_page_due_at_two_and_starts_nothing(
     cursor = region["tools"].engine.state.get_source_checkpoint("web")["cursor"]
     entry = cursor["validators"][busy]
     assert entry["checked_at"] + entry["interval"] == pytest.approx(due.timestamp())
-    # The same through MCP, and the same answer.
     again = region["tools"].recheck_documents(region["kb"], "web", [busy], "tonight")
     assert {k: again[k] for k in ("due_at", "sync", "when")} == {
         k: body[k] for k in ("due_at", "sync", "when")
@@ -309,7 +282,6 @@ def test_rendered_fetch_reads_the_shell_through_a_renderer(
     assert calls == [f"{site}/app"]
     hits = tools.search_context(region["kb"], "marrowbine console catalogue", max_results=5)
     assert "marrowbine" in repr(hits["results"]).lower()
-    # Rendered, it is no longer a shell: the monitor stops offering a fix for it.
     after = _row(tools.get_ingest_monitor(region["kb"]), "web")["unreadable"]["items"]
     assert not any("/app" in item["path"] for item in after)
 

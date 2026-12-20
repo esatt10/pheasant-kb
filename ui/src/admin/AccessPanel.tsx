@@ -10,15 +10,8 @@ import type {
 } from "../api/admin";
 import { CopyLine } from "../components/CopyLine";
 import { usePermissions } from "../state/permissions";
+import { Button, Field, NumberInput, Select, TextInput } from "../components/form";
 
-/**
- * Who may use this knowledge base, managed by the people who use it.
- *
- * The server holds the rules (an Admin grants any role, a Contributor grants
- * Contributor or Reader in their own organization, nobody changes their own
- * access); this panel offers only what `grantable_roles` and `can_change` say
- * the caller may do, and shows the server's refusal when it gives one.
- */
 export function AccessPanel() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
@@ -120,20 +113,16 @@ function GrantForm({
         if (email.trim()) grant.mutate();
       }}
     >
-      <label className="field">
-        <span>Sign-in name</span>
-        <input
-          className="text-input"
+      <Field label="Sign-in name">
+        <TextInput
           type="email"
           placeholder="name@organization.com"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
-      </label>
-      <label className="field">
-        <span>Role</span>
-        <select
-          className="text-input"
+      </Field>
+      <Field label="Role">
+        <Select
           value={role}
           onChange={(event) => setRole(event.target.value as Role)}
         >
@@ -142,13 +131,11 @@ function GrantForm({
               {name}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {isAdmin && organizations.length ? (
-        <label className="field">
-          <span>Organization</span>
-          <select
-            className="text-input"
+        <Field label="Organization">
+          <Select
             value={organization}
             onChange={(event) => setOrganization(event.target.value)}
           >
@@ -159,12 +146,12 @@ function GrantForm({
                 {org.name}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       ) : null}
-      <button className="btn btn--primary" disabled={!email.trim() || grant.isPending}>
+      <Button variant="primary" disabled={!email.trim() || grant.isPending}>
         {grant.isPending ? "Granting…" : "Grant access"}
-      </button>
+      </Button>
       {grant.isError ? (
         <div className="banner banner--error admin-form__wide">{(grant.error as Error).message}</div>
       ) : null}
@@ -232,8 +219,7 @@ function PeopleTable({
                 <td>{person.organization}</td>
                 <td>
                   {person.can_change && person.email ? (
-                    <select
-                      className="text-input text-input--small"
+                    <Select compact
                       value={person.role}
                       aria-label={`Role of ${person.email}`}
                       disabled={change.isPending}
@@ -246,7 +232,7 @@ function PeopleTable({
                           {name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   ) : (
                     person.role
                   )}
@@ -254,8 +240,8 @@ function PeopleTable({
                 <td className="muted">{person.granted_by}</td>
                 <td className="admin-actions">
                   {person.can_change ? (
-                    <button
-                      className="btn btn--small btn--danger"
+                    <Button
+                      variant="danger" size="small"
                       disabled={remove.isPending}
                       onClick={() => {
                         if (window.confirm(`Remove ${person.email ?? "this person"}'s access?`))
@@ -263,7 +249,7 @@ function PeopleTable({
                       }}
                     >
                       Remove
-                    </button>
+                    </Button>
                   ) : null}
                 </td>
               </tr>
@@ -303,40 +289,34 @@ function OrganizationForm({ onDone }: { onDone: () => void }) {
         if (tenant.trim()) connect.mutate();
       }}
     >
-      <label className="field">
-        <span>Entra tenant id</span>
-        <input
-          className="text-input"
+      <Field label="Entra tenant id">
+        <TextInput
           placeholder="00000000-0000-0000-0000-000000000000"
           spellCheck={false}
           value={tenant}
           onChange={(event) => setTenant(event.target.value)}
         />
-      </label>
-      <label className="field">
-        <span>Name</span>
-        <input className="text-input" value={name} onChange={(event) => setName(event.target.value)} />
-      </label>
-      <label className="field">
-        <span>Domains</span>
-        <input
-          className="text-input"
+      </Field>
+      <Field label="Name">
+        <TextInput value={name} onChange={(event) => setName(event.target.value)} />
+      </Field>
+      <Field label="Domains">
+        <TextInput
           placeholder="contoso.com"
           value={domains}
           onChange={(event) => setDomains(event.target.value)}
         />
-      </label>
-      <label className="field">
-        <span>Everyone in it gets</span>
-        <select className="text-input" value={role} onChange={(event) => setRole(event.target.value)}>
+      </Field>
+      <Field label="Everyone in it gets">
+        <Select value={role} onChange={(event) => setRole(event.target.value)}>
           <option value="">Nothing (grant people one by one)</option>
           <option value="Reader">Reader</option>
           <option value="Contributor">Contributor</option>
-        </select>
-      </label>
-      <button className="btn btn--primary" disabled={!tenant.trim() || connect.isPending}>
+        </Select>
+      </Field>
+      <Button variant="primary" disabled={!tenant.trim() || connect.isPending}>
         {connect.isPending ? "Connecting…" : "Connect organization"}
-      </button>
+      </Button>
       {connect.isError ? (
         <div className="banner banner--error admin-form__wide">{(connect.error as Error).message}</div>
       ) : null}
@@ -369,8 +349,8 @@ function OrganizationTable({
             <span className="pill">
               {org.default_role ? `everyone: ${org.default_role}` : "granted one by one"}
             </span>
-            <button
-              className="btn btn--small btn--danger"
+            <Button
+              variant="danger" size="small"
               disabled={disconnect.isPending}
               onClick={() => {
                 if (
@@ -382,7 +362,7 @@ function OrganizationTable({
               }}
             >
               Disconnect
-            </button>
+            </Button>
           </div>
           <div className="muted small">
             Tenant <code>{org.tenant_id}</code>
@@ -402,13 +382,6 @@ function OrganizationTable({
   );
 }
 
-/**
- * Disabled people and session limits (`services/offboarding.py`).
- *
- * A disabled person is refused at every door at once and every key they held
- * is revoked; the directory sync and the account check disable and restore
- * people the identity provider does, and an Admin can do it by hand.
- */
 function OffboardingSection() {
   const queryClient = useQueryClient();
   const disabled = useQuery({
@@ -420,7 +393,6 @@ function OffboardingSection() {
   if (disabled.isLoading) return null;
   if (disabled.isError) {
     const error = disabled.error as Error;
-    // 404/409: the region does not sign people in with Entra, so there is nothing to offboard.
     if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return null;
     return <div className="banner banner--error">{error.message}</div>;
   }
@@ -465,18 +437,16 @@ function DisableForm({ onDone }: { onDone: () => void }) {
         }
       }}
     >
-      <label className="field">
-        <span>Sign-in name or object id</span>
-        <input
-          className="text-input"
+      <Field label="Sign-in name or object id">
+        <TextInput
           placeholder="name@organization.com"
           value={person}
           onChange={(event) => setPerson(event.target.value)}
         />
-      </label>
-      <button className="btn btn--danger" type="submit" disabled={disable.isPending}>
+      </Field>
+      <Button variant="danger" type="submit" disabled={disable.isPending}>
         Disable
-      </button>
+      </Button>
       {disable.isError ? (
         <div className="banner banner--error">{(disable.error as Error).message}</div>
       ) : null}
@@ -508,13 +478,13 @@ function DisabledTable({ people, onChange }: { people: DisabledPerson[]; onChang
               <td>{row.source === "directory" ? "Identity provider" : row.disabled_by}</td>
               <td>{row.disabled_at ? new Date(row.disabled_at).toLocaleString() : ""}</td>
               <td className="admin-actions">
-                <button
-                  className="btn btn--small"
+                <Button
+                  size="small"
                   disabled={enable.isPending}
                   onClick={() => enable.mutate(row.key)}
                 >
                   Enable
-                </button>
+                </Button>
               </td>
             </tr>
           ))}
@@ -543,30 +513,24 @@ function SessionForm({ policy, onDone }: { policy: SessionPolicy; onDone: () => 
         save.mutate();
       }}
     >
-      <label className="field">
-        <span>Session length (hours, at most {policy.ceiling.session_hours})</span>
-        <input
-          className="text-input"
-          type="number"
+      <Field label={<>Session length (hours, at most {policy.ceiling.session_hours})</>}>
+        <NumberInput
           min={0}
           max={policy.ceiling.session_hours}
           value={hours}
           onChange={(event) => setHours(event.target.value)}
         />
-      </label>
-      <label className="field">
-        <span>Ends after idle (minutes, 0 for none)</span>
-        <input
-          className="text-input"
-          type="number"
+      </Field>
+      <Field label="Ends after idle (minutes, 0 for none)">
+        <NumberInput
           min={0}
           value={idle}
           onChange={(event) => setIdle(event.target.value)}
         />
-      </label>
-      <button className="btn" type="submit" disabled={save.isPending}>
+      </Field>
+      <Button type="submit" disabled={save.isPending}>
         Save
-      </button>
+      </Button>
       {save.isError ? (
         <div className="banner banner--error">{(save.error as Error).message}</div>
       ) : null}

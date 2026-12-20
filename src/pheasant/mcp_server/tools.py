@@ -62,20 +62,12 @@ from pheasant.telemetry.job_rows import job_target
 
 logger = logging.getLogger(__name__)
 
-#: Step 33.6 — the criteria filters moved to `pheasant.search.criteria` so
-#: `POST /search` and the MCP tool share one implementation instead of HTTP
-#: silently having fewer filters. Applying them moved again in 35.9, into
-#: `services.retrieval.search`, so neither surface decides when they run
-#: either. `apply_retrieval_criteria` stays importable from this module —
-#: callers and tests reach for it here — and `_source_of` keeps its old
-#: private name for the same reason.
 __all__ = ["PheasantTools", "apply_retrieval_criteria", "source_of"]
 
 _source_of = source_of
 
 
 def _preview_rows(results: list[dict]) -> list[dict]:
-    """Compact hits for a preview: enough to judge relevance, not the corpus."""
     rows = []
     for item in results:
         rows.append(
@@ -125,10 +117,6 @@ class PheasantTools(
             load_persisted_graph=not self._remote_graph,
         )
         self.graph = graph_for_config(config, lambda: self.engine.graph_builder.graph)
-        # MCP and A2A callers cannot consume the HTTP server's in-process job
-        # registry.  Keep the same progress contract on the tool facade so an
-        # agent can start a long first index, retain the job id, and inspect it
-        # without holding a tool call open for minutes.
         self.jobs = JobRegistry(
             state=self.state,
             kb_id=config.knowledge_base_id,
@@ -137,8 +125,6 @@ class PheasantTools(
         self._job_lock = threading.Lock()
         self.searcher = HybridSearch(
             SearchStore(self.state, ranking=resolver_for(config, self.state)),
-            # The serving app's own, when mounted in one: a second searcher
-            # held a second resident matrix, OOM-killing a 2 GiB api replica.
             vector=vector if vector is not None else self.engine.vector_searcher(),
             node_index=self.engine.node_index,
             wasm_relationship_search=config.search.wasm_relationship_search,
@@ -147,31 +133,17 @@ class PheasantTools(
             usage_tracking=config.memory.usage_tracking,
             stage_sample_rate=config.observability.interactions.stage_sample_rate,
         )
-        # The same application layer the HTTP surface calls, assembled the same
-        # way. Operations that exist on both surfaces are one function taking
-        # this; what remains on either side is transport.
         self.services = ServiceContext(
             config=config,
             state=self.state,
             searcher=self.searcher,
             graph=self.graph,
             engine=self.engine,
-            # A remote graph means another process indexes: publish, as HTTP does.
             indexing=Indexing(
                 local=not self._remote_graph,
                 start_sync=self._sync_for_archive,
                 remove_documents=self._remove_documents,
             ),
-            # Left to the context's config-derived fallback on purpose. The MCP
-            # server has no role of its own — it is mounted inside whatever
-            # process serves it, and the `--role api` that makes that process a
-            # serving replica is a CLI override this config does not carry — so
-            # deriving `force_local` from `server.role` here would read `all`
-            # on an api replica and put the write back on a read-only mount.
-            # Honouring the configured landing service is right wherever this
-            # runs: standalone has none and writes locally, a serving replica
-            # forwards, and an indexer forwards to an endpoint that always
-            # writes locally, which costs a hop and cannot loop.
         )
 
     def _sync_for_archive(self, source_name: str) -> dict:
@@ -260,10 +232,6 @@ class PheasantTools(
         if exclude is not None:
             source.exclude = exclude
         if taxonomy:
-            # Structural taxonomy extraction (chapters/sections/§ codes) for
-            # books, procedures and legal documents. Additive optional
-            # parameter: an agent that never passes it registers exactly the
-            # source it did before (rule 8 — additive evolution only).
             source.taxonomy.enabled = True
         SourceRegistry(self.config, self.state).register_source(source)
         self.config.sources = [
@@ -301,13 +269,6 @@ class PheasantTools(
         return response
 
     def _new_source(self, name: str, kind: SourceType, path: str, urls: list[str]) -> SourceConfig:
-        """The source a registration describes, before its options are applied.
-
-        A web collection, an API or a bucket fetches its content elsewhere, so
-        its `path` is ceremony it never opens; it used to be required *and*
-        allow-list checked, which made a web source unregistrable here.
-        """
-
         if kind == SourceType.web_collection:
             return web_source_for_agent(
                 name=name,
@@ -342,7 +303,6 @@ class PheasantTools(
         max_depth: int | None = None,
         full_scan: bool = False,
     ) -> dict:
-        """Start indexing and immediately return a followable job record."""
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
         self._require_source(source_name)
@@ -365,7 +325,6 @@ class PheasantTools(
                 "request_id": result.get("request_id"),
                 "visibility": result.get("visibility"),
             }
-        # Numbered before the pass starts, so the pass covers it.
         token = visibility.issue(self.state, source_name)
 
         def run() -> None:
@@ -386,7 +345,7 @@ class PheasantTools(
                     full_scan=full_scan,
                     on_progress=progress,
                 ).__dict__
-            except Exception as exc:  # background tool work cannot propagate
+            except Exception as exc:
                 self.jobs.finish(job.id, "failed", error=str(exc))
                 return
             failed = result.get("status") in FAILED_SYNC_STATUSES
@@ -412,14 +371,12 @@ class PheasantTools(
         return {**job.as_dict(), "request_id": job.id, "visibility": token}
 
     def get_job(self, job_id: str) -> dict:
-        """Return current progress and the terminal result for one tool job."""
         job = self.jobs.get(job_id)
         if job is None:
             raise KeyError(f"Unknown job: {job_id}")
         return job
 
     def list_jobs(self, active_only: bool = False, limit: int = 50) -> dict:
-        """List recent tool jobs, with active indexing jobs first."""
         return {"jobs": self.jobs.list(active_only=active_only, limit=limit)}
 
     def list_sources(
@@ -500,9 +457,6 @@ class PheasantTools(
         if write:
             if not config_path:
                 raise ValueError("config_path is required when write=True")
-            # An agent-supplied path must not become an arbitrary file write:
-            # promotion may only touch this region's own config, or a path
-            # under an allowed workspace root.
             path = resolve_config_write_target(
                 config_path,
                 server_config_path=os.environ.get("PHEASANT_CONFIG", "/config/pheasant.yaml"),
@@ -545,14 +499,6 @@ class PheasantTools(
         source_name: str,
         max_depth: int | None = None,
     ) -> dict:
-        """Estimate what a source would index, without indexing anything.
-
-        Call this before syncing a source that points at something large or
-        unfamiliar (a home directory, a whole drive). Reports the file count,
-        total size, the largest subtrees, how many files each depth cap would
-        admit, and whether the configured limits would refuse the sync.
-        Reads no file content and writes nothing.
-        """
         require_permission("sources.manage")
         self._require_knowledge_base(knowledge_base)
         return self.engine.scan_source(source_name, max_depth=max_depth)
@@ -627,22 +573,6 @@ class PheasantTools(
         principal: str | None = None,
         valid_until: str | None = None,
     ) -> dict:
-        """Append one memory record and (by default) index it immediately.
-
-        The record lands as a Markdown file in the configured ``type: memory``
-        source; ``sync=True`` runs an incremental sync of that source so the
-        memory is retrievable via ``search_context`` in the same session
-        (read-your-writes). Recall is ordinary search — no separate path.
-
-        ``principal`` records *who asserted this* — it is what lets a later
-        step scope a user's memories to that user rather than to everyone
-        (Step 33.11), and it is part of the record id, so two agents writing
-        the same sentence in the same second get two records instead of
-        silently sharing one. ``kind`` marks a record as retrieval policy
-        rather than a fact; ``valid_until`` gives it an expiry it declares
-        itself. All three are optional and default to the pre-33.5 behavior
-        (CLAUDE.md §4 rule 8: additive only).
-        """
         require_permission("artifacts.manage")
         from pheasant.services.artifact_records import WriteRequest, write
 
@@ -666,14 +596,6 @@ class PheasantTools(
     def memory_list(
         self, knowledge_base: str, scope: str | None = None, current_only: bool = True
     ) -> dict:
-        """This region's memory records, newest last.
-
-        Backs the `pheasant://…/memory` resource. `current_only` defaults to
-        **True** here, unlike `GET /memory`, because a resource is context an
-        agent reads directly: handing it corrected records without the
-        supersedes chain to interpret them would be worse than handing it
-        nothing.
-        """
         from pheasant.artifacts.store import MemoryStore, memory_source
 
         self._require_knowledge_base(knowledge_base)
@@ -681,12 +603,6 @@ class PheasantTools(
         if source is None:
             return {"enabled": False, "records": []}
         records = MemoryStore(source.path).list_records(scope, current_only=current_only)
-        # Phase 3: tier/subsumed_by are SQL-only (earned by a compaction
-        # pass, not a file field), so a record's file-based `as_dict()` is
-        # annotated with them here rather than the store growing a state
-        # handle. Best-effort — a cold/absent projection just means every
-        # record reports the pre-Phase-3 default (hot, unsubsumed), same as
-        # a region that has never run compaction.
         try:
             compaction = {str(row["record_id"]): row for row in self.state.memory_compaction_rows()}
         except Exception:
@@ -712,18 +628,6 @@ class PheasantTools(
         principal: str | None = None,
         max_results: int = 50,
     ) -> dict:
-        """List memory the region has *proposed* but nothing has admitted yet.
-
-        These are not memories. Nothing here is retrievable, and nothing
-        becomes retrievable until it is promoted --- which is the whole reason
-        a region can learn from how it is used without a UI session's traffic
-        quietly turning into knowledge.
-
-        Each candidate carries the evidence behind it: which rule proposed it,
-        how many times the pattern was observed, and across how many sessions.
-        Read that before promoting; a proposal is a suggestion, not a finding.
-        """
-
         self._require_knowledge_base(knowledge_base)
         return {
             "candidates": self.engine.state.list_memory_candidates(
@@ -738,12 +642,6 @@ class PheasantTools(
     def promote_memory_candidate(
         self, knowledge_base: str, candidate_id: str, principal: str | None = None
     ) -> dict:
-        """Admit one proposal, making it an ordinary memory record.
-
-        The record is written through the same path `memory_write` uses and
-        indexed by the same pipeline, so it competes for a slot on the same
-        ranking as anything else --- it simply was not typed by anyone.
-        """
         require_permission("artifacts.manage")
 
         from pheasant.artifacts.formation import admit
@@ -754,10 +652,6 @@ class PheasantTools(
     def reject_memory_candidate(
         self, knowledge_base: str, candidate_id: str, principal: str | None = None
     ) -> dict:
-        """Decline one proposal, permanently.
-
-        The rule that proposed it will not suggest it again.
-        """
         require_permission("artifacts.manage")
 
         from pheasant.artifacts.formation import reject
@@ -766,12 +660,6 @@ class PheasantTools(
         return reject(self.engine, candidate_id, rejected_by=principal or "mcp")
 
     def memory_consolidate(self, knowledge_base: str) -> dict:
-        """Run one memory-consolidation pass now (Step 33.2).
-
-        Archives superseded and TTL-expired records (files renamed, never
-        deleted) and re-syncs the memory source so they leave the index. The
-        scheduler runs this automatically; this tool is the on-demand edge.
-        """
         require_permission("artifacts.manage")
         from pheasant.artifacts.maintenance import run_memory_maintenance
 
@@ -789,14 +677,6 @@ class PheasantTools(
         return result
 
     def memory_synthesize(self, knowledge_base: str) -> dict:
-        """Run one LLM-merge pass now (Phase 4). Off by default and never
-        automatic — see `MemorySynthesisSettings`. Merges a near-duplicate
-        cluster deterministic compaction could not resolve into one new
-        canonical record, subsuming the originals exactly as medoid
-        promotion does. Returns `{"skipped": reason}` when synthesis is
-        disabled, no `type: memory` source is configured, or no model is
-        reachable.
-        """
         require_permission("artifacts.manage")
         from pheasant.artifacts.store import MemoryStore, memory_source
         from pheasant.artifacts.synthesis import run_synthesis
@@ -841,66 +721,8 @@ class PheasantTools(
         knowledge_bases: list[str] | None = None,
         composition_v1: bool = False,
     ) -> dict:
-        """Retrieve passages for a query.
-
-        The trailing parameters are **retrieval criteria** an agent can set per
-        call rather than having them fixed in config: restrict to one section
-        of a document's taxonomy, scope to one source or away from noisy ones,
-        keep only certain node types, floor the score, and decide how this
-        region's agent memory participates. All are optional and default to the
-        pre-existing behavior, so an existing caller is unaffected
-        (CLAUDE.md §4 rule 8: additive only).
-
-        ``source_types``/``exclude_source_types`` scope by the *kind* of
-        source — ``repository``, ``gdrive``, ``web_collection``, ``markdown_folder`` and
-        so on — rather than by name. Scoping by name means knowing every source
-        in the region first; scoping by type is the question an agent usually
-        has ("only what came from our wikis"). Every hit reports its own under
-        ``provenance.source_type``, and ``describe_retrieval`` lists the types
-        this region actually holds.
-
-        ``section`` matches the heading breadcrumb, so "§ 12.3", "Article IV"
-        or a section's wording all reach it and naming a parent returns
-        everything nested under it. Only meaningful for sources with taxonomy
-        extraction enabled.
-
-        ``memory`` takes one word — ``"off"``, ``"only"``, ``"prefer"`` or the
-        default ``"auto"`` — or an object for the rest:
-        ``{"scopes": ["user"], "subject": "deploy", "as_of": "2026-01-01T00:00:00Z",
-        "current_only": false}``. Corrected records are dropped by default, so
-        you do not have to wait for a consolidation pass to stop seeing a fact
-        the region already knows was superseded; ``as_of`` deliberately brings
-        them back, for asking what was believed at a past instant. Hits that
-        came from memory carry a ``memory`` block with the record's scope,
-        subject and when it was asserted.
-
-        ``snapshot_id`` pins this search to a sealed snapshot. The region
-        verifies it still stands there and refuses with ``SNAPSHOT_DRIFTED``,
-        naming the sections that moved, if it does not — it holds one version
-        of its corpus, so the guarantee is a refusal rather than time travel:
-        two runs naming one snapshot cannot silently have seen different
-        corpora. ``artifacts`` is ``memory``'s toggle for saved artifacts:
-        ``include`` (default), ``exclude`` or ``only``.
-
-        ``as_of`` is the instant memory validity is evaluated at, carried here
-        as well as inside ``memory`` so it reaches the lineage block even in a
-        region that holds no memory — which is exactly where a caller most
-        needs to be told that ``as_of`` did nothing.
-
-        ``expand`` walks the graph out from each hit and attaches the
-        neighbourhood under the hit's ``graph`` key (`parse_expansion`).
-
-        ``include_chunks`` and ``include_graph_neighbors`` are accepted and
-        ignored: nothing ever read either, and removing a parameter breaks
-        callers that pass it (rule 8). ``expand`` is what the second claimed.
-        """
         if not knowledge_bases and not composition_v1:
             self._require_knowledge_base(knowledge_base)
-        # Transport adapter. The operation is `services.retrieval.search`:
-        # over-fetch, criteria, the memory policy, the metric and the graph
-        # generation are decided there, so the HTTP route of the same name
-        # cannot answer differently. Before that, this tool computed its own
-        # over-fetch and never recorded a search metric at all.
         return retrieval_service.search(
             self.services,
             retrieval_service.SearchRequest(
@@ -942,19 +764,8 @@ class PheasantTools(
         per_query: bool = True,
         **criteria: Any,
     ) -> dict:
-        """Retrieve passages for many queries in one call.
-
-        ``criteria`` are the keyword criteria ``search_context`` takes, by the
-        same names, applied to every query — passed straight into the service's
-        ``SearchRequest`` so a criterion added there needs no edit here. The MCP
-        tool in ``server.py`` declares them one by one, because that is the
-        schema an agent reads. ``results`` is the merged context, ordered by
-        rank across queries; ``searches`` holds each query's own payload unless
-        ``per_query`` is false.
-        """
         if not criteria.get("knowledge_bases") and not criteria.get("composition_v1"):
             self._require_knowledge_base(knowledge_base)
-        # Transport adapter. The operation is `services.retrieval.search_batch`.
         return retrieval_service.search_batch(
             self.services,
             retrieval_service.BatchSearchRequest(
@@ -982,23 +793,6 @@ class PheasantTools(
         position: int | None = None,
         outcome_reference: str | None = None,
     ) -> dict:
-        """Record what actually came of a result this region returned.
-
-        The one way an agent contributes *proof* rather than traffic. Retrieval
-        already records what was served; only the caller knows whether it was
-        cited, selected, accepted, rejected, or validated by something
-        deterministic -- and those are four claims of very different strength,
-        which is why ``event_type`` is required and drawn from a fixed
-        taxonomy rather than being a "useful: true" flag.
-
-        Two defaults worth knowing before instrumenting anything: being served
-        is *not* evidence of usefulness, and *not* selecting something is not
-        evidence against it. Both stay unknown, so an agent that reports
-        nothing degrades the evaluation's coverage rather than corrupting its
-        conclusions.
-
-        ``pheasant://evaluation/taxonomy`` lists every event type.
-        """
         require_permission("evaluation.manage")
 
         self._require_knowledge_base(knowledge_base)
@@ -1019,15 +813,6 @@ class PheasantTools(
         )
 
     def get_evaluation_report(self, knowledge_base: str, run_id: str | None = None) -> dict:
-        """The most recent evidence-bearing effectiveness report, or a named one.
-
-        Returns the agent projection: status, evidence sufficiency, the metric
-        deltas, the gates, the limitations, and the actions this report permits.
-        The full report -- per-query operands, formulas, proof references -- is
-        available over HTTP at ``/evaluation/report``; what comes back here is
-        the part an agent can act on without parsing a document.
-        """
-
         kb_id = self.services.knowledge_base(knowledge_base)
         import pheasant.evaluation as evaluation
         from pheasant.evaluation import store as evaluation_store
@@ -1060,19 +845,6 @@ class PheasantTools(
         as_of: str | None = None,
         force: bool = False,
     ) -> dict:
-        """Start an effectiveness batch and return immediately with its run id.
-
-        A batch replays every cohort under every variant through the real search
-        path — minutes of work on a real corpus, far past what a tool call
-        should hold open. So this starts it and hands back a ``run_id``; poll
-        :meth:`get_evaluation_status` to watch it.
-
-        Progress and completion live in ``/state``, not in this process, which
-        is what makes the answer survive the container being restarted and what
-        lets a different process (the UI, a CLI, another agent) watch the same
-        run. A batch also takes the region's evaluation lease, so asking twice
-        gets you the run already in flight rather than a second one.
-        """
         require_permission("evaluation.manage")
 
         kb_id = self.services.knowledge_base(knowledge_base)
@@ -1121,27 +893,9 @@ class PheasantTools(
         return {"status": "started", "job_id": job.id, "mode": mode, "knowledge_base": kb_id}
 
     def get_evaluation_status(self, knowledge_base: str, run_id: str | None = None) -> dict:
-        """How far a batch has got, and whether anything is running at all.
-
-        Read from ``/state``, so it answers for a run this process did not start
-        and for one whose process has since stopped. ``phase`` names the step
-        (`snapshot`, `cohorts`, `proof`, `variants`, `replay`, `metrics`,
-        `gates`, `report`, `persisting`), ``completed_units``/``total_units``
-        count (cohort, variant) replays, and ``attempts`` above 1 means a
-        previous attempt was interrupted and this one resumed it.
-
-        A run whose heartbeat expired reports ``interrupted`` rather than
-        pretending to still be working.
-        """
-
         from pheasant.services import retrieval_quality
 
-        # The same answer as `GET /evaluation/status`: progress, plus where the
-        # knowledge base stands (`state`, `reason`, `next_step`, `questions`
-        # of `needed`).
         return retrieval_quality.status(self.services, knowledge_base, run_id)
-
-    # ---- the tuning plane ------------------------------------------------
 
     def start_retrieval_tuning(
         self,
@@ -1150,28 +904,6 @@ class PheasantTools(
         apply: bool = False,
         force: bool = False,
     ) -> dict:
-        """Start a retrieval tuning batch and return immediately with its id.
-
-        Answers the question an agent cannot otherwise ask: *which step of
-        retrieval is failing*. After the merge a lexical miss, a filtered-out
-        document, a fusion demotion and a truncation all look identical -- an
-        absent result -- and they call for four different responses.
-
-        ``diagnose_only`` runs the first movement and stops: it attributes
-        every miss to the stage that lost it and proposes nothing. That is the
-        right call first, because the most valuable thing this can tell you is
-        that the failures are *not* in a stage any retrieval parameter reaches.
-
-        ``apply`` lets a winner that passes every gate -- including
-        confirmation on a cohort it was never selected on -- become the
-        region's live ranking for every replica. Off by default and worth
-        leaving off: producing a bundle changes nothing, and applying one
-        re-ranks the whole fleet.
-
-        Minutes of work, so this hands back a job id. Poll
-        :meth:`get_retrieval_tuning_status`; progress lives in ``/state``, so
-        it survives a restart and is readable from any process.
-        """
         require_permission("tuning.manage")
 
         self._require_knowledge_base(knowledge_base)
@@ -1238,14 +970,6 @@ class PheasantTools(
     def get_retrieval_tuning_status(
         self, knowledge_base: str, experiment_id: str | None = None
     ) -> dict:
-        """How far a tuning batch has got: phase, units done, attempts, status.
-
-        Read from ``/state``, so it answers for a batch this process did not
-        start and for one whose process has since stopped. A batch whose
-        heartbeat expired reports ``interrupted`` rather than pretending to
-        still be working, and the next attempt resumes from its trials.
-        """
-
         self._require_knowledge_base(knowledge_base)
         import pheasant.tuning as tuning
 
@@ -1256,14 +980,6 @@ class PheasantTools(
     def get_retrieval_diagnosis(
         self, knowledge_base: str, experiment_id: str | None = None
     ) -> dict:
-        """Where retrieval is losing documents, by pipeline stage.
-
-        The histogram, its denominator, and whether each stage is one a
-        parameter can reach. A stage marked not-reachable is a statement that
-        no amount of ranking work will help -- the failure is upstream, in what
-        is indexed or how it is chunked -- and it is the most useful thing here.
-        """
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning import store as tuning_store
         from pheasant.tuning.stages import ACTIONABLE_STAGES
@@ -1297,12 +1013,6 @@ class PheasantTools(
         }
 
     def get_retrieval_parameters(self, knowledge_base: str) -> dict:
-        """What this region ranks with, where it came from, and what is tunable.
-
-        ``provenance`` is ``config`` or ``bundle``. A ranking nobody expects is
-        most often a bundle somebody applied, and this is where that shows.
-        """
-
         self._require_knowledge_base(knowledge_base)
         import pheasant.tuning as tuning
         from pheasant.tuning import glossary
@@ -1321,8 +1031,6 @@ class PheasantTools(
         }
 
     def list_tuning_bundles(self, knowledge_base: str, limit: int = 20) -> dict:
-        """Configuration bundles this region has produced, and which is live."""
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning import store as tuning_store
 
@@ -1335,16 +1043,6 @@ class PheasantTools(
     def apply_tuning_bundle(
         self, knowledge_base: str, bundle_id: str, applied_by: str = "mcp"
     ) -> dict:
-        """Make a bundle the fleet's live retrieval overlay.
-
-        Fleet-scoped: one row, resolved by every replica reading this
-        ``/state`` within its refresh window. There is deliberately no
-        per-principal or per-request variant -- parameters that varied by
-        caller would make two agents disagree about what this region contains.
-
-        Reversible: :meth:`rollback_tuning_bundle` returns the region to its
-        configured values, and what the bundle replaced is stored on it.
-        """
         require_permission("tuning.manage")
 
         self._require_knowledge_base(knowledge_base)
@@ -1357,13 +1055,6 @@ class PheasantTools(
         return {"applied": True, "bundle": payload}
 
     def rollback_tuning_bundle(self, knowledge_base: str, to: str = "base") -> dict:
-        """Stand the active overlay down, to the base or an earlier bundle.
-
-        ``to`` defaults to ``"base"`` — the configured values, which are the
-        thing an operator can read in a file. An earlier bundle id steps back
-        to a decision somebody made before, and is recorded as a rollback
-        rather than a fresh apply that happens to use old numbers.
-        """
         require_permission("tuning.manage")
 
         self._require_knowledge_base(knowledge_base)
@@ -1381,19 +1072,6 @@ class PheasantTools(
         return {"reverted": reverted is not None, "bundle": reverted, "to": target}
 
     def get_retrieval_health(self, knowledge_base: str, since: str | None = None) -> dict:
-        """How the pipeline is behaving on live traffic, between batches.
-
-        Needs no cohort, no replay and no proof: it reads the sampled stage
-        digests off the interaction ledger. Consequently it says what the
-        pipeline *did* — empty rate and the stage that lost it, per-arm
-        contribution, filter drops, truncation — and never whether an answer
-        was correct.
-
-        Use it as a change detector. An empty rate that moves after a bundle
-        is applied is a fact about the bundle, and it is visible without
-        waiting for the next batch.
-        """
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning.health import stage_health
 
@@ -1404,12 +1082,6 @@ class PheasantTools(
     def cancel_retrieval_tuning(
         self, knowledge_base: str, experiment_id: str | None = None
     ) -> dict:
-        """Ask the running tuning batch to stand down at its next checkpoint.
-
-        The batch stops with its trials already stored, so cancelling is
-        resumable rather than destructive. It lands as a row, so it reaches a
-        batch running in a different process or on a different replica.
-        """
         require_permission("tuning.manage")
 
         self._require_knowledge_base(knowledge_base)
@@ -1428,12 +1100,6 @@ class PheasantTools(
         return {"cancelled": True, "experiment_id": target}
 
     def pin_retrieval_parameters(self, knowledge_base: str, pinned: list[str]) -> dict:
-        """Settle parameters so no tuning batch proposes them again.
-
-        Replaces the whole list rather than adding to it, so a caller states
-        the set they want rather than a delta against one they may not have
-        read.
-        """
         require_permission("tuning.manage")
 
         self._require_knowledge_base(knowledge_base)
@@ -1451,13 +1117,6 @@ class PheasantTools(
     def list_tuning_trials(
         self, knowledge_base: str, experiment_id: str | None = None, limit: int = 50
     ) -> dict:
-        """Every trial in an experiment: point, score, stage, and why it was tried.
-
-        The audit trail behind a decision, at the granularity an agent can
-        reason about — each row names the parameter it moved, from what to
-        what, the stage that motivated it, and whether it cost a real search.
-        """
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning import store as tuning_store
 
@@ -1478,19 +1137,6 @@ class PheasantTools(
         }
 
     def explain_retrieval_measures(self, knowledge_base: str, term: str | None = None) -> dict:
-        """What every tuning measure means, and — more usefully — what it does not.
-
-        Call this before acting on a number from `get_retrieval_health` or a
-        tuning report. Each entry says what the measure is (with its
-        denominator), what to do differently if it moves, and the misreading
-        it invites: a truncation rate of 42% looks alarming and is normal, an
-        empty rate of 0% is not evidence that results are good, and a metric
-        reporting `insufficient_evidence` is not reporting zero.
-
-        Pass ``term`` for one entry, or omit it for the whole catalog grouped
-        into metrics, live-health rates, pipeline stages, gates and parameters.
-        """
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning import glossary
 
@@ -1504,16 +1150,6 @@ class PheasantTools(
         return glossary.catalog()
 
     def get_tuning_objective(self, knowledge_base: str) -> dict:
-        """What "better" means here, and what optimizing it accepts getting worse.
-
-        A region whose callers read one result should tune for reciprocal
-        rank; one whose callers read a page and synthesize should tune for
-        recall, and would be harmed by a parameter set that sharpens rank one
-        at the cost of dropping a document out of the list. Both are
-        legitimate and they are different objectives, so this reports which
-        one is in force rather than assuming.
-        """
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning import objective as objective_module
 
@@ -1524,13 +1160,6 @@ class PheasantTools(
         }
 
     def get_retrieval_lineage(self, knowledge_base: str, limit: int = 50) -> dict:
-        """Every configuration this region has served, newest first.
-
-        What changed, when, who applied it, and what it replaced. This is the
-        question asked after a regression, at exactly the moment the active
-        configuration no longer holds the answer.
-        """
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.tuning import store as tuning_store
 
@@ -1546,21 +1175,12 @@ class PheasantTools(
         }
 
     def _invalidate_ranking(self) -> None:
-        """Make this process pick up an overlay change at once.
-
-        Other replicas converge on their own TTL, which is the point of a
-        polled overlay; this is only about not making the process that changed
-        it wait for its own poll.
-        """
-
         resolver = getattr(getattr(self.searcher, "store", None), "ranking", None)
         invalidate = getattr(resolver, "invalidate", None)
         if callable(invalidate):
             invalidate()
 
     def get_evaluation_taxonomy(self, knowledge_base: str) -> dict:
-        """Every evidence event type, its polarity and strength, and what it licenses."""
-
         self._require_knowledge_base(knowledge_base)
         from pheasant.evaluation.proof import DEFAULT_TAXONOMY
 
@@ -1588,15 +1208,6 @@ class PheasantTools(
         }
 
     def describe_retrieval(self, knowledge_base: str) -> dict:
-        """What this region's retrieval is configured to do, and what is tunable.
-
-        An agent pointed at an unfamiliar region cannot otherwise tell whether
-        semantic search exists, how many rounds the answering loop runs, or
-        which sources are even present — so it either guesses or asks for
-        everything. This returns the standing configuration, the criteria that
-        may be overridden per call, and what the region can actually do
-        (a vector mode is not offered when no vector index is built).
-        """
         self._require_knowledge_base(knowledge_base)
         from pheasant.services.assistant import RETRIEVAL_FIELD_HELP
 
@@ -1604,10 +1215,6 @@ class PheasantTools(
         has_vectors = self.engine.vectors is not None
         modes = ["text", "graph", "hybrid"] + (["vector"] if has_vectors else [])
         rows = self.state.rows("SELECT DISTINCT source_id FROM artifacts ORDER BY source_id")
-        # What kinds of source this region actually holds, so an agent can pick
-        # a `source_types` filter without first listing every source and
-        # inspecting each one. Read from the registry, not from config, so a
-        # source registered at runtime is included.
         from pheasant.search.criteria import source_type_map
 
         types = source_type_map(self.state)
@@ -1656,12 +1263,6 @@ class PheasantTools(
         }
 
     def _describe_steering(self) -> dict:
-        """The rules that actually re-rank this region's searches (Step 33.8).
-
-        Reported because steering is invisible otherwise: a query that lands
-        differently because someone once wrote down a synonym is a mystery
-        unless the region can say so.
-        """
         if not self.config.memory.steering_enabled:
             return {"enabled": False}
         from pheasant.artifacts.policy import MemoryPolicy, utc_now_iso
@@ -1676,13 +1277,6 @@ class PheasantTools(
         return {"enabled": True, **rules.describe()}
 
     def _memory_graph_coverage(self) -> dict:
-        """How many records are actually wired into the graph (Step 33.7).
-
-        Computed from the live graph rather than from a stored report, so it
-        cannot go stale: "12 records, 9 bridged" is the difference between a
-        bridge that is working and one that silently connects nothing, and an
-        operator has no other way to tell those apart.
-        """
         from pheasant.services.artifact_graph import coverage
 
         try:
@@ -1696,15 +1290,6 @@ class PheasantTools(
         return coverage(self.graph, sorted(artifacts))
 
     def _describe_memory(self) -> dict:
-        """What this region remembers, and how a caller may ask for it.
-
-        Without this an agent could only turn memory off by naming the source,
-        which it had no way to learn: `sources` is a list of bare ids and
-        nothing said which one was the memory. Reporting the scopes and counts
-        that actually exist is also the difference between "this region has
-        memory" and "this region has memory *about deployments, written this
-        week*", which is what decides whether to ask for it at all.
-        """
         from pheasant.artifacts.policy import VALID_MODES
         from pheasant.artifacts.store import memory_source
 
@@ -1754,18 +1339,6 @@ class PheasantTools(
         source_types: list[str] | None = None,
         exclude_source_types: list[str] | None = None,
     ) -> dict:
-        """Run retrieval criteria and report how they differ from the config.
-
-        The point is to make a configuration **testable before it is
-        committed**: the same criteria that would go into
-        ``assistant.retrieval`` / ``search.default_mode`` can be tried here,
-        against the region's own content, and compared with what the standing
-        configuration returns for the same query. Returns both result sets in
-        compact form plus the delta — what the criteria added, dropped and
-        kept — so an agent can decide rather than guess.
-
-        Read-only: nothing is persisted and the live config is untouched.
-        """
         self._require_knowledge_base(knowledge_base)
         kb = knowledge_base or self.config.knowledge_base_id
 
@@ -1842,19 +1415,6 @@ class PheasantTools(
         section: str | None = None,
         artifact_policy: Any = None,
     ) -> dict:
-        """Files most relevant to a described task.
-
-        Transport adapter for `services.retrieval.relevant_files`. That shared
-        implementation is what makes three behaviours true here that were true
-        only over HTTP before: results are deduplicated to one entry per file,
-        `section` narrows to a document's taxonomy, and the memory policy
-        applies — so a corrected record is no longer served to an agent.
-
-        ``section`` and ``memory`` are new parameters with defaults matching
-        the previous behaviour where it was correct to keep it, which is
-        additive evolution (rule 8).
-        """
-
         self._require_knowledge_base(knowledge_base)
         return retrieval_service.relevant_files(
             self.services,
@@ -1880,21 +1440,6 @@ class PheasantTools(
         exclude_edge_types: list[str] | None = None,
         exclude_node_types: list[str] | None = None,
     ) -> dict:
-        """Neighbouring nodes, breadth-first.
-
-        Transport adapter for `services.graph.neighbors`. This used to be a
-        second BFS — without the hierarchy-first ordering, without `max_nodes`
-        and without either exclusion — so the same node returned a different
-        set of neighbours in a different order depending on which surface asked.
-        It also imported the HTTP module for the remote-graph case, which put
-        `api.app` on the import path of the tool layer.
-
-        ``max_nodes`` is new here and defaults to unbounded, which is what this
-        tool did before (rule 8: additive). The two exclusions prune the walk
-        itself, as they do on ``GET /graph/neighbors``, so a hub's ``indexes``
-        fan-out does not spend a bounded walk's budget.
-        """
-
         self._require_knowledge_base(knowledge_base)
         return graph_service.neighbors(
             self.graph,
@@ -1914,33 +1459,16 @@ class PheasantTools(
         principal: str | None = None,
         principal_groups: list[str] | None = None,
     ) -> dict:
-        """One indexed file: its artifact row, ordered summary, and content.
-
-        Transport adapter for `services.graph.file_summary`. Two things the
-        shared implementation brings that this tool did not have: chunk-ordered
-        concatenation (a bare `GROUP_CONCAT` returned summaries in whatever
-        order the join produced) and the **ACL check** — this endpoint hands
-        back an artifact body, and the guard existed on the HTTP route only.
-        """
-
         self._require_knowledge_base(knowledge_base)
         return graph_service.file_summary(
             self.services, path, source_name, principal, principal_groups
         )
 
     def get_repo_map(self, knowledge_base: str, source_name: str, depth: int = 3) -> dict:
-        """Every indexed path in one source. Adapter for `services.graph.repo_map`."""
-
         self._require_knowledge_base(knowledge_base)
         return graph_service.repo_map(self.services, source_name, depth)
 
     def explain_node(self, knowledge_base: str, node_id: str) -> dict:
-        """What a node is. Adapter for `services.graph.explain_node`.
-
-        The shared implementation returns the node's attributes under `node`,
-        which this tool omitted and the HTTP route did not.
-        """
-
         self._require_knowledge_base(knowledge_base)
         return graph_service.explain_node(self.services, node_id)
 
@@ -1979,15 +1507,6 @@ class PheasantTools(
         exclude_edge_types: list[str] | None = None,
         exclude_node_types: list[str] | None = None,
     ) -> dict:
-        """A bounded sub-graph around a node.
-
-        Transport adapter for `services.graph.slice_`. The third
-        implementation of this walk lived here and was the thinnest: it kept no
-        `depths` map, reported no `truncated` flag, and asked for exactly
-        `limit` neighbours rather than one more — so a slice that had filled
-        its budget was indistinguishable from one that had run out of graph.
-        """
-
         self._require_knowledge_base(knowledge_base)
         return graph_service.slice_(
             self.graph,
@@ -2000,14 +1519,6 @@ class PheasantTools(
         )
 
     def _require_knowledge_base(self, knowledge_base: str | None) -> None:
-        """Refuse a knowledge base this region does not hold.
-
-        Through the shared vocabulary since the service extraction, so the two
-        surfaces say the same thing: `UnknownKnowledgeBase` subclasses
-        `ValueError`, which is what `server.py` already translates into an
-        informative `ToolError`, so the SDK boundary is unchanged.
-        """
-
         self.services.knowledge_base(knowledge_base)
 
     def _require_source(self, source_name: str) -> None:
@@ -2015,8 +1526,6 @@ class PheasantTools(
             raise SourceNotFound(source_name)
         from pheasant.services import kb_scope
 
-        # A source another knowledge base owns is answered as absent, as
-        # every listing in the knowledge base the call named already shows it.
         kb_id = kb_scope.current(self.config.knowledge_base_id)
         if not kb_scope.owns(self.state, kb_id, source_name, self.config.knowledge_base_id):
             raise SourceNotFound(source_name)

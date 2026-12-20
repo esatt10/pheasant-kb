@@ -1,7 +1,4 @@
-// Recursive editor that renders every field of the effective config so all core
-// options are reachable. Primitives become inputs; nested objects become
-// fieldsets; arrays are edited as JSON for fidelity with complex `sources` items.
-
+import { Checkbox, NumberInput, TextArea, TextInput } from "../components/form";
 interface ObjectEditorProps {
   value: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
@@ -52,7 +49,7 @@ function FieldRow({
   if (typeof value === "boolean") {
     return (
       <label className="field field--inline">
-        <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+        <Checkbox checked={value} onChange={(e) => onChange(e.target.checked)} />
         <span>{name}</span>
       </label>
     );
@@ -61,9 +58,8 @@ function FieldRow({
     return (
       <label className="field field--inline">
         <span>{name}</span>
-        <input
+        <NumberInput
           className="text-input text-input--small"
-          type="number"
           value={value}
           onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
         />
@@ -74,7 +70,7 @@ function FieldRow({
     return (
       <label className="field">
         <span>{name} (JSON array)</span>
-        <textarea
+        <TextArea
           className="text-input code"
           rows={Math.min(10, Math.max(2, JSON.stringify(value, null, 2).split("\n").length))}
           defaultValue={JSON.stringify(value, null, 2)}
@@ -82,7 +78,6 @@ function FieldRow({
             try {
               onChange(JSON.parse(e.target.value));
             } catch {
-              /* keep previous value on invalid JSON */
             }
           }}
         />
@@ -92,7 +87,7 @@ function FieldRow({
   return (
     <label className="field field--inline">
       <span>{name}</span>
-      <input
+      <TextInput
         className="text-input"
         value={value === null || value === undefined ? "" : String(value)}
         onChange={(e) => onChange(e.target.value)}

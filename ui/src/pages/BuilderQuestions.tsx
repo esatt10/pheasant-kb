@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Button, TextInput } from "../components/form";
 import { ApiError, request } from "../api/client";
 import { filterBuilderQuestions } from "./builderQuestionFilter";
 
 type Question = { id: string; question: string; minimal_answer?: string; section?: string; origin: string; artifact_id: string; source: string; path: string; revision?: number; source_digest?: string; evidence?: { chunk_id?: string; locator?: {kind?:string;unit?:string;start?:number;end?:number}; excerpt?:string; span_digest?: string }[] };
 type Page = { questions: Question[]; next_cursor?: string | null; total?: number; status_counts?: Record<string, number>; topic_groups?:{label:string;count:number;row_kind:string}[] };
 
-/** Questions are always requested against the exact draft or node expression. */
 type QuestionScope = { expression?: Record<string, unknown>; composition_id?: string; target?: Record<string, unknown> };
 
 export function QuestionChip({scope,open,className=""}:{scope:QuestionScope;open:()=>void;className?:string}) {
@@ -25,11 +25,11 @@ export function QuestionChip({scope,open,className=""}:{scope:QuestionScope;open
         body:JSON.stringify({...scope,limit:3})
       }).then(page=>{
         if(!controller.signal.aborted)setPreview(page.questions.map(row=>row.question));
-      }).catch(()=>{ /* Opening the inspector exposes any current error. */ });
+      }).catch(()=>{ });
     },focused ? 0 : 350);
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[visible,key,focused]);
-  return <button type="button" className={"builder-question-open btn "+className}
+  return <Button variant="plain" type="button" className={"builder-question-open btn "+className}
     onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)}
     onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
     onKeyDown={e=>{if(e.key==="Escape"){setHover(false);setFocused(false);}}}
@@ -37,7 +37,7 @@ export function QuestionChip({scope,open,className=""}:{scope:QuestionScope;open
     {visible && preview.length>0 && <span className="builder-starters" role="tooltip">
       {preview.map((label,i)=><span key={i}>{label}</span>)}
     </span>}
-  </button>;
+  </Button>;
 }
 export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onOpenFile, close }: { scope: QuestionScope; draftScope: QuestionScope; selectionScope: QuestionScope | null; onAsk: (question: Question) => void; onOpenFile: (question: Question) => void; close: () => void }) {
   const [filter, setFilter] = useState("");
@@ -83,12 +83,12 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
     } catch(e) { if(epoch===evidenceEpoch.current&&!controller.signal.aborted){setVerified(old=>{const next={...old};delete next[q.id];return next;});setEvidenceError(e instanceof Error?e.message:"Evidence is no longer authorized.");} }
   }
   return <section className="builder-questions" aria-label="Questions this selection can answer">
-    <header><h2>What can this answer?</h2><button className="btn" onClick={close}>Back</button></header>
+    <header><h2>What can this answer?</h2><Button onClick={close}>Back</Button></header>
     <div className="builder-question-scopes" role="group" aria-label="Question scope">
-      <button className="btn" aria-pressed={scopeChoice==="selection"} disabled={!selectionScope} onClick={()=>{setScopeChoice("selection");setCursor(null);setPreviousCursors([]);}}>This node</button>
-      <button className="btn" aria-pressed={scopeChoice==="draft"} onClick={()=>{setScopeChoice("draft");setCursor(null);setPreviousCursors([]);}}>In this draft</button>
+      <Button aria-pressed={scopeChoice==="selection"} disabled={!selectionScope} onClick={()=>{setScopeChoice("selection");setCursor(null);setPreviousCursors([]);}}>This node</Button>
+      <Button aria-pressed={scopeChoice==="draft"} onClick={()=>{setScopeChoice("draft");setCursor(null);setPreviousCursors([]);}}>In this draft</Button>
     </div>
-    <label className="builder-question-filter">Filter questions<input autoFocus value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a question" /></label>
+    <label className="builder-question-filter">Filter questions<TextInput plain autoFocus value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a question" /></label>
     {error && <p role="alert">{error}</p>}{busy && !rows.length && <p role="status">Loading questions…</p>}
     {evidenceError && <p role="alert">{evidenceError}</p>}
     {Object.keys(statusCounts).length > 0 && <div className="builder-question-status" aria-label="Question status counts">{Object.entries(statusCounts).map(([status,count])=><span key={status}>{status}: {count}</span>)}</div>}
@@ -98,15 +98,15 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
       statusCounts.budget_deferred ? "More questions deferred by budget." :
       statusCounts.unsupported ? "No supported passages available." : "No supported questions in this scope."}</p>}
     <div className="builder-question-list">{shown.map(q => <article key={q.id}>
-      <button className="builder-question-chip" title={q.question} onClick={() => onAsk(q)}>{q.question}</button>
+      <Button variant="plain" className="builder-question-chip" title={q.question} onClick={() => onAsk(q)}>{q.question}</Button>
       {q.minimal_answer && <p>{q.minimal_answer}</p>}
       <small>{q.origin} · {q.source} / {q.path}{q.section ? ` · ${q.section}` : ""}{q.revision != null ? ` · revision ${q.revision}` : ""}</small>
-      {!!q.evidence?.length && <><button className="btn" aria-expanded={expanded === q.id} onClick={() => void expand(q)}>Evidence ({q.evidence.length})</button>{expanded === q.id && (!verified[q.id] ? <p role="status">Rechecking evidence access…</p> : <><small>Authorized revision {verified[q.id]!.revision ?? "current"}{verified[q.id]!.source_digest?.slice(0,12) ? " · "+verified[q.id]!.source_digest?.slice(0,12) : ""}</small><ul>{verified[q.id]!.evidence?.map((e,i)=><li key={e.chunk_id || i}>{e.excerpt && <blockquote>{e.excerpt}</blockquote>}<small>{e.locator?.kind === "text_span" ? `Text · bytes ${e.locator.start}–${e.locator.end}` : e.chunk_id || "Source passage"}{e.span_digest ? ` · ${e.span_digest.slice(0,12)}` : ""}</small><button className="btn" onClick={()=>onOpenFile(verified[q.id]!)}>Open evidence file</button></li>)}</ul></>)}</>}
-      <button className="btn" onClick={() => onAsk(q)}>Ask this</button>
+      {!!q.evidence?.length && <><Button aria-expanded={expanded === q.id} onClick={() => void expand(q)}>Evidence ({q.evidence.length})</Button>{expanded === q.id && (!verified[q.id] ? <p role="status">Rechecking evidence access…</p> : <><small>Authorized revision {verified[q.id]!.revision ?? "current"}{verified[q.id]!.source_digest?.slice(0,12) ? " · "+verified[q.id]!.source_digest?.slice(0,12) : ""}</small><ul>{verified[q.id]!.evidence?.map((e,i)=><li key={e.chunk_id || i}>{e.excerpt && <blockquote>{e.excerpt}</blockquote>}<small>{e.locator?.kind === "text_span" ? `Text · bytes ${e.locator.start}–${e.locator.end}` : e.chunk_id || "Source passage"}{e.span_digest ? ` · ${e.span_digest.slice(0,12)}` : ""}</small><Button onClick={()=>onOpenFile(verified[q.id]!)}>Open evidence file</Button></li>)}</ul></>)}</>}
+      <Button onClick={() => onAsk(q)}>Ask this</Button>
     </article>)}</div>
     <div className="builder-question-pages">
-      <button className="btn" disabled={busy || previousCursors.length === 0} onClick={() => { const prior=[...previousCursors]; const page=prior.pop() ?? null; setRows([]); setPreviousCursors(prior); setCursor(page); }}>Previous</button>
-      {next && <button className="btn" disabled={busy} onClick={() => { setRows([]); setPreviousCursors(old=>[...old,cursor ?? ""]); setCursor(next); }}>Next</button>}
+      <Button disabled={busy || previousCursors.length === 0} onClick={() => { const prior=[...previousCursors]; const page=prior.pop() ?? null; setRows([]); setPreviousCursors(prior); setCursor(page); }}>Previous</Button>
+      {next && <Button disabled={busy} onClick={() => { setRows([]); setPreviousCursors(old=>[...old,cursor ?? ""]); setCursor(next); }}>Next</Button>}
     </div>
   </section>;
 }

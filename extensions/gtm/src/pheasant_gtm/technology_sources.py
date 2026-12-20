@@ -1,5 +1,3 @@
-"""Read operator-installed open technology catalog snapshots."""
-
 from __future__ import annotations
 
 import csv
@@ -56,7 +54,7 @@ def _terms_from_wikidata(path: Path):
 
 @lru_cache(maxsize=8)
 def _snapshot(source: str, path: Path, modified: int, size: int) -> tuple[TechnologyWatch, ...]:
-    del modified, size  # Invalidate when the operator replaces the snapshot.
+    del modified, size
     entries = {}
     rows = _terms_from_onet(path) if source == "onet" else _terms_from_wikidata(path)
     for row in rows:

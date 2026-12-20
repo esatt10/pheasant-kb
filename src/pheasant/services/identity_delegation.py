@@ -1,13 +1,3 @@
-"""Delegated access inside the identity service: grants, organizations, tenants.
-
-The part of :class:`pheasant.services.identity.IdentityService` that exists
-only when ``security.entra.delegated_access`` is on, split out as a mixin (that
-module is at its size ceiling). What a grant *is* and who may make one is
-``services/access.py``; this is how one becomes a role on a request, how a
-connected organization's tokens are verified against that organization's own
-keys, and how a sign-in is sent to the right directory.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -24,14 +14,10 @@ _RANK = {"Reader": 1, "Contributor": 2, "Admin": 3}
 
 
 def higher_role(first: str | None, second: str | None) -> str | None:
-    """The stronger of two roles; an unknown one counts as none."""
-
     return max((first, second), key=lambda role: _RANK.get(role or "", 0)) or None
 
 
 class DelegatedAccess:
-    """Mixed into ``IdentityService``, which supplies the attributes below."""
-
     config: Any
     settings: Any
     state: Any
@@ -43,21 +29,12 @@ class DelegatedAccess:
 
     @property
     def delegated(self) -> bool:
-        """Whether access is granted at runtime rather than read off a token."""
-
         return bool(self.entra_enabled and self.settings.delegated_access)
 
     def grants(self) -> access_grants.Snapshot:
         return access_grants.snapshot(self.state, self.kb_id)
 
     def _withdrawn(self, identity: Identity, names: Any = ()) -> bool:
-        """Whether an Admin or the identity provider withdrew this person's access.
-
-        Checked for every person whatever signed them in (a session, a personal
-        key, an MCP token, a chat link), delegated access on or off: a disabled
-        account answers nothing here (``security/offboarding.py``).
-        """
-
         if not identity.is_person:
             return False
         return self.grants().is_disabled(identity.subject, (identity.principal, *tuple(names)))
@@ -68,13 +45,6 @@ class DelegatedAccess:
         return session_limits(self.state, self.kb_id, self.settings)["hours"]
 
     def _session_live(self, record: dict[str, Any]) -> bool:
-        """Whether a sign-in session is inside its age and idle limits.
-
-        The limits in force are the configuration's, shortened by an Admin's
-        session policy (``services/offboarding.py``). A session past either
-        stops working on its next use, even one issued under longer limits.
-        """
-
         if str(record.get("kind")) != "session":
             return True
         from datetime import UTC, datetime, timedelta
@@ -101,29 +71,21 @@ class DelegatedAccess:
         return not (idle and last is not None and last + timedelta(minutes=idle) < now)
 
     def _granted_role(self, identity: Identity) -> str | None:
-        """What the grants give this person: their own, or their organization's."""
-
         snapshot = self.grants()
         tenant = identity.tenant_id
         org = snapshot.orgs.get(tenant)
         if tenant != self.settings.tenant_id and tenant not in self.admitted_tenants():
-            return None  # an organization nobody connected, or one since removed
+            return None
         grant = snapshot.user(tenant, identity.subject, identity.principal)
         role = higher_role(grant.get("role") if grant else None, org.get("role") if org else None)
         return higher_role(role, self._fleet_role(identity))
 
     def admitted_tenants(self) -> set[str]:
-        """Tenants whose people may sign in here besides the operator's: the
-        connected organizations, and the ones this knowledge base's own admins
-        come from (a fleet claim, ``services/fleet.py``)."""
-
         if not self.delegated:
             return set()
         return set(self.grants().orgs) | fleet_store.admin_tenants(self.config)
 
     def _fleet_role(self, identity: Identity) -> str | None:
-        """Admin, for someone the fleet directory names as this stack's admin."""
-
         for admin in fleet_store.slot_admins(self.config):
             if admin.get("tenant_id") != identity.tenant_id:
                 continue
@@ -134,13 +96,6 @@ class DelegatedAccess:
         return None
 
     def _bind_grant(self, identity: Identity, names: tuple[str, ...] = ()) -> None:
-        """Pin a grant made by sign-in name to the object id that just proved it.
-
-        ``names`` are the token's other sign-in names (`entra.names_of`): a
-        grant to the address a guest was invited at must find them when they
-        signed in with another account, which is then their principal.
-        """
-
         if not self.delegated or not identity.subject:
             return
         grants = self.grants()
@@ -159,8 +114,6 @@ class DelegatedAccess:
             logger.debug("could not bind grant %s", grant["id"], exc_info=True)
 
     def _verifier_for(self, tenant_id: str, *, id_token: bool = False) -> Any:
-        """The verifier for one tenant's tokens, or ``None`` when it is not admitted."""
-
         tenant_id = str(tenant_id or "")
         home = tenant_id == self.settings.tenant_id
         if home and not id_token:
@@ -180,8 +133,6 @@ class DelegatedAccess:
         return verifier
 
     def organization_tenant(self, org: str) -> str:
-        """The tenant id ``org`` names: the operator's, or a connected organization's."""
-
         named = str(org or "").strip().lower()
         if named in {self.settings.tenant_id.lower(), "home"}:
             return self.settings.tenant_id
@@ -196,8 +147,6 @@ class DelegatedAccess:
         return auth_tokens.lookup(self.state, credential, kinds=("login_choice",))
 
     def choose_organization(self, credential: str, org: str, *, base_url: str) -> str:
-        """Settle ``/auth/choose``: the Entra URL for the organization picked."""
-
         record = auth_tokens.consume(self.state, credential, kind="login_choice")
         if record is None:
             raise SignInFailed("the sign-in expired or was already used; start again")

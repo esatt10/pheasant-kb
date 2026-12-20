@@ -1,23 +1,3 @@
-"""``@taxonomy``: one folder of a source, answered from the index.
-
-``assistant.inventory`` reads ``@taxonomy notes guides`` (``@pheasant
-taxonomy …``) as the action ``taxonomy``; this module looks the folder up with
-``services.source_browser.browse`` — the operation behind the MCP
-``browse_source`` tool and ``GET /documents/tree`` — and writes it as Markdown.
-Kept beside ``inventory_answer`` rather than inside it for the module budget,
-and because a folder listing is its own shape: folders first, each with what it
-holds, then files.
-
-A miss is said rather than searched. ``@taxonomy`` with no source lists the
-sources, so the reader can pick one; a folder that is not there falls back to
-the source's root with a note, since the reader asked for the index explicitly
-and the root is the nearest thing to what they named.
-
-The web UI reads the answer's ``inventory.result`` (``source`` and ``path``)
-and opens its source browser at that folder, beside the chat. Every other
-client gets the listing.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -34,8 +14,6 @@ def lookup(
     principal_groups: list[str] | None,
     max_items: int,
 ) -> tuple[InventoryQuestion, dict[str, Any]]:
-    """``(asked, found)``: ``asked`` gains a note when the folder was not found."""
-
     from pheasant.services import source_browser
     from pheasant.services.errors import ServiceError
 

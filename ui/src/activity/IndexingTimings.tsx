@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { StageTiming } from "../api/types";
 import { ago } from "../chat/trustModel";
 import { duration } from "./timingFormat";
+import { Button } from "../components/form";
 
 const WINDOWS = [
   { hours: 1, label: "Last hour" },
@@ -15,11 +16,6 @@ function Cell({ stage }: { stage?: StageTiming }) {
   return <td className="num">{stage && stage.count ? duration(stage.p50) : "—"}</td>;
 }
 
-/**
- * Time from change detection to sync end: p50/p95/p99 per stage for
- * the knowledge base, then per source, then the latest documents. Read from
- * one row per committed document (`GET /indexing/timings`).
- */
 export function IndexingTimings() {
   const [hours, setHours] = useState(24);
   const timings = useQuery({
@@ -35,15 +31,14 @@ export function IndexingTimings() {
         <h2 className="activity__group-title">Change to sync end</h2>
         <div className="chip-row" role="group" aria-label="Window">
           {WINDOWS.map((window) => (
-            <button
+            <Button variant="plain"
               key={window.hours}
-              type="button"
               className={`chip${hours === window.hours ? " chip--active" : ""}`}
               aria-pressed={hours === window.hours}
               onClick={() => setHours(window.hours)}
             >
               {window.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>

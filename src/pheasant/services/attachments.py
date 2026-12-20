@@ -1,28 +1,3 @@
-"""Ask as you add: files attached to a question, read before they are indexed.
-
-Adding a document and asking about it used to be two moves with a wait
-between them: submit, wait for the sync, then ask. On a fleet the wait is the
-indexer's, and an agent that asked at once got an answer that did not know
-the file existed. Here a question names the receipts of files it just added
-(``attachments``) and the answer reads them now.
-
-Nothing here is a second ingestion path. A file is added through
-``services.ingestion.submit`` (receipted, denylist and size checked), lands in
-the ``uploads`` source the UI's drop zone uses, and is indexed by the ordinary
-sync. What this module adds is the interval before that sync: each attachment
-not yet indexed is parsed with the pipeline's own reader (``parse_file``: the
-extractor and the chunk planner), its chunks are ranked for each search of the
-answer with ``document_assembly.question_anchors``, and the best are offered
-beside the search's hits, labelled ``added just now, not yet indexed``. Only
-the person who submitted a receipt can attach it, because the read reaches a
-file the index has not yet put under any rule.
-
-Once every attachment is indexed, :func:`confirm` re-runs the search as the
-asker: if each attachment the answer cited is now found by the index, the
-answer stands (``confirmed``, no model call); otherwise the question is asked
-once more (``updated``). It is stateless, so any replica can answer it.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -37,15 +12,9 @@ from pheasant.services.errors import InvalidRequest, UnknownAttachment
 
 logger = logging.getLogger(__name__)
 
-#: The source attachments land in: the UI drop zone's, so an attachment and a
-#: dropped file are the same kind of document once indexed.
 SOURCE = "uploads"
-#: The largest file read before it is indexed. A larger one is answered from
-#: the index once its sync finishes (PERF-1: a 10 MB file reads in under 2 s).
 READ_NOW_MAX_BYTES = 10 * 1024 * 1024
-#: Receipts one question may attach.
 MAX_ATTACHMENTS = 20
-#: Parsed attachments kept per process, by content hash.
 _CACHE_SIZE = 32
 
 PENDING = "pending"
@@ -55,14 +24,6 @@ UPDATED = "updated"
 
 @dataclass(frozen=True)
 class Attachment:
-    """One receipt a question named, and how it can be read now.
-
-    ``state`` is ``indexed`` (the index holds these bytes), ``reading`` (read
-    from its landed file for this answer) or ``waiting`` (not readable before
-    it is indexed: too large, a picture or recording, or not on this replica's
-    disk), with ``reason`` saying which.
-    """
-
     receipt_id: str
     relative_path: str
     source_name: str
@@ -86,8 +47,6 @@ class Attachment:
 
 
 def receipt_ids(raw: Any) -> list[str]:
-    """The receipt ids a request named, deduplicated, or a refusal."""
-
     if raw is None:
         return []
     if isinstance(raw, str):
@@ -101,14 +60,6 @@ def receipt_ids(raw: Any) -> list[str]:
 
 
 def resolve(context: ServiceContext, raw: Any, knowledge_base: str | None) -> list[Attachment]:
-    """Each named receipt as an :class:`Attachment`, or ``UnknownAttachment``.
-
-    A receipt that does not exist, belongs to someone else, or was rejected is
-    refused with the same error: telling a caller "that receipt is someone
-    else's" would confirm it exists. Read-only, so ``admit`` can call it before
-    a stream opens.
-    """
-
     ids = receipt_ids(raw)
     if not ids:
         return []
@@ -125,8 +76,6 @@ def resolve(context: ServiceContext, raw: Any, knowledge_base: str | None) -> li
             raise UnknownAttachment(receipt_id)
         detail = receipt.get("detail") or {}
         relative = str(detail.get("relative_path") or "")
-        # The denylist may have grown since the file was accepted: refused
-        # before anything reads it, on this door as on every other.
         ingestion.check_denylist(relative, denylist)
         found.append(_attachment(context, receipt, relative, str(detail.get("path") or "")))
     return found
@@ -174,15 +123,6 @@ def _readable(path: str) -> dict[str, Any]:
 
 
 def ensure_indexing(context: ServiceContext, attachments: list[Attachment]) -> list[str]:
-    """Register each attachment's source and start its sync, where needed.
-
-    An attachment added with :func:`add` already has a sync under way; one
-    submitted through ``submit_documents`` names a source nobody may sync, so
-    a source that is not configured is registered and synced, and one that is
-    configured and not running gets an incremental sync. Returns the sources
-    a sync was started for.
-    """
-
     from pheasant.services import ingestion
     from pheasant.sync import cancellation
 
@@ -210,13 +150,6 @@ def add(
     *,
     source_name: str = SOURCE,
 ) -> dict[str, Any]:
-    """Add files to ask about: the one move behind the composer's attach.
-
-    ``services.ingestion.submit`` (receipts, denylist, size limit), then the
-    source registered and its sync started. The receipts' ids are what a
-    question names as ``attachments``.
-    """
-
     from pheasant.services import ingestion
 
     result = ingestion.submit(
@@ -249,22 +182,11 @@ def archive_start(context: ServiceContext, source: str) -> dict[str, Any]:
     return archive._indexing(context).start_sync(source)
 
 
-# ---------------------------------------------------------------------------
-# Reading before indexing.
-# ---------------------------------------------------------------------------
-
 _PARSED: OrderedDict[tuple[str, str, str], list[Any]] = OrderedDict()
 _PARSED_LOCK = threading.Lock()
 
 
 class Reader:
-    """The attachments of one question that are read now, offered per search.
-
-    Handed to the answering retriever (``PheasantRetriever(attachments=)``),
-    which asks :meth:`hits` beside every search and puts these first. Parsed
-    once per content hash per process, so a follow-up question costs nothing.
-    """
-
     def __init__(self, context: ServiceContext, attachments: list[Attachment]) -> None:
         self.context = context
         self.attachments = attachments
@@ -294,8 +216,6 @@ class Reader:
         return chunks
 
     def hits(self, query: str, limit: int = 4) -> list[dict[str, Any]]:
-        """The attachments' best chunks for ``query``, as search hits."""
-
         if not self.items:
             return []
         from pheasant.assistant.chat import ATTACHMENT_LABEL
@@ -316,7 +236,6 @@ class Reader:
                 ]
             )
         out: list[dict[str, Any]] = []
-        # Round-robin, so one long file does not crowd out a second one.
         for position in range(max((len(group) for group in ranked), default=0)):
             for group in ranked:
                 if position < len(group):
@@ -327,8 +246,6 @@ class Reader:
         return out
 
     def describe(self) -> list[dict[str, Any]]:
-        """Each attachment, with whether this answer read it."""
-
         described = []
         for attachment in self.attachments:
             entry = attachment.as_dict()
@@ -342,13 +259,6 @@ class Reader:
 
 
 def rank_chunks(chunks: list[Any], terms: list[str], limit: int) -> list[int]:
-    """Positions of the chunks that best answer the question, best first.
-
-    ``question_anchors`` over the file's own chunks (the same ranking an
-    excerpted indexed document gets), filled from the top of the file when
-    the question names nothing rare in it.
-    """
-
     from pheasant.assistant.document_assembly import question_anchors
 
     if not chunks:
@@ -415,12 +325,6 @@ def _parse(context: ServiceContext, attachment: Attachment) -> list[Any]:
 
 
 def reader(context: ServiceContext, raw: Any, knowledge_base: str | None) -> Reader | None:
-    """The :class:`Reader` for a question's attachments (``None`` without any).
-
-    Starts the indexing an attachment still needs, so a question is the only
-    move an agent has to make after adding a file.
-    """
-
     attachments = resolve(context, raw, knowledge_base)
     if not attachments:
         return None
@@ -429,8 +333,6 @@ def reader(context: ServiceContext, raw: Any, knowledge_base: str | None) -> Rea
 
 
 def outcome(found: Reader | None, payload: dict[str, Any]) -> None:
-    """``attachments`` and ``confirmation`` on an answer that had any."""
-
     if found is None:
         return
     payload["attachments"] = found.describe()
@@ -458,11 +360,6 @@ def outcome(found: Reader | None, payload: dict[str, Any]) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Confirmation.
-# ---------------------------------------------------------------------------
-
-
 def confirm(
     context: ServiceContext,
     request: Any,
@@ -470,16 +367,6 @@ def confirm(
     *,
     ask: Any,
 ) -> dict[str, Any]:
-    """Whether an answer read before indexing still stands, now that it is indexed.
-
-    ``request`` is the original ``AnswerRequest`` (with its ``attachments``),
-    ``cited`` the receipt ids its answer cited, and ``ask`` how to answer it
-    again. ``pending`` while any attachment is not yet indexed (no search);
-    then the question is searched as the asker, and the answer is
-    ``confirmed`` when the index finds every cited attachment (no model call)
-    or ``updated`` with a fresh answer when it does not.
-    """
-
     from dataclasses import replace
 
     from pheasant.security.authorization import require_permission, scoped_principal
@@ -511,7 +398,6 @@ def confirm(
     )
     seen: set[Any] = set()
     for hit in found.get("results") or []:
-        # A text hit names its file by node id; a graph hit by source and path.
         seen.add(str(hit.get("node_id") or ""))
         seen.add(str(hit.get("artifact_id") or ""))
         source = hit.get("source_id") or hit.get("source_name")

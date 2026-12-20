@@ -9,16 +9,8 @@ import {
 import { NewKnowledgeBaseDialog } from "../components/KnowledgeBaseSwitcher";
 import { usePermissions } from "../state/permissions";
 import { bytes, compact } from "./UsagePanel";
+import { Button, Checkbox, Field, Select, TextInput } from "../components/form";
 
-/**
- * Every knowledge base sharing this region, in one table: size, freshness,
- * the last week's requests and when each one ends. The same service answers
- * `GET /knowledge-bases/overview` and MCP `list_knowledge_bases(overview)`.
- * Archiving, restoring, removing and pinning are each one button; removal
- * waits out the grace period and can be cancelled until then. An Admin
- * (`security.manage`) can also remove one now, skipping that wait, after
- * typing its id (`POST /knowledge-bases/{kb}/remove-now`).
- */
 export function PooledKnowledgeBasesPanel() {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
@@ -69,9 +61,9 @@ export function PooledKnowledgeBasesPanel() {
         {settings.pooled_limit_gb ? ` Each holds at most ${settings.pooled_limit_gb} GB of indexed content.` : ""}
       </p>
       <p>
-        <button className="btn btn--primary" type="button" onClick={() => setCreating(true)}>
+        <Button variant="primary" onClick={() => setCreating(true)}>
           New knowledge base
-        </button>
+        </Button>
       </p>
       {act.isError ? <div className="banner banner--error">{(act.error as Error).message}</div> : null}
       <table className="data-table">
@@ -133,11 +125,6 @@ export function PooledKnowledgeBasesPanel() {
   );
 }
 
-/**
- * Remove a knowledge base now, without the grace period. The region asks for
- * the id typed back (`REMOVAL_CONFIRMATION_REQUIRED` otherwise), so a slip of
- * the mouse cannot do it, and records it in the audit trail.
- */
 function RemovalDialog({
   kb,
   immediate = false,
@@ -166,9 +153,9 @@ function RemovalDialog({
       <div className="modal modal--narrow" role="dialog" aria-label={immediate ? `Remove ${kb.name} now` : `Schedule removal of ${kb.name}`} onClick={(event) => event.stopPropagation()}>
         <header className="modal__header">
           <h2>{immediate ? `Remove ${kb.name} now` : `Schedule removal of ${kb.name}`}</h2>
-          <button className="btn btn--ghost btn--icon" type="button" onClick={onClose} aria-label="Close">
+          <Button variant="icon" onClick={onClose} aria-label="Close">
             ✕
-          </button>
+          </Button>
         </header>
         <form
           className="admin-form"
@@ -192,25 +179,24 @@ function RemovalDialog({
                 {impact.data!.other_dependents ? <li>One or more private builds you cannot view</li> : null}
               </ul>
               <label style={{display:"flex",alignItems:"flex-start",gap:8}}>
-                <input type="checkbox" style={{width:"auto",flex:"none"}} checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+                <Checkbox style={{width:"auto",flex:"none"}} checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
                 I understand these knowledge bases may lose access to files and search results.
               </label>
             </div>
           ) : null}
           {immediate ? (
-            <label className="field admin-form__wide">
-              <span>Type <code>{kb.id}</code> to confirm</span>
-              <input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
-            </label>
+            <Field label={<>Type <code>{kb.id}</code> to confirm</>} className="admin-form__wide">
+              <TextInput plain value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
+            </Field>
           ) : null}
           {remove.isError ? <div className="banner banner--error admin-form__wide">{(remove.error as Error).message}</div> : null}
           <div className="admin-form__wide">
-            <button className="btn btn--danger" type="submit" disabled={!matches || !ready || remove.isPending}>
+            <Button variant="danger" type="submit" disabled={!matches || !ready || remove.isPending}>
               {remove.isPending ? "Removing…" : immediate ? "Remove now" : "Schedule removal"}
-            </button>
-            <button className="btn" type="button" onClick={onClose}>
+            </Button>
+            <Button onClick={onClose}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       </div>
@@ -304,49 +290,48 @@ function Row({
         {configured ? null : (
           <span className="admin-actions">
             {kb.lifecycle === "active" && !active ? (
-              <button className="btn btn--small" type="button" onClick={() => open(kb.id)}>
+              <Button size="small" onClick={() => open(kb.id)}>
                 Open
-              </button>
+              </Button>
             ) : null}
             <a className="btn btn--small" href={`/builder?kb=${encodeURIComponent(kb.id)}`}>
               Open canvas
             </a>
             {kb.lifecycle === "active" ? (
               <>
-                <button className="btn btn--small" type="button" aria-expanded={team} onClick={() => setTeam(!team)}>
+                <Button size="small" aria-expanded={team} onClick={() => setTeam(!team)}>
                   Members
-                </button>
-                <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct(kb.pinned ? "unpin" : "pin")}>
+                </Button>
+                <Button size="small" disabled={busy} onClick={() => onAct(kb.pinned ? "unpin" : "pin")}>
                   {kb.pinned ? "Unpin" : "Pin"}
-                </button>
-                <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct("archive")}>
+                </Button>
+                <Button size="small" disabled={busy} onClick={() => onAct("archive")}>
                   Archive
-                </button>
+                </Button>
               </>
             ) : null}
             {kb.lifecycle === "archived" ? (
-              <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct("restore")}>
+              <Button size="small" disabled={busy} onClick={() => onAct("restore")}>
                 Restore
-              </button>
+              </Button>
             ) : null}
             {kb.lifecycle === "purge_scheduled" ? (
-              <button className="btn btn--small" type="button" disabled={busy} onClick={() => onAct("cancelRemoval")}>
+              <Button size="small" disabled={busy} onClick={() => onAct("cancelRemoval")}>
                 Keep it
-              </button>
+              </Button>
             ) : (
-              <button
-                className="btn btn--small btn--danger"
-                type="button"
+              <Button
+                variant="danger" size="small"
                 disabled={busy}
                 onClick={onRequestRemove}
               >
                 Remove
-              </button>
+              </Button>
             )}
             {onRemoveNow ? (
-              <button className="btn btn--small btn--danger" type="button" disabled={busy} onClick={onRemoveNow}>
+              <Button variant="danger" size="small" disabled={busy} onClick={onRemoveNow}>
                 Remove now
-              </button>
+              </Button>
             ) : null}
           </span>
         )}
@@ -363,13 +348,6 @@ function Row({
   );
 }
 
-/**
- * A team space: who is in a pooled knowledge base (`GET
- * /knowledge-bases/{kb}/members`). With visibility "members" only they, its
- * owner and the region's Admins can open it; sharing in Drive or SharePoint
- * still decides which documents each of them sees. A `group:<name>` member
- * admits everyone the identity provider lists in that group.
- */
 function Members({ kb }: { kb: KnowledgeBaseEntry }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -386,8 +364,7 @@ function Members({ kb }: { kb: KnowledgeBaseEntry }) {
     <div className="team-members">
       <label className="team-members__row">
         <span className="muted small">Who can open it</span>
-        <select
-          className="text-input text-input--small"
+        <Select compact
           value={kb.visibility}
           disabled={visibility.isPending}
           onChange={(event) => visibility.mutate(event.target.value as "everyone" | "owner" | "members")}
@@ -395,7 +372,7 @@ function Members({ kb }: { kb: KnowledgeBaseEntry }) {
           <option value="everyone">Everyone in the region</option>
           <option value="members">Its members</option>
           <option value="owner">Only its owner</option>
-        </select>
+        </Select>
       </label>
       {error ? <div className="banner banner--error">{(error as Error).message}</div> : null}
       {(members.data?.members ?? []).map((member) => (
@@ -405,14 +382,13 @@ function Members({ kb }: { kb: KnowledgeBaseEntry }) {
           {member.owner ? <span className="pill admin-pill">owner</span> : null}
           {member.added_by ? <span className="muted small">added by {member.added_by}</span> : null}
           {member.owner ? null : (
-            <button
-              className="btn btn--small btn--ghost"
-              type="button"
+            <Button
+              variant="ghost" size="small"
               disabled={remove.isPending}
               onClick={() => remove.mutate(member.member)}
             >
               Remove
-            </button>
+            </Button>
           )}
         </div>
       ))}
@@ -423,16 +399,15 @@ function Members({ kb }: { kb: KnowledgeBaseEntry }) {
           if (email.trim()) add.mutate(email.trim(), { onSuccess: () => setEmail("") });
         }}
       >
-        <input
-          className="text-input text-input--small"
+        <TextInput compact
           placeholder="name@company.com or group:Sales"
           aria-label="Add a member or a group"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
-        <button className="btn btn--small" type="submit" disabled={add.isPending}>
+        <Button size="small" type="submit" disabled={add.isPending}>
           Add member
-        </button>
+        </Button>
       </form>
     </div>
   );
@@ -451,6 +426,5 @@ function lifetime(kb: KnowledgeBaseEntry): string {
 
 function open(id: string) {
   setActiveKnowledgeBase(id);
-  // Back to the notebook, now reading the knowledge base just opened.
   window.location.assign("/");
 }

@@ -70,19 +70,6 @@ ingestion:
   extractor:
     provider: auto
     html_text: true
-  # Manual ingestion in a role-split fleet. The UI drop zone, an agent's
-  # `ingest_submit` and the readiness probe all have to write bytes into
-  # /state/uploads before the normal pipeline can index them -- and the only
-  # tier a browser or an agent can reach is `api`, which mounts /state
-  # read-only because the indexer is the sole writer of committed state.
-  #
-  # So the bytes are forwarded to the indexer, which performs the identical
-  # local write. The indexer reads this same file and ignores the setting: a
-  # process that writes its own landing zone never forwards, which is also
-  # what stops the tier serving this endpoint proxying to itself.
-  #
-  # Unset in a single container, where the process that receives an upload is
-  # the process that indexes it and there is nothing to forward to.
   landing_service_url: http://indexer:8765
   landing_service_token_env: PHEASANT_INGESTION_SERVICE_TOKEN
 sync:
@@ -107,11 +94,6 @@ sync:
   source_processing:
     chunk_max_chars: 2000
     taxonomy_enabled: true
-    # Plan each file: code by top-level block, Markdown by heading, Slack by
-    # message, spreadsheets by row, and PDFs/Word by a bounded structural scan
-    # that enables only the heading rules a document uses. chunk_max_chars is
-    # the ceiling. Switching it re-indexes every source once; `fixed` restores
-    # the previous behaviour. See docs/how-to/dynamic-chunking.md.
     chunk_strategy: auto
   concurrency:
     max_parallel_sources: 4
@@ -126,14 +108,8 @@ sync:
     remote_worker_token_env: PHEASANT_INDEX_WORKER_TOKEN
     remote_worker_timeout_seconds: 120
     remote_worker_batch_size: 16
-    # Four worker containers x two request threads. The default (two per URL)
-    # would keep two of those eight slots busy per source.
     remote_worker_max_inflight_batches: 8
     worker_transport: grpc
-    # One long PDF is one file, so the batching above would send it whole to
-    # one worker. Past this many pages its text is read by all the workers in
-    # page ranges instead, and the indexer keeps taxonomy and chunking, which
-    # need the whole document; the indexed text is identical. 0 turns it off.
     remote_worker_pdf_pages_per_task: 500
     lock_timeout_seconds: 300
   queue:
@@ -163,25 +139,9 @@ security:
   read_only_sources: true
   deny_path_traversal: true
   default_exclude_secrets: true
-  # On in the fleet, off in the single container. A replica set behind a
-  # Service is a multi-tenant surface by construction; a laptop is not, and
-  # turning this on there would make every un-ACL'd local file need a
-  # principal to find.
   acl_enforced: true
   default_visibility: public
   api_auth:
-    # The fleet's front door. Compose refuses to start without the value (see
-    # docker-compose.scale.yml), because "unauthenticated" plus "can register a
-    # source over any allow-listed path" plus "one port-publishing decision
-    # away from the network" is a combination that only stays safe by luck.
-    # Set behind_authenticating_proxy instead if an ingress already
-    # authenticates callers, and drop PHEASANT_API_TOKEN from the environment.
-    #
-    # Turning the token off for a local UI session belongs in a private
-    # override -- `docker compose -f docker-compose.scale.yml -f my.yml`, or a
-    # fleet.yaml that is not this one -- rather than here: this file is a
-    # published artifact, and the shipped fleet is the one deployment shape
-    # that binds 0.0.0.0 by necessity.
     token_env: PHEASANT_API_TOKEN
     behind_authenticating_proxy: false
 memory:
@@ -247,9 +207,6 @@ readiness:
   concurrency_probe_items: 5
 sources: []
 observability:
-  # The interaction ledger records queries and principals for evaluation.
-  # Start the dedicated logger with the observability Compose profile.
-  # Rows expire after seven days; cold export is intentionally disabled.
   otlp_endpoint: null
   interactions:
     enabled: true

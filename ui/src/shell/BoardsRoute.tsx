@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { onApiAuthChanged, onApiAuthRequired } from "../api/client";
 import { PrivateCanvas } from "../graph/PrivateCanvas";
 
-/** Never carry a private board across a change of identity. */
 export function BoardsRoute() {
   const navigate = useNavigate();
   const [identity, setIdentity] = useState(0);

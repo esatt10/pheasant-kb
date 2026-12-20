@@ -1,26 +1,3 @@
-"""Many knowledge bases on one region: create, list, archive, expire, remove.
-
-A *pooled* knowledge base is two rows -- ``knowledge_bases`` (what every
-listing already reads) and ``knowledge_base_lifecycle`` (kind, owner,
-visibility, expiry) -- and whatever sources it registers, each named
-``<kb>~<name>``. It has no process, volume, database or index of its own: it
-shares the region's, and :mod:`pheasant.services.kb_scope` keeps a question in
-one from reading another's documents. So creating one is a write that returns
-at once, and an empty one costs a row.
-
-**Short- and long-lived.** ``ttl_days`` gives a knowledge base an expiry; the
-scheduler beat (:func:`beat`) archives it then. Archived is read-only and
-reversible. Removing one schedules a purge ``purge_grace_hours`` ahead, which
-can be cancelled until it runs; the purge removes its sources through the
-region's own source removal and keeps the two rows marked ``purged``, so the
-name cannot silently come back holding someone else's content.
-
-**What it is not.** Not ``fleet`` (a whole stack per knowledge base; this
-module places a new one in a slot only when asked). Not isolation from the
-operator: one database, one indexer, one spend limit. ``docs/how-to/knowledge-bases.md``
-lists what is shared and what is not.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -34,7 +11,7 @@ from pheasant.registry.kb_names import KB_ID, SEP, invalidate, local_name, quali
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext
-from pheasant.services.errors import (  # kb_errors, re-exported there
+from pheasant.services.errors import (
     ConfiguredKnowledgeBase,
     InvalidRequest,
     KnowledgeBaseArchived,
@@ -57,13 +34,10 @@ TEMPLATES = ("empty", "copy")
 class CreateRequest:
     name: str
     description: str | None = None
-    #: Days until it is archived; ``None`` takes ``default_ttl_days``, ``0`` never.
     ttl_days: int | None = None
     visibility: str = "everyone"
     template: str = "empty"
-    #: With ``template: copy``: the knowledge base whose sources are copied.
     copy_from: str | None = None
-    #: Things to add at once, as the Add box takes them (paths, URLs, gdrive:).
     sources: list[str] = field(default_factory=list)
     actor: str = "ui"
     transport: str = "http"
@@ -92,8 +66,6 @@ def _parse(text: str | None) -> datetime | None:
 
 
 def slug(name: str) -> str:
-    """A knowledge base id from a display name: ``Q3 launch!`` -> ``q3-launch``."""
-
     text = re.sub(r"[^a-z0-9]+", "-", (name or "").strip().lower()).strip("-")
     return text[:48].strip("-")
 
@@ -132,8 +104,6 @@ def _require_pooled(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def _require_manager(row: dict[str, Any]) -> None:
-    """Whoever created a knowledge base, or an admin, changes its lifetime."""
-
     require_permission("sources.manage")
     actor = _actor()
     owner = str(row.get("owner") or "")
@@ -144,8 +114,6 @@ def _require_manager(row: dict[str, Any]) -> None:
 
 
 def require_writable(context: ServiceContext, kb_id: str) -> None:
-    """Refuse a write to an archived or purge-scheduled knowledge base."""
-
     if kb_id == context.config.knowledge_base_id:
         return
     from pheasant.services import kb_scope
@@ -187,8 +155,6 @@ def _expiry(context: ServiceContext, ttl_days: int | None, start: datetime) -> s
 
 
 def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
-    """Create a pooled knowledge base, optionally with sources, and return it."""
-
     require_permission("sources.manage")
     settings = _settings(context)
     if not settings.enabled:
@@ -259,7 +225,7 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
     )
     invalidate()
     if (_row(context, kb_id) or {}).get("created_at") != _iso(now):
-        raise KnowledgeBaseExists(kb_id)  # another caller created it between the check and here
+        raise KnowledgeBaseExists(kb_id)
     added = _copy_sources(context, kb_id, copied)
     for target in request.sources:
         from pheasant.services import quick_add
@@ -290,12 +256,6 @@ def create(context: ServiceContext, request: CreateRequest) -> dict[str, Any]:
 
 
 def _copy_sources(context: ServiceContext, kb_id: str, rows: list[dict[str, Any]]) -> list[str]:
-    """Register another knowledge base's source definitions under ``kb_id``.
-
-    Definitions, not content: each copy is indexed afresh by its first sync,
-    because a document belongs to one source and a source to one knowledge base.
-    """
-
     import json
 
     from pheasant.config.schema import PheasantConfig
@@ -317,8 +277,6 @@ def _copy_sources(context: ServiceContext, kb_id: str, rows: list[dict[str, Any]
 
 
 def _kb_key(context: ServiceContext) -> Any:
-    """Maps a source row's ``knowledge_base_id`` to the entry it is counted under."""
-
     configured = context.config.knowledge_base_id
     pooled = {
         str(r["kb_id"]) for r in context.state.rows("SELECT kb_id FROM knowledge_base_lifecycle")
@@ -331,12 +289,6 @@ def _kb_key(context: ServiceContext) -> Any:
 
 
 def _counts(context: ServiceContext) -> dict[str, dict[str, Any]]:
-    """Per knowledge base: sources, documents, bytes and the last index time, in two scans.
-
-    A source row under an id no lifecycle row names is the configured
-    knowledge base's (a renamed ``pheasant.name`` leaves its old id behind).
-    """
-
     key = _kb_key(context)
     out: dict[str, dict[str, Any]] = {}
 
@@ -422,8 +374,6 @@ def list_for_mcp(
 def list_all(
     context: ServiceContext, *, include_archived: bool = True, composition_v1: bool = False
 ) -> list[dict[str, Any]]:
-    """Every knowledge base the caller may see: the configured one first."""
-
     from pheasant.services import kb_scope
 
     configured = context.config.knowledge_base_id
@@ -449,8 +399,6 @@ def list_all(
                 continue
         listed.append(_shape(row, counts.get(row["id"], {}), is_configured))
     if not any(entry["id"] == configured for entry in listed):
-        # Its row is written by the first sync; a region that has not synced
-        # still serves (and searches) its configured knowledge base.
         listed.append(
             _shape(
                 {"id": configured, "name": context.config.knowledge_base_name},
@@ -491,8 +439,6 @@ def describe(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def update(context: ServiceContext, kb_id: str, request: UpdateRequest) -> dict[str, Any]:
-    """Change a pooled knowledge base's description, lifetime, visibility or pin."""
-
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     values: dict[str, Any] = {}
@@ -518,8 +464,6 @@ def update(context: ServiceContext, kb_id: str, request: UpdateRequest) -> dict[
 
 
 def archive(context: ServiceContext, kb_id: str) -> dict[str, Any]:
-    """Make a knowledge base read-only: searchable, nothing added or synced."""
-
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] == "active":
@@ -529,8 +473,6 @@ def archive(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def restore(context: ServiceContext, kb_id: str) -> dict[str, Any]:
-    """Undo an archive or a scheduled removal; an expired one gets a fresh lifetime."""
-
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] in {"archived", "purge_scheduled"}:
@@ -545,7 +487,6 @@ def restore(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def removal_impact(context: ServiceContext, kb_id: str) -> dict[str, Any]:
-    """Find direct and transitive composition dependencies without exposing owners."""
     from pheasant.persistence import fluid as storage
     from pheasant.services.fluid import builder_context, shared_builder_identity
 
@@ -564,7 +505,6 @@ def _mark_for_removal(context, kb_id, acknowledged, when, archived_at):
 
     storage.initialize(context.state)
     with context.state.backend.conn as conn:
-        # Fluid.apply takes the same lock and checks lifecycle before writing.
         storage.lock(conn)
         if not acknowledged and _impact(conn, kb_id)["has_dependents"]:
             raise DependentsAcknowledgementRequired()
@@ -580,8 +520,6 @@ def _mark_for_removal(context, kb_id, acknowledged, when, archived_at):
 def schedule_purge(
     context: ServiceContext, kb_id: str, acknowledge_dependents: bool = False
 ) -> dict[str, Any]:
-    """Remove a knowledge base after the grace period; reversible until then."""
-
     row = _require_pooled(context, kb_id)
     _require_manager(row)
     if row["status"] != "purge_scheduled":
@@ -600,8 +538,6 @@ def cancel_purge(context: ServiceContext, kb_id: str) -> dict[str, Any]:
 
 
 def _pause_sources(context: ServiceContext, kb_id: str, *, paused: bool) -> None:
-    """Keep an archived knowledge base's sources from syncing, through the sources' own flag."""
-
     from pheasant.services import kb_scope
 
     for name in kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
@@ -613,12 +549,6 @@ def _pause_sources(context: ServiceContext, kb_id: str, *, paused: bool) -> None
 
 
 def _purge(context: ServiceContext, kb_id: str, remove_source: Callable[[str], Any]) -> bool:
-    """Remove a knowledge base's sources; ``True`` once none is left and it is purged.
-
-    A removal that fails stops the pass and leaves the row as it was, so the
-    next beat removes what is left.
-    """
-
     from pheasant.services import kb_scope
 
     for name in kb_scope.sources_of(context.state, kb_id, context.config.knowledge_base_id):
@@ -642,16 +572,6 @@ def remove_now(
     remove_source: Callable[[str], Any],
     acknowledge_dependents: bool = False,
 ) -> dict[str, Any]:
-    """Remove a pooled knowledge base at once, skipping the grace period.
-
-    An admin's override of ``purge_grace_hours``: it needs ``security.manage``
-    whoever owns the knowledge base, and ``confirm`` naming it again, because
-    nothing brings it back. The sources go the way the beat's purge removes
-    them (local, or a queued ``delete_source`` task on a fleet); if one cannot
-    be removed now, the row is left ``purge_scheduled`` and due, so the next
-    beat finishes it.
-    """
-
     row = _require_pooled(context, kb_id)
     require_permission("security.manage")
     if (confirm or "").strip() != kb_id:
@@ -687,14 +607,6 @@ def beat(
     remove_source: Callable[[str], Any],
     now: datetime | None = None,
 ) -> dict[str, list[str]]:
-    """Archive what expired and purge what is due. Runs on the scheduler beat.
-
-    Idempotent: a purge that fails part way leaves the row ``purge_scheduled``,
-    so the next beat removes what is left. ``remove_source`` is the region's
-    own removal (local, or a queued ``delete_source`` task), so a purge goes
-    the way every UI removal goes.
-    """
-
     moment = now or _now()
     done: dict[str, list[str]] = {"archived": [], "purged": []}
     for row in context.state.rows(
@@ -720,8 +632,6 @@ def beat(
 
 
 def overview(context: ServiceContext) -> dict[str, Any]:
-    """The admin's view across every knowledge base: size, freshness, activity, lifetimes."""
-
     require_permission("security.manage")
     entries = list_all(context)
     activity = _activity(context)
@@ -758,7 +668,6 @@ def overview(context: ServiceContext) -> dict[str, Any]:
 
 
 def _activity(context: ServiceContext) -> dict[str, dict[str, Any]]:
-    """Calls per KB over seven days from the interaction ledger when on."""
     import json
 
     since, configured = _iso(_now() - timedelta(days=7)), context.config.knowledge_base_id

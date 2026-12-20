@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type SettingScope } from "../api/client";
 import type { WebResearchMode, WebResearchSettings } from "../api/types";
+import { Checkbox, TextInput } from "../components/form";
 
 const MODE_LABEL: Record<WebResearchMode, string> = {
   off: "Off",
@@ -9,16 +10,6 @@ const MODE_LABEL: Record<WebResearchMode, string> = {
   agentic: "Inside the answer: every search asks the web too",
 };
 
-/**
- * Web research for this knowledge base: whether an answer searches the web,
- * and whether the pages it cited are kept as a source. The same operation as
- * MCP `configure_web_research`, `PUT /research/settings` and the chat's
- * `@web on|off`; one person's question can still say `@web` or `@noweb`, or
- * pick in the composer, for that answer alone.
- *
- * `scope` picks whose setting this is: the workspace default (`knowledgeBase:
- * null`) or one pooled knowledge base's own, chosen on the Admin page.
- */
 export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
   const queryClient = useQueryClient();
   const key = ["web-research", scope?.knowledgeBase ?? null];
@@ -27,8 +18,6 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
     mutationFn: (body: Partial<WebResearchSettings["settings"]>) => api.configureWebResearch(body, scope),
     onSuccess: (data) => {
       queryClient.setQueryData(key, data);
-      // Another knowledge base may inherit what changed, and the scope bar
-      // names what this one sets for itself.
       void queryClient.invalidateQueries({ queryKey: ["web-research"] });
       void queryClient.invalidateQueries({ queryKey: ["setting-scopes"] });
     },
@@ -67,7 +56,7 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
         <legend className="muted small">Default for every answer</legend>
         {data.modes.map((value) => (
           <label key={value} className="small">
-            <input
+            <TextInput plain
               type="radio"
               name="web-research-mode"
               checked={mode === value}
@@ -77,7 +66,7 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
           </label>
         ))}
         <label className="small">
-          <input type="checkbox" checked={keep} onChange={(event) => change.mutate({ keep: event.target.checked })} />{" "}
+          <Checkbox checked={keep} onChange={(event) => change.mutate({ keep: event.target.checked })} />{" "}
           Keep the pages an answer cites as a source
         </label>
       </fieldset>

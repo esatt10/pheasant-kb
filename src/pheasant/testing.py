@@ -1,27 +1,3 @@
-"""Public connector conformance harness (Product Framework Step 31.1).
-
-Third-party connector packages subclass :class:`ConnectorConformance` in
-their own pytest suite, implement :meth:`make_connector`, and get the
-pheasant connector contract asserted for free — the same bar the built-in
-connectors are held to in this repo's test suite:
-
-    from pheasant.testing import ConnectorConformance
-
-    class TestMyConnectorConformance(ConnectorConformance):
-        def make_connector(self, tmp_path, state):
-            root = tmp_path / "content"
-            root.mkdir()
-            (root / "a.txt").write_text("alpha")
-            source = SourceConfig(name="demo", type=PluginSourceType("mytype"), path=root)
-            return MyConnector(source, state)
-
-The contract asserted here is what the sync engine relies on: a declared
-``connector_type``, a healthy ``validate()``, deterministic + unique item
-identities, stable payload bytes for unchanged content (or an explicit
-``ItemNotModified``), a JSON-serializable checkpoint that round-trips
-through the state store, and ``full`` mode ignoring the checkpoint.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -33,15 +9,10 @@ from pheasant.sync.connectors import ConnectorItem, ItemNotModified, SourceConne
 
 
 class ConnectorConformance:
-    """Subclass with one factory method; every ``test_*`` below runs."""
-
     def make_connector(self, tmp_path: Path, state: StateStore) -> SourceConnector:
-        """Build a connector over sample content created under ``tmp_path``."""
         raise NotImplementedError("conformance subclasses implement make_connector()")
 
     def make_state(self, tmp_path: Path) -> StateStore:
-        """The state store: the PostgreSQL database ``PHEASANT_DATABASE_URL`` names."""
-
         state = StateStore()
         state.migrate()
         return state
@@ -49,7 +20,6 @@ class ConnectorConformance:
     def _connector(self, tmp_path: Path) -> SourceConnector:
         state = self.make_state(tmp_path)
         connector = self.make_connector(tmp_path, state)
-        # A checkpoint belongs to a registered source (a foreign key).
         source = connector.source
         state.upsert_knowledge_base("conformance", "conformance", None, "conformance", "")
         state.upsert_source(
@@ -97,21 +67,19 @@ class ConnectorConformance:
         for item in connector.list_items():
             first = self._payload_sha(connector, item)
             second = self._payload_sha(connector, item)
-            # Either stable bytes, or the connector signals not-modified —
-            # both are contract-conformant idempotency signals.
             assert first == second or second is None
 
     def test_checkpoint_round_trips_through_the_state_store(self, tmp_path: Path) -> None:
         connector = self._connector(tmp_path)
         items = connector.list_items()
         cursor, high_watermark = connector.checkpoint_from_items(items)
-        json.dumps({"cursor": cursor, "high_watermark": high_watermark})  # serializable
+        json.dumps({"cursor": cursor, "high_watermark": high_watermark})
         connector.set_checkpoint(cursor, high_watermark, "healthy")
         stored = connector.get_checkpoint()
         assert stored is not None
         assert stored.get("cursor") == cursor
         assert stored.get("high_watermark") == high_watermark
-        connector.begin_sync("incremental")  # must consume its own checkpoint
+        connector.begin_sync("incremental")
 
     def test_full_mode_ignores_the_checkpoint(self, tmp_path: Path) -> None:
         connector = self._connector(tmp_path)

@@ -1,18 +1,3 @@
-"""Grounded visuals: every element cites a passage, or says it does not.
-
-The model proposes a diagram; :func:`validate_spec` decides what survives, the
-way ``verify_node`` decides which ``[n]`` markers do. What is asserted:
-
-* a citation to a passage that was not given is dropped, and an element left
-  with none is kept but marked ``inferred`` (drawn dashed);
-* a diagram that is mostly inference is **declined** with a reason;
-* labels cannot break out of the Mermaid export or smuggle markup into it;
-* with no model, the diagram is the graph's own edges between the cited
-  sources — grounded by construction;
-* ``create_visual`` / ``POST /assistant/visual`` answer identically, and a
-  passage the caller may not read is refused rather than drawn.
-"""
-
 from __future__ import annotations
 
 import json
@@ -191,11 +176,6 @@ def test_the_model_reads_the_same_evidence_the_answer_read() -> None:
     assert "Use kind: sequence." in seen["system"]
 
 
-# ---------------------------------------------------------------------------
-# create_visual over both surfaces
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture(scope="module")
 def region(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     root = tmp_path_factory.mktemp("visuals")
@@ -242,11 +222,6 @@ def test_visualizing_a_passage_answers_identically_on_both_surfaces(region: dict
 
 
 def test_a_heading_from_the_graph_arm_is_drawn_from_its_own_section(tmp_path) -> None:
-    """A visual's "Redraw as" sends back its own evidence, which the graph arm
-    fills with heading nodes as often as chunks. Refusing them refused every
-    redraw of such an answer with UNKNOWN_NODE. A heading is read under the
-    file that owns it, from its own section."""
-
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     (workspace / "guide.md").write_text(
@@ -340,8 +315,6 @@ def test_a_passage_the_principal_may_not_read_is_refused(tmp_path: Path) -> None
     tools = PheasantTools(config)
     tools.engine.sync_source("docs", "full")
 
-    # Under private visibility an un-ACL'd artifact is readable by any
-    # authenticated principal and by no anonymous one (`security.acl`).
     with pytest.raises(ServiceError) as refused:
         tools.create_visual(
             config.knowledge_base_id, "draw it", node_ids=["file:docs:secret.md:branch=none"]

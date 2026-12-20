@@ -1,31 +1,3 @@
-"""Bounded, pruning filesystem traversal for filesystem-backed sources.
-
-pheasant supports pointing a source at any path the operator can read —
-including a home directory. That makes the *traversal* a resource question,
-not just a correctness one, and the original implementation answered it
-badly: ``root.rglob("*")`` materialized every path under the root into a
-list and only then applied the exclude patterns. Excluding
-``**/node_modules/**`` therefore cost more than not excluding it — the tree
-was walked and held in memory either way.
-
-This module replaces that with a traversal that:
-
-* **prunes on the way down** — a directory matching an exclude pattern is
-  never descended into, so ``node_modules``/``.git``/``.venv`` cost one
-  ``scandir`` entry instead of tens of thousands;
-* **stops at ``max_depth`` during traversal** rather than after it;
-* **carries a budget** (file count, per-file size, total bytes) and reports
-  the moment one is exceeded, so an accidental ``/`` or ``$HOME`` sync is
-  refused with an actionable message instead of consuming memory until the
-  process dies;
-* **reports what it saw** (entries scanned, directories pruned, the biggest
-  subtrees), which is what makes a pre-flight ``scan`` possible.
-
-Determinism is preserved: results are sorted, so the same tree yields the
-same list in the same order, and re-walking an unchanged tree is
-byte-identical. Nothing here reads file *content*.
-"""
-
 from __future__ import annotations
 
 import os
@@ -35,24 +7,10 @@ from pathlib import Path
 
 from pheasant.ingestion.pipeline import _match_any, within_max_depth
 
-#: Hard ceiling on directory entries a single walk will visit, independent of
-#: any configured budget. This is the "the operator misconfigured everything"
-#: backstop: without it, a symlink loop or a mount point with tens of millions
-#: of entries has no upper bound at all. Deliberately large enough that no
-#: realistic corpus reaches it.
 ABSOLUTE_MAX_ENTRIES = 5_000_000
 
 
 class SyncBudgetExceeded(RuntimeError):
-    """A walk exceeded its configured budget.
-
-    Raised rather than silently truncating: a partial index is
-    non-deterministic (rule 1's determinism guarantee and the idempotency
-    spine both assume a sync either indexes a source or does not), and
-    silently indexing "the first 25,000 files of your home directory" is a
-    worse outcome than a clear refusal the operator can act on.
-    """
-
     def __init__(self, message: str, report: WalkReport) -> None:
         super().__init__(message)
         self.report = report
@@ -60,8 +18,6 @@ class SyncBudgetExceeded(RuntimeError):
 
 @dataclass(frozen=True)
 class WalkBudget:
-    """Limits applied while walking. ``None`` on a field disables that limit."""
-
     max_files: int | None = None
     max_file_size_bytes: int | None = None
     max_total_bytes: int | None = None
@@ -72,12 +28,6 @@ class WalkBudget:
 
     @classmethod
     def from_settings(cls, settings: object | None) -> WalkBudget:
-        """Build from a ``SyncLimitsSettings``-shaped object or a plain dict.
-
-        Accepting a mapping too is deliberate: a config that reaches here
-        un-built would otherwise silently degrade to *unlimited*, turning
-        every guardrail off exactly when it is most needed.
-        """
         if settings is None:
             return cls.unlimited()
         if isinstance(settings, dict):
@@ -98,21 +48,14 @@ class WalkBudget:
 
 @dataclass
 class WalkReport:
-    """What a walk found. Also the payload behind ``pheasant scan``."""
-
     files: list[Path] = field(default_factory=list)
     total_bytes: int = 0
     entries_scanned: int = 0
     directories_pruned: int = 0
-    #: Files that matched but were skipped for exceeding max_file_size_bytes.
     oversized: list[tuple[str, int]] = field(default_factory=list)
-    #: Bytes per top-level subdirectory — the "what is making this big" answer.
     bytes_by_subtree: dict[str, int] = field(default_factory=dict)
-    #: Matched files per depth, so a depth cap can be chosen from evidence.
     files_by_depth: dict[int, int] = field(default_factory=dict)
-    #: Which budget field stopped the walk, if any.
     limit_hit: str | None = None
-    #: Set when the absolute entry ceiling stopped traversal.
     aborted: bool = False
 
     @property
@@ -138,13 +81,6 @@ class WalkReport:
 
 
 def should_prune_directory(relative: str, exclude: list[str]) -> bool:
-    """Whether a directory can be skipped without descending into it.
-
-    A pattern written for *files* under a directory (``**/node_modules/**``)
-    is the normal way people exclude a subtree, so it has to prune the
-    directory itself — otherwise the exclusion only filters results after
-    paying the full traversal cost.
-    """
     if _match_any(relative, exclude):
         return True
     for pattern in exclude:
@@ -163,12 +99,6 @@ def walk_source(
     follow_symlinks: bool = False,
     collect_stats: bool = True,
 ) -> WalkReport:
-    """Walk ``root``, pruning as it goes, and report what it found.
-
-    Never raises on a budget breach — it records ``limit_hit`` and stops.
-    Callers that must refuse (the sync path) check the field and raise;
-    callers that want the numbers regardless (``scan``) simply read them.
-    """
     budget = budget or WalkBudget.unlimited()
     report = WalkReport()
 
@@ -176,8 +106,6 @@ def walk_source(
         return report
 
     if root.is_file():
-        # A single_file source: the "tree" is one entry, and the include /
-        # exclude patterns are matched against the bare filename.
         relative = root.name
         if not _match_any(relative, exclude) and (not include or _match_any(relative, include)):
             size = root.stat().st_size
@@ -190,9 +118,6 @@ def walk_source(
         report.entries_scanned = 1
         return report
 
-    # Explicit stack rather than recursion: a deep tree must not be able to
-    # exhaust the interpreter's stack, and an explicit frontier is what lets
-    # the walk stop cleanly the instant a budget is hit.
     stack: list[tuple[Path, str, int]] = [(root, "", 0)]
     seen_real_dirs: set[str] = set()
 
@@ -201,8 +126,6 @@ def walk_source(
         try:
             entries = list(os.scandir(directory))
         except (PermissionError, OSError):
-            # An unreadable directory is normal when indexing a home dir.
-            # Skip it rather than failing the whole sync.
             continue
 
         for entry in sorted(entries, key=lambda e: e.name):
@@ -223,13 +146,9 @@ def walk_source(
                 if should_prune_directory(relative, exclude):
                     report.directories_pruned += 1
                     continue
-                # Files inside a directory sit one level deeper than the
-                # directory itself, so a directory at depth d only needs
-                # descending when d < max_depth allows its contents.
                 if max_depth is not None and len(Path(relative).parts) > max_depth:
                     continue
                 if follow_symlinks:
-                    # Guard against symlink loops when the operator opts in.
                     try:
                         real = os.path.realpath(entry.path)
                     except OSError:
@@ -286,14 +205,11 @@ def walk_source(
 
 
 def _finalize(report: WalkReport) -> WalkReport:
-    # Sorted output keeps the walk deterministic regardless of the order the
-    # filesystem handed directories back or the stack popped them.
     report.files.sort()
     return report
 
 
 def budget_message(source_name: str, report: WalkReport, budget: WalkBudget) -> str:
-    """An error an operator can act on, not just 'limit exceeded'."""
     biggest = sorted(report.bytes_by_subtree.items(), key=lambda kv: -kv[1])[:3]
     hint = ", ".join(f"{name} ({_mb(size)} MB)" for name, size in biggest)
     if report.limit_hit == "max_files":
@@ -317,7 +233,6 @@ def _mb(value: int) -> int:
 
 
 def aggregate_depth_counts(report: WalkReport) -> list[dict]:
-    """Cumulative file counts per depth — 'depth N would index M files'."""
     cumulative: dict[int, int] = defaultdict(int)
     running = 0
     for depth in sorted(report.files_by_depth):

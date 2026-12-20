@@ -1,10 +1,3 @@
-"""Per-document indexing timings (`sync/doc_timing.py`, `services/indexing_timings.py`).
-
-Every document a sync commits leaves one row with its stage timestamps; the
-operation reads them back as p50/p95/p99 per stage, the same over HTTP and
-MCP, and an answer is labelled with the latest indexing time of its cited documents.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -63,7 +56,6 @@ def test_every_committed_document_gets_one_row(region: PheasantTools) -> None:
     for row in rows:
         assert row["started_at"] and row["prepared_at"] and row["committed_at"]
         assert row["visible_at"] >= row["committed_at"] >= row["prepared_at"]
-        # Nothing queued this sync: those stages are absent, not zero.
         assert row["enqueued_at"] is None and row["queue_ms"] is None
         assert row["total_ms"] is not None and row["total_ms"] >= 0
 
@@ -120,7 +112,7 @@ def test_stage_durations_are_derived_from_what_is_known() -> None:
         visible_at="2026-12-14T00:00:05Z",
     )
     assert row["queue_ms"] == 2000.0
-    assert row["lane_wait_ms"] == 0.0  # started defaults to the claim
+    assert row["lane_wait_ms"] == 0.0
     assert row["prepare_ms"] == 1000.0
     assert row["commit_ms"] == 250.0
     assert row["visible_ms"] == 1750.0
@@ -171,7 +163,6 @@ def test_an_answer_is_labelled_with_its_newest_cited_document(region: PheasantTo
 
 def test_an_answer_from_unindexed_evidence_still_says_how_fresh(region: PheasantTools) -> None:
     context = SimpleNamespace(config=region.config, state=region.state)
-    # Every used passage is a page read live; an indexed one was cited too.
     label = service.freshness(
         context,
         [
@@ -180,7 +171,6 @@ def test_an_answer_from_unindexed_evidence_still_says_how_fresh(region: Pheasant
         ],
     )
     assert label is not None and label["documents"] == 1 and label["newest_path"] == "n0.md"
-    # Nothing indexed at all: no time, and how many passages were read live.
     live = service.freshness(context, [{"relative_path": "https://example.com/a", "used": True}])
     assert live == {
         "newest_visible_at": None,

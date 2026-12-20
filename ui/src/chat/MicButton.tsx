@@ -1,3 +1,4 @@
+import { Button } from "../components/form";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dictation } from "./dictation";
 
@@ -5,39 +6,26 @@ export type DictationState = "off" | "starting" | "live";
 
 interface DictationOptions {
   sessionId: string | null;
-  /** The cap on one dictation, from `GET /assistant/voice`. */
   maxSeconds: number;
-  /** Transcript text to write at the caret; `separate` starts an utterance. */
   onText: (text: string, separate: boolean) => void;
-  /** Called once the microphone is live, e.g. to put the caret back in view. */
   onLive?: () => void;
 }
 
 export interface DictationControl {
   state: DictationState;
-  /** Whole seconds left in this dictation while live. */
   remaining: number;
-  /** Why the last dictation stopped on its own, or failed to start. */
   notice: string | null;
   toggle: () => void;
-  /** Stop and keep its last words (the person pressed the button). */
   stop: () => void;
-  /** Stop and drop anything still arriving (a question was just sent). */
   cancel: () => void;
 }
 
-/**
- * One dictation at a time, capped at `maxSeconds`. Each start is a new
- * `Dictation`, so a stopped one finishes delivering its last words while the
- * next is already listening — there is no wait between dictations.
- */
 export function useDictation({ sessionId, maxSeconds, onText, onLive }: DictationOptions): DictationControl {
   const [state, setState] = useState<DictationState>("off");
   const [remaining, setRemaining] = useState(maxSeconds);
   const [notice, setNotice] = useState<string | null>(null);
   const current = useRef<Dictation | null>(null);
   const timer = useRef<number | null>(null);
-  // The handlers outlive a render; read the newest callbacks through refs.
   const textRef = useRef(onText);
   textRef.current = onText;
   const liveRef = useRef(onLive);
@@ -111,7 +99,6 @@ export function useDictation({ sessionId, maxSeconds, onText, onLive }: Dictatio
     else start();
   }, [end, start]);
 
-  // Leaving the chat stops the microphone; nothing keeps listening unseen.
   useEffect(() => () => end("cancel"), [end]);
 
   return {
@@ -140,11 +127,9 @@ function clock(seconds: number): string {
 
 interface MicButtonProps {
   control: DictationControl;
-  /** Why the microphone cannot be used here; the button is disabled with it. */
   unavailable: string | null;
 }
 
-/** The composer's dictation toggle: on (listening, with the time left) or off. */
 export function MicButton({ control, unavailable }: MicButtonProps) {
   const { state, remaining } = control;
   const on = state !== "off";
@@ -162,10 +147,9 @@ export function MicButton({ control, unavailable }: MicButtonProps) {
           {clock(remaining)}
         </span>
       ) : null}
-      <button
+      <Button variant="plain"
         type="button"
         className={`composer__mic-btn${on ? " composer__mic-btn--on" : ""}${state === "starting" ? " composer__mic-btn--starting" : ""}`}
-        // Keep focus (and the caret the transcript is written at) in the box.
         onMouseDown={(event) => event.preventDefault()}
         onClick={control.toggle}
         disabled={Boolean(unavailable)}
@@ -175,7 +159,7 @@ export function MicButton({ control, unavailable }: MicButtonProps) {
         data-state={state}
       >
         <MicIcon on={on} />
-      </button>
+      </Button>
     </span>
   );
 }

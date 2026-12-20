@@ -1,55 +1,3 @@
-"""Activity: every action's one record, from requested to claimed to done.
-
-Before this a sync was reported in three places that each knew half of it.
-Until an indexer claimed it, the work existed only as a row in the index queue
-(``GET /queue``, MCP ``get_index_queue``); afterwards it was a job in the
-registry (``GET /jobs``, MCP ``get_job``). The UI stitched the two together in
-a region banner, a jobs tray and the Syncs page, each with its own wording, and
-an agent could follow a job but could not see the interval before it existed.
-
-The list is a **read model** over the two. It adds no job store: every item
-is computed on each call from :class:`pheasant.jobs.JobRegistry` (which already holds sync,
-upload, export, compose, research, evaluation and tuning jobs, local or shared
-across processes) and :func:`pheasant.services.index_queue.queue_status`.
-Retry and cancel stay where they are (``services.sync_control``).
-
-Each item carries one ``state``, named once, in the order a sync passes them:
-
-* ``requested`` -- the caller pressed the button and the server has not
-  answered yet. Only a client ever shows this (the UI's optimistic row); the
-  server's answer replaces it. Kept in :data:`STATES` so every surface spells
-  the lifecycle the same way.
-* ``waiting`` -- published and not yet claimed (``awaiting_claim``), given back
-  for a retry (``retry_scheduled``, ``retry: true``), or claimed by an indexer
-  that stopped heartbeating and will be redelivered (``claim_lapsed``,
-  ``lapsed: true``).
-* ``claimed`` -- an indexer holds it and has not reported progress yet.
-* ``running`` -- progress is arriving.
-* ``stalled`` -- active, and no progress for longer than the registry's stall
-  threshold (``jobs.STALL_AFTER_SECONDS``).
-* ``done`` -- terminal. ``outcome`` says how: ``succeeded``, ``failed``,
-  ``cancelled``, ``dead`` (the queue ran out of attempts) or ``published`` (a
-  placeholder that only recorded a publication whose task is no longer
-  visible from here).
-
-**One id from request to done.** The indexer that claims a queue task creates
-its job with the task's id (`cli.py`), so an item keeps the same ``id`` as it
-moves from ``waiting`` to ``done``; a UI row and an agent's poll never see the
-work change identity. A finished job that only recorded a publication (MCP
-``start_sync_source`` on a role-split region) is folded into its task, and
-lends it its ``origin``.
-
-**Origin** is the surface that started the work (``ui``, ``api``, ``mcp``,
-``cli``...), recorded on the job from the call's interaction context when it
-was created, or ``None`` where no surface was in scope (a scheduled sync, or a
-task published before this field existed).
-
-**Extensions** add their own work through ``Extension.activity``
-(``pheasant/extensions.py``): the harness lists its runs, so a run started
-from the chat shows beside the sync it waits on. Their items carry
-``kind: "<extension>:<kind>"`` and a ``link`` to the extension's own page.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -62,19 +10,14 @@ from pheasant.services import ServiceContext
 from pheasant.services import index_queue as index_queue_service
 from pheasant.services.errors import InvalidRequest
 
-#: Every state an item can be in, in lifecycle order.
 STATES = ("requested", "waiting", "claimed", "running", "stalled", "done")
 
-#: Terminal outcomes an item in ``done`` can carry. ``partial`` is an
-#: extension's: a harness run that delivered some of what it was asked for.
 OUTCOMES = ("succeeded", "failed", "cancelled", "dead", "published", "partial")
 
 logger = logging.getLogger(__name__)
 
-#: Phases a job reports before any real progress: it is claimed, not running.
 _PRE_PROGRESS_PHASES = frozenset({"queued", "starting", "claimed"})
 
-#: Most items one call returns.
 MAX_LIMIT = 500
 
 
@@ -88,8 +31,6 @@ def list_activity(
     request_id: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Every action as one item, active first (newest first), then finished ones."""
-
     try:
         bounded = int(limit)
     except (TypeError, ValueError) as exc:
@@ -97,7 +38,6 @@ def list_activity(
     if bounded < 1:
         raise InvalidRequest(f"limit must be at least 1; got {bounded}")
     bounded = min(bounded, MAX_LIMIT)
-    # The retained ledger covers receipts outside the recent snapshot.
     queue = index_queue_service.queue_status(
         context,
         knowledge_base,
@@ -105,18 +45,12 @@ def list_activity(
         now=now or datetime.now(UTC),
     )
     records = jobs.list(limit=bounded)
-    # The queue row disappears after ack, while its sync_requests row is kept
-    # for a week. Reattach that id to completed indexer jobs so the receipt is
-    # stable at every point in the lifecycle.
     scope_id = context.knowledge_base(knowledge_base)
     from pheasant.registry.kb_names import owner_of
 
     def owns(source: object) -> bool:
         return bool(source) and owner_of(str(source), context.config.knowledge_base_id) == scope_id
 
-    # The job registry is shared by a region, but a sync belongs to exactly
-    # one KB. Keep its source targets inside the requested KB before joining
-    # them to the queue or ledger.
     records = [
         record
         for record in records
@@ -145,9 +79,6 @@ def list_activity(
     if request_id:
         items = [item for item in items if item.get("request_id") == request_id]
         if not items:
-            # The activity feed is bounded and finished job rows can be
-            # evicted. A ledger receipt remains directly resolvable for its
-            # retention period, but only inside the KB that owns its source.
             rows = context.state.rows(
                 "SELECT id, task_id, source_id, mode, state, requested_at, claimed_by, "
                 "finished_at, outcome FROM sync_requests WHERE id=?",
@@ -179,8 +110,6 @@ def list_activity(
                 if status not in {"queued", "claimed"}:
                     item["state"] = "done"
                     item["active"] = False
-                    # Ledger outcomes can be free text (including a folded
-                    # request). Acknowledgement alone cannot prove success.
                     item["outcome"] = {
                         "cancelled": "cancelled",
                         "dead": "dead",
@@ -204,8 +133,6 @@ def list_activity(
             "enabled": queue["enabled"],
             "backend": queue["backend"],
             "listing": queue["listing"],
-            # Counted but not listed (JetStream without its ledger): still
-            # waiting, so still said, never reported as an empty backlog.
             "unlisted_waiting": _unlisted_waiting(queue),
         },
         "unavailable": unavailable,
@@ -216,8 +143,6 @@ def list_activity(
 def clear_extension_activity(
     context: ServiceContext, knowledge_base: str | None = None, item_id: str | None = None
 ) -> dict[str, int]:
-    """Dismiss only finished extension Activity, leaving its records intact."""
-
     from pheasant.extensions import installed_extensions
 
     context.knowledge_base(knowledge_base)
@@ -236,12 +161,8 @@ def clear_extension_activity(
 
 
 def compose(records: list[dict[str, Any]], queue: dict[str, Any]) -> list[dict[str, Any]]:
-    """Join job records and queue tasks into items. Pure: no I/O, no clock."""
-
     tasks = list(queue.get("tasks") or []) if queue.get("enabled") else []
     by_id = {str(record.get("id")): record for record in records}
-    # A finished job whose result names the task it published: the request
-    # half of a sync whose work half is (or will be) the task and its job.
     publications: dict[str, dict[str, Any]] = {}
     for record in records:
         task_id = _published_task(record)
@@ -268,8 +189,6 @@ def compose(records: list[dict[str, Any]], queue: dict[str, Any]) -> list[dict[s
             continue
         task_id = _published_task(record)
         if task_id and task_id in by_id:
-            # Its task's own job is listed (claimed, maybe finished): that job
-            # is the item, and this one only lends it where it came from.
             continue
         items[job_id] = _from_job(record)
 
@@ -282,8 +201,6 @@ def compose(records: list[dict[str, Any]], queue: dict[str, Any]) -> list[dict[s
 
 
 def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Active items first, newest first; then finished ones, latest first."""
-
     active = sorted(
         (item for item in items if item["active"]),
         key=lambda item: str(item.get("started_at") or ""),
@@ -298,17 +215,6 @@ def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def version(items: list[dict[str, Any]]) -> str:
-    """A short digest of what a reader would see: the stream's event id.
-
-    Equal versions mean nothing a person could notice has changed, so a
-    reconnecting reader that sends its last version (``Last-Event-ID``) is
-    not sent the same snapshot again. The two clocks that tick on their own
-    (``waiting_seconds`` and ``seconds_since_progress``) are left out: a
-    reader counts them up from ``started_at`` itself, and a stream that sent
-    a snapshot every half second only because a clock moved would be polling
-    by another name.
-    """
-
     steady = [
         {
             **item,
@@ -368,8 +274,6 @@ def _from_job(
             "eta_seconds": running.get("eta_seconds"),
             "seconds_since_progress": running.get("seconds_since_progress"),
         },
-        # Broken out only for a job over several sources: for one source the
-        # rollup and the row say the same thing.
         "sources": [_source_row(row) for row in sources] if len(sources) > 1 else [],
         "files": _export_files(job),
         "failed_files": int(job.get("failed_files") or 0),
@@ -378,8 +282,6 @@ def _from_job(
         "finished_at": job.get("finished_at"),
         "job_id": str(job.get("id")),
         "task_id": (task or {}).get("task_id"),
-        # Local synchronous work has no queue ledger row; its persistent job
-        # id is the receipt. Queued work keeps the ledger id across claim.
         "request_id": (task or {}).get("request_id")
         or job.get("request_id")
         or (str(job.get("id")) if job.get("kind") == "sync" else None),
@@ -466,8 +368,6 @@ def _extension_items(
 
 
 def from_extension(extension_id: str, entry: Any) -> dict[str, Any] | None:
-    """An extension's item in the core shape; ``None`` for one that does not fit it."""
-
     if not isinstance(entry, dict) or not entry.get("id"):
         return None
     state = str(entry.get("state") or "")
@@ -535,8 +435,6 @@ def _source_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _export_files(job: dict[str, Any]) -> list[dict[str, Any]]:
-    """A finished export's files, so a reader can save them without ``/jobs``."""
-
     if job.get("kind") != "export" or job.get("status") != "succeeded":
         return []
     result = job.get("result") or {}
@@ -549,8 +447,6 @@ def _export_files(job: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _published_task(record: dict[str, Any]) -> str | None:
-    """The queue task a finished job only published, if that is all it did."""
-
     if record.get("active") or record.get("kind") != "sync":
         return None
     result = record.get("result")
@@ -563,8 +459,6 @@ def _published_task(record: dict[str, Any]) -> str | None:
 
 
 def _claimed_by(job: dict[str, Any]) -> str | None:
-    """``Claimed by host:pid:uuid`` in the indexer's first progress line."""
-
     detail = str((job.get("progress") or {}).get("detail") or "")
     marker = "Claimed by "
     if detail.startswith(marker):
@@ -576,8 +470,6 @@ def _source_of(kind: Any, targets: list[str]) -> str | None:
     if kind == "sync" and len(targets) == 1:
         return targets[0]
     if kind == "upload" and targets:
-        # ``upload:<source>:<key>`` (`api/upload_jobs.py`). An export's target
-        # is ``export:<key>`` and names no source, so it has none here.
         parts = str(targets[0]).split(":")
         return parts[1] if len(parts) > 2 else None
     return None

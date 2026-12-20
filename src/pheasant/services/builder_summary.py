@@ -1,5 +1,3 @@
-"""On-demand summaries of one currently authorized indexed document."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -13,7 +11,6 @@ MAX_INPUT = 12000
 
 
 def _document(context: Any, knowledge_base: str, source: str, path: str, document_id: str):
-    # Summaries are transient document reads, with no private composition state.
     actor = current_identity()
     transport = kb_scope.across()
     kb_scope.invalidate()
@@ -60,8 +57,6 @@ def summarize(context: Any, knowledge_base: str, source: str, path: str, documen
         raise ValueError("assistant is disabled")
     require_budget()
     env = environment()
-    # Prefer an explicitly configured low-reasoning chat model, when model
-    # selection is enabled. Otherwise use the configured default model.
     candidates = [m for m in context.config.models.chat if m.reasoning_level == "low"]
     candidates = [m for m in candidates if models.chat_available(context.config, m.id, env)]
     chosen = candidates[0].id if context.config.models.selectable and candidates else None

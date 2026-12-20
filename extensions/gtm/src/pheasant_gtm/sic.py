@@ -1,22 +1,8 @@
-"""A company's SEC industry code (SIC), read as its NAICS 2022 industry.
-
-EDGAR's submissions record carries the Standard Industrial Classification the
-SEC's staff assigned the filer from its business. A 4-digit SIC whose
-establishments sit, in the Census concordance, mostly in one NAICS industry
-is mapped to it; one that spreads across several is mapped to their common
-NAICS group or subsector. A SIC with no such entry falls back to its major
-group's NAICS sector, and only for major groups wholly inside one sector:
-"Business services, not elsewhere classified" (7389) and the like say what
-kind of filer this is, not what it does, and are mapped to nothing.
-"""
-
 from __future__ import annotations
 
 from pheasant_gtm.naics import titles
 
-#: SIC 4-digit -> NAICS 2022, the industry most of the SIC's activity falls in.
 SIC_TO_NAICS: dict[str, str] = {
-    # Mining
     "1000": "2122",
     "1040": "212220",
     "1220": "2121",
@@ -26,13 +12,11 @@ SIC_TO_NAICS: dict[str, str] = {
     "1382": "213112",
     "1389": "213112",
     "1400": "2123",
-    # Construction
     "1531": "236117",
     "1600": "237",
     "1623": "237110",
     "1700": "238",
     "1731": "238210",
-    # Manufacturing
     "2000": "311",
     "2011": "311611",
     "2013": "311612",
@@ -173,7 +157,6 @@ SIC_TO_NAICS: dict[str, str] = {
     "3944": "339930",
     "3949": "339920",
     "3990": "3399",
-    # Transportation, communications, utilities
     "4011": "482111",
     "4013": "482112",
     "4100": "485",
@@ -206,7 +189,6 @@ SIC_TO_NAICS: dict[str, str] = {
     "4953": "5622",
     "4955": "562211",
     "4991": "2211",
-    # Wholesale
     "5000": "423",
     "5010": "4231",
     "5030": "4233",
@@ -233,7 +215,6 @@ SIC_TO_NAICS: dict[str, str] = {
     "5172": "424720",
     "5180": "4248",
     "5190": "4249",
-    # Retail
     "5200": "444",
     "5211": "444110",
     "5271": "459930",
@@ -259,7 +240,6 @@ SIC_TO_NAICS: dict[str, str] = {
     "5940": "4591",
     "5945": "459120",
     "5990": "4599",
-    # Finance, insurance, real estate
     "6021": "522110",
     "6022": "522110",
     "6029": "522110",
@@ -294,7 +274,6 @@ SIC_TO_NAICS: dict[str, str] = {
     "6531": "531210",
     "6552": "237210",
     "6794": "533110",
-    # Services
     "7011": "721110",
     "7200": "81",
     "7310": "5418",
@@ -346,9 +325,6 @@ SIC_TO_NAICS: dict[str, str] = {
     "8744": "561210",
 }
 
-#: SIC major group (first two digits) -> NAICS sector, for the groups wholly
-#: inside one sector. Publishing (27), business services (73), holding
-#: companies (67) and the general divisions span several and are absent.
 _MAJOR_GROUP_SECTOR: dict[str, str] = {
     **dict.fromkeys(("01", "02", "08", "09"), "11"),
     **dict.fromkeys(("10", "12", "13", "14"), "21"),
@@ -375,15 +351,10 @@ _MAJOR_GROUP_SECTOR: dict[str, str] = {
     **dict.fromkeys(("91", "92", "93", "94", "95", "96", "97"), "92"),
 }
 
-#: Waste management sits in 49 (utilities) in SIC and in 56 in NAICS.
 _SANITARY = "495"
 
 
 def naics(sic: object) -> tuple[str, str] | None:
-    """The NAICS 2022 code a SIC code points to, and how far: ``"industry"``
-    when the SIC has its own mapping, ``"sector"`` when only its major group
-    does. None for a code that says nothing about the activity."""
-
     if not isinstance(sic, str) or not sic.isdigit() or len(sic) != 4:
         return None
     if (code := SIC_TO_NAICS.get(sic)) and code in titles():

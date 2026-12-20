@@ -1,11 +1,3 @@
-"""Where a chunk sits: its neighbours, its section, its pages (`graph/provenance.py`).
-
-Two halves, and the second is the one that matters most. The structure is
-drawn (chunk order, section membership, section order, pages), and nothing
-that ranks reads it: relationship search, node search, the node index, answer
-facts and answer expansion answer exactly as they did before it existed.
-"""
-
 from __future__ import annotations
 
 import json
@@ -78,7 +70,6 @@ def _corpus(root: Path, *, edited: bool = False, pdf: bool = True) -> None:
         (root / "birds.pdf").write_bytes(text_pdf(pages))
 
 
-#: A throwaway Postgres (CLAUDE.md rule 10); unset, the Postgres cases skip.
 DSN = os.environ.get("PHEASANT_TEST_POSTGRES_DSN", "").strip()
 BACKENDS = ["postgres"]
 
@@ -135,9 +126,6 @@ def _out(graph, node_id: str, edge_type: str) -> list[str]:
     ]
 
 
-# ------------------------------------------------------------------ pages
-
-
 def test_a_paged_text_is_the_text_the_reader_always_produced():
     rng = random.Random(7)
     pieces = ["alpha beta", "  gamma\t\tdelta  ", "", "\n\n\nepsilon\n\n\n\nzeta ", "eta\r\ntheta"]
@@ -157,7 +145,7 @@ def test_a_paged_text_is_the_text_the_reader_always_produced():
 def test_lines_map_to_pages_and_an_empty_page_holds_none():
     starts = page_starts([1, None, 5, 8])
     assert [page_of(starts, line) for line in (1, 4, 5, 7, 8, 99)] == [1, 1, 3, 3, 4, 4]
-    assert page_starts([3, 1]) == ([], [])  # not ascending: no page map at all
+    assert page_starts([3, 1]) == ([], [])
     assert page_of(page_starts(None), 3) is None
 
 
@@ -180,9 +168,6 @@ def test_pdf_chunks_and_sections_carry_their_pages(indexed):
         "SELECT page_start FROM chunks WHERE artifact_id LIKE '%guide.md%'", ()
     )
     assert markdown and all(r["page_start"] is None for r in markdown)
-
-
-# -------------------------------------------------------------- structure
 
 
 def test_chunks_are_chained_in_order_and_sections_hold_their_chunks(indexed):
@@ -212,7 +197,6 @@ def test_chunks_are_chained_in_order_and_sections_hold_their_chunks(indexed):
                 for c in held
             )
             covered.update(held)
-        # Every chunk after the first heading belongs to some section.
         first = graph.nodes[headings[0]]["start_line"]
         assert {c for c in chunks if graph.nodes[c]["end_line"] >= first} <= covered
 
@@ -226,9 +210,6 @@ def test_a_section_owns_every_chunk_that_holds_its_own_lines():
         "h3": ["c1", "c2"],
         "h4": ["c2", "c3"],
     }
-
-
-# ------------------------------------------------- idempotency and edits
 
 
 def _shape(engine: SyncEngine):
@@ -255,17 +236,11 @@ def test_an_unchanged_resync_moves_nothing(indexed):
     before = _shape(indexed)
     assert indexed.sync_source("docs", "incremental").indexed_artifacts == 0
     assert indexed.graph_store.published_generation("provenance")["generation_id"] == published
-    # A full re-index rebuilds the same graph; its id may still move, because
-    # `created_at` restarts (CLAUDE.md §6, "a `full` re-index still moves the
-    # generation id"), so the content is what is compared.
     assert indexed.sync_source("docs", "full").indexed_artifacts == 2
     assert _shape(indexed) == before
 
 
 def test_an_edited_outline_leaves_exactly_what_a_full_sync_draws(tmp_path: Path):
-    """Sections renamed, inserted and reordered: the old section nodes, their
-    order edges and their chunk edges must all go, as a full sync would."""
-
     workspace = tmp_path / "ws"
     _corpus(workspace, pdf=False)
     engine = _engine(tmp_path, "incremental", workspace)
@@ -325,9 +300,6 @@ def test_the_fleet_writer_draws_what_the_resident_writer_draws(tmp_path: Path, b
         rows.close()
 
 
-# ---------------------------------------------------- nothing that ranks
-
-
 def _without_provenance(graph) -> SimpleMultiDiGraph:
     link = graph.to_node_link()
     link["nodes"] = [
@@ -345,14 +317,6 @@ def _hits(results):
 
 
 def _reloaded(graph) -> SimpleMultiDiGraph:
-    """The graph rebuilt the way :func:`_without_provenance` rebuilds it.
-
-    Equal-scoring hits are ordered by graph iteration, which differs between a
-    graph built in place and one reloaded from its node-link form (CLAUDE.md
-    §6, "not every divergence a comparison finds"). Comparing two graphs
-    built the same way compares what the structure changed, and nothing else.
-    """
-
     return SimpleMultiDiGraph.from_node_link(graph.to_node_link())
 
 
@@ -366,8 +330,6 @@ def test_graph_search_answers_as_it_did_before_the_structure(indexed, relationsh
         assert _hits(search_graph(with_it, query, 20, include_relationships=relationships)) == (
             expected
         ), query
-        # The row store orders ties its own way (key order); every hit and
-        # every score must still be the same, untruncated.
         everything = sorted(
             _hits(search_graph(before, query, 500, include_relationships=relationships)),
             key=repr,
@@ -393,9 +355,6 @@ def test_the_row_store_never_offers_a_provenance_edge_to_score(indexed):
 
 
 def test_the_node_index_holds_no_position_or_page(indexed):
-    """The index only rejects nodes that cannot match; it never held the new
-    attributes, so it rejects exactly what it rejected before them."""
-
     graph = indexed.graph_builder.graph
     assert any(attrs.get("page_start") for _id, attrs in graph.iter_nodes())
     assert sorted(graph.index_rows()) == sorted(_without_provenance(graph).index_rows())
@@ -439,7 +398,6 @@ def test_answer_expansion_does_not_walk_from_a_chunk_or_a_section(indexed):
     ]
     assert retriever._expand(passages, depth=2, per_node=4) == []
     assert walked == []
-    # A text hit is typed `chunk` but rooted at its document: that one walks.
     document = Passage(
         node_id="file:docs:guide.md:branch=none",
         chunk_id=roots[0],
@@ -456,9 +414,6 @@ def test_answer_expansion_does_not_walk_from_a_chunk_or_a_section(indexed):
 
 
 def test_reordered_sections_leave_exactly_what_a_full_sync_draws(tmp_path: Path):
-    """Two sections swapped: their headings keep their ids, so the old
-    `next_heading` edge between them must be retracted, not kept beside the new."""
-
     workspace = tmp_path / "ws"
     workspace.mkdir()
     first = "# Guide\n\n## Alpha\nAlpha words.\n\n## Beta\nBeta words.\n\n## Gamma\nGamma words.\n"
@@ -481,10 +436,6 @@ def test_reordered_sections_leave_exactly_what_a_full_sync_draws(tmp_path: Path)
 
 
 def test_a_section_that_stops_holding_a_chunk_lets_it_go(tmp_path: Path):
-    """A chunk keeps its id while its lines move (its id is its text and its
-    index), so a section can lose a chunk that is still there. Real edits
-    rarely do it; the retraction is what makes "rarely" not a stale edge."""
-
     from pheasant.graph.builder import GraphBuilder, chunk_node_id, heading_node_id
     from pheasant.ingestion.chunking import TextChunk
     from pheasant.ingestion.pipeline import ParsedArtifact
@@ -533,9 +484,6 @@ def test_a_section_that_stops_holding_a_chunk_lets_it_go(tmp_path: Path):
         engine.close()
 
 
-# ------------------------------------------------- the worker wire, the schema
-
-
 def test_pages_cross_the_worker_wire_and_an_older_worker_is_refused(indexed):
     from pheasant.sync.remote_worker import IncompatibleResult, parsed_from_wire, parsed_to_wire
 
@@ -560,7 +508,7 @@ def test_pages_cross_the_worker_wire_and_an_older_worker_is_refused(indexed):
     assert [(c.page_start, c.page_end) for c in back.chunks] == [
         (c.page_start, c.page_end) for c in parsed.chunks
     ]
-    wire["chunks"][0]["from_a_newer_worker"] = 1  # unknown fields are ignored
+    wire["chunks"][0]["from_a_newer_worker"] = 1
     assert parsed_from_wire(wire).chunks[0] == parsed.chunks[0]
     del wire["page_lines"]
     with pytest.raises(IncompatibleResult, match="page numbers"):
@@ -569,9 +517,6 @@ def test_pages_cross_the_worker_wire_and_an_older_worker_is_refused(indexed):
 
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a_state_written_before_pages_gains_the_columns(tmp_path: Path, backend: str):
-    """On Postgres the schema marker would skip the DDL for a region that
-    already has `chunks`; the `required` map is what makes the column arrive."""
-
     engine = _engine(tmp_path, "pg", tmp_path, backend)
     state = engine.state
     try:
@@ -581,7 +526,7 @@ def test_a_state_written_before_pages_gains_the_columns(tmp_path: Path, backend:
         assert "page_start" not in state.backend.table_columns("chunks")
         state.migrate()
         assert {"page_start", "page_end"} <= set(state.backend.table_columns("chunks"))
-        state.migrate()  # idempotent
+        state.migrate()
     finally:
         if engine is not None:
             engine.close()

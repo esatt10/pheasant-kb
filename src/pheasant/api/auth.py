@@ -1,19 +1,3 @@
-"""The HTTP half of identity: the guard, the sign-in routes, the MCP OAuth server.
-
-Everything that decides *who* a credential names lives in
-:mod:`pheasant.services.identity`; this module parses requests, calls it, and
-marshals the answer (rule 13). It is HTTP only, and says so: a browser sign-in
-and an OAuth authorization server are things a transport does. MCP clients
-reach the same identity because ``/mcp`` is mounted behind this guard.
-
-The guard replaces 35.8's shared-token middleware and keeps its behaviour for a
-region that configures only the token: same exemptions (probes, ``/metrics``,
-the UI shell, ``/internal/*``), same 401 text. What it adds is that a request
-leaves with an :class:`~pheasant.security.identity.Identity` bound for the
-handlers below it, and one access-log line naming the principal and how it
-proved itself.
-"""
-
 from __future__ import annotations
 
 import html
@@ -32,11 +16,8 @@ from pheasant.services.errors import ServiceError
 from pheasant.services.identity import IdentityService
 
 logger = logging.getLogger(__name__)
-#: One line per authenticated request: who, how, what, and the outcome.
 access_log = logging.getLogger("pheasant.access")
 
-#: Answerable without a credential: the sign-in round trip and the OAuth
-#: server a client must reach *before* it holds one.
 AUTH_PUBLIC_PATHS = frozenset(
     {
         "/auth/config",
@@ -51,21 +32,14 @@ AUTH_PUBLIC_PATHS = frozenset(
         "/token",
         "/register",
         "/revoke",
-        # A service's sign-in sends the browser back here with no bearer
-        # token; the single-use `state` it carries is the credential
-        # (`api/connection_routes.py`).
         "/connections/oauth/callback",
     }
 )
 MCP_SCOPE = "pheasant"
-#: Answered while access is suspended, so a refused page can say who the
-#: person is and sign them out.
 SUSPENSION_EXEMPT_PATHS = frozenset({"/auth/me", "/auth/logout"})
 
 
 def _bound_call(identity: Identity, check: Any) -> Any:
-    """Run ``check`` on a worker thread with ``identity`` bound, as a handler would."""
-
     token = bind_identity(identity)
     try:
         return check()
@@ -89,22 +63,9 @@ def install_guard(
     is_public_ui_request: Any,
     suspended: Any = None,
 ) -> None:
-    """Require a credential on every request that is not exempt.
-
-    ``suspended`` is the kill switch (``services/region_controls.suspension``):
-    called with the caller's identity bound, it returns the refusal for anyone
-    but an operator admin while access is suspended. ``/auth/me`` and
-    ``/auth/logout`` still answer, so a refused person's page can say who they
-    are and why, and sign them out.
-    """
-
     @app.middleware("http")
     async def require_identity(request, call_next):  # type: ignore[no-untyped-def]
         path = request.url.path
-        # `/internal/*` is exempt structurally, not by the configured list:
-        # each of those routes checks the credential for its own boundary
-        # (`security/service_auth.py`), and requiring this one there would
-        # hand the region's front-door credential to every worker.
         if (
             path.startswith("/internal/")
             or path.startswith("/.well-known/")
@@ -207,8 +168,6 @@ def _refusal(exc: ServiceError) -> HTTPException:
 
 
 def _safe_next(value: str | None) -> str:
-    """A same-site path to return to after sign-in, never another origin."""
-
     value = str(value or "/")
     if not value.startswith("/") or value.startswith("//") or "\\" in value:
         return "/"
@@ -216,8 +175,6 @@ def _safe_next(value: str | None) -> str:
 
 
 def register_identity_routes(app: Any, service: IdentityService, *, resource_name: str) -> None:
-    """The `/auth/*` routes and, with Entra on, the MCP authorization server."""
-
     app.include_router(build_router(service))
     from pheasant.api.local_account_routes import router as local_router
 
@@ -229,10 +186,8 @@ def register_identity_routes(app: Any, service: IdentityService, *, resource_nam
 def build_router(service: IdentityService) -> APIRouter:
     router = APIRouter(tags=["identity"])
 
-    @router.get("/auth/config")
+    @router.get("/auth/config", description="What a client may know before it holds a credential.")
     def auth_config() -> dict:
-        """What a client may know before it holds a credential."""
-
         return service.describe()
 
     @router.get("/auth/me")
@@ -260,16 +215,19 @@ def build_router(service: IdentityService) -> APIRouter:
         response.delete_cookie(COOKIE)
         return response
 
-    @router.get("/auth/login")
+    @router.get(
+        "/auth/login",
+        description=(
+            "Start a sign-in. ``org`` names a connected organization (its tenant\n"
+            "id or domain); without it, and with organizations connected, the\n"
+            "person is asked which."
+        ),
+    )
     def auth_login(
         request: Request,
         next: str | None = None,  # noqa: A002
         org: str | None = None,
     ) -> Any:
-        """Start a sign-in. ``org`` names a connected organization (its tenant
-        id or domain); without it, and with organizations connected, the
-        person is asked which."""
-
         try:
             url = service.begin_login(
                 flow="ui",
@@ -323,8 +281,6 @@ def build_router(service: IdentityService) -> APIRouter:
         admin_consent: str | None = None,
     ) -> Any:
         if admin_consent is not None and not code:
-            # Where a customer's directory admin lands after approving the app
-            # for their organization (`services/access.connect_organization`).
             if str(admin_consent).lower() == "true" and not error:
                 return _message_page(
                     "Organization approved",
@@ -342,8 +298,6 @@ def build_router(service: IdentityService) -> APIRouter:
                 code=code, state=state, base_url=_base_url(request, service)
             )
         except ServiceError as exc:
-            # The page tells the person; this tells the operator, who
-            # otherwise saw only a 401 on /auth/callback.
             logger.warning("sign-in did not complete: %s", exc)
             return _message_page("Sign-in did not complete", str(exc), status=exc.status)
         if result.flow == "mcp":
@@ -351,8 +305,6 @@ def build_router(service: IdentityService) -> APIRouter:
             return RedirectResponse(f"/auth/consent?request={consent}", status_code=302)
         session = service.issue_session(result.identity)
         target = _safe_next(result.data.get("next"))
-        # The fragment never reaches a server log or a Referer; the UI reads
-        # it once and replaces the history entry.
         return RedirectResponse(f"{target}#pheasant_session={session}", status_code=302)
 
     @router.get("/auth/consent")
@@ -424,13 +376,6 @@ Approve only if you just started connecting this client.</p>
 
 
 def oauth_routes(service: IdentityService, *, resource_name: str) -> list[Any]:
-    """The MCP authorization server and protected-resource metadata routes.
-
-    Empty without a ``public_url``: every URL in OAuth metadata is absolute,
-    and one guessed from a request behind an ingress is a URL a client
-    cannot reach.
-    """
-
     base = service.public_url()
     if not service.entra_enabled or not base:
         return []
@@ -457,13 +402,6 @@ def oauth_routes(service: IdentityService, *, resource_name: str) -> list[Any]:
 
 
 class RegionOAuthProvider:
-    """The MCP SDK's authorization-server protocol over :class:`IdentityService`.
-
-    The SDK handles the wire (PKCE checks, redirect-URI matching, error
-    shapes); this answers its questions from ``auth_tokens``. Sign-in itself
-    is delegated to Entra, then to the consent page above.
-    """
-
     def __init__(self, service: IdentityService, *, base_url: str) -> None:
         self.service = service
         self.base_url = base_url
@@ -628,7 +566,6 @@ def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(
         _PAGE.format(title=html.escape(title), body=body),
         status_code=status,
-        # A consent page in someone else's frame is a clickjacking target.
         headers={"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"},
     )
 

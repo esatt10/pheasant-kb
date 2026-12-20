@@ -3,13 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { KIND_LABEL, PLATFORM_LABEL, workplaceApi } from "./api";
 import type { Destination, Link } from "./api";
-
-/**
- * Where a person meets @pheasant in Slack and Teams. The bot's private link
- * lands here with `?code=`, so the first thing shown is "is this you?";
- * below it are the accounts already linked, which notices reach each, and
- * the channels an Admin bound (and to which sources).
- */
+import { Button, Checkbox, TextInput } from "@pheasant/ui/components/form";
 
 function ConfirmLink({ code, onDone }: { code: string; onDone: () => void }) {
   const client = useQueryClient();
@@ -33,10 +27,10 @@ function ConfirmLink({ code, onDone }: { code: string; onDone: () => void }) {
       </p>
       {claim.error ? <p className="error">{(claim.error as Error).message}</p> : null}
       <div className="wp-actions">
-        <button type="button" className="btn btn--primary" disabled={claim.isPending} onClick={() => claim.mutate()}>
+        <Button variant="primary" pending={claim.isPending} onClick={() => claim.mutate()}>
           Link this account
-        </button>
-        <button type="button" className="btn btn--ghost" onClick={onDone}>Not me</button>
+        </Button>
+        <Button variant="ghost" onClick={onDone}>Not me</Button>
       </div>
     </section>
   );
@@ -66,21 +60,21 @@ function DeliveryRow({ link, destination, kinds }: { link: Link; destination?: D
         <legend className="muted small">Send me a message when</legend>
         {kinds.map((kind) => (
           <label key={kind} className="wp-check">
-            <input type="checkbox" checked={chosen.includes(kind)} onChange={() => toggle(kind)} /> {KIND_LABEL[kind] ?? kind}
+            <Checkbox checked={chosen.includes(kind)} onChange={() => toggle(kind)} /> {KIND_LABEL[kind] ?? kind}
           </label>
         ))}
       </fieldset>
       <div className="wp-quiet">
-        <label className="field">Quiet from <input className="text-input text-input--small" type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label className="field">until <input className="text-input text-input--small" type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
-        <label className="field">Time zone <input className="text-input text-input--small" value={tz} onChange={(e) => setTz(e.target.value)} /></label>
+        <label className="field">Quiet from <TextInput compact type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="field">until <TextInput compact type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label className="field">Time zone <TextInput compact value={tz} onChange={(e) => setTz(e.target.value)} /></label>
       </div>
       <p className="muted small">Notices that arrive in quiet hours wait and are sent when they end.</p>
       {save.error ? <p className="error">{(save.error as Error).message}</p> : null}
       {unlink.error ? <p className="error">{(unlink.error as Error).message}</p> : null}
       <div className="wp-actions">
-        <button type="button" className="btn btn--small btn--primary" disabled={save.isPending} onClick={() => save.mutate()}>Save</button>
-        <button type="button" className="btn btn--small btn--danger" disabled={unlink.isPending} onClick={() => unlink.mutate()}>Unlink</button>
+        <Button variant="primary" size="small" pending={save.isPending} onClick={() => save.mutate()}>Save</Button>
+        <Button variant="danger" size="small" pending={unlink.isPending} onClick={() => unlink.mutate()}>Unlink</Button>
       </div>
     </section>
   );

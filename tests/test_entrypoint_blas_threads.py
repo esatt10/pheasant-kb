@@ -1,10 +1,3 @@
-"""The entrypoint sizes BLAS thread pools to the container's CPU quota, and only then.
-
-Runs the shell function itself, lifted out of ``docker-entrypoint.sh``, against
-a fake cgroup tree -- both v2 (``cpu.max``) and v1 (``cpu.cfs_*``) spellings,
-since a host decides which one a container sees.
-"""
-
 from __future__ import annotations
 
 import re
@@ -39,8 +32,6 @@ def _threads(root: Path) -> str | None:
 
 
 def _cores() -> int:
-    # GNU nproc honours OMP_NUM_THREADS, which CI sets for the suite; the
-    # function under test runs without it, so count cores the same way.
     out = subprocess.run(
         ["nproc"], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True
     ).stdout
@@ -50,10 +41,10 @@ def _cores() -> int:
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
-        ("100000 100000\n", "1"),  # compose `cpus: 1.0`
-        ("150000 100000\n", "2"),  # `cpus: 1.5` rounds up
-        ("50000 100000\n", "1"),  # a fraction is still one thread
-        ("max 100000\n", None),  # no quota: leave numpy's own choice alone
+        ("100000 100000\n", "1"),
+        ("150000 100000\n", "2"),
+        ("50000 100000\n", "1"),
+        ("max 100000\n", None),
     ],
 )
 def test_cgroup_v2(tmp_path: Path, content: str, expected: str | None) -> None:
@@ -81,7 +72,6 @@ def test_no_cgroup_files_means_no_change(tmp_path: Path) -> None:
 
 
 def test_an_operator_setting_wins() -> None:
-    # `: "${VAR:=value}"` assigns only when unset or empty.
     assert ': "${OPENBLAS_NUM_THREADS:=$blas_threads}"' in ENTRYPOINT
     assert '"${LANCE_CPU_THREADS:=$blas_threads}"' in ENTRYPOINT
     assert "export OPENBLAS_NUM_THREADS OMP_NUM_THREADS MKL_NUM_THREADS LANCE_CPU_THREADS" in (

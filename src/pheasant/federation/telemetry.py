@@ -1,17 +1,3 @@
-"""What every live source call leaves behind: a span, two metrics and a row.
-
-* A span ``pheasant.live.call`` per source per search, a child of the search
-  or answer that asked, carrying the source, the tool, the outcome and the
-  result count, so a trace in any OTLP backend shows each call with its time.
-* ``pheasant_live_calls_total{source,outcome}`` and
-  ``pheasant_live_call_seconds{source}``, in-memory like the retrieval
-  counters, so nothing on the request path waits for a write.
-* One ``live_calls`` row per call (``federation/audit.py``) with the call's
-  trace and span ids, so the Usage drill-down and an operator's KQL join a row
-  to its span. The other server's own steps are its to trace; pheasant's side
-  ends at the call, and every call is here.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -41,8 +27,6 @@ COUNTERS = (
 
 
 def register(registry: Any) -> None:
-    """Register the live source metrics (``register_default_metrics`` calls this)."""
-
     for name, text, labels in COUNTERS:
         registry.counter(name, text, labels)
     registry.histogram(
@@ -61,8 +45,6 @@ def record(source: str, outcome: str, seconds: float) -> None:
 
 
 def ids() -> tuple[str | None, str | None]:
-    """The trace and span ids of the call in progress, when there are any."""
-
     from pheasant.telemetry.interactions import current_trace
 
     active = current_trace()

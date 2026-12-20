@@ -42,11 +42,6 @@ class SourceRegistry:
                     source.path,
                 )
                 if source.enabled and upload_dir is not None and not upload_dir.is_dir():
-                    # A configured upload source exists before its first file.
-                    # On a fresh state volume its owned directory must exist
-                    # before startup sync or it is reported as path_missing.
-                    # Serving replicas may mount /state read-only; the writer
-                    # (or db-init) creates it, so a read-only replica can defer.
                     try:
                         upload_dir.mkdir(parents=True, exist_ok=True)
                     except OSError:
@@ -55,10 +50,6 @@ class SourceRegistry:
                             upload_dir,
                             exc_info=True,
                         )
-                # The UI-owned landing zone accepts every supported document.
-                # A generated config may name that same source with the
-                # code-shaped default include list. On restart the indexer
-                # would otherwise see no ZIP/PDF and prune their indexed rows.
                 if upload_dir is not None and "**/*" not in source.include:
                     source.include = ["**/*"]
                 self.register_source(source, revive=False)
@@ -93,30 +84,16 @@ class SourceRegistry:
         invalidate()
 
     def install(self, source_payload: dict) -> SourceConfig:
-        """Register a changed source config here and keep everything indexed.
-
-        The light sibling of ``SyncEngine.replace_source``, for a change a sync
-        reconciles by itself - a page added to or taken from a web collection.
-        """
-
         updated = PheasantConfig.model_validate({"sources": [source_payload]}).sources[0]
         self.register_source(updated)
         self._hold(updated)
         return updated
 
     def adopt(self, name: str) -> None:
-        """Hold ``name`` as it is registered now, not as this process first read it.
-
-        A process caches a runtime source in ``config.sources`` the first time
-        it reads it, so on a fleet an indexer synced the URL list it saw first
-        while an api replica had registered another. Read once per queued task.
-        """
-
         row = self.state.get_source(name)
         if not row or not row.get("config_json") or self.state.source_removed(name):
             return
         payload = json.loads(row["config_json"])
-        # Disabling writes the column, not the stored config.
         payload["enabled"] = bool(row.get("enabled", payload.get("enabled", True)))
         registered = PheasantConfig.model_validate({"sources": [payload]}).sources[0]
         held = next((s for s in self.config.sources if s.name == name), None)
@@ -124,13 +101,6 @@ class SourceRegistry:
             self._hold(registered)
 
     def config_digest(self, name: str) -> str | None:
-        """A short digest of ``name``'s registered config, for a queued task's id.
-
-        A sync is deduplicated by task id while one is outstanding, so a sync
-        published after the source changed must not share the id of one
-        already running over the old config.
-        """
-
         row = self.state.get_source(name)
         text = str((row or {}).get("config_json") or "")
         return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] if text else None
@@ -148,12 +118,6 @@ class SourceRegistry:
         offset: int = 0,
         knowledge_base: str | None = None,
     ) -> list[dict]:
-        """Registered sources, optionally only those ``knowledge_base`` owns.
-
-        With ``knowledge_base`` the configured one lists every source no
-        pooled knowledge base owns, and a pooled one lists its own.
-        """
-
         checkpoints = {
             checkpoint["source_id"]: checkpoint
             for checkpoint in self.state.list_source_checkpoints()
@@ -191,8 +155,6 @@ class SourceRegistry:
         ):
             source = dict(row)
             source["checkpoint"] = checkpoints.get(source["id"])
-            # The share of the source the index can read, and the status that
-            # follows from it, as of now: a dropped item no longer counts.
             source["health"] = source_health(self.state, source)
             source["last_status"] = scored_status(source.get("last_status"), source["health"])
             upload_dir = owned_upload_directory(
@@ -212,10 +174,6 @@ class SourceRegistry:
                     )[:20]
                 except OSError:
                     source["uploaded_archives"] = []
-            # URL-backed repositories carry commit evidence in their latest
-            # checkpoint. Promote it to a stable source-status field so the UI
-            # and MCP clients can answer the operational question directly:
-            # remote == checkout == indexed commit?
             try:
                 configured = json.loads(source.get("config_json") or "{}")
             except (TypeError, json.JSONDecodeError):
@@ -237,28 +195,16 @@ class SourceRegistry:
         if sources:
             from pheasant.registry import source_owners
 
-            # Who answers for each source, in one statement (Team ready).
             owned = source_owners.owners(self.state, [str(s["name"]) for s in sources])
             for source in sources:
                 source["owner"] = owned.get(str(source["name"]))
         return sources
 
 
-#: A checkpoint collection longer than this is listed as its length.
 CHECKPOINT_LIST_LIMIT = 100
 
 
 def summarized_checkpoint(checkpoint: dict[str, Any] | None) -> dict[str, Any] | None:
-    """A source's checkpoint as the source listing carries it: no per-item collections.
-
-    A web collection's checkpoint holds a validator for every page and every
-    URL again: 6.9 MB of the 8.9 MB ``GET /sources`` answered for a
-    17,000-page collection, which the UI polls every second while anything
-    syncs. Each collection longer than :data:`CHECKPOINT_LIST_LIMIT` becomes
-    its length, and ``summarized`` names what was shortened; ``GET
-    /sync/status`` still carries every checkpoint whole.
-    """
-
     if not checkpoint:
         return checkpoint
     shortened: list[str] = []

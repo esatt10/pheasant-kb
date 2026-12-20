@@ -2,19 +2,8 @@ import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useArchiveRefresh } from "./archive";
+import { Button } from "../components/form";
 
-/**
- * Remove a source registration, or remove documents from the index.
- * A source can be removed even if it has not indexed any documents.
- * A file or folder within a source uses `POST /documents/archive` (`documents`, or `folders` for every document
- * beneath one), the operation `archive_documents` and `@remove` call. An
- * artifacts folder retires the artifacts in it.
- *
- * Two clicks, because removing is not a view setting: the first arms the
- * button, the second removes. A folder or connector file is archived and
- * listed under **Removed** in the taxonomy view, where it can be reinstated;
- * an uploaded file is deleted.
- */
 export function RemoveButton({
   source,
   path,
@@ -57,8 +46,7 @@ export function RemoveButton({
 
   return (
     <>
-      <button data-permission="sources.manage"
-        type="button"
+      <Button variant="plain" data-permission="sources.manage"
         className={`scope-toggle scope-toggle--remove${armed ? " scope-toggle--armed" : ""}`}
         disabled={remove.isPending}
         onClick={() => (armed ? remove.mutate() : setArmed(true))}
@@ -68,7 +56,7 @@ export function RemoveButton({
           🗑
         </span>
         {remove.isPending ? "Removing…" : armed ? confirm : label}
-      </button>
+      </Button>
       {remove.isError ? (
         <span className="error small" role="alert">
           {(remove.error as Error).message}

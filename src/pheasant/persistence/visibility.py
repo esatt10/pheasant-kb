@@ -1,5 +1,3 @@
-"""Immediate retrieval exclusion while the writer reclaims removed knowledge."""
-
 from __future__ import annotations
 
 from typing import Any

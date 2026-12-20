@@ -1,17 +1,3 @@
-"""Several models per region: picked per question, and one embedding switched by an admin.
-
-Offline. The catalog is plain config; the wires are the real ones with their
-single network hop (`assistant.providers._http_json`) captured, and the
-embedding models are two stub embedders of different width, which is exactly
-what makes a switch invalidate the index.
-
-What must hold: a region with no catalog is untouched; a selection reaches the
-wire it names and nothing else; an unknown or disallowed choice is refused in
-the same words on both surfaces; the catalog never shows an endpoint or a
-variable name; and after an embedding switch the index is whole again in the
-new space without a source being re-read.
-"""
-
 from __future__ import annotations
 
 import time
@@ -141,7 +127,6 @@ def test_no_catalog_is_the_config_it_was_given(tmp_path):
 
 def test_a_selection_is_a_view_and_the_region_config_is_untouched(tmp_path):
     config = _config(tmp_path)
-    # The default names the configured model: its tuned settings stay.
     default = models.config_for(config)
     assert default.assistant.reasoning_effort == "low"
     assert default.assistant.retrieval.grader_model == "gpt-6-luna"
@@ -150,8 +135,6 @@ def test_a_selection_is_a_view_and_the_region_config_is_untouched(tmp_path):
     assistant = view.assistant
     assert (assistant.provider, assistant.model) == ("anthropic", "opus-deploy")
     assert assistant.base_url == f"{FOUNDRY}/anthropic"
-    # Settings tuned for the configured model do not follow another one: a
-    # Luna deployment named as Claude's grader, an effort only Luna takes.
     assert assistant.reasoning_effort is None
     assert assistant.retrieval.grader_model is None
     assert assistant.decisions.api == "systemone"
@@ -188,7 +171,6 @@ def test_each_selection_reaches_its_own_wire(tmp_path, monkeypatch):
     url, payload, headers = calls[-1]
     assert url == f"{FOUNDRY}/anthropic/v1/messages"
     assert payload["model"] == "opus-deploy"
-    # Claude on Foundry is Anthropic's wire behind the resource's credential.
     assert headers["api-key"] == "k-123" and headers["anthropic-version"]
 
 
@@ -201,7 +183,7 @@ def test_the_catalog_lists_what_may_be_used_and_never_where_it_lives(region):
     assert body["default_chat"] == "gpt-6-luna" and body["selectable"] is True
     assert [m["api"] for m in body["decisions"]] == ["decisions", "systemone"]
     assert body["embedding"]["active"] == "small"
-    assert body["embedding"]["can_change"] is False  # a Reader's view
+    assert body["embedding"]["can_change"] is False
     assert client.get("/models", headers=ADMIN).json()["embedding"]["can_change"] is True
     for secret in ("services.ai.azure.com", "TEST_FOUNDRY_KEY", "k-123", "base_url"):
         assert secret not in listed.text
@@ -225,13 +207,11 @@ def test_an_answer_reports_the_models_it_ran_with_and_refuses_an_unknown_one(reg
     assert refused.status_code == 404
     text = "Unknown chat model: gpt-9. Available: gpt-6-luna, claude-opus-5-5"
     assert refused.json()["detail"] == text
-    # The stream refuses with a status, before it opens.
     stream = client.post(
         "/assistant/chat/stream", json={"question": "q", "model": "gpt-9"}, headers=READER
     )
     assert stream.status_code == 404
 
-    # MCP's facade gives the same refusal, in the same words.
     from pheasant.mcp_server.assistant_tools import AssistantTools
     from pheasant.services import ServiceContext
 
@@ -251,7 +231,7 @@ def test_an_answer_reports_the_models_it_ran_with_and_refuses_an_unknown_one(reg
 def test_selection_can_be_turned_off_and_the_default_still_answers(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_FOUNDRY_KEY", "k-123")
     config = _config(tmp_path, {**CATALOG, "selectable": False})
-    assert models.config_for(config, "gpt-6-luna") is not None  # naming the default is fine
+    assert models.config_for(config, "gpt-6-luna") is not None
     with pytest.raises(models.ModelSelectionDisabled):
         models.config_for(config, "claude-opus-5-5")
     with pytest.raises(models.ModelSelectionDisabled):
@@ -286,7 +266,6 @@ def test_an_admin_switches_the_embedding_model_and_the_index_follows(region):
     assert switched.json()["embedding"]["active"] == "large"
     _wait(lambda: client.get("/models", headers=ADMIN).json()["embedding"]["state"] == "ready")
 
-    # Every chunk is back, in the new space, and no source was re-read.
     assert engine.config.search.embeddings.dimensions == 96
     assert engine.vectors.store.count() == chunks
     found = client.post(
@@ -299,11 +278,6 @@ def test_an_admin_switches_the_embedding_model_and_the_index_follows(region):
 
 
 def test_a_region_that_never_recorded_its_space_still_re_embeds_on_a_switch(region):
-    """A fleet that does not sync at startup never reconciles, so it never
-    records which model built its vectors. Read as "never embedded", a switch
-    was an introduction: the old vectors kept and no re-embed. Found on a live
-    region reporting ``not_indexed`` over eleven thousand embedded chunks."""
-
     from pheasant.sync.fingerprint import EMBEDDING_SCOPE
 
     app, client = region
@@ -314,7 +288,6 @@ def test_a_region_that_never_recorded_its_space_still_re_embeds_on_a_switch(regi
     engine.state.execute("DELETE FROM sync_fingerprints WHERE scope=?", (EMBEDDING_SCOPE,))
     assert engine.state.get_fingerprint(EMBEDDING_SCOPE) is None
 
-    # Unrecorded and still on the default: the space it was built in.
     assert client.get("/models", headers=ADMIN).json()["embedding"]["state"] == "ready"
 
     switched = client.put("/models/embedding", json={"embedding": "large"}, headers=ADMIN)
@@ -355,13 +328,6 @@ def _with_default(default: str) -> dict:
 def test_vectors_left_by_a_change_of_default_are_found_by_their_width(
     tmp_path, monkeypatch, fingerprint, emptied
 ):
-    """A store built while ``large`` was the default, then left by a new
-    *default* (no Admin switch), never said which model built it: unrecorded,
-    it was read as built by the new default, and a startup reconcile then
-    recorded that over the old table. ``GET /models`` said ``ready`` while the
-    store refused every query vector. Found on a hosted region's second
-    knowledge base, empty, with a 3,072-wide table under a 1,536-wide model."""
-
     from pheasant.ingestion.pipeline import utc_now
     from pheasant.search import embedding_selection
     from pheasant.sync.engine import SyncEngine
@@ -374,7 +340,7 @@ def test_vectors_left_by_a_change_of_default_are_found_by_their_width(
     assert first.vectors.store.dimensions() == 96
     chunks = first.vectors.store.count()
     assert chunks > 0
-    if emptied:  # what is left of a knowledge base whose documents went
+    if emptied:
         first.state.execute("DELETE FROM chunks")
         first.state.execute("DELETE FROM artifacts")
     first.close()
@@ -392,7 +358,6 @@ def test_vectors_left_by_a_change_of_default_are_found_by_their_width(
         "state": "reindex_pending",
         "ready": False,
     }
-    # Without the width the claim is all there is, as before.
     assert embedding_selection.status(second.config, second.state)["state"] == "ready"
 
     report = embedding_selection.ensure_space(second)
@@ -407,7 +372,7 @@ def test_vectors_left_by_a_change_of_default_are_found_by_their_width(
     assert second.state.get_fingerprint(EMBEDDING_SCOPE) == embedding_fingerprint(second.config)
     width = embedding_selection.stored_width(second.vectors)
     assert embedding_selection.status(second.config, second.state, width=width)["ready"]
-    assert embedding_selection.ensure_space(second) is None  # settled: nothing more to do
+    assert embedding_selection.ensure_space(second) is None
     second.close()
 
 
@@ -421,7 +386,6 @@ def test_a_store_of_the_configured_width_is_not_second_guessed(tmp_path, monkeyp
     engine.sync_source("notes", "full")
     assert embedding_selection.stored_width(engine.vectors) == 32
     chunks = engine.vectors.store.count()
-    # Unrecorded at the configured width: kept and recorded, never dropped.
     first = engine.reconcile_embeddings()
     assert first["dropped"] is False and engine.vectors.store.count() == chunks
     assert engine.reconcile_embeddings() == {"change": "none", "embedded": 0, "dropped": False}
@@ -451,15 +415,12 @@ def test_without_embedding_entries_nothing_about_embeddings_changes(tmp_path):
 
 
 def test_a_foundry_model_with_no_key_is_called_with_the_managed_identity(tmp_path, monkeypatch):
-    """A model deployed in a second Foundry resource needs no second key."""
-
     from pheasant.assistant import providers
     from pheasant.assistant.answering import resolve_llm
     from pheasant.security import entra
 
     monkeypatch.delenv("TEST_FOUNDRY_KEY", raising=False)
     config = _config(tmp_path)
-    # No key and no identity: no model, the extractive path, exactly as before.
     monkeypatch.setattr(entra, "managed_identity_available", lambda: False)
     assert resolve_llm(models.config_for(config, "claude-opus-5-5")) is None
 
@@ -480,7 +441,6 @@ def test_a_foundry_model_with_no_key_is_called_with_the_managed_identity(tmp_pat
         assert llm.complete("s", "p") == "ok"
         assert seen[-1]["authorization"] == "Bearer mi-tok"
         assert "x-api-key" not in seen[-1] and "api-key" not in seen[-1]
-    # Off a Foundry host, no key is still no model.
     config.assistant.base_url = "https://api.openai.com/v1"
     config.models.chat[0].base_url = "https://api.openai.com/v1"
     assert resolve_llm(models.config_for(config, "gpt-6-luna")) is None

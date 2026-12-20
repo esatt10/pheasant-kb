@@ -1,24 +1,3 @@
-"""A source's guide: what it covers and questions it can answer, without a model.
-
-The chat used to open on five fixed suggestions that knew nothing about the
-region, and an answer ended without a hint of what else its sources could say.
-A guide is read off what indexing already produced:
-
-* **headings** — the last segment of each chunk's ``heading_path``, by how many
-  chunks sit under it;
-* **entities** — the named mentions the graph drew from the source's documents
-  (``mentions`` edges to ``entity`` nodes), by how many documents mention them;
-* **questions** — templated from those, and kept only when a search scoped to
-  the source returns a passage for them, so a starter question is never one the
-  region cannot answer.
-
-A guide is a row (``source_guides``), never a file: it is not chunked, indexed
-or returned by a search, so a region cannot cite its own guide. It is rebuilt
-when its ``generation`` (the source's document count and newest indexing time)
-moves. Under ACL enforcement a guide is built from what the caller may read and
-never stored, because one person's guide would name another's documents.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -38,18 +17,11 @@ logger = logging.getLogger(__name__)
 MAX_HEADINGS = 8
 MAX_ENTITIES = 8
 MAX_QUESTIONS = 5
-#: Heading or entity candidates tried before giving up on questions.
 MAX_CANDIDATES = 12
-#: Chunks read for headings: a guide describes a source, it does not census it.
 MAX_CHUNKS_READ = 5000
 _MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
-#: Files whose ``#`` lines are headings. In code and config a ``#`` line is a
-#: comment, and a repository's guide was led by ``# ------`` rules and
-#: commented-out code until only prose files were read for them.
 _HEADING_SUFFIXES = (".md", ".markdown", ".mdx", ".txt", ".ipynb")
-#: A heading names something: a rule or a row of punctuation does not.
 _WORDS = re.compile(r"[^\W\d_]{2}")
-#: Headings that name a document's furniture rather than its subject.
 _FURNITURE = frozenset(
     {
         "contents",
@@ -68,12 +40,9 @@ _FURNITURE = frozenset(
 )
 
 
-#: Bump when the rules for what a guide offers change, so stored guides rebuild.
 GUIDE_REVISION = "3"
 _GENERATION_PREFIX = f"{RULES_REVISION}.{GUIDE_REVISION}:"
 
-#: Headings that name a kind of section every document has, never a subject.
-#: Compared after `_normalized` (lowercase, punctuation and numbering stripped).
 GENERIC_HEADINGS = frozenset(
     {
         "related",
@@ -124,7 +93,6 @@ _NUMBER_WORDS = frozenset(
 )
 _ROMAN = re.compile(r"^[ivxlcdm]+$")
 _NUMBERING = re.compile(r"^(?:\d+(?:\.\d+)*[.)]?|[a-z][.)])\s+")
-#: Identifier-like text: a symbol or a quoted name, which names itself.
 _SYMBOL = re.compile(r"`|_|\w\.\w|\(\)|[a-z][A-Z]")
 
 
@@ -140,18 +108,10 @@ def _content_words(text: str) -> list[str]:
 
 
 def is_symbol(text: str) -> bool:
-    """Whether ``text`` reads as a code identifier rather than prose."""
-
     return bool(_SYMBOL.search(text))
 
 
 def askable(subject: str, *, entity: bool = False) -> bool:
-    """Whether a question about ``subject`` would be worth offering.
-
-    Generic section names, ordinals and bare numbers never are. A lone word
-    is only a subject when it is a code symbol or a graph entity.
-    """
-
     norm = _normalized(subject)
     if not norm or norm in GENERIC_HEADINGS:
         return False
@@ -172,11 +132,8 @@ _PROCESS_LEADS = frozenset(
 
 
 def phrase(subject: str) -> str:
-    """A question about ``subject``: how it works for a symbol or a process."""
-
     words = _normalized(subject).split()
     if not is_symbol(subject) and words and words[0] in _PROCESS_LEADS:
-        # An imperative heading ("Upgrade from the old image") is a task.
         return f"How do I {subject[:1].lower()}{subject[1:]}?"
     process = is_symbol(subject) or (bool(words) and words[-1].endswith(_PROCESS_SUFFIXES))
     return f"How does {subject} work?" if process else f"What is {subject}?"
@@ -199,8 +156,6 @@ def _generation(context: ServiceContext, source_name: str) -> str:
 def _admitted(
     context: ServiceContext, source_name: str, principal: str | None, groups: list[str] | None
 ) -> set[str] | None:
-    """The artifact ids the caller may read, or ``None`` when ACLs are off."""
-
     from pheasant.services.inventory import reader
 
     admit = reader(context, principal, groups)
@@ -213,16 +168,6 @@ def _admitted(
 
 
 def _heading_of(raw: str) -> str | None:
-    """``raw`` as a heading worth asking about, or ``None``.
-
-    A heading names something: a rule (``# -----``) does not, and neither do a
-    date line or a street address, which a web page's text yields as often as
-    real sections and which sorted first among headings one document uses.
-    A heading that is itself a question ("What is in it?") leans on its own
-    document for what "it" is, and "What does X say about What is in it?"
-    asks nothing anyone could act on, so it is not offered either.
-    """
-
     heading = raw.strip().strip("#").strip()
     if not 2 < len(heading) <= 80 or heading.lower() in _FURNITURE:
         return None
@@ -247,8 +192,6 @@ def _chunk_headings(row: Any) -> list[str]:
 
 
 def _ranked(documents: dict[str, set[str]]) -> list[dict]:
-    # Ties go to a heading with no figures in it: a section's name before a
-    # version, a date or an address.
     ranked = sorted(
         documents.items(),
         key=lambda item: (
@@ -261,13 +204,6 @@ def _ranked(documents: dict[str, set[str]]) -> list[dict]:
 
 
 def _headings(context: ServiceContext, source_name: str, admitted: set[str] | None) -> list[dict]:
-    """Section headings by how many documents use them.
-
-    A chunk's ``heading_path`` is set only where the source extracts a
-    taxonomy, so the Markdown headings in the chunk text of a prose file are
-    read too: either is what indexing already holds, and neither needs a model.
-    """
-
     rows = context.state.rows(
         "SELECT c.artifact_id, c.heading_path, c.text, a.relative_path FROM chunks c "
         "JOIN artifacts a ON a.id = c.artifact_id WHERE c.source_id = ? "
@@ -291,8 +227,6 @@ def _entities(
         "SELECT e.source AS document, n.label FROM graph_edges e "
         "JOIN graph_nodes n ON n.kb_id = e.kb_id AND n.node_id = e.target "
         "WHERE e.kb_id = ? AND e.source_id = ? AND e.type = 'mentions' AND n.type = 'entity'",
-        # The graph is the region's, under its configured id, whichever
-        # knowledge base owns the source (`docs/how-to/knowledge-bases.md`).
         (context.config.knowledge_base_id, source_name),
     )
     documents: dict[str, set[str]] = {}
@@ -300,8 +234,6 @@ def _entities(
         if admitted is not None and str(row["document"]) not in admitted:
             continue
         label = str(row["label"] or "").strip()
-        # A site's footer is not its subject (`graph/boilerplate.py`); also
-        # read here so a graph built before that rule stops surfacing it.
         if 2 < len(label) <= 60 and not is_furniture_entity(label):
             documents.setdefault(label, set()).add(str(row["document"]))
     ranked = sorted(documents.items(), key=lambda item: (-len(item[1]), item[0].lower()))
@@ -316,8 +248,6 @@ def _questions(
     principal: str | None,
     groups: list[str] | None,
 ) -> list[str]:
-    """Templated questions a search scoped to the source can find passages for."""
-
     from pheasant.services import retrieval
 
     kept: list[str] = []
@@ -347,12 +277,6 @@ def _questions(
 def _companion_questions(
     context: ServiceContext, source_name: str, admitted: set[str] | None
 ) -> list[str]:
-    """Verified Question Companion questions of the source's documents, if any.
-
-    ``ready`` is the companion's verified state: each question carries a quote
-    from the document that answers it. Stale companions read as pending.
-    """
-
     from pheasant.persistence import question_companions
 
     try:
@@ -388,7 +312,6 @@ def _build(
 ) -> dict[str, Any]:
     headings = _headings(context, source_name, admitted)
     entities = _entities(context, kb_id, source_name, admitted)
-    # Alternate so neither kind crowds the other out of five questions.
     heading_subjects = [(h["heading"], False) for h in headings]
     entity_subjects = [(e["entity"], True) for e in entities]
     subjects: list[tuple[str, bool]] = []
@@ -398,8 +321,6 @@ def _build(
     subjects.extend(
         (heading_subjects if len(headings) > len(entities) else entity_subjects)[shorter:]
     )
-    # A verified Question Companion question is better than a template: it was
-    # written from the source's text and each answer was quoted back to it.
     verified = _companion_questions(context, source_name, admitted)
     documents = len(admitted) if admitted is not None else _document_count(context, source_name)
     return {
@@ -407,8 +328,6 @@ def _build(
         "documents": documents,
         "generation": generation,
         "built_at": _now(),
-        # Nothing here was written by a model, so it costs nothing to rebuild
-        # and cannot claim what the source does not hold.
         "model_written": False,
         "headings": headings[:MAX_HEADINGS],
         "entities": entities[:MAX_ENTITIES],
@@ -430,8 +349,6 @@ def _stored(context: ServiceContext, kb_id: str, source_name: str) -> dict[str, 
         "SELECT generation, guide_json FROM source_guides WHERE kb_id = ? AND source_name = ?",
         (kb_id, source_name),
     )
-    # Follow-up questions read the cache directly and must also reject old
-    # rules without counting documents or starting a rebuild on the Ask path.
     if not rows or not str(rows[0]["generation"]).startswith(_GENERATION_PREFIX):
         return None
     try:
@@ -447,8 +364,6 @@ def guide(
     principal: str | None = None,
     principal_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """The source's guide, rebuilt first if the source changed since it was built."""
-
     kb_id = context.knowledge_base(knowledge_base)
     generation = _generation(context, source_name)
     admitted = _admitted(context, source_name, principal, principal_groups)
@@ -488,8 +403,6 @@ def starters(
     principal_groups: list[str] | None = None,
     limit: int = MAX_QUESTIONS,
 ) -> dict[str, Any]:
-    """Questions to open a chat with: a few from each source's guide, round-robin."""
-
     from pheasant.security.authorization import require_permission, scoped_principal
 
     require_permission("knowledge.use")
@@ -517,18 +430,6 @@ def next_questions(
     citations: list[dict[str, Any]],
     limit: int = 3,
 ) -> list[dict[str, str]]:
-    """Three questions to ask next, from the stored guides of the cited sources.
-
-    Reads stored rows only: no search, no model, no rebuild, so an answer pays
-    nothing for them. A source with no guide yet contributes nothing until a
-    start screen or a source overview builds one.
-
-    Under ACL enforcement no guide is stored, so the questions come from the
-    headings of the documents the answer cited instead: the caller was allowed
-    every one of them, and a heading read from one is a section the source
-    holds. pheasant-kb enforces ACLs, and every answer there offered nothing.
-    """
-
     asked = question.strip().lower()
     if context.config.security.acl_enforced:
         return _cited_questions(context, asked, citations, limit)
@@ -548,15 +449,12 @@ def next_questions(
     return picked
 
 
-#: Cited documents read for next questions under ACL enforcement.
 MAX_CITED_DOCUMENTS = 8
 
 
 def _cited_questions(
     context: ServiceContext, asked: str, citations: list[dict[str, Any]], limit: int
 ) -> list[dict[str, str]]:
-    """Next questions from the headings of the documents an answer cited."""
-
     chunk_ids: list[str] = []
     artifact_ids: list[str] = []
     for citation in citations:
@@ -587,8 +485,6 @@ def _cited_questions(
     except Exception:  # noqa: BLE001 - next questions never fail the answer
         logger.debug("could not read the cited documents' headings", exc_info=True)
         return []
-    # Each cited document in citation order, its headings in reading order,
-    # taken round-robin so one long document does not supply all three.
     by_document: dict[str, list[tuple[str, str]]] = {a: [] for a in artifact_ids}
     for row in rows:
         artifact = str(row["artifact_id"])
@@ -596,8 +492,6 @@ def _cited_questions(
             pair = (str(row["source_id"]), heading)
             if pair not in by_document[artifact]:
                 by_document[artifact].append(pair)
-    # A one-word heading ("Build", "Usage") is a document's furniture more
-    # often than its subject: within each document, named sections go first.
     for artifact, headings in by_document.items():
         by_document[artifact] = sorted(
             (pair for pair in headings if askable(pair[1])), key=lambda pair: " " not in pair[1]
@@ -620,19 +514,10 @@ def _cited_questions(
     return picked
 
 
-#: This module's name on the change feed (`sync/change_feed.py`).
 CONSUMER = "source_guides"
 
 
 def consume(context: ServiceContext, changes: list[Any]) -> int:
-    """Rebuild the guide of each source a finished sync changed.
-
-    The change feed's consumer. A guide is rebuilt lazily anyway when its
-    generation moves, but answers read only stored guides, so rebuilding here
-    keeps their next questions current without making an answer pay for it.
-    Under ACL enforcement nothing is stored, so there is nothing to rebuild.
-    """
-
     if context.config.security.acl_enforced:
         return 0
     from pheasant.services.artifacts import is_artifacts_source
@@ -647,8 +532,6 @@ def consume(context: ServiceContext, changes: list[Any]) -> int:
     }
     configured = context.config.knowledge_base_id
     for name in sorted(sources):
-        # Stored under the knowledge base that owns the source, where its
-        # answers read it (`next_questions`).
         try:
             guide(context, name, owner_of(name, configured))
         except Exception:  # noqa: BLE001 - one source (an archived kb's) never stalls the feed
@@ -657,6 +540,4 @@ def consume(context: ServiceContext, changes: list[Any]) -> int:
 
 
 def register(feed: Any, context: ServiceContext) -> None:
-    """Add the guide consumer to a change-feed runner."""
-
     feed.register(CONSUMER, lambda changes: consume(context, changes))

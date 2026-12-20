@@ -1,31 +1,3 @@
-"""The agent loop's Decisions API gates (``assistant.decisions``).
-
-Acceptance:
-
-1. The client speaks the measured wire: ``POST {base}/decisions`` with
-   ``model`` / ``input`` / named ``questions``, typed answers back, usage
-   recorded as input tokens. A key, model or route that is not there opens a
-   per-process circuit; a transient failure does not.
-2. ``beta`` writes nothing until the evidence is judged sufficient: a thin
-   round costs a judgement and a search, never an answer that is thrown away.
-3. A follow-up search is *chosen* from candidates the evidence names, and
-   "none" stops the search when no new retrieval arm remains.
-4. Passages judged irrelevant are left out of the answer's context, never
-   below ``prune_min_keep``.
-5. The first draft is written at ``draft_reasoning_effort``; a rejected draft
-   is rewritten once at the assistant's own effort (or as ``repair_efforts``
-   says, per config or per request), and a second rejection is returned and
-   reported as degraded.
-6. Every unusable judgement falls back to the model-written grade the loop
-   always had, *and says so* — never silently read as "sufficient".
-7. ``shadow`` acts on nothing: same answer, same model calls as ``off``, with
-   the agreement recorded.
-8. ``off`` (or no key) is the classic loop: no decisions request, no payload
-   block, the same trace.
-
-The workflow half needs the ``agent`` extra and skips without it.
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,16 +22,7 @@ def _clean_circuit():
     decisions.reset_circuit()
 
 
-# ------------------------------------------------------------------ wire fakes
-
-
 def _answers(payload: dict, script: dict[str, Any]) -> dict:
-    """Answer every question a request asks, from a ``{name: value}`` script.
-
-    Predicates default to 0.9 (relevant_* included); choices to their first
-    option; anything scripted as ``"refuse"`` comes back as a refusal.
-    """
-
     answers = []
     for question in payload["questions"]:
         name = question["name"]
@@ -92,8 +55,6 @@ def _answers(payload: dict, script: dict[str, Any]) -> dict:
 
 
 class _Wire:
-    """A ``_http_json`` stand-in: scripted decisions, recorded requests."""
-
     def __init__(self, *scripts: dict[str, Any], error: str | None = None):
         self.scripts = list(scripts)
         self.error = error
@@ -112,9 +73,6 @@ class _Wire:
 
 def _decider(**overrides: Any) -> Decider:
     return replace(Decider(api_key="sk-test"), **overrides)
-
-
-# ------------------------------------------------------------------ the client
 
 
 def test_the_client_posts_typed_questions_and_parses_typed_answers(monkeypatch) -> None:
@@ -224,9 +182,6 @@ def test_a_reply_without_answers_is_unavailable_not_empty(monkeypatch) -> None:
         _decider().decide("x", [decisions.predicate("a", "?")])
 
 
-# ------------------------------------------------------------- key resolution
-
-
 def _settings(**decisions_fields: Any) -> SimpleNamespace:
     from pheasant.config.assistant_decisions import AssistantDecisionsSettings
 
@@ -285,15 +240,11 @@ def test_the_config_section_refuses_nonsense() -> None:
             AssistantDecisionsSettings(**bad)
 
 
-# ------------------------------------------------------------- calibration
-
-
 def test_choose_threshold_minimises_expected_cost() -> None:
     samples = [(0.95, True), (0.9, True), (0.7, True), (0.6, False), (0.3, False), (0.1, False)]
     best = decisions.choose_threshold(samples)
     assert 0.6 < best["threshold"] <= 0.7
     assert (best["false_positives"], best["false_negatives"]) == (0, 0)
-    # Dropping a needed passage costs five times reading an unneeded one.
     noisy = [(0.9, True), (0.25, True), (0.3, False), (0.2, False), (0.1, False)]
     lenient = decisions.choose_threshold(noisy, false_negative_cost=5.0)
     assert lenient["threshold"] <= 0.25 and lenient["false_negatives"] == 0
@@ -311,9 +262,6 @@ def test_text_preview_emits_increments_and_does_not_repeat_after_restart() -> No
     for delta in ("Staged retrieval is", " on [1]."):
         preview(delta)
     assert "".join(sent) == "Staged retrieval is on [1]."
-
-
-# ---------------------------------------------------------------- the workflow
 
 
 def _hit(name: str) -> dict[str, Any]:
@@ -343,8 +291,6 @@ class _Search:
 
 
 class _LLM:
-    """An OpenAI ``gpt-6-luna`` handle that records how it was asked."""
-
     provider = "openai"
     model_id = "gpt-6-luna"
     api_key = "sk-test"
@@ -438,8 +384,8 @@ def test_beta_judges_first_and_writes_once_at_draft_effort(monkeypatch) -> None:
 def test_a_thin_round_costs_a_judgement_and_a_chosen_search_not_an_answer(monkeypatch) -> None:
     search = _Search({QUESTION: [_hit("overview")]})
     wire = _Wire(
-        {"sufficient": 0.1, "miss": "location"},  # round 1: thin; pick a candidate
-        {"sufficient": 0.95},  # round 2
+        {"sufficient": 0.1, "miss": "location"},
+        {"sufficient": 0.95},
         {"grounded": 0.9, "responsive": 0.9},
     )
     llm = _LLM(["It is configured under workflow_options [1] [2]."])
@@ -482,8 +428,6 @@ def test_exhausted_rounds_write_once_with_an_evidence_gap(monkeypatch) -> None:
 
 
 def _thin_then_judged(settled: float) -> tuple[_Wire, _LLM]:
-    """A thin round judged on previews, then an answer the judge reads."""
-
     wire = _Wire(
         {
             "sufficient": 0.05,
@@ -499,9 +443,6 @@ def _thin_then_judged(settled: float) -> tuple[_Wire, _LLM]:
 
 
 def test_an_answer_that_settles_the_question_is_not_stamped_with_a_gap(monkeypatch) -> None:
-    # "What replaced PDFium?" of a region where PDFium is the replacement: the
-    # previews read as "absent", the writer read whole documents and answered
-    # with the correction. The judge of the finished answer withdraws the gap.
     wire, llm = _thin_then_judged(settled=0.9)
     result = _run(_Search({QUESTION: [_hit("overview")]}), llm, _decider(), monkeypatch, wire)
 
@@ -683,13 +624,10 @@ def test_a_request_picks_its_own_repair_ladder(monkeypatch) -> None:
     efforts, judged = run(repair_efforts="low", max_repairs=2)
     assert efforts == ["low", "low", None]
     assert (judged["max_repairs"], judged["repair_efforts"]) == (2, ["low"])
-    # One bad entry voids the ladder rather than shifting it: the config's runs.
     efforts, judged = run(repair_efforts=["medium", "low"])
     assert efforts == ["low", "low"] and judged["repair_efforts"] == ["low"]
-    # An empty ladder is a request for the assistant's own effort.
     efforts, judged = run(repair_efforts=[])
     assert efforts == ["low", None] and judged["repair_efforts"] == []
-    # Out of range or not an integer: the configured count.
     for bad in (9, -1, True, "2"):
         assert run(max_repairs=bad)[1]["max_repairs"] == 1
 
@@ -733,8 +671,6 @@ def test_a_second_rejection_is_returned_and_reported(monkeypatch) -> None:
 def test_a_failed_rewrite_ends_the_workflow_with_its_evidence(monkeypatch) -> None:
     search = _Search({QUESTION: [_hit("config")]})
     wire = _Wire({"sufficient": 0.95}, {"grounded": 0.1, "responsive": 0.9})
-    # Let repeated failures reach LangGraph's old recursion limit if the
-    # acceptance gate keeps routing back to the same rewrite.
     llm = _LLM(["Draft [1].", *[ProviderError("writer unavailable") for _ in range(48)]])
 
     result = _run(search, llm, _decider(), monkeypatch, wire)
@@ -841,9 +777,6 @@ def test_per_request_gates_narrow_what_runs(monkeypatch) -> None:
     assert llm.log[0]["effort"] is None, "no acceptance gate, so no cheap draft"
 
 
-# ------------------------------------------------------------ end to end
-
-
 def _config(mode: str = "beta"):
     from pheasant.config.schema import PheasantConfig
 
@@ -924,9 +857,6 @@ def test_mode_off_sends_no_decisions_request_and_no_payload_block(monkeypatch) -
     assert "decisions" not in payload
     assert all(url.endswith("/chat/completions") for url in seen)
     assert payload["answer"] == "Set it [1]."
-
-
-# ------------------------------------------------- assess_evidence, both surfaces
 
 
 @pytest.fixture
@@ -1052,9 +982,6 @@ def test_no_key_and_a_failed_endpoint_are_different_refusals(surfaces, monkeypat
     assert "OPENAI_API_KEY" in str(mcp)
 
 
-# ------------------------------------------------------- the judge's context
-
-
 def test_fit_keeps_what_fits_and_shares_the_rest() -> None:
     from pheasant.assistant.decisions import CHARS_PER_TOKEN, JUDGE_RESERVED_TOKENS
 
@@ -1069,16 +996,11 @@ def test_fit_keeps_what_fits_and_shares_the_rest() -> None:
 
 
 def test_a_long_artifacts_judgement_is_fitted_not_refused(monkeypatch) -> None:
-    """A composed artifact's acceptance check read all 57 documents the writer
-    read, and every call was a 422 ("exceeds the 32768-token context limit"):
-    the gate judged nothing and the trace said the endpoint was unavailable."""
-
     from pheasant.assistant.decisions import CHARS_PER_TOKEN, JUDGE_RESERVED_TOKENS
 
     hit = _hit("manual")
     hit["chunks"] = [{"text_preview": "Reference text. " * 4_000}]
     wire = _Wire({"sufficient": 0.95, "grounded": 0.9, "responsive": 0.9})
-    # An answer that leaves less room than its passage: the passage is cut.
     answer = "Configure the relay as documented. " * 160 + "[1]"
     decider = _decider(context_tokens=4_096)
     result = _run(_Search({QUESTION: [hit]}), _LLM([answer]), decider, monkeypatch, wire)
@@ -1110,9 +1032,6 @@ def test_an_answer_longer_than_the_judge_is_not_sent(monkeypatch) -> None:
 
 
 def test_a_key_in_the_question_never_reaches_a_follow_up_search() -> None:
-    """Found on prod: the follow-up choice the Decisions API was sent, and the
-    search it picked, carried a key pasted into the question."""
-
     from pheasant.assistant.workflows.decision_questions import followup_candidates
 
     key = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"

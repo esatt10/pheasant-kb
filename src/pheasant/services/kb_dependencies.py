@@ -1,5 +1,3 @@
-"""Find direct and nested board dependencies without exposing other owners."""
-
 from __future__ import annotations
 
 from typing import Any

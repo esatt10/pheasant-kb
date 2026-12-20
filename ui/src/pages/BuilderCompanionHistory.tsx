@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../components/form";
 import { request } from "../api/client";
 
 type History = { revision:number; history:{lineage_id:string;question_id?:string;event_type:string;source_revision?:number;answer_revision?:number;evidence_revision?:number;label_revision?:number;policy_version?:string;observed_at:string}[] };
@@ -47,10 +48,10 @@ export function BuilderCompanionHistory({artifactId,origin,scope}:{artifactId:st
     catch(e){if(scopeCurrent.current===requestScope)setError(e instanceof Error?e.message:"Could not cancel this job.");}
   }
   return <details className="builder-companion-history"><summary>Question history and jobs</summary>
-    <div className="builder-actions"><button className="btn" onClick={()=>void start("retry")}>Retry questions</button><button className="btn" onClick={()=>void start("request_more")}>Request more</button><button className="btn" onClick={()=>void refreshJobs()}>Refresh jobs</button></div>
+    <div className="builder-actions"><Button onClick={()=>void start("retry")}>Retry questions</Button><Button onClick={()=>void start("request_more")}>Request more</Button><Button onClick={()=>void refreshJobs()}>Refresh jobs</Button></div>
     {job&&<p role="status">{job.action} · {job.status} · job {job.id}</p>}{error&&<p role="alert">{error}</p>}
     {jobs.map(item=><article key={item.id}><strong>{item.action} · {item.status}</strong><small>{item.id} · {(item.targets||[]).length} target(s)</small>
-      {["queued","running"].includes(item.status)&&<button className="btn" onClick={()=>void cancel(item.id)}>Cancel job</button>}</article>)}
+      {["queued","running"].includes(item.status)&&<Button onClick={()=>void cancel(item.id)}>Cancel job</Button>}</article>)}
     {!history&&<p className="muted small">Loading history…</p>}
     {history&&<><small>Current revision {history.revision}</small>{history.history.length?history.history.map((item,i)=><article key={item.lineage_id+":"+i}>
       <strong>{item.event_type}</strong><small>{item.observed_at} · source r{item.source_revision ?? "?"} · answer r{item.answer_revision ?? "?"} · evidence r{item.evidence_revision ?? "?"} · policy {item.policy_version ?? "?"}</small>

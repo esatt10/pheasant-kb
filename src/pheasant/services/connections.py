@@ -1,21 +1,3 @@
-"""Connect an account, check it, list what is connected, take one away.
-
-The operations behind ``/connections*`` and MCP ``list_connections`` /
-``connect_service`` / ``test_connection`` / ``remove_connection`` /
-``start_service_sign_in``. A connection is what a source reads with (a git
-token, a Drive sign-in, an API token) or what a model service is called with
-(an OpenAI or Foundry key), held sealed in the region's state store
-(``connections/vault.py``) so a person can start a region from nothing and
-connect everything from the UI, an agent from MCP, a script over HTTP.
-
-Two rules shape every answer. **A secret never comes back**: a listing shows
-the provider, the account the service named, and the last four characters.
-**A rejected secret is not stored**: when the service answers 401/403 the
-connection is refused (``CONNECTION_REJECTED``) rather than saved to fail on the
-first sync; a service this region cannot reach is stored with that said, since
-a key for a firewalled endpoint is still a key.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -52,25 +34,18 @@ class ConnectRequest:
     fields: dict[str, str] = field(default_factory=dict)
     name: str | None = None
     method: str | None = None
-    #: Ask the service whether it accepts the secret before storing it.
     verify: bool = True
     actor: str | None = None
-    #: ``http`` or ``mcp``: shown beside the connection, so a person can tell
-    #: what an agent connected from what they did.
     transport: str = "http"
 
 
 @dataclass(frozen=True)
 class SignInRequest:
-    """A browser sign-in to a service (Google Drive)."""
-
     provider: str = "google_drive"
     name: str | None = None
     client_id: str | None = None
     client_secret: str | None = None
-    #: A path on this region to send the browser back to.
     return_to: str | None = None
-    #: The address the browser reaches this region at; the adapter knows it.
     public_url: str = ""
     actor: str | None = None
 
@@ -88,8 +63,6 @@ def _settings(context: ServiceContext) -> Any:
 
 
 def _ready(context: ServiceContext, *, create: bool = True) -> vault.VaultKey:
-    """This process's key, installing the context's store if nothing has."""
-
     if not getattr(_settings(context), "enabled", True):
         raise ConnectionsUnavailable("connections are turned off (security.connections.enabled)")
     if resolve.installed_state() is not context.state:
@@ -110,8 +83,6 @@ def vault_status(context: ServiceContext) -> dict[str, Any]:
         key = _ready(context, create=False)
     except ConnectionsUnavailable as exc:
         settings = _settings(context)
-        # A process that may write /state generates its key on the first
-        # connection; say that rather than that nothing can be connected.
         writable = context.indexing is None or bool(getattr(context.indexing, "local", True))
         if writable and getattr(settings, "enabled", True) and settings.generate_key_file:
             return {"available": True, "key_source": "generated on first use", "reason": None}
@@ -136,8 +107,6 @@ def _public(context: ServiceContext, row: vault.Connection) -> dict[str, Any]:
     payload["label"] = entry.label if entry else row.provider
     payload["kind"] = entry.kind if entry else None
     payload["stands_in_for"] = bound
-    # An operator's variable wins; a reader deciding why a key is not used
-    # needs to see that here, not discover it.
     payload["overridden_by_environment"] = bool(bound and os.environ.get(bound, "").strip())
     payload["used_by"] = _used_by(context, row.name)
     return payload
@@ -158,15 +127,10 @@ def list_connections(context: ServiceContext) -> dict[str, Any]:
 
 
 def _client(spec: oauth.OAuthSpec) -> tuple[str | None, str | None]:
-    """The region's OAuth client for ``spec``'s service, from its variables."""
-
     return resolve.secret(spec.client_id_env), resolve.secret(spec.client_secret_env)
 
 
 def _catalog_entry(entry: providers.Provider) -> dict[str, Any]:
-    """A provider as the catalog shows it, saying whether its sign-in is ready
-    here: with a client configured, the form is one button."""
-
     payload = entry.public()
     for method, shown in zip(entry.methods, payload["methods"], strict=True):
         if method.oauth is not None:
@@ -210,12 +174,9 @@ def _fields(method: providers.Method, supplied: dict[str, str]) -> dict[str, str
 
 
 def connect(context: ServiceContext, request: ConnectRequest) -> dict[str, Any]:
-    """Check a secret with its service and store it as a connection."""
     _require_admin()
     try:
         provider = providers.provider(request.provider)
-        # Without a method, the first one that takes a token or key: a sign-in
-        # is not something a single call can complete.
         method = provider.method(
             request.method or next((m.id for m in provider.methods if not m.browser), None)
         )
@@ -280,7 +241,6 @@ def _row(context: ServiceContext, name: str) -> vault.Connection:
 
 
 def check(context: ServiceContext, name: str) -> dict[str, Any]:
-    """Ask the service again whether it accepts this connection."""
     _require_admin()
 
     key = _ready(context, create=False)
@@ -327,7 +287,6 @@ def _safe_return(value: str | None) -> str:
 
 
 def start_sign_in(context: ServiceContext, request: SignInRequest) -> dict[str, Any]:
-    """Open a browser sign-in; returns the address to send the person to."""
     _require_admin()
     try:
         provider = providers.provider(request.provider)
@@ -341,7 +300,6 @@ def start_sign_in(context: ServiceContext, request: SignInRequest) -> dict[str, 
     configured_id, configured_secret = _client(spec)
     given_id = (request.client_id or "").strip()
     client_id = given_id or configured_id
-    # A client given with the request comes with its own secret, or none.
     client_secret = (request.client_secret or "").strip() or (
         None if given_id else configured_secret
     )
@@ -415,8 +373,6 @@ def start_sign_in(context: ServiceContext, request: SignInRequest) -> dict[str, 
 def finish_sign_in(
     context: ServiceContext, *, state: str, code: str | None, error: str | None
 ) -> dict[str, Any]:
-    """Complete a sign-in the service redirected back; ``return_to`` is where to go."""
-
     key = _ready(context, create=False)
     digest = hashlib.sha256((state or "").encode("ascii", "replace")).hexdigest()
     pending = vault.by_oauth_state(context.state, digest) if state else None
@@ -448,8 +404,6 @@ def finish_sign_in(
     except (oauth.OAuthError, vault.VaultUnavailable) as exc:
         return {"ok": False, "name": name, "return_to": return_to, "detail": str(exc)}
     try:
-        # A token that is already near expiry is refreshed into the secret about
-        # to be sealed, so a rotated refresh token is the one kept.
         oauth.access_token_for(method.oauth, secret, persist=secret.update)
     except oauth.OAuthError as exc:
         return {"ok": False, "name": name, "return_to": return_to, "detail": str(exc)}

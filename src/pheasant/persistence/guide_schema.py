@@ -1,9 +1,3 @@
-"""DDL for a source's guide (`services/source_guides.py`).
-
-Kept out of `schema.py`, which the module ratchet wants split rather than
-grown; it joins ``CORE_SCHEMA`` there, as `gap_store.GAP_SCHEMA` does.
-"""
-
 from __future__ import annotations
 
 SOURCE_GUIDES_SCHEMA = """

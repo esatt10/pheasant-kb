@@ -1,19 +1,3 @@
-"""Exports and uploads as background jobs: idempotent, watchable, never blocking.
-
-What must hold:
-
-1. **An export is a job.** It starts at once, runs in the background, is
-   followed with ``GET /jobs/{id}/wait`` / MCP ``wait_for_job`` (or streamed
-   from ``/jobs/{id}/events``), and its file is fetched with
-   ``GET /jobs/{id}/download``.
-2. **Idempotent.** The same export asked again while it runs returns that job;
-   asked again once finished over unchanged content, the finished job and its
-   file; over either surface. A changed document is a new export.
-3. **An upload is a job too** (``background=true``): it answers once the files
-   are received, the same drop while it lands returns the same job, and a file
-   whose name already holds those bytes is not stored twice.
-"""
-
 from __future__ import annotations
 
 import io
@@ -109,13 +93,10 @@ def test_an_export_is_a_job_followed_and_downloaded(region: dict[str, Any]) -> N
         "files/records/b.md",
         "manifest.jsonl",
     } <= names
-    # The job shows where every surface lists background work.
     assert any(j["id"] == job["id"] for j in client.get("/jobs").json()["jobs"])
 
-    # Asked again over unchanged content: the finished job and its file.
     again = client.post("/sources/reference/exports", json={"format": "zip"}).json()
     assert again["id"] == job["id"] and again["reused"] == "ready"
-    # A folder is a different export.
     folder = client.post("/sources/reference/exports", json={"path_prefix": "records"}).json()
     assert folder["id"] != job["id"]
     assert _wait(client, folder["id"])["result"]["files"][0]["filename"] == "reference-records.zip"
@@ -139,7 +120,6 @@ def test_asking_again_while_it_runs_returns_the_same_job_on_both_surfaces(
         assert second["id"] == first["id"] and second["reused"] == "running"
         over_mcp = tools.start_source_export(region["kb"], "reference", "jsonl")
         assert over_mcp["id"] == first["id"] and over_mcp["reused"] == "running"
-        # Not ready yet: the download says so, and how to wait.
         early = client.get(f"/jobs/{first['id']}/download")
         assert early.status_code == 409 and "EXPORT_NOT_READY" in early.text
         waited = tools.wait_for_job(first["id"], timeout_seconds=0.2)
@@ -179,7 +159,6 @@ def test_refusals_name_the_problem(region: dict[str, Any]) -> None:
         file.unlink()
     gone = client.get(done["result"]["download"])
     assert gone.status_code == 410 and "EXPORT_EXPIRED" in gone.text
-    # And asking again rebuilds it rather than handing back a job with no file.
     rebuilt = client.post("/sources/reference/exports", json={"format": "jsonl"}).json()
     assert rebuilt["reused"] is None and _wait(client, rebuilt["id"])["status"] == "succeeded"
 
@@ -202,7 +181,6 @@ def test_storing_the_same_bytes_under_the_same_name_is_idempotent(tmp_path: Path
     assert again.path == first.path
     different = store_upload(tmp_path, "notes.md", b"# Other\n")
     assert different.filename == "notes-2.md" and not different.unchanged
-    # A copy that already holds these bytes is found too.
     assert store_upload(tmp_path, "notes.md", b"# Other\n").path == different.path
     assert sorted(p.name for p in tmp_path.iterdir()) == ["notes-2.md", "notes.md"]
 
@@ -241,14 +219,12 @@ def test_an_upload_is_a_job_and_a_repeat_stores_nothing_twice(
     assert done["status"] == "succeeded", done
     assert [item["filename"] for item in done["result"]["stored"]] == ["one.md", "two.md"]
 
-    # Landed and finished: the same files again store nothing new.
     later = _wait(client, client.post("/sources/upload", files=files, data=form).json()["job_id"])
     assert later["result"]["status"] == "unchanged"
     assert [item["filename"] for item in later["result"]["unchanged"]] == ["one.md", "two.md"]
     landed = Path(region["root"]) / "state" / "uploads" / "drop"
     assert sorted(p.name for p in landed.iterdir()) == ["one.md", "two.md"]
 
-    # Without background the reply is the synchronous one it always was.
     sync = client.post(
         "/sources/upload",
         files=[("files", ("three.md", b"# Three\n"))],

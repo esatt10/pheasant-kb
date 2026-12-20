@@ -1,5 +1,3 @@
-"""Authorization across HTTP, MCP, indirect writes and credential lifetimes."""
-
 from __future__ import annotations
 
 import ast
@@ -377,14 +375,6 @@ def test_missing_role_token_values_fail_closed(region):
 
 
 def test_a_reader_may_export_a_source_on_both_surfaces(region):
-    """A source export is reading, as `read_document` is: `knowledge.use`.
-
-    Over HTTP the Reader passes the permission gate and reaches the operation
-    (a 404 for a source that does not exist, never a 403). Over MCP the tool
-    named `export_source` is invoked rather than refused. Both read the one
-    manifest entry each, so they cannot drift apart.
-    """
-
     _, client, _ = region
     assert HTTP_PERMISSIONS[("GET", "/sources/{source_name}/export")] == "knowledge.use"
     assert MCP_PERMISSIONS["export_source"] == "knowledge.use"
@@ -416,7 +406,6 @@ def _mcp_post(client, role, method, params):
         headers={
             **headers(role),
             "accept": "application/json, text/event-stream",
-            # The MCP transport's DNS-rebinding guard admits loopback hosts.
             "host": "127.0.0.1:8765",
         },
     )
@@ -428,10 +417,6 @@ def _mcp_post(client, role, method, params):
 
 
 def test_each_role_is_listed_the_tools_it_may_call(region):
-    """``tools/list`` is the call rule read ahead of time: an Admin sees every
-    tool, a Contributor a subset, a Reader a smaller one, and each listed tool
-    is one that role may call."""
-
     import asyncio
 
     from pheasant.mcp_server.server import create_mcp_server

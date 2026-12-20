@@ -1,5 +1,3 @@
-"""Discovery state for a public web collection, carried by its sync checkpoint."""
-
 from __future__ import annotations
 
 import gzip

@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, MouseEvent as ReactMouseEvent } from "react";
 
-/**
- * Reversible, canvas-local hiding for nodes. This never changes the underlying
- * catalog, linked files, or groups; callers only omit hidden nodes at render.
- * A stationary 550ms pointer hold delegates to the caller. Moving 10px,
- * releasing, leaving the element, or cancelling before the hold expires cancels it.
- */
 export function useCanvasRemoval<T>(onHold: (node: T, x: number, y: number) => void) {
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -42,8 +36,6 @@ export function useCanvasRemoval<T>(onHold: (node: T, x: number, y: number) => v
   }, []);
 
   const onPointerDown = useCallback((event: ReactPointerEvent, node: T) => {
-    // Mouse right-click is handled by contextmenu; only primary mouse/touch/pen
-    // can start a hold gesture.
     if ((event.pointerType === "mouse" && event.button !== 0) || event.button > 0) return;
     clear();
     suppressClick.current = false;

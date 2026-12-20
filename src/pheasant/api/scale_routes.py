@@ -1,5 +1,3 @@
-"""Routes for evaluated retrieval routing policies and cross-region federation."""
-
 from __future__ import annotations
 
 from typing import Any

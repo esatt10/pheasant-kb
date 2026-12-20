@@ -1,20 +1,3 @@
-"""Job snapshots shared across processes, and how a reader knows one is dead.
-
-`jobs.JobRegistry` keeps jobs in memory and, in a role-split deployment,
-publishes each as an atomic JSON file under ``<state>/jobs`` so API replicas
-can show what an indexer is doing. Split from `jobs.py` when the snapshot
-store learned to tell a running job from an orphaned one, which is the part
-here worth reading on its own:
-
-a snapshot is rewritten every :data:`SNAPSHOT_HEARTBEAT_SECONDS` while its job
-runs, so the file's age is the evidence. A process that dies mid-job (a
-container recreated during a sync) or a task dead-lettered at claim, never
-run, writes nothing more, and its last snapshot said "running" forever:
-nothing else ever ends it, and ``/jobs`` refuses to clear a running job. A
-running snapshot silent past :data:`SNAPSHOT_STALE_SECONDS` therefore reads as
-failed, and a process that can write the directory rewrites it so.
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,29 +9,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-#: How long a running source may report nothing before it is called stalled.
-#: Generous on purpose — see the module docstring. A big PDF or a rate-limited
-#: embedding batch is slow, not stuck.
 STALL_AFTER_SECONDS = 300.0
 
-#: A shared snapshot is rewritten this often while its job runs, progress or
-#: not, so its file's age says whether the process behind it is alive. A
-#: running snapshot older than SNAPSHOT_STALE_SECONDS lost its process (a
-#: restarted container, a task dead-lettered at claim) and reads as failed;
-#: without this it said "running" forever, because nothing else ends it.
 SNAPSHOT_HEARTBEAT_SECONDS = 30.0
 SNAPSHOT_STALE_SECONDS = 150.0
 
 
 class JobSnapshotStore:
-    """Atomic cross-process snapshots for role-split deployments.
-
-    Indexers own the writable state mount and publish one JSON file per job;
-    API replicas mount the same directory read-only and only list/read it.
-    Atomic replacement means a reader sees either the previous complete
-    update or the next complete update, never a partially written payload.
-    """
-
     def __init__(self, path: str | Path, max_records: int) -> None:
         self.path = Path(path)
         self.max_records = max(1, int(max_records))
@@ -89,13 +56,6 @@ class JobSnapshotStore:
         return records
 
     def reap_stale(self, keep: set[str]) -> None:
-        """Rewrite running snapshots whose process went away as failed.
-
-        Readers already show them failed (`_read`); writing it down is what lets
-        them be cleared and evicted. Ids in ``keep`` are this process's own live
-        jobs. A read-only replica cannot write and leaves this to the indexer.
-        """
-
         for path in list(self.path.glob("*.json")) if self.path.is_dir() else []:
             if path.stem in keep:
                 continue
@@ -120,8 +80,6 @@ class JobSnapshotStore:
             try:
                 path.unlink()
             except OSError:
-                # A read-only API replica can still display shared jobs; only
-                # the writable indexer can physically clear their snapshots.
                 continue
             removed.add(str(record.get("id") or path.stem))
         return removed
@@ -141,9 +99,6 @@ class JobSnapshotStore:
         return _refresh_snapshot(payload)
 
     def _evict(self) -> None:
-        # Counting directory entries does not require opening every snapshot.
-        # On a network share, rereading all jobs after every progress update
-        # cost more than the mutation that produced the progress.
         if sum(1 for _ in self.path.glob("*.json")) <= self.max_records:
             return
         records = self.list()
@@ -161,8 +116,6 @@ class JobSnapshotStore:
 
 
 def _interrupted(payload: dict[str, Any], written: float, silent: float) -> dict[str, Any]:
-    """A running snapshot whose process stopped writing it, as the failure it is."""
-
     ended = datetime.fromtimestamp(written, UTC).replace(microsecond=0).isoformat()
     payload.update(
         status="failed",
@@ -179,8 +132,6 @@ def _interrupted(payload: dict[str, Any], written: float, silent: float) -> dict
 
 
 def _refresh_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
-    """Advance wall-clock fields after a snapshot crosses process boundaries."""
-
     now = datetime.now(UTC)
     stalled = False
     for source in payload.get("sources") or []:
@@ -201,20 +152,10 @@ def _refresh_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-#: Sync outcomes that end a job as ``failed``.
 FAILED_SYNC_STATUSES = frozenset({"failed", "timeout", "limit_exceeded"})
 
 
 def sync_job_status(statuses: list[str]) -> str:
-    """The terminal job state for the sync results ``statuses``.
-
-    A failure outranks a cancel: a ``sync_all`` in which one source failed and
-    another was stopped has something wrong with it, which "cancelled" would
-    hide. A cancel outranks success, because a person who stopped a sync and
-    then sees its job say ``succeeded`` has been told the opposite of what
-    happened.
-    """
-
     if any(status in FAILED_SYNC_STATUSES for status in statuses):
         return "failed"
     if any(status == "cancelled" for status in statuses):

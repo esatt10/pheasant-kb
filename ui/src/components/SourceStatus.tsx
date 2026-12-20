@@ -1,11 +1,5 @@
 import type { SourceRecord } from "../api/types";
 
-/** A source's status with the share of it the index can read.
- *
- * "healthy · 99.9%" says what "degraded" alone could not: whether a few pages
- * failed or most of them did. The tooltip names what failed; the score already
- * leaves out anything removed or archived since the sync.
- */
 export function SourceStatus({ source }: { source: SourceRecord }) {
   const status = source.last_status ?? "—";
   const health = source.health;

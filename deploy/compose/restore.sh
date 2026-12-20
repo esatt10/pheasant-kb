@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Restore a pheasant-kb backup: `docker compose run --rm restore <name> [--force]`.
-#
-# <name> is a directory backup.sh wrote under ./backups. Safe by default:
-#
-#   * every file is checked against SHA256SUMS before anything is touched;
-#   * it refuses while a pheasant service is running, because a restore under a
-#     live indexer interleaves two histories;
-#   * it refuses a stack that already holds data unless --force, and with
-#     --force it replaces nothing it has not kept: the current database is
-#     dumped to backups/pre-restore-<time>/ and the current /state and
-#     /memory contents are moved aside into .replaced-<time>/ on their own
-#     volumes. Delete those once the restored stack is confirmed.
-#
-# The database is restored in one transaction, so a failed restore leaves it
-# as it was.
 set -euo pipefail
 
 BACKUPS="${BACKUPS_DIR:-/backups}"
@@ -65,7 +50,7 @@ if [ -n "$running" ]; then
     exit 1
 fi
 
-has_entries() {  # has_entries <dir>: anything besides earlier .replaced-* folders
+has_entries() {
     [ -d "$1" ] && [ -n "$(find "$1" -mindepth 1 -maxdepth 1 ! -name '.replaced-*' -print -quit)" ]
 }
 tables="$(psql --tuples-only --no-align --command \
@@ -102,11 +87,6 @@ if [ -n "$populated" ]; then
 fi
 
 echo "pheasant-kb: restoring the database"
-# A backup taken on the TimescaleDB image (pheasant-kb before it moved to
-# deploy/postgres) carries that image's own extensions, which pheasant never
-# used: CREATE EXTENSION timescaledb / timescaledb_toolkit and the rows of their
-# catalog schemas. This image has neither, so those entries -- and only those --
-# are left out of the restore; every pheasant table, index and row is kept.
 toc="$(mktemp)"
 trap 'rm -f "$toc" "$toc.keep"' EXIT
 pg_restore --list "$source_dir/db.pgdump" > "$toc"
@@ -118,10 +98,9 @@ if [ "$skipped" -gt 0 ]; then
 fi
 pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
     --use-list="$toc.keep" --dbname="${PGDATABASE:-pheasant}" "$source_dir/db.pgdump"
-# Fresh statistics, so the planner picks the BM25 and key indexes at once.
 psql --quiet --command "ANALYZE" >/dev/null
 
-unpack() {  # unpack <name> <dir>
+unpack() {
     if [ -f "$source_dir/$1.tar.gz" ]; then
         echo "pheasant-kb: restoring $2"
         mkdir -p "$2"

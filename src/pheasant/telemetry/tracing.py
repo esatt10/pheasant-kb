@@ -1,10 +1,3 @@
-"""OTLP transport and lifecycle, separate from the local interaction ledger.
-
-Azure's managed agent supplies standard OTEL_* variables and accepts gRPC.
-Explicit Pheasant endpoints retain their existing HTTP/protobuf semantics.
-No endpoint means no SDK, exporter, thread or network activity.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -26,7 +19,6 @@ def parse_headers(raw: str | None) -> dict[str, str]:
 
 
 def destination(settings: Any, signal: str = "traces") -> tuple[str, str, dict[str, str]]:
-    """Resolve explicit configuration and standard per-signal/base OTLP variables."""
     explicit = getattr(settings, "otlp_endpoint", None)
     prefix = f"OTEL_EXPORTER_OTLP_{signal.upper()}"
     specific = os.environ.get(f"{prefix}_ENDPOINT")
@@ -62,7 +54,7 @@ def exporter(settings: Any, signal: str) -> Any:
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 
             cls = OTLPSpanExporter
-        else:  # `_log_exporter` is deprecated from 1.46 in favour of `log_exporter`
+        else:
             try:
                 from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
             except ImportError:
@@ -166,7 +158,6 @@ class Tracing:
         return None
 
     def export_span(self, span: dict[str, Any], *, ui: bool = False) -> None:
-        """Export recorded IDs unchanged: stdout, queue, ledger and Azure must join."""
         if not self.enabled:
             return
         from datetime import datetime

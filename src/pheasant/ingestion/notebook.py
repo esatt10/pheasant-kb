@@ -1,14 +1,3 @@
-"""A Jupyter notebook's indexable text: its cells, not its JSON.
-
-An ``.ipynb`` file is JSON whose bulk is usually *outputs*: base64 images,
-rendered HTML, stack traces. Indexing the raw file would put all of that in the
-full-text index and leave the code and prose that a reader is looking for
-diluted across chunks of escaped quotes. So the cells are read in order:
-Markdown and raw cells as they are, code cells fenced with the notebook's
-language. Outputs are dropped. Deterministic, stdlib only; a file that is not
-valid notebook JSON is returned unchanged, so it still indexes as text.
-"""
-
 from __future__ import annotations
 
 import json

@@ -1,22 +1,3 @@
-"""Sharing that follows the source: refreshed on every incremental sync.
-
-A Drive or SharePoint file's sharing can change while its bytes do not, and
-the sync skips an unchanged file before reading it, so the ACL written when it
-was indexed would stay as it was. :func:`refresh` closes that gap from the
-listing alone: each listed item already carries its sharing in
-``metadata["acl"]`` (the connectors read it with the listing), so the stored
-ACL of every artifact whose sharing moved is rewritten in place. No chunk,
-vector or graph row is touched (PERF-3), and an unchanged refresh writes
-nothing but its own summary row.
-
-The summary -- when sharing was last read, how many files are shared with
-anyone, with the organization or only with named people, and which groups the
-ACLs name -- is one ``sync_fingerprints`` row per source, so it needs no new
-table. :func:`describe` reads it for ``describe_source``, and adds the groups
-that no directory mapping knows (``security.groups`` or the IdP sync), because
-a group nobody can be a member of hides its files from everyone.
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,23 +5,14 @@ from typing import Any
 
 from pheasant.security.acl import normalize_acl
 
-#: Connector types whose listing carries each file's sharing.
 SHARING_CONNECTORS = frozenset({"gdrive", "sharepoint"})
 
-#: The ``sync_fingerprints`` scope of a source's sharing summary.
 SCOPE = "permissions:{name}"
 
-#: ACL rows rewritten per statement batch.
 UPDATE_BATCH = 500
 
 
 def refresh(state: Any, source_name: str, connector_type: str, items: list[Any]) -> dict:
-    """Rewrite the stored ACL of every listed file whose sharing moved.
-
-    Returns the sync's ``permissions`` detail (empty for a connector that reads
-    no sharing, or a listing that carried none).
-    """
-
     if connector_type not in SHARING_CONNECTORS:
         return {}
     wanted: dict[str, str | None] = {}
@@ -104,8 +76,6 @@ def _summarize(acls: Any) -> dict:
 
 
 def describe(state: Any, config: Any, source_name: str, connector_type: str) -> dict | None:
-    """The source's sharing state for ``describe_source``, or None when it reads none."""
-
     if connector_type not in SHARING_CONNECTORS:
         return None
     security = config.security

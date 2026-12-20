@@ -1,11 +1,3 @@
-"""Managed identity on the internal boundaries, and on the Foundry resource.
-
-Offline, like `test_entra_identity.py`: tokens are signed with a local key and
-the identity endpoint is a monkeypatched function. What is under test is the
-one rule every boundary now follows (`security/service_auth.py`) and that a
-configured token keeps working on both ends.
-"""
-
 from __future__ import annotations
 
 import time
@@ -83,7 +75,6 @@ def test_with_no_token_a_sender_asks_its_managed_identity(
     monkeypatch.setattr(service_auth, "managed_identity_token", fake_mi)
     assert service_auth.outbound_token("BOUNDARY_TOKEN", _identity()) == "mi-token"
     assert asked == [(f"api://{APP}", "")]
-    # Off, nothing changes: no token is no token.
     assert service_auth.outbound_token("BOUNDARY_TOKEN", _identity(enabled=False)) == ""
 
 
@@ -100,8 +91,6 @@ def test_a_receiver_admits_an_identity_only_with_the_boundary_role(
         )
         == "managed_identity"
     )
-    # The worker boundary's identity cannot read the graph: the role is what
-    # keeps the boundaries apart under one app registration.
     assert (
         service_auth.inbound_method(
             f"Bearer {indexer}", "BOUNDARY_TOKEN", service_auth.GRAPH_QUERY, identity
@@ -196,6 +185,5 @@ def test_foundry_uses_the_key_when_there_is_one_and_the_identity_when_not(
     target, headers = calls[0]
     assert "resource=https%3A%2F%2Fcognitiveservices.azure.com" in target
     assert headers == {"X-IDENTITY-HEADER": "header-secret"}
-    # Not a Foundry host: a missing key still sends nothing.
     assert foundry.credential_headers("https://api.openai.com/v1", "") == {}
     entra.clear_token_cache()

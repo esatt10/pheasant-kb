@@ -1,17 +1,3 @@
-"""Everything outside the index, asked as one arm: live sources and the web.
-
-The hybrid search has one slot for results that are not stored here
-(``live``): it calls ``run(query, max_results)`` beside the text, vector and
-graph arms and fuses what comes back by rank. :class:`OutsideQuery` fills that
-slot with both outside arms at once, so a search waits for the slower of the
-two rather than their sum, and the fusion sees one ranked list with each
-answer's best hit from each arm near the top.
-
-It keeps :class:`~pheasant.federation.arm.LiveQuery`'s interface (``local``,
-``names``, ``run``, ``summary``), so nothing that takes a live query changes,
-and an answer with no live source and no web is never given one.
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -21,8 +7,6 @@ from typing import Any
 
 
 class OutsideQuery:
-    """One answer's live sources (or none) and its web arm."""
-
     def __init__(self, live: Any | None, web: Any) -> None:
         self.live = live
         self.web = web
@@ -52,15 +36,10 @@ class OutsideQuery:
         return interleave(live_hits, web_hits), report
 
     def summary(self) -> dict[str, Any] | None:
-        """The live sources' summary; ``None`` with none, so an answer that
-        asked only the web carries no ``live`` block (its ``web`` block says it)."""
-
         return self.live.summary() if self.live is not None else None
 
 
 def interleave(*lists: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One list, rank by rank: each arm's first hit, then each one's second."""
-
     merged: list[dict[str, Any]] = []
     for rank in range(max((len(hits) for hits in lists), default=0)):
         merged.extend(hits[rank] for hits in lists if rank < len(hits))

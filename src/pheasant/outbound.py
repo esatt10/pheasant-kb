@@ -1,34 +1,3 @@
-"""One way out of the region: a breaker, a cap and a budget for every outside call.
-
-A web search, a page read and a live source's tool call are the region asking
-someone else. Each can be slow, refuse, or hang, and each used to be a plain
-call with its own timeout, so one answer's research could hold eight threads on
-a host that had stopped answering, and the next answer would send eight more.
-This module is the one place those calls go through, and it makes three
-promises, each a refusal rather than a wait:
-
-* **A destination that keeps failing is left alone for a while.** Three
-  failures in a row open its breaker; it is tried again after a cool-off that
-  doubles up to two minutes, by one call at a time (half-open). A refusal
-  (``circuit_open``) costs nothing and names the destination.
-* **No destination holds more than its share of the process.** Each has a
-  small concurrency cap and the process has a ceiling over all of them; a call
-  past either is refused at once (``busy``) instead of queuing behind work that
-  may never finish.
-* **No answer spends more than it was given.** An answer opens a budget (calls
-  and seconds) and every call inside it draws from it; each call's timeout is
-  also the smaller of its own and the request's remaining time
-  (``request_budget``), so nothing outlives the question that asked for it.
-
-A failed call is retried once, with jitter, honouring ``Retry-After``, and only
-when the remaining time allows. Only a destination's own failure (a timeout,
-a refused connection, a 5xx, a 429) counts toward its breaker: a refusal the
-region makes itself (robots.txt, a page too large) is not the host's fault.
-
-Everything here is in memory and per process, so it never reaches the request
-path's database and a restart starts every breaker closed.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -47,11 +16,8 @@ T = TypeVar("T")
 FAILURES_TO_OPEN = 3
 COOL_OFF_SECONDS = 5.0
 MAX_COOL_OFF_SECONDS = 120.0
-#: Calls in flight to one destination; a page host gets fewer than a service.
 DEFAULT_CONCURRENCY = 4
-#: Calls in flight from this process, across every destination.
 PROCESS_CONCURRENCY = 32
-#: The shortest timeout worth starting a call with.
 MIN_CALL_SECONDS = 0.25
 RETRY_BASE_SECONDS = 0.4
 MAX_RETRY_AFTER_SECONDS = 5.0
@@ -60,8 +26,6 @@ REASONS = ("circuit_open", "busy", "budget", "deadline")
 
 
 class OutboundRefused(RuntimeError):
-    """The region declined to make a call; nothing was sent."""
-
     def __init__(self, destination: str, reason: str) -> None:
         super().__init__(f"{destination}: {reason}")
         self.destination = destination
@@ -69,8 +33,6 @@ class OutboundRefused(RuntimeError):
 
 
 class Transient(RuntimeError):
-    """A failure the destination caused, worth a retry and a breaker count."""
-
     def __init__(self, message: str, *, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
@@ -112,7 +74,6 @@ class Breaker:
     def failed(self) -> None:
         with self.lock:
             if self.probing:
-                # The probe failed: open again for twice as long.
                 self.probing = False
                 self.opened_at = time.monotonic()
                 self.cool_off = min(self.cool_off * 2, MAX_COOL_OFF_SECONDS)
@@ -124,8 +85,6 @@ class Breaker:
                 self.opened_total += 1
 
     def released(self) -> None:
-        """A probe that ended without a verdict (a refusal of our own)."""
-
         with self.lock:
             self.probing = False
 
@@ -140,8 +99,6 @@ class Breaker:
 
 @dataclass
 class Budget:
-    """What one answer may spend outside the region."""
-
     calls: int
     seconds: float
     started: float = field(default_factory=time.monotonic)
@@ -177,8 +134,6 @@ _BUDGET: ContextVar[Budget | None] = ContextVar("pheasant_outbound_budget", defa
 
 
 class Gate:
-    """The process's breakers and caps. One instance, :data:`GATE`."""
-
     def __init__(self, *, process_cap: int = PROCESS_CONCURRENCY) -> None:
         self._lock = threading.Lock()
         self._breakers: dict[str, Breaker] = {}
@@ -215,8 +170,6 @@ class Gate:
         return [s["destination"] for s in self.states() if s["state"] != "closed"]
 
     def reset(self) -> None:
-        """Forget every breaker (tests, and an operator's reconnect)."""
-
         with self._lock:
             self._breakers.clear()
             self._in_flight.clear()
@@ -233,14 +186,6 @@ class Gate:
         transient: Callable[[BaseException], bool] | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> T:
-        """Run ``fn(timeout)`` against ``destination`` under every limit.
-
-        ``transient`` says whether an exception is the destination's failure
-        (counted, retried) or the caller's own refusal (passed straight up).
-        :class:`Transient`, ``TimeoutError`` and ``ConnectionError`` always
-        are.
-        """
-
         budget = _BUDGET.get()
         breaker = self.breaker(destination)
         attempt = 0
@@ -307,14 +252,11 @@ def _retry_wait(error: BaseException, attempt: int) -> float:
     after = getattr(error, "retry_after", None)
     if isinstance(after, (int, float)) and after > 0:
         return min(float(after), MAX_RETRY_AFTER_SECONDS)
-    # Full jitter: anywhere up to the backoff, so retries do not line up.
     return random.uniform(0, RETRY_BASE_SECONDS * (2 ** (attempt - 1)))  # noqa: S311
 
 
 @contextlib.contextmanager
 def budget(calls: int, seconds: float) -> Iterator[Budget]:
-    """Open one answer's budget; nested calls inside it draw from it."""
-
     opened = Budget(calls=max(0, int(calls)), seconds=max(0.0, float(seconds)))
     token = _BUDGET.set(opened)
     try:
@@ -328,8 +270,6 @@ def active_budget() -> Budget | None:
 
 
 def bind(current: Budget | None) -> contextlib.AbstractContextManager[None]:
-    """Carry a budget into a worker thread (a pool starts with an empty context)."""
-
     @contextlib.contextmanager
     def _bound() -> Iterator[None]:
         token = _BUDGET.set(current)

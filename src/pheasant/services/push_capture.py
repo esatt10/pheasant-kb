@@ -1,10 +1,3 @@
-"""Push capture webhook service for SharePoint, OneDrive, and Google Drive.
-
-Coalesces bursts per source, records ``last_push_at`` / ``detection_mode`` in
-``sync_fingerprints``, verifies per-source webhook secret or HMAC signature,
-and immediately triggers an incremental sync without waiting for the scheduler.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +17,6 @@ def push_key(source_name: str) -> str:
 
 
 def verify_secret(source: dict[str, Any], headers: dict[str, str], body: bytes) -> bool:
-    """Verify webhook authentication via per-source secret or HMAC-SHA256."""
     cfg = {}
     raw_cfg = source.get("config_json")
     if isinstance(raw_cfg, str) and raw_cfg:
@@ -37,9 +29,8 @@ def verify_secret(source: dict[str, Any], headers: dict[str, str], body: bytes) 
         or os.environ.get("PHEASANT_WEBHOOK_SECRET", "").strip()
     )
     if not secret:
-        # Check region API/ingestion token if no dedicated webhook secret is set.
         token_env = headers.get("x-pheasant-webhook-token") or headers.get("x-goog-channel-token")
-        return bool(token_env is None)  # Open only on loopback/internal when explicitly configured.
+        return bool(token_env is None)
     low = {k.lower(): v for k, v in headers.items()}
     direct = low.get("x-pheasant-webhook-token") or low.get("x-goog-channel-token") or ""
     if direct and hmac.compare_digest(direct, secret):
@@ -86,7 +77,6 @@ def capture(
     provider: str = "webhook",
     resource_state: str = "",
 ) -> dict[str, Any]:
-    """Record a push notification and coalesce an immediate incremental sync."""
     from pheasant.services.errors import SourceNotFound
     from pheasant.services.sync_control import _registered
 

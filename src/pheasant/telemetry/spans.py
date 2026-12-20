@@ -1,5 +1,3 @@
-"""Small metadata-only spans at process and dependency boundaries."""
-
 from __future__ import annotations
 
 import inspect
@@ -30,9 +28,6 @@ def span(
     from opentelemetry import trace
     from opentelemetry.trace import SpanKind, Status, StatusCode
 
-    # Most dependencies already run inside an SDK span. Let the SDK inherit
-    # it directly: avoid parsing W3C headers and minting unused random IDs on
-    # every database statement. Only transport/queue boundaries need decoding.
     inherited = trace.get_current_span().get_span_context().is_valid
     ambient = None if inherited else current_trace()
     if traceparent is None and ambient:
@@ -68,8 +63,6 @@ def instrument(
     inbound: bool = False,
     require_parent: bool = False,
 ):
-    """Also wrap streaming RPCs for the lifetime of iteration, on their own thread."""
-
     def decorate(function):
         def context(args, kwargs):
             parent = None

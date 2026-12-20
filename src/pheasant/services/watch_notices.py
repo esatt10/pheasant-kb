@@ -1,15 +1,3 @@
-"""Watch notices: no watcher loses a question without being told.
-
-Every path that deletes, archives or retires a saved artifact calls
-:func:`notify_removal` inside the transaction that removes the row (the
-fleet's `_defer_removal` included), so a removal and its notices commit
-together. A notice copies the question and its last answer, because it
-outlives the artifact. Archiving pauses the watches instead of ending them,
-and restoring resumes them with a ``restored`` notice. Losing access pauses
-only that person's watches (``access_lost``). Split from
-:mod:`pheasant.services.watches`, which owns the watches themselves.
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,8 +25,6 @@ from pheasant.services.watches import (
 
 logger = logging.getLogger(__name__)
 
-#: Removal reasons (the proposal's codes). Archiving ones pause a watch and can
-#: be restored; the rest end it.
 REASONS = (
     "deleted",
     "deleted_bulk",
@@ -57,7 +43,6 @@ REASONS = (
 PAUSING = frozenset({"archived", "archived_retention", "access_lost"})
 RESTORABLE = frozenset({"archived", "archived_retention", "access_lost"})
 
-#: How a notice reads, by reason.
 REASON_LABELS: dict[str, str] = {
     "deleted": "Deleted",
     "deleted_bulk": "Deleted with others",
@@ -87,14 +72,6 @@ _REMOVING: ContextVar[_Removal | None] = ContextVar("pheasant_watch_removal", de
 
 @contextmanager
 def removing(reason: str, actor: str | None = None, *, batch: bool = False) -> Iterator[None]:
-    """Say why the removals inside happen; the outermost reason wins.
-
-    `artifact_lifecycle.delete_many` deletes each artifact through
-    `artifacts.delete`, and a folder removal reaches `artifacts.forget_removed`
-    through `archive.archive_documents`: the path the person took is the
-    reason a watcher should read, not the helper it went through.
-    """
-
     if _REMOVING.get() is not None:
         yield
         return
@@ -105,10 +82,6 @@ def removing(reason: str, actor: str | None = None, *, batch: bool = False) -> I
         yield
     finally:
         _REMOVING.reset(token)
-
-
-# --------------------------------------------------------------------------
-# Notices
 
 
 def unread(context: ServiceContext, who: str) -> int:
@@ -126,8 +99,6 @@ def list_notices(
     unread_only: bool = False,
     limit: int = 50,
 ) -> dict[str, Any]:
-    """What happened to questions the caller watched: removed, archived, restored."""
-
     require_permission("knowledge.use")
     who = _who(principal)
     clause = " AND read_at IS NULL" if unread_only else ""
@@ -203,15 +174,6 @@ def notify_removal(
     records: dict[str, dict[str, Any]] | None = None,
     transaction: bool = False,
 ) -> int:
-    """Tell every other watcher that these artifacts are going; the notices written.
-
-    Called *inside* the transaction that removes the rows (``transaction`` is
-    for a caller that holds none), so the removal and its notices commit
-    together or not at all. The reason and actor of an enclosing
-    :func:`removing` win over what the helper passed. Deleting ends the
-    watches; archiving and losing access pause them.
-    """
-
     ids = [str(i) for i in artifact_ids if i]
     if not ids:
         return 0
@@ -292,8 +254,6 @@ def notify_removal(
 def notify_restored(
     context: ServiceContext, artifact_ids: list[str], actor: str | None = None
 ) -> int:
-    """Resume the watches an archive paused, and tell the same people."""
-
     ids = [str(i) for i in artifact_ids if i]
     if not ids:
         return 0
@@ -347,8 +307,6 @@ def notify_restored(
 
 
 def pause_principal(context: ServiceContext, principal: str, reason: str = "access_lost") -> int:
-    """Pause everything one person watches (they lost access); tell only them."""
-
     rows = context.state.rows(
         "SELECT artifact_id FROM artifact_watchers WHERE kb_id=? AND principal=? AND state=?",
         (_kb(context), principal, ACTIVE),
@@ -369,7 +327,7 @@ def pause_principal(context: ServiceContext, principal: str, reason: str = "acce
                     _kb(context),
                     principal,
                     artifact_id,
-                    None,  # nothing about the content: they can no longer read it
+                    None,
                     (known.get(artifact_id) or {}).get("title"),
                     reason,
                     None,
@@ -390,8 +348,6 @@ def pause_principal(context: ServiceContext, principal: str, reason: str = "acce
 
 
 def resume_principal(context: ServiceContext, principal: str) -> int:
-    """Access came back: the watches it paused resume."""
-
     rows = context.state.rows(
         "SELECT COUNT(*) AS n FROM artifact_watchers WHERE kb_id=? AND principal=? "
         "AND pause_reason='access_lost'",

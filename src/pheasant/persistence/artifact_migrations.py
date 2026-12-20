@@ -1,5 +1,3 @@
-"""Idempotent migration of saved artifact metadata and publication snapshots."""
-
 from __future__ import annotations
 
 import json
@@ -7,12 +5,6 @@ from typing import Any
 
 
 def migrate_saved_artifacts(state: Any) -> None:
-    """Add the session, channel and archive columns to a pre-existing ``saved_artifacts``.
-
-    Both migration paths call it, for `_migrate_evaluation_progress`'s reason,
-    and it widens ``durable_jobs`` too (the same change shipped both tables).
-    """
-
     from pheasant.persistence.durable_jobs import migrate_durable_jobs
 
     migrate_durable_jobs(state)
@@ -64,7 +56,6 @@ def migrate_saved_artifacts(state: Any) -> None:
 
 
 def migrate_run_outputs(state: Any) -> None:
-    """Seal pre-transition outputs before operational retention can prune them."""
     from pheasant.persistence.artifact_publications import publish
 
     for table, key, prefix, eligible in (

@@ -1,5 +1,3 @@
-"""Bounded public reads and structured source adapters."""
-
 from __future__ import annotations
 
 import contextlib
@@ -72,8 +70,7 @@ class FetchError(RuntimeError):
         self.publisher_url = publisher_url
 
 
-class ResponseTooLarge(FetchError):
-    """This publisher needs a more selective endpoint."""
+class ResponseTooLarge(FetchError): ...
 
 
 def url(value: str, base: str | None = None) -> str:
@@ -158,12 +155,6 @@ def _host_gap() -> float:
 
 
 def _pace(name: str | None, deadline: float) -> None:
-    """Space requests to one host across every company researched at once.
-
-    Companies are researched in parallel, and several of them can share a
-    host (a job board, a registry, a CDN). Each run already backs off a host
-    that rate-limits it; this keeps parallel runs from arriving together.
-    """
     gap = _host_gap()
     if not gap or not name:
         return
@@ -198,7 +189,6 @@ def _request(target: str, deadline: float, headers: dict | None = None) -> tuple
         else http.client.HTTPConnection(name, timeout=timeout)
     )
 
-    # Pin each connection to the validated DNS answers while retaining Host and TLS SNI.
     def connect(_address, timeout, source_address=None):
         last = None
         for address in addresses:
@@ -253,7 +243,6 @@ def _request(target: str, deadline: float, headers: dict | None = None) -> tuple
 
 
 def read_robots(base: str, robots_cache: dict[str, str], deadline: float) -> str:
-    """``base``'s robots.txt, read once into ``robots_cache``; raises when unavailable."""
     if base in robots_cache:
         return robots_cache[base]
     robots_url = url("/robots.txt", base)
@@ -268,10 +257,6 @@ def read_robots(base: str, robots_cache: dict[str, str], deadline: float) -> str
     if code == 200:
         robots_cache[base] = body[:ROBOTS_LIMIT].decode("utf-8-sig", errors="replace")
     elif 400 <= code < 500 and code != 429:
-        # RFC 9309 2.3.1.3: an unavailable robots.txt (any 4xx, 401 and
-        # 403 included) means no rules. A bot wall answering 403 for
-        # robots.txt says nothing about the pages; if it blocks them
-        # too, each page fetch is refused on its own.
         robots_cache[base] = ""
     else:
         raise _http_error(
@@ -288,11 +273,6 @@ def fetch(
     accept: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> tuple[str, str, str]:
-    """Read one public page robots.txt admits, following same-site redirects.
-
-    ``headers`` are sent with the page request (not with robots.txt): the
-    workflow's careful reading of a host that refused it (``workflow._careful``).
-    """
     deadline = time.monotonic() + 14
     extra = {**(headers or {}), **({"Accept": accept} if accept else {})}
     for _ in range(5):
@@ -400,12 +380,7 @@ class Document:
     ats: str | None = None
     employer: str | None = None
     posting_data_url: str | None = None
-    # Names read off logo images: a partner or platform banner is often
-    # pictures with no text at all.
     logos: list[str] = field(default_factory=list)
-    # How far a page off the company's site is trusted (credibility.py):
-    # ``known`` and ``credible`` may be cited, a ``credible`` one only once the
-    # company's own pages and known references fall short.
     standing: str = ""
 
     def dump(self) -> dict:
@@ -547,7 +522,6 @@ def topic(target: str, label: str = "") -> str | None:
 
 
 def _job_records(payload: object, target: str, limit: int) -> list[dict]:
-    """Walk bounded inert application data and project only job-shaped records."""
     pending = [(payload, False, 0)]
     rows = {}
     for _ in range(6000):
@@ -673,14 +647,12 @@ def job_metadata(node: dict, target: str, apply_link: str | None = None) -> dict
 
 
 def microsite_job_data(address: str) -> str | None:
-    """A public detail URL of the form /location/title/GUID/job/."""
     if identifier := crawl.microsite_job_id(address):
         return url(f"/data/{identifier}.json", address)
     return None
 
 
 def directemployers_job_data(address: str) -> str | None:
-    """The publisher's public job asset is scoped to the requesting job host."""
     if identifier := crawl.microsite_job_id(address):
         folder = (urlsplit(address).hostname or "").replace(".", "-")
         return f"https://microsites.dejobs.org/{folder}/data/{identifier.upper()}.json"
@@ -846,8 +818,6 @@ def parse(
             )
             if isinstance(value, str)
         ]
-        # Tag managers and pixels usually install through an inline snippet,
-        # and a CMS's asset paths are most visible on images.
         + [
             script.string[:4000]
             for script in soup.find_all("script", src=False, limit=60)
@@ -946,14 +916,6 @@ _CONTROL = re.compile(r"\b(?:button|btn|cookie|consent|breadcrumb|menu)\b", re.I
 
 
 def _blocks(main) -> list[str]:
-    """Visible text in reading order, one entry per block.
-
-    Page builders set headings in ``h4``-``h6`` and lists in ``span`` and
-    ``div`` elements, so reading only paragraphs, list items and the top
-    three heading levels lost a services page's whole offering. A ``div``
-    or ``span`` counts when it holds text and no block of its own.
-    """
-
     parts: list[str] = []
     taken: set[int] = set()
     for tag in main.find_all(True, limit=6000):
@@ -986,9 +948,6 @@ _LOGO_STYLE = frozenset(
 
 
 def logo_label(value: str) -> str:
-    """The name a logo image shows: ``MicrosoftDynamics365_Logo_White.png``
-    is "Microsoft Dynamics 365", ``Infios-Logo.png`` is "Infios"."""
-
     stem = value.strip()
     bare = stem.split("?", 1)[0].split("#", 1)[0]
     if "/" in bare or _IMAGE_FILE.search(bare):
@@ -1014,8 +973,6 @@ def logo_label(value: str) -> str:
 
 
 def _logo_wall(image) -> bool:
-    """Three or more pictures with next to no text around them."""
-
     for level, parent in enumerate(image.parents):
         if level >= 8 or parent.name in {"body", "main", "html", "[document]"}:
             return False
@@ -1087,7 +1044,6 @@ def _feed(target: str, body: str, kind: Kind) -> Document:
 
 
 def sitemap(target: str, body: str) -> dict:
-    """Read sitemap inventory without applying page-text relevance filters."""
     try:
         kind, locations = sitemap_locations(body)
     except ValueError as exc:
@@ -1102,7 +1058,7 @@ def sitemap(target: str, body: str) -> dict:
             except ValueError:
                 continue
             if address not in entries:
-                size += len(address) + 4  # Normalized ASCII URL and JSON delimiters.
+                size += len(address) + 4
                 if size > 1_500_000 or len(entries) >= (48 if kind == "sitemapindex" else 4000):
                     truncated = True
                     break

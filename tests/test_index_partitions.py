@@ -1,11 +1,3 @@
-"""Index work in 256 partitions, owned by one indexer each (`sync/partitions.py`).
-
-Against a real JetStream broker and Postgres: a task lands in its source's
-partition, an indexer claims only what it owns, a claim carries its fence and
-mark, two members split the partitions and a dead one's share is taken over
-with a new epoch, so the dead member's in-flight run cannot commit.
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -59,13 +51,12 @@ def _task(source: str, **payload) -> IndexTask:
 
 def test_the_partition_function_is_fnv1a_and_keeps_its_ranges():
     assert fnv1a("") == 0x811C9DC5
-    assert fnv1a("a") == 0xE40C292C  # the published FNV-1a test vector
+    assert fnv1a("a") == 0xE40C292C
     seen = {partition_of("kb", f"source-{i}") for i in range(4000)}
     assert seen <= set(range(SOURCE_PARTITIONS))
     assert len(seen) > SOURCE_PARTITIONS * 0.95
     documents = {partition_of("kb", "huge", f"doc-{i}.md") for i in range(2000)}
     assert documents == set(range(SOURCE_PARTITIONS, PARTITIONS))
-    # A source's tasks always share a partition.
     assert len({partition_of("kb", "docs") for _ in range(5)}) == 1
 
 
@@ -74,7 +65,7 @@ def test_rendezvous_moves_only_what_a_new_member_gains():
     three = assignment(["a", "b", "c"])
     moved = [p for p in range(PARTITIONS) if two[p] != three[p]]
     assert all(three[p] == "c" for p in moved)
-    assert 40 < len(moved) < 130  # about a third
+    assert 40 < len(moved) < 130
     assert {two[p] for p in range(PARTITIONS)} == {"a", "b"}
 
 
@@ -100,9 +91,6 @@ def test_a_task_is_published_to_its_partition_and_claimed_with_its_fence(queue, 
 
 
 def test_a_stream_made_before_partitioning_gains_their_subjects_and_keeps_its_retention(state):
-    """Found on prod: the subjects were added with a fresh config, whose `limits`
-    retention a work-queue stream refuses, so every partitioned publish failed."""
-
     settings = make_nats_queue_settings()
     names = dict(
         stream=settings["nats_stream"],
@@ -142,15 +130,15 @@ def test_an_indexer_claims_only_the_partitions_it_owns(queue, state):
     mine = PartitionOwnership(state, "indexer-a", busy=queue.busy)
     theirs = PartitionOwnership(state, "indexer-b")
     mine.step()
-    theirs.step()  # b joins; a still holds everything it took
-    mine.step()  # a releases b's share (nothing running there)
-    theirs.step()  # b takes it
+    theirs.step()
+    mine.step()
+    theirs.step()
     assert mine.held().isdisjoint(theirs.held())
     assert len(mine.held()) + len(theirs.held()) == PARTITIONS
     queue.ownership = mine
     source = next(f"s{i}" for i in range(500) if partition_of("kb", f"s{i}") in theirs.held())
     queue.publish(_task(source))
-    assert queue.claim("indexer-a") is None  # not ours to run
+    assert queue.claim("indexer-a") is None
     queue.ownership = theirs
     claimed = queue.claim("indexer-b")
     assert claimed is not None and claimed.source_id == source
@@ -165,7 +153,6 @@ def test_a_dead_members_partitions_are_taken_over_and_its_run_is_fenced(queue, s
     task = queue.claim("indexer-dead")
     partition = task.payload[PARTITION_KEY]
 
-    # The successor treats the member as dead once its heartbeat lapses.
     state.conn.execute(
         "UPDATE indexer_members SET heartbeat_at='2000-01-01T00:00:00+00:00'"
         " WHERE owner='indexer-dead'"
@@ -178,15 +165,12 @@ def test_a_dead_members_partitions_are_taken_over_and_its_run_is_fenced(queue, s
     successor = PartitionOwnership(state, "indexer-next", lease_seconds=30)
     successor.step()
     assert partition in successor.held()
-    # Silent for ten leases and more: the row itself is forgotten.
     members = {row["owner"] for row in state.rows("SELECT owner FROM indexer_members")}
     assert "indexer-dead" not in members and "indexer-next" in members
     assert successor.fence(partition).epoch == dead.fence(partition).epoch + 1
 
-    # The dead member's run reaches its commit and is refused.
     with commit_fence.adopt(task.payload), pytest.raises(commit_fence.FencedOut):
         commit_fence.finish_source(state, "kb", "docs", {"n": 1})
-    # It gives the task back at once, never as a dead letter.
     queue.nack(task, f"RuntimeError: {commit_fence.FencedOut.code}: moved")
     queue.ownership = successor
     again = None
@@ -206,7 +190,7 @@ def test_stopping_releases_every_partition_for_the_next_process(state):
     assert all(row["owner"] is None for row in commit_fence.owners(state))
     nxt = PartitionOwnership(state, "indexer-b")
     nxt.step()
-    assert len(nxt.held()) == PARTITIONS  # no lease to wait out
+    assert len(nxt.held()) == PARTITIONS
 
 
 def test_a_partition_still_running_is_released_only_once_idle(state):
@@ -218,9 +202,9 @@ def test_a_partition_still_running_is_released_only_once_idle(state):
     b = PartitionOwnership(state, "indexer-b")
     b.step()
     a.step()
-    assert moving not in a.held() and a.fence(moving) is not None  # draining
+    assert moving not in a.held() and a.fence(moving) is not None
     b.step()
-    assert moving not in b.held()  # its owner is live and has not let go
+    assert moving not in b.held()
     running.clear()
     a.step()
     b.step()

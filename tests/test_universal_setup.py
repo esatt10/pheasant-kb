@@ -1,19 +1,3 @@
-"""One-line setup over arbitrary targets, and one-line container hosting.
-
-Acceptance:
-
-1. Any target shape resolves to a source: folder, file, markdown notes,
-   obsidian vault, git repo (local + remote URL), web URL, s3://,
-   connector plugin name.
-2. A glob or ``--split`` over a folder-of-folders yields one source per
-   child directory, with de-duplicated names.
-3. ``pheasant up a b c`` writes one config with all three sources, indexes
-   them, and re-running it re-indexes nothing (idempotency spine).
-4. ``pheasant host`` generates a compose file plus a container-view config
-   whose paths are remapped into the image — without needing Docker.
-5. The UI's ``/sources/quick-add`` is the same resolution path over HTTP.
-"""
-
 from __future__ import annotations
 
 import os
@@ -49,9 +33,6 @@ def _sync_counts(output: str) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in re.findall(r"indexed=(\d+) skipped=(\d+)", output)]
 
 
-# --------------------------------------------------------------------- detection
-
-
 @pytest.mark.parametrize(
     "url",
     [
@@ -72,15 +53,12 @@ def test_git_urls_are_recognised(url: str) -> None:
     "url",
     [
         "https://docs.example.com/guide",
-        "https://github.com/owner/repo/blob/main/README.md",  # a page, not a clone
+        "https://github.com/owner/repo/blob/main/README.md",
         "https://example.com",
     ],
 )
 def test_non_git_urls_are_not_clones(url: str) -> None:
     assert is_git_url(url) is False
-
-
-# --------------------------------------------------------------- GitHub token
 
 
 def test_git_env_injects_a_github_token_for_https_github_urls(
@@ -102,10 +80,6 @@ def test_git_env_injects_a_github_token_for_https_github_urls(
 
     decoded = base64.b64decode(header.removeprefix("AUTHORIZATION: basic ")).decode()
     assert decoded == "x-access-token:ghp_secret123"
-    # The raw token itself never appears verbatim anywhere in the env dict
-    # (only its base64-of-"x-access-token:<token>" form) -- nothing here is
-    # ever placed on a subprocess argv list, so it cannot appear in a `ps`
-    # listing or leak into git's own error text either.
     assert "ghp_secret123" not in header
 
 
@@ -143,8 +117,8 @@ def test_git_env_falls_back_to_gh_token(monkeypatch: pytest.MonkeyPatch) -> None
 @pytest.mark.parametrize(
     "url",
     [
-        "https://gitlab.com/owner/repo.git",  # different host -- token must not leak here
-        "git@github.com:owner/repo.git",  # SSH already carries its own auth
+        "https://gitlab.com/owner/repo.git",
+        "git@github.com:owner/repo.git",
         "ssh://git@github.com/owner/repo.git",
     ],
 )
@@ -178,9 +152,6 @@ def test_git_env_with_no_token_set_is_unchanged(monkeypatch: pytest.MonkeyPatch)
 def test_fetch_target_passes_the_clone_url_through_to_git_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Wiring regression guard: a token configured in the environment must
-    actually reach the `git clone` subprocess, not just `_git_env` in
-    isolation."""
     from pheasant.targets import ResolvedTarget, fetch_target
 
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret123")
@@ -214,8 +185,6 @@ def test_fetch_target_passes_the_clone_url_through_to_git_env(
         for i in range(int(captured["env"]["GIT_CONFIG_COUNT"]))
     }
     assert "http.https://github.com/.extraheader" in pairs
-    # The token must never appear as an argv element (visible in a `ps`/Task
-    # Manager listing) -- only via the env-var-based git config mechanism.
     assert not any("ghp_secret123" in str(part) for part in captured["cmd"])
     assert captured["cmd"][1:6] == ["clone", "--quiet", "--depth", "1", "--no-tags"]
 
@@ -223,8 +192,6 @@ def test_fetch_target_passes_the_clone_url_through_to_git_env(
 def test_fetch_target_retries_a_public_github_repository_without_a_rejected_token(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A stale token must not make an otherwise public URL uncloneable."""
-
     from pheasant.targets import ResolvedTarget, fetch_target
 
     monkeypatch.setenv("GITHUB_TOKEN", "stale-token")
@@ -277,8 +244,6 @@ def test_fetch_target_retries_a_public_github_repository_without_a_rejected_toke
 def test_managed_fetch_retries_a_public_github_repository_without_a_rejected_token(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A stale token also must not block a subsequent managed refresh."""
-
     from pheasant.targets import _run_git
 
     monkeypatch.setenv("GITHUB_TOKEN", "stale-token")
@@ -339,7 +304,6 @@ def test_local_shapes_are_classified(tmp_path: Path, roots) -> None:
     def kind(path: Path) -> str:
         return resolve_target(str(path), clone_root=clone_root, workspace=workspace).type
 
-    # A vault is Markdown; obsidian_vault was retired into markdown_folder.
     assert kind(vault) == "markdown_folder"
     assert kind(repo) == "repository"
     assert kind(notes) == "markdown_folder"
@@ -410,8 +374,6 @@ def _git(cwd: Path, *args: str) -> str:
 def test_existing_remote_clone_fast_forwards_before_reuse(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A second materialization must advance HEAD, not merely fetch refs."""
-
     if shutil.which("git") is None:
         pytest.skip("git is not installed")
     from pheasant.targets import fetch_target, managed_repository_state
@@ -431,8 +393,6 @@ def test_existing_remote_clone_fast_forwards_before_reuse(
     _git(seed, "remote", "add", "origin", str(remote))
     _git(seed, "push", "-u", "origin", "main")
 
-    # Production rejects local-path clone transports. This test substitutes
-    # one only to exercise real git fetch/merge behavior without a network.
     monkeypatch.setattr("pheasant.targets.validate_clone_url", lambda url: url)
     monkeypatch.setattr("pheasant.targets._git_env", lambda _url=None: dict(os.environ))
     target = ResolvedTarget(
@@ -646,7 +606,6 @@ def test_github_subtree_rejects_encoded_path_traversal(roots) -> None:
     with pytest.raises(TargetError, match="S3 sources were removed"):
         resolve_target("s3://my-bucket/prefix", clone_root=clone_root, workspace=workspace)
 
-    # Step 31.1 plugin types pass through by name and resolve at dispatch.
     drive = resolve_target("gdrive:my-folder", clone_root=clone_root, workspace=workspace)
     assert drive.type == "gdrive"
     assert drive.local is False
@@ -659,16 +618,13 @@ def test_explicit_type_prefix_overrides_detection(tmp_path: Path, roots) -> None
     (folder / "a.md").write_text("# a", encoding="utf-8")
 
     target = resolve_target(f"docs:{folder}", clone_root=clone_root, workspace=workspace)
-    assert target.type == "document_folder"  # not the auto-detected markdown_folder
+    assert target.type == "document_folder"
 
 
 def test_missing_local_path_is_an_error(tmp_path: Path, roots) -> None:
     clone_root, workspace = roots
     with pytest.raises(TargetError):
         resolve_target(str(tmp_path / "nope"), clone_root=clone_root, workspace=workspace)
-
-
-# ------------------------------------------------------------------- collections
 
 
 def test_glob_and_split_expand_a_folder_of_folders(tmp_path: Path, monkeypatch) -> None:
@@ -697,9 +653,6 @@ def test_duplicate_names_are_disambiguated(tmp_path: Path, roots) -> None:
         workspace=workspace,
     )
     assert [t.name for t in targets] == ["docs", "docs-2"]
-
-
-# --------------------------------------------------------------------- `up` e2e
 
 
 def test_quick_add_registers_and_syncs_a_pasted_path(loaded_config, tmp_path: Path) -> None:
@@ -739,11 +692,6 @@ def _wait_until_not_syncing(client: TestClient, name: str, timeout_s: float = 30
 def test_quick_add_with_wait_false_registers_immediately_and_syncs_in_background(
     loaded_config, config_path: Path, tmp_path: Path
 ) -> None:
-    """The fix for the UI's "stuck at the form" / 504 report: registering a
-    source must return before indexing finishes, and GET /sources must show
-    live progress rather than the caller having to hold the connection open
-    for however long the first sync takes."""
-
     external = tmp_path / "pasted-notes-bg"
     external.mkdir()
     (external / "note.md").write_text("# Pasted\nSome content.\n", encoding="utf-8")
@@ -755,13 +703,9 @@ def test_quick_add_with_wait_false_registers_immediately_and_syncs_in_background
     assert response.status_code == 200
     body = response.json()
     assert body["sources"][0]["name"] == "pasted-notes-bg"
-    # Nothing was awaited — no synchronous sync result yet.
     assert body["sync_results"] == []
     assert body["syncing"] == ["pasted-notes-bg"]
 
-    # Visible as syncing immediately, before the background thread has
-    # necessarily even started — this is what a client polls right after
-    # the registration response to show a live "syncing" badge.
     immediate = next(s for s in client.get("/sources").json() if s["name"] == "pasted-notes-bg")
     assert immediate["syncing"] is True
 
@@ -785,7 +729,6 @@ def test_sync_source_with_wait_false_returns_immediately_and_settles(
     payload = response.json()
     assert payload["status"] == "syncing"
     assert payload["source_id"] == "pasted-notes-bg2"
-    # The job id is the handle the UI follows for live progress.
     assert payload["job_id"]
     settled = _wait_until_not_syncing(client, "pasted-notes-bg2")
     assert settled["sync_error"] is None
@@ -794,15 +737,6 @@ def test_sync_source_with_wait_false_returns_immediately_and_settles(
 def test_sync_source_with_wait_false_does_not_start_a_second_overlapping_sync(
     loaded_config, config_path: Path, tmp_path: Path
 ) -> None:
-    """Regression: found live — a source with no checkpoint yet (every
-    attempt does a full pass) got a background sync started twice in close
-    succession (a container-startup trigger landing on top of a manual
-    one), running two concurrent embedding-heavy passes over the same
-    source. That tripped the OpenAI embeddings endpoint's rate limit and
-    duplicated disk/CPU work for nothing. A second `wait: false` trigger
-    for a source that is already syncing must be a no-op, not a second
-    thread."""
-
     external = tmp_path / "pasted-notes-bg4"
     external.mkdir()
     (external / "note.md").write_text("# Pasted\nStill more content.\n", encoding="utf-8")
@@ -817,15 +751,9 @@ def test_sync_source_with_wait_false_does_not_start_a_second_overlapping_sync(
     assert first.json()["visibility"]["token"].startswith("pasted-notes-bg4:")
     assert second.json() == {
         "status": "already_syncing",
-        # No second job was created — the refusal is the point.
         "job_id": None,
-        # Empty on this role: an `all`/`indexer` process indexes locally, so
-        # nothing is published. The field exists because an `api` replica has
-        # no local job to report and returns its queue task ids here instead.
         "queued_tasks": [],
         "source_id": "pasted-notes-bg4",
-        # No token either: the pass already running took its write sequence
-        # when it began, so it could never make a token numbered now visible.
         "visibility": None,
     }
     settled = _wait_until_not_syncing(client, "pasted-notes-bg4")
@@ -841,17 +769,6 @@ def test_sync_source_with_wait_false_rejects_an_unknown_source(loaded_config) ->
 def test_sync_source_with_wait_false_accepts_a_source_known_only_to_the_state_registry(
     loaded_config, config_path: Path, tmp_path: Path
 ) -> None:
-    """Regression: a source registered at runtime (quick-add) lives in the
-    state registry immediately, but only lands in *this process's*
-    `config.sources` list. A second process reading the same `/state` —
-    the sync worker, or (as happened live) the API server after a
-    container restart — starts with a `config.sources` that has never
-    heard of it; only `SyncEngine._source`'s state-registry fallback makes
-    it syncable there. The `wait=false` validation must check the same
-    place `_source` ultimately does, not just `config.sources`, or a
-    perfectly good source 404s the moment a fresh process is asked to
-    sync it in the background."""
-
     external = tmp_path / "pasted-notes-bg3"
     external.mkdir()
     (external / "note.md").write_text("# Pasted\nEven more content.\n", encoding="utf-8")
@@ -859,8 +776,6 @@ def test_sync_source_with_wait_false_accepts_a_source_known_only_to_the_state_re
     first_process = TestClient(create_app(config=loaded_config, config_path=config_path))
     first_process.post("/sources/quick-add", json={"target": str(external), "sync_now": False})
 
-    # A fresh config load, same `/state` on disk — a new process's starting
-    # point, with an empty `config.sources` for anything not in the YAML.
     fresh_config = load_config(config_path)
     assert not any(s.name == "pasted-notes-bg3" for s in fresh_config.sources)
     second_process = TestClient(create_app(config=fresh_config, config_path=config_path))
@@ -873,7 +788,6 @@ def test_sync_source_with_wait_false_accepts_a_source_known_only_to_the_state_re
 
 
 def test_overview_reports_whether_there_is_a_graph_to_show(loaded_config) -> None:
-    """The lone-star-node case: a fresh KB must report has_content False."""
     app = create_app(config=loaded_config)
     client = TestClient(app)
 
@@ -898,7 +812,6 @@ def test_graph_route_filters_noisy_node_types(loaded_config) -> None:
 
     assert len(trimmed["nodes"]) < len(everything["nodes"])
     assert not any(n.get("type") in ("concept", "chunk") for n in trimmed["nodes"])
-    # Totals still describe the whole graph, so the UI can say "x of y".
     assert trimmed["total_nodes"] == everything["total_nodes"]
     assert trimmed["filtered"] is True
 

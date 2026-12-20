@@ -1,24 +1,3 @@
-"""External-IdP group sync with a staleness SLA (Product Step 32.4).
-
-The 32.2 ``security.groups`` config map stays the deterministic core;
-this module adds a *synced* principal->groups mapping pulled from an
-external identity provider (SCIM 2.0 ``/Groups``) so group grants track
-the directory without config edits. The mapping is persisted in the
-region's SQLite state (``idp_groups`` + ``idp_sync_meta``) and refreshed
-on the scheduler beat or on demand (``POST /security/idp/sync``).
-
-The staleness SLA is the load-bearing rule: when the last successful
-sync is older than ``security.idp.staleness_max_minutes`` (or has never
-happened), IdP-derived grants are **dropped — fail closed**. Nobody
-keeps group access on the strength of a directory the region can no
-longer see; config-mapped groups and explicit caller groups still apply.
-
-Disabled by default (``security.idp.enabled: false``): a standalone /
-config-mapped region behaves byte-identically to 32.2. The only network
-call lives in the module-level :func:`_http_get_json` (the connector
-pattern — stdlib urllib, monkeypatch-friendly, never invoked by tests).
-"""
-
 from __future__ import annotations
 
 import json
@@ -36,7 +15,6 @@ SCIM_PAGE_SIZE = 100
 
 
 def _http_get_json(url: str, token: str | None) -> dict[str, Any]:
-    """The single network hop; tests monkeypatch this."""
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     if token:
         request.add_header("Authorization", f"Bearer {token}")
@@ -45,13 +23,6 @@ def _http_get_json(url: str, token: str | None) -> dict[str, Any]:
 
 
 def fetch_scim_groups(base_url: str, token: str | None) -> dict[str, list[str]]:
-    """Principal -> sorted group names, from a SCIM 2.0 ``/Groups`` listing.
-
-    Paginates the standard ListResponse (``totalResults`` / ``startIndex`` /
-    ``Resources``); each group contributes its ``displayName`` to every
-    ``members[].value`` principal. Deterministic: sorted groups per
-    principal, duplicates collapsed.
-    """
     mapping: dict[str, set[str]] = {}
     start_index = 1
     while True:
@@ -74,11 +45,6 @@ def fetch_scim_groups(base_url: str, token: str | None) -> dict[str, list[str]]:
 
 
 def fetch_scim_users(base_url: str, token: str | None) -> dict[str, bool]:
-    """Sign-in name -> whether the account is active, from SCIM 2.0 ``/Users``.
-
-    ``userName`` lowercased; a user with no ``active`` attribute counts as
-    active, because SCIM says so and a missing field must not withdraw anyone.
-    """
     users: dict[str, bool] = {}
     start_index = 1
     while True:
@@ -106,17 +72,6 @@ def run_idp_sync(
     fetch: Any = None,
     fetch_users: Any = None,
 ) -> dict[str, Any]:
-    """One sync pass: fetch the directory, persist the mapping, bump the clock.
-
-    With ``security.idp.disable_inactive_users`` (on) the same pass reads
-    ``/Users`` and withdraws access from every account the directory marks
-    inactive (``security/offboarding.py``). A caller that supplies its own
-    group fetcher supplies its own user fetcher, or the users are not read.
-
-    ``synced_at`` updates on every *successful* pass even when the mapping is
-    unchanged — the heartbeat IS the staleness-SLA clock. Raises ValueError
-    when the block is disabled or misconfigured (actionable messages).
-    """
     settings = getattr(config.security, "idp", None)
     if settings is None or not settings.enabled:
         raise ValueError("IdP sync is disabled — set security.idp.enabled: true")
@@ -148,7 +103,6 @@ def run_idp_sync(
 
 
 def idp_status(config: Any, state: Any, *, now: datetime | None = None) -> dict[str, Any]:
-    """The operator view: last heartbeat, SLA verdict, mapping size."""
     settings = getattr(config.security, "idp", None)
     enabled = bool(settings is not None and settings.enabled)
     synced_at = state.idp_synced_at()
@@ -171,13 +125,6 @@ def run_idp_maintenance(
     now: datetime | None = None,
     fetch: Any = None,
 ) -> dict[str, Any] | None:
-    """Scheduler-beat refresh: sync when the interval has elapsed.
-
-    Never raises — a fetch failure is reported (and logged) so the beat
-    survives; prolonged failure simply ages the mapping toward the SLA,
-    which then fails closed at query time. Returns None when disabled or
-    not yet due.
-    """
     settings = getattr(config.security, "idp", None)
     if settings is None or not settings.enabled:
         return None
@@ -195,18 +142,12 @@ def run_idp_maintenance(
 def fresh_idp_groups(
     state: Any, principal: str, settings: Any, *, now: datetime | None = None
 ) -> set[str]:
-    """The principal's IdP-granted ``group:`` identities — empty when stale.
-
-    The staleness SLA fails closed: a mapping older than
-    ``staleness_max_minutes`` (or never synced) grants nothing.
-    """
     if settings is None or not getattr(settings, "enabled", False):
         return set()
     key = (id(state), getattr(state, "idp_generation", 0), principal)
     if now is None:
         cached = _GROUP_CACHE.get(key)
         if cached and cached[0] > time.monotonic():
-            # The mapping's age is checked on every call, cached or not.
             return set() if _is_stale(cached[1], settings) else set(cached[2])
     synced_at = state.idp_synced_at()
     if _is_stale(synced_at, settings, now=now):
@@ -222,9 +163,6 @@ def fresh_idp_groups(
     return found
 
 
-#: A principal's expanded groups are read once per this many seconds per
-#: process, so a search does not pay the group lookup each time (a write of the
-#: mapping clears it). Staleness still fails closed on every call.
 GROUP_CACHE_SECONDS = 30.0
 _GROUP_CACHE: dict[tuple[int, int, str], tuple[float, str | None, frozenset[str]]] = {}
 

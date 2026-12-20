@@ -1,18 +1,3 @@
-"""The sensitive content guard as a step of one source's sync.
-
-``security/content_guard.py`` decides what a document's text holds; this
-module is where a sync acts on it, kept in its own module the way
-``vanished.py`` and ``archived.py`` are so the step reads on its own. The
-engine builds one :class:`GuardPass` per source per sync (one policy read,
-one read of the decisions and of which documents already carry findings),
-then asks it about each document it is about to commit.
-
-Cost on the commit path: nothing at all when the guard is off; otherwise one
-pass of the detectors over the text of each *changed* document (unchanged
-documents are skipped before they are read, as before), and a findings write
-only for a document that has findings or had them.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -25,16 +10,12 @@ from pheasant.security import content_guard
 
 logger = logging.getLogger(__name__)
 
-#: How many held documents a sync's details name.
 HELD_REPORT_LIMIT = 50
 
 
 @dataclass
 class Decision:
-    #: The document to commit (masked when anything was), or ``None`` to keep
-    #: it out of the index.
     parsed: Any
-    #: Whether its stored bytes may be served as they are (no masked value).
     keep_media: bool = True
 
 
@@ -52,21 +33,15 @@ class GuardPass:
     exception_findings: int = 0
     kept: set[str] = field(default_factory=set)
     held_ids: set[str] = field(default_factory=set)
-    #: Whether the last document screened may have its stored bytes served.
     keep_media: bool = True
-    #: Index entries taken out because a document is now held.
     removed: int = 0
 
     @classmethod
     def for_source(cls, engine: Any, source: Any, connector: Any) -> GuardPass | Off:
-        """The guard for this source's sync, or :class:`Off` when it is off."""
-
         config = engine.config
         configured = config.knowledge_base_id
         base = content_guard.config_policy(config)
         if not base.enabled and not _has_row(engine.state, configured):
-            # Off in config and never switched on at runtime: one cheap read,
-            # and nothing else this sync differs by.
             return Off()
         kb_id = owner_of(source.name, configured)
         policy = content_guard.resolve(engine.state, configured, kb_id, base)
@@ -90,10 +65,6 @@ class GuardPass:
         )
 
     def screen(self, parsed: Any, artifacts: dict[str, Any]) -> Any:
-        """The document to commit (masked when anything was), or ``None`` when
-        it is held out of the index (its earlier version is taken out too).
-        ``keep_media`` then says whether its stored bytes may be served."""
-
         decision = self.check(parsed)
         self.keep_media = decision.keep_media
         if decision.parsed is None:
@@ -144,8 +115,6 @@ class GuardPass:
         return Decision(verdict.parsed, keep_media=not verdict.masked)
 
     def keep_out(self, parsed: Any, artifacts: dict[str, Any]) -> int:
-        """Take a held document's earlier version out of the index, if any."""
-
         rows = self.engine.state.rows(
             "SELECT id, relative_path, git_branch FROM artifacts WHERE source_id=? AND id=?",
             (self.source_name, parsed.id),
@@ -163,15 +132,10 @@ class GuardPass:
         return len(vanished)
 
     def finish(self, artifacts: dict[str, Any], details: dict[str, Any]) -> int:
-        """Drop findings of documents no longer indexed or held, add the sync's
-        details, and return how many index entries held documents took out."""
-
         details.update(self.summary(artifacts))
         return self.removed
 
     def summary(self, artifacts: dict[str, Any]) -> dict[str, Any]:
-        """Drop findings of documents no longer indexed or held; the sync's details."""
-
         present = {
             str(entry.get("artifact_id"))
             for entry in artifacts.values()
@@ -203,8 +167,6 @@ class GuardPass:
 
 
 class Off:
-    """The guard when it is off: every document passes untouched."""
-
     keep_media = True
 
     def screen(self, parsed: Any, artifacts: dict[str, Any]) -> Any:

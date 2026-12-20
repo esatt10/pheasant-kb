@@ -1,13 +1,3 @@
-"""Step 33.7 — memory in the knowledge graph.
-
-Acceptance is deliberately **per corpus type**, not in aggregate: an
-entity-only bridge passes on a Markdown corpus and is a silent no-op on a
-corpus of PDFs or of non-Python code, which is exactly the failure this ladder
-exists to avoid. Each case asserts *which rung fired* and that the memory
-reaches real corpus content, plus the edge cap, the `supersedes` edges, and
-that a region without memory produces an unchanged graph.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -30,7 +20,6 @@ PINNED = datetime(2026, 7, 16, 12, 0, 0, tzinfo=UTC)
 
 
 def _config(tmp_path: Path, *, corpus: str, include_memory: bool = True) -> Path:
-    """A workspace holding one corpus flavour plus (optionally) a memory source."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     corpus_dir = tmp_path / "corpus"
     corpus_dir.mkdir(exist_ok=True)
@@ -52,9 +41,6 @@ def _config(tmp_path: Path, *, corpus: str, include_memory: bool = True) -> Path
             encoding="utf-8",
         )
     elif corpus == "opaque":
-        # Neither entities nor symbols nor headings: the case an entity-only
-        # bridge silently fails on. `.txt` gets no code pass; lowercase prose
-        # yields no capitalised entity candidates.
         (corpus_dir / "notes.txt").write_text(
             "the quarterly figures were reconciled last week\n", encoding="utf-8"
         )
@@ -116,13 +102,7 @@ def _about_edges(tools: PheasantTools) -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# The ladder, per corpus type
-# ---------------------------------------------------------------------------
-
-
 def test_reference_rung_fires_when_the_record_names_a_file(tmp_path: Path) -> None:
-    """Rung 1 — the strongest signal, and it needed no new matching code."""
     tools = _synced(
         tmp_path,
         "markdown",
@@ -139,8 +119,6 @@ def test_reference_rung_fires_when_the_record_names_a_file(tmp_path: Path) -> No
 
 
 def test_symbol_rung_fires_on_a_python_corpus(tmp_path: Path) -> None:
-    """Python defines almost no entities — only class names — so `entity`
-    alone would have covered a fraction of a code corpus."""
     tools = _synced(tmp_path, "python", ["run_incremental is safe to call twice."])
     try:
         edges = _about_edges(tools)
@@ -166,12 +144,6 @@ def test_entity_rung_fires_on_a_markdown_corpus(tmp_path: Path) -> None:
 def test_a_corpus_with_no_entities_symbols_or_headings_reports_unbridged(
     tmp_path: Path,
 ) -> None:
-    """The honest outcome, surfaced rather than silently doing nothing.
-
-    This is the case an entity-only bridge would have failed *quietly*: no
-    edges, no error, no way to tell it from a bridge that simply had nothing
-    to connect.
-    """
     tools = _synced(tmp_path, "opaque", ["nothing here matches anything indexed"])
     try:
         report = tools.engine.graph_builder.add_memory_edges(tools.engine.state)
@@ -185,7 +157,6 @@ def test_a_corpus_with_no_entities_symbols_or_headings_reports_unbridged(
 def test_the_strongest_rung_wins_and_the_weaker_ones_do_not_also_fire(
     tmp_path: Path,
 ) -> None:
-    """Precedence is the point: an explicit pointer is not diluted."""
     tools = _synced(
         tmp_path,
         "markdown",
@@ -200,13 +171,7 @@ def test_the_strongest_rung_wins_and_the_weaker_ones_do_not_also_fire(
         tools.engine.close()
 
 
-# ---------------------------------------------------------------------------
-# Bounds, supersession, and the untouched-graph guarantee
-# ---------------------------------------------------------------------------
-
-
 def test_about_edges_are_capped_per_record(tmp_path: Path) -> None:
-    """The concept layer had no ceiling; that is how it reached 98.6% of edges."""
     tools = _synced(
         tmp_path,
         "python",
@@ -220,7 +185,6 @@ def test_about_edges_are_capped_per_record(tmp_path: Path) -> None:
 
 
 def test_supersedes_edges_match_the_stores_own_chain(tmp_path: Path) -> None:
-    """A documented edge type that nothing emitted until now."""
     config_path = _config(tmp_path, corpus="markdown")
     store = MemoryStore(tmp_path / "memory")
     old, _ = store.append("The gate is amber.", scope="org", now=PINNED)
@@ -251,7 +215,6 @@ def test_supersedes_edges_match_the_stores_own_chain(tmp_path: Path) -> None:
 
 
 def test_memory_artifacts_are_typed_memory_record(tmp_path: Path) -> None:
-    """The graph could not previously say which notes were remembered."""
     tools = _synced(tmp_path, "markdown", ["The Kestrel Gateway is amber."])
     try:
         graph = tools.engine.graph_builder.graph
@@ -264,7 +227,6 @@ def test_memory_artifacts_are_typed_memory_record(tmp_path: Path) -> None:
             }
         assert types == {"artifact_record"}
 
-        # And the SQLite row agrees, so a caller reading either sees the same.
         rows = tools.engine.state.rows(
             "SELECT DISTINCT type FROM artifacts WHERE source_id='agent-memory'"
         )
@@ -293,12 +255,6 @@ def test_a_region_without_memory_gets_an_unchanged_graph(tmp_path: Path) -> None
 
 
 def test_bridging_is_idempotent(tmp_path: Path) -> None:
-    """Re-running draws the same relationships and adds nothing.
-
-    Compared on identity, not on the whole dict: `upsert_edge` refreshes
-    `updated_at` on every call by design, for every edge type in the graph.
-    """
-
     def identity(edges: list[dict]) -> set[tuple]:
         return {
             (e["source"], e["target"], e["match_signal"], e["matched"], e["confidence"])
@@ -318,12 +274,6 @@ def test_bridging_is_idempotent(tmp_path: Path) -> None:
 
 
 def test_an_entity_label_never_spans_a_line_break() -> None:
-    r"""Regression: `\s+` in the Title Case pattern fused a heading with the
-    next paragraph into one "entity" whose label contained the line breaks.
-
-    Found by the bridge, which matches entities by label and so could never
-    match the real one. Junk labels also reached the graph and the facts panel.
-    """
     from pheasant.graph.enrichment import _entity_candidates
 
     labels = _entity_candidates("# Runbook\r\n\r\nThe Kestrel Gateway is here.")
@@ -332,8 +282,6 @@ def test_an_entity_label_never_spans_a_line_break() -> None:
 
 
 def test_a_memory_does_not_bridge_to_another_memory(tmp_path: Path) -> None:
-    """Otherwise a store of related notes knits itself together and calls that
-    grounding."""
     tools = _synced(
         tmp_path,
         "opaque",
@@ -346,11 +294,6 @@ def test_a_memory_does_not_bridge_to_another_memory(tmp_path: Path) -> None:
             )
     finally:
         tools.engine.close()
-
-
-# ---------------------------------------------------------------------------
-# The pure ladder, without a sync
-# ---------------------------------------------------------------------------
 
 
 def _inputs(**kwargs) -> BridgeInputs:
@@ -380,7 +323,6 @@ def test_precedence_order_is_reference_symbol_heading_entity() -> None:
     assert not unbridged
     assert {edge.signal for edge in edges} == {"reference"}
 
-    # Drop the explicit reference and the next rung takes over, and so on down.
     for dropped, expected in [
         ("referenced", "symbol"),
         ("symbols", "heading"),
@@ -405,7 +347,6 @@ def test_precedence_order_is_reference_symbol_heading_entity() -> None:
 
 
 def test_identifier_candidates_ignore_ordinary_prose() -> None:
-    """A bare lowercase word would match half a codebase."""
     words = candidate_identifiers("the deploy runs when run_incremental calls SyncEngine.start")
     assert "run_incremental" in words
     assert "SyncEngine.start" in words
@@ -414,18 +355,14 @@ def test_identifier_candidates_ignore_ordinary_prose() -> None:
 
 
 def test_a_leading_article_does_not_split_one_entity_into_two() -> None:
-    """The extractor starts a Title Case run at "The", so the corpus says
-    *The Kestrel Gateway* while a memory says *Kestrel Gateway*."""
     from pheasant.artifacts.bridge import normalize_label
 
     assert normalize_label("The Kestrel Gateway") == normalize_label("Kestrel Gateway")
     assert normalize_label("An Incident Report") == "incident report"
-    # Not over-eager: a word merely starting with "the" is untouched.
     assert normalize_label("Theory Of Change") == "theory of change"
 
 
 def test_supersedes_skips_a_record_that_names_a_missing_target() -> None:
-    """Pointing an edge at nothing is worse than drawing no edge."""
     records = [
         {"record_id": "mem-a", "artifact_id": "file:m:a.md:branch=none", "supersedes": None},
         {
@@ -462,18 +399,7 @@ def test_the_cap_is_honoured_exactly(cap: int) -> None:
     assert len(edges) == cap
 
 
-# ---------------------------------------------------------------------------
-# Reachability — the point of the whole step
-# ---------------------------------------------------------------------------
-
-
 def _hops(config_path: Path, source: str, target: str) -> list | None:
-    """Walk `GET /graph/path`, the real route, over the persisted graph.
-
-    The engine is closed before the app opens so the graph is read back from
-    disk — which also proves the bridge's edges survive persistence rather
-    than living only in the process that drew them.
-    """
     fastapi_testclient = pytest.importorskip("fastapi.testclient")
     from pheasant.api.app import create_app
 
@@ -490,13 +416,6 @@ def _hops(config_path: Path, source: str, target: str) -> list | None:
 
 
 def test_a_memory_reaches_the_corpus_file_it_is_about_in_two_hops(tmp_path: Path) -> None:
-    """Memory stops being an island.
-
-    Two hops is the bar because the honest shortest path for the weaker rungs
-    is record -> symbol/entity -> file; an explicit reference is one hop. If
-    this cannot be walked, the graph arm cannot reach corpus content *through*
-    a memory, which is the whole justification for the bridge.
-    """
     tools = _synced(tmp_path, "python", ["run_incremental is safe to call twice."])
     records = tools.engine.state.rows("SELECT artifact_id FROM memory_records")
     assert records
@@ -509,8 +428,6 @@ def test_a_memory_reaches_the_corpus_file_it_is_about_in_two_hops(tmp_path: Path
 
 
 def test_the_walk_goes_both_ways(tmp_path: Path) -> None:
-    """Corpus to memory matters as much as memory to corpus: it is how a
-    question about a file surfaces what was remembered about it."""
     tools = _synced(tmp_path, "markdown", ["See [the runbook](runbook.md) for the amber gate."])
     records = tools.engine.state.rows("SELECT artifact_id FROM memory_records")
     memory_artifact = str(records[0]["artifact_id"])
@@ -521,8 +438,6 @@ def test_the_walk_goes_both_ways(tmp_path: Path) -> None:
 
 
 def test_describe_retrieval_reports_bridge_coverage(tmp_path: Path) -> None:
-    """ "2 records, 1 bridged" is how an operator tells a working bridge from
-    one that silently connects nothing."""
     tools = _synced(
         tmp_path,
         "python",

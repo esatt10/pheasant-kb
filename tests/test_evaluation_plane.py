@@ -1,12 +1,3 @@
-"""The evaluation plane: what it measures, and what it refuses to claim.
-
-These tests pin the refusals as hard as the measurements, because the refusals
-are what make the measurements worth anything. Exposure must not become
-success; unjudged must not become negative; recall of learned experience must
-not be reported as generalization; a metric with no inputs must not report
-zero; and a gate failure must not be averaged away by a good score beside it.
-"""
-
 from __future__ import annotations
 
 import json
@@ -76,10 +67,6 @@ def _config(tmp_path: Path, **evaluation_settings: Any) -> tuple[PheasantConfig,
             "exports_path": str(tmp_path / "exports"),
         },
         "storage": {"graph_snapshots": False},
-        # Off: these tests put rows in the ledger directly. Leaving it on would
-        # build a buffer this app never tears down (no TestClient, so no
-        # lifespan) and leak the process-wide slot into whatever runs next --
-        # the same reason `test_memory_formation.py` disables it.
         "observability": {"interactions": {"enabled": False}},
         "memory": {"steering_enabled": True},
         "evaluation": {
@@ -155,11 +142,6 @@ def _artifact(engine: Any, needle: str) -> str:
     return next(str(row["id"]) for row in rows if needle in str(row["relative_path"]))
 
 
-# --------------------------------------------------------------------------
-# Off unless asked for
-# --------------------------------------------------------------------------
-
-
 def test_evaluation_is_off_by_default() -> None:
     settings = PheasantConfig().evaluation
     assert settings.enabled is False
@@ -180,22 +162,13 @@ def test_a_disabled_run_does_nothing_and_says_why(tmp_path: Path) -> None:
         engine.close()
 
 
-# --------------------------------------------------------------------------
-# Identity and reproducibility
-# --------------------------------------------------------------------------
-
-
 def test_query_identity_is_stable_across_spelling_but_not_meaning() -> None:
-    """A frozen anchor names the same questions months later, or it is not an anchor."""
-
     assert query_id("Where Is Invoice Retry?") == query_id("  where is  invoice retry? ")
     assert query_id("where is invoice retry") != query_id("where is billing retry")
     assert normalize_query("  A   B ") == "a b"
 
 
 def test_an_unchanged_state_produces_one_snapshot_id(tmp_path: Path) -> None:
-    """Two replicas computing a manifest for one state must agree without coordinating."""
-
     engine = _engine(tmp_path)
     try:
         first = snapshot_builder.build_snapshot(
@@ -213,8 +186,6 @@ def test_an_unchanged_state_produces_one_snapshot_id(tmp_path: Path) -> None:
 
 
 def test_a_manifest_names_every_field_that_differs(tmp_path: Path) -> None:
-    """ "The corpus changed" is not actionable; the dotted field name is."""
-
     engine = _engine(tmp_path)
     try:
         before = snapshot_builder.build_snapshot(
@@ -236,8 +207,6 @@ def test_a_manifest_names_every_field_that_differs(tmp_path: Path) -> None:
 
 
 def test_a_count_moving_without_a_digest_is_not_material() -> None:
-    """Otherwise a re-count would look like a state change and fire a run."""
-
     def manifest(count: int) -> SnapshotManifest:
         return SnapshotManifest(
             snapshot_id=f"kb-{count}",
@@ -254,8 +223,6 @@ def test_a_count_moving_without_a_digest_is_not_material() -> None:
 def test_an_incomplete_manifest_says_so_rather_than_defaulting(tmp_path: Path) -> None:
     engine = _engine(tmp_path)
     try:
-        # No graph handed in: the section cannot be resolved, and that has to be
-        # representable or `incomplete_snapshot_blocks_run` cannot be enforced.
         manifest = snapshot_builder.build_snapshot(engine.state, engine.config, graph=None)
         assert "graph" in manifest.incomplete
         assert manifest.complete is False
@@ -265,14 +232,7 @@ def test_an_incomplete_manifest_says_so_rather_than_defaulting(tmp_path: Path) -
         engine.close()
 
 
-# --------------------------------------------------------------------------
-# The evidence model
-# --------------------------------------------------------------------------
-
-
 def test_exposure_is_never_success() -> None:
-    """The single most tempting inference in the system, and the one with no evidence."""
-
     policy = proof_projection.ProofPolicy.from_config(None)
     for event in ("served", "considered", "included_in_context", "not_selected"):
         assert policy.polarity_of(event) == Polarity.UNKNOWN.value
@@ -280,9 +240,6 @@ def test_exposure_is_never_success() -> None:
 
 
 def test_the_ledger_yields_exposure_and_nothing_stronger(tmp_path: Path) -> None:
-    """A metric mined from "appeared at rank 1" improves when ranking gets more
-    confident, not when it gets more correct."""
-
     engine = _engine(tmp_path)
     _observe(engine)
     try:
@@ -297,9 +254,6 @@ def test_the_ledger_yields_exposure_and_nothing_stronger(tmp_path: Path) -> None
 
 
 def test_weight_reports_all_four_multipliers() -> None:
-    """A reader shown only 0.25 cannot tell a decayed conclusive result from a
-    fresh citation, and the two support different claims."""
-
     policy = proof_projection.ProofPolicy.from_config(None)
     weight, multipliers = proof_projection.weigh(policy, "explicit_accept")
     assert set(multipliers) == {"type", "strength", "temporal", "source"}
@@ -312,8 +266,6 @@ def test_weight_reports_all_four_multipliers() -> None:
 
 
 def test_decay_is_opt_in() -> None:
-    """Nobody should discover that a year-old conclusive result stopped counting."""
-
     off = proof_projection.ProofPolicy.from_config(None)
     _, multipliers = proof_projection.weigh(
         off, "explicit_accept", observed_at="2020-01-01T00:00:00Z", now="2026-01-01T00:00:00Z"
@@ -333,9 +285,6 @@ def test_decay_is_opt_in() -> None:
 
 
 def test_positive_and_negative_proof_never_cancel_silently() -> None:
-    """A conflicted target reads as unknown in any representation storing only
-    the net -- and it is the row a reviewer most needs to see."""
-
     policy = proof_projection.ProofPolicy.from_config(None)
     proofs = [
         proof_projection.make_proof(
@@ -361,8 +310,6 @@ def test_positive_and_negative_proof_never_cancel_silently() -> None:
 
 
 def test_a_weak_citation_alone_is_not_a_known_positive() -> None:
-    """`known_positive_recall` counting one would over-claim in its own name."""
-
     policy = proof_projection.ProofPolicy.from_config(None)
     proof = proof_projection.make_proof(
         kb_id="kb",
@@ -377,9 +324,6 @@ def test_a_weak_citation_alone_is_not_a_known_positive() -> None:
 
 
 def test_an_unknown_event_type_is_refused_at_the_door(tmp_path: Path) -> None:
-    """A proof row naming an unweighted event is a row no metric can read;
-    finding out at metric time is finding out too late."""
-
     engine = _engine(tmp_path)
     try:
         with pytest.raises(ValueError, match="Unknown evidence event type"):
@@ -395,8 +339,6 @@ def test_an_unknown_event_type_is_refused_at_the_door(tmp_path: Path) -> None:
 
 
 def test_recording_the_same_event_twice_is_one_row(tmp_path: Path) -> None:
-    """At-least-once delivery from an agent must not double-weight a judgment."""
-
     engine = _engine(tmp_path)
     try:
         first = evaluation.record_evidence(
@@ -425,9 +367,6 @@ def test_recording_the_same_event_twice_is_one_row(tmp_path: Path) -> None:
 
 
 def test_a_retry_naming_its_interaction_does_not_double_weight(tmp_path: Path) -> None:
-    """An agent's retried POST must not count the judgment twice. Found by
-    re-posting a proof against a real Postgres."""
-
     engine = _engine(tmp_path)
     try:
         first = evaluation.record_evidence(
@@ -453,9 +392,6 @@ def test_a_retry_naming_its_interaction_does_not_double_weight(tmp_path: Path) -
 
 
 def test_two_occasions_without_an_interaction_id_stay_two(tmp_path: Path) -> None:
-    """Selecting the same document for the same query on two different days is
-    two judgments; collapsing them would under-weight what was said twice."""
-
     engine = _engine(tmp_path)
     try:
         first = evaluation.record_evidence(
@@ -481,9 +417,6 @@ def test_two_occasions_without_an_interaction_id_stay_two(tmp_path: Path) -> Non
 
 
 def test_a_partition_token_is_not_an_identity() -> None:
-    """Two proofs from one principal belong together; the row must not answer
-    "what did Ada ask"."""
-
     token = proof_projection.partition_token("kb", "user:ada", "s1")
     assert token == proof_projection.partition_token("kb", "user:ada", "s1")
     assert token != proof_projection.partition_token("kb", "user:bo", "s1")
@@ -492,9 +425,6 @@ def test_a_partition_token_is_not_an_identity() -> None:
 
 
 def test_sufficiency_names_the_condition_that_failed() -> None:
-    """ "Insufficient evidence" alone tells an operator nothing about whether to
-    wait, instrument a surface, or widen a cohort."""
-
     policy = proof_projection.ProofPolicy(
         event_weights={"selected": 0.5},
         strength_multipliers={"moderate": 1.0},
@@ -510,14 +440,7 @@ def test_sufficiency_names_the_condition_that_failed() -> None:
     assert any("evidenced queries" in reason for reason in result.reasons)
 
 
-# --------------------------------------------------------------------------
-# Cohorts and leakage
-# --------------------------------------------------------------------------
-
-
 def test_a_frozen_anchor_is_reused_not_rebuilt(tmp_path: Path) -> None:
-    """An anchor rebuilt every run is a rolling cohort wearing an anchor's name."""
-
     engine = _engine(tmp_path)
     _observe(engine)
     try:
@@ -534,8 +457,6 @@ def test_a_frozen_anchor_is_reused_not_rebuilt(tmp_path: Path) -> None:
 
 
 def test_an_anchor_is_not_frozen_before_it_is_a_baseline(tmp_path: Path) -> None:
-    """Freezing four questions means being stuck with them at every snapshot."""
-
     engine = _engine(tmp_path)
     _observe(engine, QUERIES[:2])
     try:
@@ -545,8 +466,6 @@ def test_an_anchor_is_not_frozen_before_it_is_a_baseline(tmp_path: Path) -> None
 
 
 def test_the_holdout_excludes_every_query_that_made_the_intervention(tmp_path: Path) -> None:
-    """Being asked again later does not make a query independent."""
-
     engine = _engine(tmp_path)
     _observe(engine)
     engine.state.upsert_memory_candidate(
@@ -577,24 +496,12 @@ def test_the_holdout_excludes_every_query_that_made_the_intervention(tmp_path: P
 
 
 def test_control_regression_is_paired_against_the_steering_baseline(tmp_path: Path) -> None:
-    """The cohort is defined by "no steering rule fires here", so the treatment
-    it controls must be steering alone.
-
-    Pairing it against the corpus baseline compares steering *and* memory
-    content, and a memory record legitimately answering a control query then
-    reads as an unintended regression — the treatment doing its job, counted as
-    harm. B1 (memory content, no steering) against B5 (content plus every
-    steering kind) differ in exactly the thing the cohort controls for.
-    """
-
     engine = _engine(tmp_path)
     _observe(engine)
     from pheasant.artifacts.store import MemoryStore, memory_source
 
     source = memory_source(engine.config, engine.state)
     assert source is not None
-    # A record that answers a control query. Under a B0 pairing this is what
-    # produced the false regression.
     MemoryStore(source.path).append(
         "The filewatch daemon restarts nightly at 0300 UTC.", scope="org"
     )
@@ -603,10 +510,7 @@ def test_control_regression_is_paired_against_the_steering_baseline(tmp_path: Pa
         outcome = evaluation.run(engine)
         control = outcome.report["controls_and_regressions"]
         assert control is not None, "no control-regression metric was published"
-        # Paired against the steering baseline, not the corpus one.
         assert control["calculation"]["operands"]["baseline_variant"] == "B1"
-        # And the gate passes: no steering rule exists, so B1 and B5 are the
-        # same run on these queries.
         gates = {g["gate_id"]: g for g in outcome.report["gates"]}
         assert gates["control_regression"]["passed"] is True
     finally:
@@ -614,8 +518,6 @@ def test_control_regression_is_paired_against_the_steering_baseline(tmp_path: Pa
 
 
 def test_the_control_cohort_excludes_anything_a_rule_could_fire_on(tmp_path: Path) -> None:
-    """ "Should have no effect" has to be deterministic, not intuitive."""
-
     engine = _engine(tmp_path)
     _observe(engine)
     from pheasant.artifacts.store import MemoryStore, memory_source
@@ -633,11 +535,6 @@ def test_the_control_cohort_excludes_anything_a_rule_could_fire_on(tmp_path: Pat
         assert any("filewatch" in text for text in texts)
     finally:
         engine.close()
-
-
-# --------------------------------------------------------------------------
-# Metrics: what they say and what they refuse to say
-# --------------------------------------------------------------------------
 
 
 def _ctx(cohort: Cohort, evidence: dict[str, Any]) -> MetricContext:
@@ -685,8 +582,6 @@ def _evidence(query: str, positives: list[str], negatives: list[str]) -> dict[st
 
 
 def test_the_worked_example_from_the_specification() -> None:
-    """The whole calculation, end to end, on the numbers the spec states."""
-
     query = "Where is invoice retry behavior configured?"
     qid = query_id(query)
     cohort = Cohort(
@@ -714,7 +609,6 @@ def test_the_worked_example_from_the_specification() -> None:
     )
     assert gain.value == pytest.approx(0.6667, abs=1e-4)
 
-    # Memory improved positive rank but did not remove known-negative exposure.
     assert metric_functions.negative_exposure(ctx, corpus, 5).value == 0.2
     assert metric_functions.negative_exposure(ctx, memory, 5).value == 0.2
 
@@ -723,8 +617,6 @@ def test_the_worked_example_from_the_specification() -> None:
 
 
 def test_every_published_metric_carries_its_denominator_and_its_limitation() -> None:
-    """A score without them is the artifact this plane exists to avoid producing."""
-
     query = "q"
     qid = query_id(query)
     cohort = Cohort(
@@ -759,8 +651,6 @@ def test_every_published_metric_carries_its_denominator_and_its_limitation() -> 
 
 
 def test_a_metric_with_no_inputs_reports_null_not_zero() -> None:
-    """A red bar describing an instrumentation gap trains people to ignore red bars."""
-
     qid = query_id("q")
     cohort = Cohort(
         cohort_id="c",
@@ -797,13 +687,10 @@ def test_result_evidence_coverage_stops_a_sparse_score_looking_comprehensive() -
     recall = metric_functions.known_positive_recall(ctx, replay, 5).aggregates[0]
     coverage = metric_functions.result_evidence_coverage(ctx, replay, 5)
     assert recall.value == 1.0
-    assert coverage.value == 0.2  # one of five returned items is judged
+    assert coverage.value == 0.2
 
 
 def test_a_paired_delta_only_counts_queries_both_runs_answered() -> None:
-    """A treatment that improved on the queries it did not crash on is a
-    different claim from one that improved on all of them."""
-
     qid_a, qid_b = query_id("a"), query_id("b")
     cohort = Cohort(
         cohort_id="c",
@@ -843,9 +730,6 @@ def test_a_paired_delta_only_counts_queries_both_runs_answered() -> None:
 
 
 def test_a_positive_mean_still_reports_its_worst_regressions() -> None:
-    """An intervention that lifts twenty queries and destroys one reads as a
-    win by its mean, and as work to do by its worst case."""
-
     ids = [query_id(f"q{index}") for index in range(4)]
     cohort = Cohort(
         cohort_id="c",
@@ -854,9 +738,6 @@ def test_a_positive_mean_still_reports_its_worst_regressions() -> None:
         purpose="anchor",
         queries=tuple(EvaluatedQuery(query_id=qid, text=qid) for qid in ids),
     )
-    # `_evidence` keys on the query *text*, so build the proof against the real
-    # ids directly: a cohort whose evidence is filed under a different key than
-    # its queries silently measures nothing.
     policy = proof_projection.ProofPolicy.from_config(None)
     proofs = [
         proof_projection.make_proof(
@@ -889,9 +770,6 @@ def test_a_positive_mean_still_reports_its_worst_regressions() -> None:
 
 
 def test_learned_and_holdout_gains_are_the_same_calculation_named_apart() -> None:
-    """Identical in method, explicitly different in scope: that is the point of
-    the split, and merging them is the mistake it prevents."""
-
     from pheasant.evaluation.runner import _relabel
 
     base = MetricResult(
@@ -924,15 +802,7 @@ def test_learned_and_holdout_gains_are_the_same_calculation_named_apart() -> Non
     assert gap.value == pytest.approx(0.35)
 
 
-# --------------------------------------------------------------------------
-# Gates
-# --------------------------------------------------------------------------
-
-
 def test_gates_are_reported_apart_from_scores(tmp_path: Path) -> None:
-    """An ACL leak is not offset by good recall, and the arithmetic that would
-    let it be is the arithmetic gates sit outside of."""
-
     cohort = Cohort(
         cohort_id="c",
         kb_id="kb",
@@ -981,9 +851,6 @@ def test_gates_are_reported_apart_from_scores(tmp_path: Path) -> None:
 
 
 def test_removing_a_known_positive_outright_fails_a_gate_not_a_metric() -> None:
-    """Pushing an artifact past rank k is a trade-off; deleting it from the
-    result list is not one anybody chose."""
-
     qid = query_id("q")
     cohort = Cohort(
         cohort_id="c",
@@ -1001,8 +868,6 @@ def test_removing_a_known_positive_outright_fails_a_gate_not_a_metric() -> None:
 
 
 def test_an_agent_may_only_inspect_when_a_gate_fails() -> None:
-    """The machine-readable half of "hard gates are not averaged away"."""
-
     from pheasant.evaluation.runner import _allowed_actions
 
     settings = PheasantConfig().evaluation
@@ -1015,15 +880,7 @@ def test_an_agent_may_only_inspect_when_a_gate_fails() -> None:
     assert "promote_validated_candidates" not in _allowed_actions(passing, settings)
 
 
-# --------------------------------------------------------------------------
-# The variant matrix
-# --------------------------------------------------------------------------
-
-
 def test_the_corpus_baseline_cannot_be_switched_off() -> None:
-    """Every attribution number is a difference against it; without one, a
-    treatment score is published absolute and read as accuracy."""
-
     settings = PheasantConfig().evaluation.variants
     settings.memory_content = False
     settings.alias_only = False
@@ -1035,9 +892,6 @@ def test_the_corpus_baseline_cannot_be_switched_off() -> None:
 
 
 def test_steering_variants_hold_memory_content_off() -> None:
-    """Otherwise a retrieved memory record takes a slot and is counted as the
-    rule's doing."""
-
     matrix = {variant.variant_id: variant for variant in variant_matrix.default_matrix()}
     for variant_id in ("B2", "B3", "B4"):
         assert matrix[variant_id].memory_results == "off"
@@ -1062,14 +916,7 @@ def test_a_shadow_variant_only_exists_when_something_is_proposed() -> None:
     assert all(v.variant_id != "B6" for v in variant_matrix.default_matrix())
 
 
-# --------------------------------------------------------------------------
-# Steering ablation reaches the real retrieval path
-# --------------------------------------------------------------------------
-
-
 def test_steering_kinds_narrows_which_rules_fire(tmp_path: Path) -> None:
-    """The ablation has to run against the real rule path, not a copy of it."""
-
     from pheasant.artifacts.policy import MemoryPolicy
     from pheasant.artifacts.steering import load_steering
 
@@ -1109,8 +956,6 @@ def test_steering_kinds_narrows_which_rules_fire(tmp_path: Path) -> None:
 
 
 def test_shadow_rules_go_through_the_real_search_call(tmp_path: Path) -> None:
-    """A proposed rule must be exercised, not simulated -- and never written."""
-
     engine = _engine(tmp_path)
     try:
         candidate = {
@@ -1135,26 +980,17 @@ def test_shadow_rules_go_through_the_real_search_call(tmp_path: Path) -> None:
             extra_steering_records=shadow,
         )
         assert with_rule.get("memory_steering", {}).get("exclusions") == ["legacy"]
-        # Nothing was written: the store still holds no steering record.
         assert engine.state.rows("SELECT * FROM memory_records WHERE kind='exclusion'") == []
     finally:
         engine.close()
 
 
 def test_a_proposed_fact_is_not_shadow_replayable() -> None:
-    """Its text is in no index, so scoring it against the query would measure
-    string similarity and report it as retrieval."""
-
     facts = shadow_records(
         [{"id": "c1", "kind": "fact", "text": "the retry limit is five"}],
         now="2026-01-01T00:00:00Z",
     )
     assert facts == []
-
-
-# --------------------------------------------------------------------------
-# Candidate promotion
-# --------------------------------------------------------------------------
 
 
 def _promotion_settings(**overrides: Any) -> Any:
@@ -1178,8 +1014,6 @@ def _gain(value: float | None, denominator: int) -> MetricResult:
 
 
 def test_a_candidate_is_never_promoted_on_its_own_originating_query() -> None:
-    """The self-rewarding loop, refused by default."""
-
     candidate = {
         "id": "c1",
         "rule_id": "alias-cooccurrence-v1",
@@ -1202,8 +1036,6 @@ def test_a_candidate_is_never_promoted_on_its_own_originating_query() -> None:
 
 
 def test_a_candidate_without_a_holdout_result_is_insufficient_not_promoted() -> None:
-    """Learned-query performance cannot stand in for forward generalization."""
-
     candidate = {"id": "c1", "rule_id": "r", "kind": "alias", "evidence_json": "{}"}
     decision = validate(
         candidate,
@@ -1259,8 +1091,6 @@ def test_a_candidate_that_generalizes_is_promoted() -> None:
 
 
 def test_decisions_are_recorded_even_when_promotion_is_disabled(tmp_path: Path) -> None:
-    """Read a month of decisions before letting any of them take effect."""
-
     from pheasant.evaluation.candidates import apply_decisions
 
     calls: list[str] = []
@@ -1275,25 +1105,13 @@ def test_decisions_are_recorded_even_when_promotion_is_disabled(tmp_path: Path) 
     assert "disabled" in applied[0]["note"]
 
 
-# --------------------------------------------------------------------------
-# Reporting
-# --------------------------------------------------------------------------
-
-
 def test_the_health_vector_keeps_a_dimension_it_could_not_measure() -> None:
-    """A vector that silently loses a dimension reads as one where that
-    dimension was fine."""
-
     vector = report_projection.health_vector([], primary_variant="B5")
     assert set(vector) == {label for _metric, label in report_projection.HEALTH_VECTOR}
     assert all(entry["value"] is None for entry in vector.values())
 
 
 def test_the_headline_names_the_cohort_it_is_about() -> None:
-    """The same metric is computed per cohort, so a lookup by metric and variant
-    alone returns whichever cohort comes first in list order -- the anchor today,
-    one reordering away from silently becoming the control."""
-
     def recall(cohort_id: str, value: float) -> MetricResult:
         return MetricResult(
             metric_id="known_positive_recall_at_5",
@@ -1306,8 +1124,6 @@ def test_the_headline_names_the_cohort_it_is_about() -> None:
             does_not_support="x",
         )
 
-    # Control first in list order, anchor second: the headline must still be
-    # the anchor's number.
     results = [recall("cohort-control", 0.1), recall("cohort-anchor", 0.9)]
     vector = report_projection.health_vector(
         results, primary_variant="B5", cohort_id="cohort-anchor"
@@ -1350,9 +1166,6 @@ def test_the_end_user_paragraph_says_when_a_gate_failed() -> None:
 
 
 def test_a_composite_excludes_missing_components_rather_than_zero_filling() -> None:
-    """Substituting zero or one for a metric nobody could compute is how a
-    composite starts describing something other than the configuration."""
-
     results = [
         MetricResult(
             metric_id="known_positive_recall_at_5",

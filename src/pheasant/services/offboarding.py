@@ -1,24 +1,3 @@
-"""Offboarding, as an Admin sees it: disabled people and how long a session lasts.
-
-``security/offboarding.py`` is the mechanism (a ``disabled`` row that every
-credential is refused against, written by an Admin or by the identity
-provider). This is the operation both surfaces expose: ``GET``/``POST
-/access/disabled``, ``DELETE /access/disabled/{person}``, ``GET``/``PUT
-/access/sessions`` and MCP ``offboarding``; Admin -> Access in the web UI.
-
-Disabling is an Admin's (``security.manage``), needs Microsoft sign-in on
-(people only exist when they sign in), and refuses the caller's own account
-and, unless the caller is an operator admin, an admin the deployment pinned in
-``role_assignments``: a granted Admin cannot lock out the people who run the
-region. What the person watched is paused, as a revoked grant's is.
-
-The session policy is one ``region_settings`` row that can only *shorten*
-what the configuration allows (``security.entra.session_hours`` and
-``session_idle_minutes``): every replica reads it within
-:data:`POLICY_SECONDS`, and a session older than the limit, or idle longer
-than the idle limit, stops working on its next use.
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,7 +18,6 @@ from pheasant.services.errors import (
 )
 
 SECTION = "session_policy"
-#: How long a process trusts its copy of the session policy.
 POLICY_SECONDS = 15.0
 _POLICY: dict[str, tuple[float, dict[str, int]]] = {}
 _LOCK = threading.Lock()
@@ -66,9 +44,6 @@ def _channel() -> str:
     return current_channel()
 
 
-# -- the session policy ------------------------------------------------------
-
-
 def _overlay(state: Any, kb_id: str) -> dict[str, Any]:
     rows = state.rows(
         "SELECT data_json, updated_at, updated_by FROM region_settings WHERE kb_id=? AND section=?",
@@ -82,8 +57,6 @@ def _overlay(state: Any, kb_id: str) -> dict[str, Any]:
 
 
 def session_limits(state: Any, kb_id: str, settings: Any) -> dict[str, int]:
-    """The limits in force: ``hours`` and ``idle_minutes`` (0 is no idle limit)."""
-
     now = time.monotonic()
     with _LOCK:
         cached = _POLICY.get(kb_id)
@@ -149,8 +122,6 @@ def set_sessions(
     session_hours: int | None = None,
     session_idle_minutes: int | None = None,
 ) -> dict[str, Any]:
-    """Shorten how long a session lasts. ``0`` returns a limit to the configuration's."""
-
     settings = _require(context)
     kb_id = context.config.knowledge_base_id
     ceiling_hours = int(settings.session_hours)
@@ -199,9 +170,6 @@ def set_sessions(
     return describe_sessions(context)
 
 
-# -- disabled people ---------------------------------------------------------
-
-
 def list_disabled(context: ServiceContext) -> dict[str, Any]:
     _require(context)
     people = offboarding.withdrawn(context.state, context.config.knowledge_base_id)
@@ -219,8 +187,6 @@ def _is_self(person: str) -> bool:
 def disable_person(
     context: ServiceContext, *, person: str, display_name: str | None = None
 ) -> dict[str, Any]:
-    """Withdraw one person's access: every credential refused, every one revoked."""
-
     settings = _require(context)
     person = str(person or "").strip()
     if not person:
@@ -253,8 +219,6 @@ def disable_person(
 
 
 def enable_person(context: ServiceContext, *, person: str) -> dict[str, Any]:
-    """Lift a withdrawal. The person signs in again; revoked keys stay revoked."""
-
     _require(context)
     kb_id = context.config.knowledge_base_id
     row = offboarding.find(context.state, kb_id, person)

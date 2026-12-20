@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react";
+import { Button } from "../components/form";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, getActiveKnowledgeBase, request } from "../api/client";
@@ -17,19 +18,6 @@ const SyncsPage = lazy(() => import("./SyncsPage").then((module) => ({ default: 
 
 type Filter = "all" | "active" | "attention";
 
-/**
- * Everything the knowledge base is doing or did, in one list.
- *
- * Every action follows one lifecycle here, whoever started it (this page, an
- * agent over MCP, the API, a schedule or an extension): requested, waiting
- * for an indexer, claimed, running, stalled, done. It replaces three things
- * that each showed part of that: the jobs tray at the foot of every page (jobs
- * only, once claimed), the region banner (waiting work, as a sentence) and the
- * Syncs page (pipelines, now the History view here).
- *
- * The list comes from the one activity stream the app holds open, so this
- * page asks nothing of its own while it is open.
- */
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
@@ -99,18 +87,18 @@ export function ActivityPage() {
           </p>
         </div>
         <div className="segmented" role="tablist" aria-label="View">
-          <button type="button" role="tab" aria-selected={view === "now"} className="segmented__item" onClick={() => setView("now")}>
+          <Button variant="plain" role="tab" aria-selected={view === "now"} className="segmented__item" onClick={() => setView("now")}>
             Now
-          </button>
-          <button type="button" role="tab" aria-selected={view === "ingest"} className="segmented__item" onClick={() => setView("ingest")}>
+          </Button>
+          <Button variant="plain" role="tab" aria-selected={view === "ingest"} className="segmented__item" onClick={() => setView("ingest")}>
             Ingest
-          </button>
-          <button type="button" role="tab" aria-selected={view === "history"} className="segmented__item" onClick={() => setView("history")}>
+          </Button>
+          <Button variant="plain" role="tab" aria-selected={view === "history"} className="segmented__item" onClick={() => setView("history")}>
             Pipelines &amp; history
-          </button>
-          <button type="button" role="tab" aria-selected={view === "timings"} className="segmented__item" onClick={() => setView("timings")}>
+          </Button>
+          <Button variant="plain" role="tab" aria-selected={view === "timings"} className="segmented__item" onClick={() => setView("timings")}>
             Indexing times
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -139,9 +127,9 @@ export function ActivityPage() {
               {connection === "live" ? "Live" : connection === "polling" ? "Updating every few seconds" : connection === "offline" ? "Can't reach the server" : "Connecting…"}
             </span>
             {hasFinishedJobs || hasFinishedExtensions ? (
-              <button type="button" className="btn btn--small" onClick={() => clear.mutate(undefined)} disabled={clear.isPending}>
+              <Button size="small" onClick={() => clear.mutate(undefined)} disabled={clear.isPending}>
                 Clear finished
-              </button>
+              </Button>
             ) : null}
           </div>
 
@@ -196,9 +184,9 @@ export function ActivityPage() {
               <p>{filter === "all" ? "Nothing has run yet." : "Nothing here right now."}</p>
               <p className="muted small">
                 Start a sync from <Link to="/sources">Sources</Link>, or see each source's pipeline under{" "}
-                <button type="button" className="link-button" onClick={() => setView("history")}>
+                <Button variant="plain" className="link-button" onClick={() => setView("history")}>
                   Pipelines &amp; history
-                </button>
+                </Button>
                 .
               </p>
             </div>
@@ -235,10 +223,10 @@ function FilterChip({
   count: number;
 }) {
   return (
-    <button type="button" className="chip" aria-pressed={current === value} onClick={() => onPick(value)}>
+    <Button variant="plain" className="chip" aria-pressed={current === value} onClick={() => onPick(value)}>
       {label}
       <span className="chip__count">{count}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -304,26 +292,22 @@ function ActivityRow({ item, onClear, clearing }: {
         <div className="activity-row__actions">
           {cancellable ? <CancelSyncButton source={item.source!} className="btn btn--small" label="Stop" /> : null}
           {again ? (
-            <button
-              type="button"
-              className="btn btn--small"
+            <Button size="small"
               data-permission="sources.manage"
               disabled={sync.isPending}
               onClick={() => sync.mutate(item.source!)}
             >
               Sync again
-            </button>
+            </Button>
           ) : null}
           {item.files.map((file) => (
-            <button
+            <Button size="small"
               key={file.part}
-              type="button"
-              className="btn btn--small"
               onClick={() => void api.downloadJobFile(item.job_id!, file.part, file.filename)}
               title={`${formatBytes(file.bytes)} · ${file.documents} documents`}
             >
               Download {file.filename}
-            </button>
+            </Button>
           ))}
           {item.link ? (
             <Link className="btn btn--small" to={item.link}>
@@ -331,9 +315,9 @@ function ActivityRow({ item, onClear, clearing }: {
             </Link>
           ) : null}
           {onClear ? (
-            <button type="button" className="btn btn--small btn--quiet" onClick={onClear} disabled={clearing} aria-label={`Clear ${item.label}`}>
+            <Button variant="plain" type="button" className="btn btn--small btn--quiet" onClick={onClear} disabled={clearing} aria-label={`Clear ${item.label}`}>
               Clear
-            </button>
+            </Button>
           ) : null}
           {sync.error ? <span className="error small">{(sync.error as Error).message}</span> : null}
         </div>
@@ -352,7 +336,6 @@ function when(item: ActivityItem): string | null {
   return new Date(at).toLocaleDateString();
 }
 
-/** An upload still leaving this tab: its bytes, before the server has a job. */
 function TransferRow({ transfer }: { transfer: Transfer }) {
   const fraction = transfer.total ? transfer.loaded / transfer.total : null;
   const what = transfer.names.length === 1 ? transfer.names[0] : `${transfer.names.length} files`;
@@ -378,9 +361,9 @@ function TransferRow({ transfer }: { transfer: Transfer }) {
       </div>
       {failed ? (
         <div className="activity-row__actions">
-          <button type="button" className="btn btn--small btn--quiet" onClick={() => dismissTransfer(transfer.id)}>
+          <Button variant="plain" type="button" className="btn btn--small btn--quiet" onClick={() => dismissTransfer(transfer.id)}>
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
     </li>

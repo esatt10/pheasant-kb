@@ -1,35 +1,3 @@
-"""Read supported files from ZIP and tar archives without extracting to disk.
-
-An archive is a folder of its members: a ZIP (``.zip``) or a tar, plain or
-compressed (``.tar``, ``.tar.gz``/``.tgz``, ``.tar.bz2``/``.tbz2``/``.tbz``,
-``.tar.xz``/``.txz``). An archive inside an archive is a folder too, whatever
-the two formats: its members are listed under it (``outer.zip/inner.tgz/a.pdf``),
-to :data:`MAX_ARCHIVE_DEPTH` archives deep. A nested archive is read into
-memory to be opened, so it is bounded by :data:`MAX_NESTED_ARCHIVE_BYTES` as
-well as by the source's file limit, and every entry of every level counts
-toward :data:`MAX_ARCHIVE_ENTRIES`. A nested archive that cannot be opened
-(damaged, encrypted, too large, too deep) is still listed, with the reason, so
-a sync reports it as unreadable instead of leaving it out without a word.
-
-**One set of rules, two formats.** Each format is a small adapter
-(:class:`_Zip`, :class:`_Tar`) that lists entries and reads one; the safety
-rules (no absolute or ``..`` paths, no links or devices, no encrypted
-members), the nesting and the limits are written once, against the adapter.
-
-**A tar is read by seeking, never re-decompressed per member.** A tar has no
-central directory, so finding one member means walking the headers, and a
-compressed tar can only be walked by decompressing from the start: reading
-each of a ``.tar.gz``'s members by opening it afresh would decompress the
-whole archive once per member. The outermost tar is therefore opened once per
-process and kept (:func:`_outer_tar`), with its member index; a compressed one
-is first decompressed, once, into a temporary file bounded by
-:data:`MAX_TAR_INFLATED_BYTES` (a decompression bomb gets no further).
-
-A member's *entry* spelling (``archive_entry_name``) names it inside each
-archive on the way down, outermost first, joined by :data:`NESTED_SEPARATOR`.
-No safe entry contains it: a name with an empty path component is refused.
-"""
-
 from __future__ import annotations
 
 import io
@@ -54,7 +22,6 @@ from pheasant.ingestion.content_types import (
 SUPPORTED_MEMBER_EXTENSIONS = (
     TEXT_EXTENSIONS | DOCUMENT_EXTENSIONS | IMAGE_EXTENSIONS | AUDIO_EXTENSIONS
 )
-#: Archive name endings, by format. Longest first where one ends another.
 ZIP_SUFFIXES = (".zip",)
 TAR_SUFFIXES = (
     ".tar.gz",
@@ -67,37 +34,24 @@ TAR_SUFFIXES = (
     ".tar",
 )
 ARCHIVE_SUFFIXES = ZIP_SUFFIXES + TAR_SUFFIXES
-#: Kept for callers that compare a single suffix; a compound one
-#: (``.tar.gz``) needs :func:`is_archive`.
 ARCHIVE_EXTENSIONS = frozenset({".zip", ".tar", ".tgz", ".tbz2", ".tbz", ".txz"})
-#: Globs that find every archive in a folder walk, in both cases (the walk's
-#: matching is case-sensitive).
 ARCHIVE_GLOBS = tuple(
     pattern for suffix in ARCHIVE_SUFFIXES for pattern in (f"**/*{suffix}", f"**/*{suffix.upper()}")
 )
 
-# These remain in force when a caller disables the ordinary source budget.
-# Archive headers are untrusted, so a decompression bomb must still have a bound.
 MAX_ARCHIVE_ENTRIES = 100_000
 MAX_ARCHIVE_MEMBER_BYTES = 1024**3
-#: Archives within archives, the outermost counted: a.zip/b.zip/c.zip/d.zip.
 MAX_ARCHIVE_DEPTH = 4
-#: A nested archive is inflated into memory to be opened.
 MAX_NESTED_ARCHIVE_BYTES = 256 * 1024**2
-#: A compressed outermost tar is decompressed to a temporary file at most this big.
 MAX_TAR_INFLATED_BYTES = 8 * 1024**3
 NESTED_SEPARATOR = "//"
 
 
-class ArchiveError(ValueError):
-    """An archive cannot be indexed safely or read consistently."""
+class ArchiveError(ValueError): ...
 
 
 @dataclass(frozen=True)
 class MemberInfo:
-    """One listed member: where it is, how big it says it is, and, for a
-    nested archive that could not be opened, why."""
-
     filename: str
     file_size: int
     error: str | None = None
@@ -105,12 +59,8 @@ class MemberInfo:
 
 @dataclass
 class Listing:
-    """What one archive holds: the members to index, and what was left out."""
-
     members: list[tuple[str, MemberInfo]] = field(default_factory=list)
-    #: Entries of a type that is not indexed, by extension (``"(none)"``).
     skipped: Counter = field(default_factory=Counter)
-    #: Nested archives opened and listed.
     nested: int = 0
 
     @property
@@ -118,12 +68,7 @@ class Listing:
         return [(name, info) for name, info in self.members if info.error]
 
 
-# ------------------------------------------------------------------ formats
-
-
 def archive_kind(name: str) -> str | None:
-    """``"zip"``, ``"tar"`` or ``None``, by the name's ending."""
-
     lowered = str(name).lower()
     if lowered.endswith(ZIP_SUFFIXES):
         return "zip"
@@ -151,8 +96,6 @@ def archive_mime(name: str) -> str:
 
 @dataclass(frozen=True)
 class _Entry:
-    """One archive entry, as both formats describe it."""
-
     name: str
     size: int
     regular: bool
@@ -210,7 +153,7 @@ class _Tar:
             members = self.archive.getmembers()
         except (OSError, tarfile.TarError, EOFError) as exc:
             raise ArchiveError(f"cannot read tar archive: {exc}") from exc
-        self._keep = keep  # a temporary file this archive reads from
+        self._keep = keep
         self._lock = threading.Lock()
         self._entries = [self._entry(info) for info in members]
         self._by_name = {entry.name: entry for entry in self._entries}
@@ -236,7 +179,6 @@ class _Tar:
         return found
 
     def read(self, entry: _Entry, limit: int) -> bytes:
-        # One file object, seeked per read: not safe from two threads at once.
         with self._lock:
             try:
                 stream = self.archive.extractfile(entry.raw)
@@ -254,8 +196,6 @@ class _Tar:
 
 
 def _open_bytes(name: str, data: bytes) -> _Zip | _Tar:
-    """A nested archive, from its bytes, by the format its name says."""
-
     kind = archive_kind(name)
     if kind == "zip":
         return _Zip(io.BytesIO(data))
@@ -264,20 +204,12 @@ def _open_bytes(name: str, data: bytes) -> _Zip | _Tar:
     raise ArchiveError(f"{name!r} is not an archive this region reads")
 
 
-# Outermost tars, opened once per process: (path, mtime, size) -> archive.
 _TARS: OrderedDict[tuple[str, int, int], _Tar] = OrderedDict()
 _TARS_LOCK = threading.Lock()
 _TARS_KEPT = 2
 
 
 def _outer_tar(path: Path) -> _Tar:
-    """The outermost tar at ``path``, indexed once and read by seeking.
-
-    A compressed one is decompressed once into a temporary file first: its
-    stream cannot seek backwards, so every member read would otherwise
-    decompress it again from the start.
-    """
-
     try:
         info = path.stat()
     except OSError as exc:
@@ -316,15 +248,11 @@ def _outer_tar(path: Path) -> _Tar:
     with _TARS_LOCK:
         _TARS[key] = opened
         while len(_TARS) > _TARS_KEPT:
-            # Dropped, not closed: another thread may still be reading it, and
-            # it (and its temporary file) closes once nothing does.
             _TARS.popitem(last=False)
     return opened
 
 
 def _open_outer(path: Path) -> tuple[_Zip | _Tar, bool]:
-    """The outermost archive, and whether the caller should close it."""
-
     kind = archive_kind(path.name)
     if kind == "tar":
         return _outer_tar(path), False
@@ -334,20 +262,13 @@ def _open_outer(path: Path) -> tuple[_Zip | _Tar, bool]:
 
 
 def close_cached() -> None:
-    """Close the kept tars (tests, shutdown)."""
-
     with _TARS_LOCK:
         while _TARS:
             _, archive = _TARS.popitem()
             archive.close()
 
 
-# -------------------------------------------------------------------- rules
-
-
 def _safe_entry_path(entry: _Entry) -> str | None:
-    """A relative, regular-file path that can become a stable artifact ID."""
-
     name = entry.name.replace("\\", "/")
     while name.startswith("./"):
         name = name[2:]
@@ -362,8 +283,6 @@ def _safe_entry_path(entry: _Entry) -> str | None:
 
 
 def _safe_path(info: zipfile.ZipInfo) -> str | None:
-    """:func:`_safe_entry_path` for a ZIP entry (kept for callers of the ZIP spelling)."""
-
     return _safe_entry_path(_Zip._entry(info))
 
 
@@ -372,8 +291,6 @@ def _supported(name: str) -> bool:
 
 
 def safe_member_name(info: zipfile.ZipInfo) -> str | None:
-    """The member's safe path when it is a file this region indexes, else ``None``."""
-
     entry = _Zip._entry(info)
     name = _safe_entry_path(entry)
     if name is None or entry.encrypted or not _supported(name):
@@ -398,17 +315,7 @@ def _open_nested(archive: _Zip | _Tar, entry: _Entry, name: str) -> _Zip | _Tar:
         raise ArchiveError(f"cannot open the nested archive: {exc}") from exc
 
 
-# -------------------------------------------------------------------- reads
-
-
 def scan(path: Path) -> Listing:
-    """List an archive's indexable members, nested archives' included, in stable order.
-
-    Raises :class:`ArchiveError` when the outermost archive cannot be read,
-    holds more than :data:`MAX_ARCHIVE_ENTRIES` entries in all, or names one
-    member twice.
-    """
-
     listing = Listing()
     found: dict[str, MemberInfo] = {}
     entries = 0
@@ -468,19 +375,10 @@ def scan(path: Path) -> Listing:
 
 
 def members(path: Path) -> list[tuple[str, MemberInfo]]:
-    """The members :func:`scan` lists, nested archives that failed included."""
-
     return scan(path).members
 
 
 def find_member(path: Path, name: str) -> MemberInfo | None:
-    """The member ``scan`` lists as ``name``, or ``None``.
-
-    ``name`` is the safe spelling an artifact's path carries, which can differ
-    from the entry's own (``./a.pdf``, ``dir\\a.pdf``), so the lookup applies
-    the rule that produced it rather than a lookup by entry name.
-    """
-
     try:
         found = dict(members(path)).get(name)
     except ArchiveError:
@@ -504,12 +402,6 @@ def _read(archive: _Zip | _Tar, name: str, max_bytes: int, *, final: bool) -> by
 
 
 def read_member(path: Path, name: str, max_bytes: int) -> bytes:
-    """Inflate one member within its declared and actual size bound.
-
-    ``name`` is the entry spelling, nested archives' joined by
-    :data:`NESTED_SEPARATOR`.
-    """
-
     chain = name.split(NESTED_SEPARATOR)
     if len(chain) > MAX_ARCHIVE_DEPTH:
         raise ArchiveError(f"member {name!r} is nested too deep")

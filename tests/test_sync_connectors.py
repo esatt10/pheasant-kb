@@ -54,9 +54,6 @@ def web_server(tmp_path: Path) -> Iterator[str]:
 
 
 class _CountingHandler(BaseHTTPRequestHandler):
-    """Mock transport for Synapse 21.3: serves bytes with optional ETag
-    validators and counts conditional 304s vs. actual body downloads."""
-
     def log_message(self, format: str, *args: object) -> None:
         return
 
@@ -124,10 +121,6 @@ def _web_config(tmp_path: Path, urls: list[str]) -> PheasantConfig:
             path=tmp_path,
             urls=urls,
             include=["**/*.md"],
-            # Every page due on every sync: these tests are about what a
-            # *check* costs (a 304, a hash comparison), not about when one is
-            # made. The per-URL schedule has its own tests in
-            # tests/test_web_page_registration.py.
             sync=SourceSyncSettings(on_startup=False, interval_seconds=0),
             connector=SourceConnectorSettings(allow_experimental=True),
         ),
@@ -267,8 +260,6 @@ def test_web_server_without_validators_falls_back_to_hash_comparison(
 
     result = engine.sync_source("web-docs", "incremental")
 
-    # No validators cached -> body is re-fetched (counts as fetched), then
-    # the post-fetch hash comparison skips re-indexing.
     assert result.indexed_artifacts == 0
     assert result.skipped_artifacts == 1
     assert server.counters["body_downloads"] == 2

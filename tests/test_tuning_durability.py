@@ -1,16 +1,3 @@
-"""Standalone mode, resumption, tracking, and cold storage.
-
-Rule 7 says every seam owes a test asserting the no-infrastructure path is
-unchanged, and this plane adds several: an optional tracking backend, a cold
-storage directory, a lease, a background executor. A region with none of those
-must behave exactly as it did — which for the tuning plane means "as if it did
-not exist", because it is off by default.
-
-The resumption tests are here rather than in `test_tuning_batch.py` because
-they are about the *container*, not the batch: a killed process, a `/exports`
-that cannot be written, a tracking backend that is not installed.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -26,14 +13,8 @@ from pheasant.tuning.executor import BackpressureGate, StoodDown, TuningExecutor
 from pheasant.tuning.tracking import CompositeSink, MlflowSink, NullSink, sink_for
 from tests.test_tuning_batch import _engine, _seed
 
-# --------------------------------------------------------------------------
-# Standalone mode
-# --------------------------------------------------------------------------
-
 
 def test_tuning_is_off_by_default() -> None:
-    """A region that never asks for this carries none of it."""
-
     config = PheasantConfig()
     assert config.tuning.enabled is False
     assert config.tuning.auto.enabled is False
@@ -42,19 +23,12 @@ def test_tuning_is_off_by_default() -> None:
 
 
 def test_a_region_with_no_bundle_ranks_on_its_configured_values(tmp_path: Path) -> None:
-    """The no-infrastructure path: no experiment, no bundle, no overlay.
-
-    The resolver still runs on every search, so "it does nothing when there is
-    nothing" is a property the search path depends on rather than a nicety.
-    """
-
     engine = _engine(tmp_path)
     try:
         resolver = RankingResolver(base=DEFAULT_RANKING, state=engine.state, kb_id="kb")
         assert resolver.current().values() == DEFAULT_RANKING.values()
         assert resolver.current().provenance == "default"
         assert tuning_store.active_overlay(engine.state, "kb") is None
-        # ...and search works, unchanged.
         assert engine.search_context("invoice retry")["results"] is not None
     finally:
         engine.close()
@@ -63,8 +37,6 @@ def test_a_region_with_no_bundle_ranks_on_its_configured_values(tmp_path: Path) 
 def test_the_search_payload_is_unchanged_when_nothing_asks_for_stages(
     tmp_path: Path,
 ) -> None:
-    """Rule: a key appears only when it says something."""
-
     engine = _engine(tmp_path)
     try:
         payload = engine.search_context("invoice retry")
@@ -83,8 +55,6 @@ def test_the_search_payload_is_unchanged_when_nothing_asks_for_stages(
 
 
 def test_the_default_sink_stack_needs_no_backend(tmp_path: Path) -> None:
-    """`/state` is the source of truth; everything else is a mirror."""
-
     engine = _engine(tmp_path)
     try:
         sink = sink_for(engine.config, engine.state)
@@ -95,12 +65,6 @@ def test_the_default_sink_stack_needs_no_backend(tmp_path: Path) -> None:
 
 
 def test_an_unavailable_tracking_backend_never_fails_a_batch(tmp_path: Path) -> None:
-    """A dashboard being down must not cost a tuning result.
-
-    MLflow is almost certainly not installed in the offline suite, which is the
-    case this asserts: the sink constructs, warns, and every call is a no-op.
-    """
-
     sink = MlflowSink(tracking_uri="", exports_path=tmp_path)
     experiment = Experiment(
         experiment_id="e",
@@ -113,7 +77,6 @@ def test_an_unavailable_tracking_backend_never_fails_a_batch(tmp_path: Path) -> 
         budget={},
         baseline_point=ParameterPoint.of({"rrf_k": 60.0}),
     )
-    # None of these may raise, whether or not mlflow is importable.
     sink.start_experiment(experiment, {})
     sink.log_diagnosis(
         experiment,
@@ -134,9 +97,6 @@ def test_an_unavailable_tracking_backend_never_fails_a_batch(tmp_path: Path) -> 
 
 
 def test_one_sink_failing_never_reaches_the_next() -> None:
-    """Ordering is the contract: the durable write happens first, and a mirror
-    that raises must not prevent a second mirror — or the batch."""
-
     seen: list[str] = []
 
     class Boom(NullSink):
@@ -155,11 +115,6 @@ def test_one_sink_failing_never_reaches_the_next() -> None:
     assert seen == ["completed"]
 
 
-# --------------------------------------------------------------------------
-# Cold storage
-# --------------------------------------------------------------------------
-
-
 def test_a_cold_payload_round_trips(tmp_path: Path) -> None:
     ref = tuning_store.write_cold(tmp_path, "kb", "exp-1", "trial", [{"a": 1}, {"b": 2}])
     assert ref
@@ -168,13 +123,6 @@ def test_a_cold_payload_round_trips(tmp_path: Path) -> None:
 
 
 def test_cold_storage_failing_never_fails_a_batch(tmp_path: Path) -> None:
-    """`/exports` can be a read-only mount — which is what
-    `docker-compose.scale.yml` recommends for the API replicas.
-
-    Losing the audit detail is bad; losing the experiment because a volume
-    filled is worse.
-    """
-
     unwritable = tmp_path / "nope"
     unwritable.write_text("not a directory", encoding="utf-8")
     assert tuning_store.write_cold(unwritable, "kb", "exp", "trial", [{"a": 1}]) == ""
@@ -186,15 +134,7 @@ def test_no_cold_path_configured_is_not_an_error() -> None:
     assert tuning_store.write_cold(None, "kb", "exp", "trial", [{"a": 1}]) == ""
 
 
-# --------------------------------------------------------------------------
-# The executor
-# --------------------------------------------------------------------------
-
-
 def test_the_executor_holds_one_slot(tmp_path: Path) -> None:
-    """Not a pool. Parallelism would multiply exactly the database contention
-    this exists to avoid, and nobody is waiting for a tuning batch."""
-
     import threading
 
     engine = _engine(tmp_path)
@@ -209,9 +149,6 @@ def test_the_executor_holds_one_slot(tmp_path: Path) -> None:
 
         assert executor.submit("first", slow) is True
         started.wait(5)
-        # Refused rather than queued: a second batch is almost always redundant
-        # by the time it would run, because the state it would measure has
-        # moved on.
         assert executor.submit("second", lambda: None) is False
         release.set()
     finally:
@@ -219,8 +156,6 @@ def test_the_executor_holds_one_slot(tmp_path: Path) -> None:
 
 
 def test_the_executor_stands_down_when_the_index_queue_has_work(tmp_path: Path) -> None:
-    """Indexing is somebody waiting; this is a measurement."""
-
     engine = _engine(tmp_path)
     try:
         gate = BackpressureGate(
@@ -238,12 +173,6 @@ def test_the_executor_stands_down_when_the_index_queue_has_work(tmp_path: Path) 
 
 
 def test_the_executor_does_not_stand_down_on_its_own_lease(tmp_path: Path) -> None:
-    """`__tuning__` and `__evaluation__` are pseudo-sources.
-
-    A batch that yielded because *it* held the tuning lease would never run at
-    all, and the bug would look like "tuning silently does nothing".
-    """
-
     engine = _engine(tmp_path)
     try:
         from pheasant.tuning.executor import TUNING_LEASE
@@ -261,8 +190,6 @@ def test_the_executor_does_not_stand_down_on_its_own_lease(tmp_path: Path) -> No
 
 
 def test_a_stop_request_raises_rather_than_returning_a_flag(tmp_path: Path) -> None:
-    """A caller cannot forget to check an exception."""
-
     engine = _engine(tmp_path)
     try:
         executor = TuningExecutor(engine.state)
@@ -274,21 +201,9 @@ def test_a_stop_request_raises_rather_than_returning_a_flag(tmp_path: Path) -> N
         engine.close()
 
 
-# --------------------------------------------------------------------------
-# Resumption
-# --------------------------------------------------------------------------
-
-
 def test_a_resumed_batch_reaches_the_same_decision_for_fewer_searches(
     tmp_path: Path,
 ) -> None:
-    """The property that makes checkpointing worth having.
-
-    A resumed batch must compute the numbers an uninterrupted one would — not
-    approximately, and not a weaker version of them because it skipped what it
-    already had. It should simply cost less.
-    """
-
     from pheasant.tuning.runner import run_tuning
     from pheasant.tuning.strategy import Budget
 
@@ -307,7 +222,6 @@ def test_a_resumed_batch_reaches_the_same_decision_for_fewer_searches(
         assert [c.delta for c in first.decision.comparisons] == [
             c.delta for c in second.decision.comparisons
         ]
-        # ...and it did less work to get there.
         assert second.searches < first.searches
         assert second.trials_reused > 0
     finally:
@@ -315,10 +229,6 @@ def test_a_resumed_batch_reaches_the_same_decision_for_fewer_searches(
 
 
 def test_reclamation_frees_a_batch_whose_process_stopped(tmp_path: Path) -> None:
-    """A killed container leaves a row saying `running` that nothing will ever
-    rewrite. The staleness test lives *in* the UPDATE, so a legitimate
-    successor that started between the read and the write survives."""
-
     from pheasant.tuning.runner import run_tuning
     from pheasant.tuning.strategy import Budget
 
@@ -332,7 +242,6 @@ def test_reclamation_frees_a_batch_whose_process_stopped(tmp_path: Path) -> None
             "WHERE experiment_id = ?",
             ("2000-01-01T00:00:00Z", experiment_id),
         )
-        # A fresh heartbeat is not stale, and must survive the sweep.
         assert (
             tuning_store.reclaim_stale_experiments(engine.state, "kb", "1999-01-01T00:00:00Z") == []
         )
@@ -347,16 +256,6 @@ def test_reclamation_frees_a_batch_whose_process_stopped(tmp_path: Path) -> None
 
 
 def test_a_conditional_claim_reads_a_real_rowcount(tmp_path: Path) -> None:
-    """Guards a defect that would be invisible on the default backend.
-
-    `SqliteBackend` inherited a `statement()` returning `rowcount=0`
-    unconditionally. Every claim here decides on that number, so inheriting it
-    would make the claim always report "I did not get it" on SQLite and work
-    correctly on Postgres — the mirror image of the failure mode this codebase
-    has already produced twice, and the worse direction, because the offline
-    suite runs on SQLite.
-    """
-
     engine = _engine(tmp_path)
     try:
         engine.state.execute(

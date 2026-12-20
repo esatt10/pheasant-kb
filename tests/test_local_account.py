@@ -1,5 +1,3 @@
-"""Local enrollment accepts one operator credential and stays loopback scoped."""
-
 import hashlib
 from datetime import UTC, datetime, timedelta
 

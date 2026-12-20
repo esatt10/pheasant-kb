@@ -1,13 +1,3 @@
-"""Who answers for a source: one row per source in ``source_owners``.
-
-A row rather than a field of the source's config, because a new config field
-changes every source's dump and so every source's fingerprint. Whoever adds a
-source owns it (:func:`claim`, from `SourceRegistry.register_source`, only for
-a signed-in person); an Admin or the owner hands it on
-(`services/team.set_source_owner`). Ownership routes questions and knowledge
-gaps to a person. It grants nothing: what anyone may do is their role.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -28,8 +18,6 @@ def get(state: Any, source_name: str) -> dict[str, Any] | None:
 
 
 def owners(state: Any, names: list[str]) -> dict[str, str]:
-    """``{source: owner}`` for many sources in one statement."""
-
     if not names:
         return {}
     marks = ",".join("?" for _ in names)
@@ -41,8 +29,6 @@ def owners(state: Any, names: list[str]) -> dict[str, str]:
 
 
 def claim(state: Any, source_name: str) -> None:
-    """The signed-in person adding a source owns it, unless someone already does."""
-
     from pheasant.security.identity import current_identity
 
     identity = current_identity()
@@ -56,8 +42,6 @@ def claim(state: Any, source_name: str) -> None:
 
 
 def assign(state: Any, source_name: str, owner: str | None, assigned_by: str | None) -> None:
-    """Set (or, with ``owner=None``, clear) a source's owner."""
-
     if not owner:
         state.execute("DELETE FROM source_owners WHERE source_name=?", (source_name,))
         return

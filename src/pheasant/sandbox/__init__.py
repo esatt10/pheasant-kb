@@ -1,9 +1,3 @@
-"""WASM sandbox for untrusted execution (Synapse Phase 34).
-
-See :mod:`pheasant.sandbox.wasm_runtime` for the host harness and
-``docs/SYNAPSE_INTEGRATION.md`` §5 for the step contracts.
-"""
-
 from __future__ import annotations
 
 from pheasant.sandbox.connector import SandboxedConnector

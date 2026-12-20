@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button, Select, TextInput } from "../components/form";
 import { canvasRequest, useBuilderCanvas, type CanvasRef, type Layout } from "./useBuilderCanvas";
 import { Link, useSearchParams } from "react-router-dom";
 import { downloadQuestionExport, onApiAuthChanged, onApiAuthRequired, request } from "../api/client";
@@ -116,8 +117,6 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         viewport.scrollLeft+=(geometry.originX-previous.x)*view.scale;
         viewport.scrollTop+=(geometry.originY-previous.y)*view.scale;
       }else{
-        // The DOM plane has a leading margin so negative coordinates can be
-        // reached. Start at its logical origin rather than showing that margin.
         viewport.scrollLeft=Math.max(0,geometry.originX*view.scale-20);
         viewport.scrollTop=Math.max(0,geometry.originY*view.scale-20);
       }
@@ -485,8 +484,6 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     catch(e){setExportError(message(e));}
     finally{setExportBusy("");}
   }
-  // Draw from the deepest visible selected branches to the draft. Collapsing
-  // a branch rolls its connections up without changing file membership.
   useLayoutEffect(() => {
     const surface = board.current, target = destination.current, viewport = catalog.current;
     if (!surface || !target || !viewport) return;
@@ -541,7 +538,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     return <div className={`builder-card${focus?.id === node.id ? " focused" : ""}${selected ? " allocated" : ""}`}
       ref={el=>{if(el)nodes.current.set(el,node);}}
       data-linked={linked} data-kind={node.kind}>
-      <button type="button" className="builder-node" {...hold}
+      <Button variant="plain" className="builder-node" {...hold}
         onPointerDown={e=>{hold.onPointerDown(e);if(e.button!==0 || drawing)return;e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);const pos=positions[node.id] ?? {x:0,y:0};nodeDrag.current={id:node.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,left:pos.x,top:pos.y,moved:false};}}
         onPointerMove={e=>{hold.onPointerMove(e);const d=nodeDrag.current, world=view.worldRef.current;if(!d || d.pointer!==e.pointerId || !world)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved && Math.hypot(dx,dy)<10)return;d.moved=true;const bounds=world.getBoundingClientRect(), scale=bounds.width/world.offsetWidth || 1;
           setPositions(prev=>({...prev,[d.id]:{x:d.left+dx/scale,y:d.top+dy/scale}}));}}
@@ -555,8 +552,8 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           node.file ? (node.file.size == null ? "Preview file" : Math.max(1, Math.round(node.file.size / 1024)) + " KB · Preview") :
           plural(count ?? node.files.length)}{selected > 0 && " · " + selected + " linked"}</small></span>
         {!node.file && <span className="builder-chevron">{expanded ? "⌄" : "›"}</span>}
-      </button>
-      {node.files.length > 0 && (node.kind !== "kb" || !!catalogs[node.kb]) && <button type="button" className="builder-port" disabled={!mutable}
+      </Button>
+      {node.files.length > 0 && (node.kind !== "kb" || !!catalogs[node.kb]) && <Button variant="plain" className="builder-port" disabled={!mutable}
         aria-label={(all ? "Unlink " : "Connect ") + label} title={all ? "Remove from draft" : "Click to connect or drag to the new KB"}
         onPointerDown={e => {
           if (e.button !== 0 || all || !board.current) return;
@@ -584,7 +581,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           if (e.detail && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) return;
           if (focused.current !== node.id) inspect(node);
           change(node.files, all,node.selector);
-        }}>{all ? "✓" : "+"}</button>}
+        }}>{all ? "✓" : "+"}</Button>}
       {node.files.length>0 && <QuestionChip
         className="builder-node-question"
         scope={{expression:node.selector ? selectionExpression([], [{include:true,selector:node.selector}]) : selectionExpression(node.files)}}
@@ -604,7 +601,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {expanded && !branch.file && children(kb, branch.children, branch.key)}
         </li>;
       })}
-      {nodes.length > page && <li><button className="btn" onClick={() => setPages(p => ({ ...p, [parent]: page + 30 }))}>Show more ({nodes.length - page})</button></li>}
+      {nodes.length > page && <li><Button onClick={() => setPages(p => ({ ...p, [parent]: page + 30 }))}>Show more ({nodes.length - page})</Button></li>}
     </ul>;
   }
   if (locked) return <div className="page"><h1>Knowledge Builder</h1><p>Sign in to view your catalog.</p></div>;
@@ -616,7 +613,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       onDrop={e=>{e.preventDefault(); const id=e.dataTransfer.getData("text/pheasant-kb"); const found=bases.find(k=>k.id===id); if(found)void addBase(found);}}
       style={!pinned ? {left:targetPosition.x,top:targetPosition.y} : undefined}>
           <div className="builder-target-controls">
-            {!pinned && <button type="button" className="builder-target-handle" aria-label="Move knowledge base" title="Drag to move" onPointerDown={e=>{
+            {!pinned && <Button variant="plain" className="builder-target-handle" aria-label="Move knowledge base" title="Drag to move" onPointerDown={e=>{
               if(e.button!==0)return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId);
               targetDrag.current={pointer:e.pointerId,x:e.clientX,y:e.clientY,left:targetPosition.x,top:targetPosition.y};
             }} onPointerMove={e=>{
@@ -624,55 +621,55 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
               if(!d || d.pointer!==e.pointerId || !world)return;
               const scale=world.getBoundingClientRect().width / world.offsetWidth || 1;
               setTargetPosition({x:d.left+(e.clientX-d.x)/scale,y:d.top+(e.clientY-d.y)/scale});
-            }} onPointerUp={()=>{targetDrag.current=null;}} onPointerCancel={()=>{targetDrag.current=null;}}>⠿ Move</button>}
-            <button type="button" className="btn" onClick={()=>setPinned(!pinned)}>{pinned ? "Unpin to canvas" : "Pin to dock"}</button>
+            }} onPointerUp={()=>{targetDrag.current=null;}} onPointerCancel={()=>{targetDrag.current=null;}}>⠿ Move</Button>}
+            <Button onClick={()=>setPinned(!pinned)}>{pinned ? "Unpin to canvas" : "Pin to dock"}</Button>
           </div>
           <small><Glyph kind="kb" /> {saved ? "Composed knowledge base" : review ? "Review selection" : "New knowledge base"}</small>
-          {saved ? <h2>{saved}</h2> : <input aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
+          {saved ? <h2>{saved}</h2> : <TextInput plain aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
             value={name} onChange={e => setName(e.target.value)} />}
-          <button className="builder-count" onClick={() => setShowFiles(!showFiles)} aria-expanded={showFiles}>
+          <Button variant="plain" className="builder-count" onClick={() => setShowFiles(!showFiles)} aria-expanded={showFiles}>
             {plural(displayed.length)} from {new Set(displayed.map(f=>f.origin)).size} {new Set(displayed.map(f=>f.origin)).size === 1 ? "KB" : "KBs"} {showFiles ? "⌃" : "⌄"}
-          </button>
+          </Button>
           {showFiles && <div className="builder-members">{displayed.map(doc => <div key={identity(doc)}>
-            <button onClick={() => inspect({id:identity(doc), file:doc, files:[doc], name:doc.path, kind:"file", kb:doc.origin})}>
+            <Button variant="plain" onClick={() => inspect({id:identity(doc), file:doc, files:[doc], name:doc.path, kind:"file", kb:doc.origin})}>
               <strong>{doc.path}</strong><small>{doc.origin} / {doc.source}</small>
-            </button>
-            {mutable && <button aria-label={"Remove " + doc.path} onClick={() => change([doc], true)}>×</button>}
+            </Button>
+            {mutable && <Button variant="plain" aria-label={"Remove " + doc.path} onClick={() => change([doc], true)}>×</Button>}
           </div>)}</div>}
           {!!unavailable.length && <div role="status"><p>These selections are no longer available at their original locations:</p>
             <div className="builder-members">{unavailable.map(f => <div key={identity(f)}><div style={{padding:"8px 10px",minWidth:0}}><strong>{f.path}</strong><small>{f.origin} / {f.source}</small></div></div>)}</div>
-            <button className="btn" disabled={!!busy} onClick={() => { change(unavailable, true); }}>Remove unavailable files</button>
+            <Button disabled={!!busy} onClick={() => { change(unavailable, true); }}>Remove unavailable files</Button>
             <p>After removing them, review the selection again before building.</p></div>}
           {access && <p>{access}</p>}
           {!saved && !review && <><p>Connect files with + or drag a connector here. Connected knowledge bases, sources, folders and topics include future matching files; individual files and groups stay fixed. {shared ? "Anyone using this shared token can open and edit these builds." : "The private KB follows source permissions."}</p>
-            <button className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</button>
+            <Button variant="plain" className="builder-primary" disabled={!!access || !!busy || !files.length || !name.trim() || scopes.some(s => s.id === name.trim())} onClick={plan}>Review files</Button>
             {scopes.some(s => s.id === name.trim()) && <p>This name is already in use.</p>}</>}
           {review && <><p>These are the files available now. {review.files.filter(f=>!chosen.has(identity(f))).length > 0 && `${plural(review.files.filter(f=>!chosen.has(identity(f))).length)} added since the draft was selected. `}{review.missing.length > 0 && `${plural(review.missing.length)} no longer match the live selection. `}Connected knowledge bases, sources, folders and topics continue to include new matching files. Individual files and groups stay fixed.</p>
-            <div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => setReview(null)}>Back</button>
-            <button className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</button></div></>}
-          {saved && <><div className="builder-actions"><button className="btn" disabled={!!busy} onClick={() => {
+            <div className="builder-actions"><Button disabled={!!busy} onClick={() => setReview(null)}>Back</Button>
+            <Button variant="plain" className="builder-primary" disabled={!!busy} onClick={apply}>Build KB</Button></div></>}
+          {saved && <><div className="builder-actions"><Button disabled={!!busy} onClick={() => {
             const revision=scopes.find(s=>s.id===saved)?.revision;
             setGroups(prev=>[{uid:crypto.randomUUID(),name:saved,kind:"parent",query:"",scope:"Built KB · revision "+revision,members:files},...prev]);
             setExplicit(new Map(files.map(file=>[identity(file),file])));setRules([]);
             setName(""); setSaved(""); setQuery(""); setHits(null);
-          }}>Use as a starting point</button></div>
+          }}>Use as a starting point</Button></div>
           <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>
-            <input aria-label="Search this KB" value={query} placeholder="Search or ask this KB" onChange={e => setQuery(e.target.value)} />
+            <TextInput plain aria-label="Search this KB" value={query} placeholder="Search or ask this KB" onChange={e => setQuery(e.target.value)} />
             <div className="builder-actions">
-              <button type="submit" className="builder-primary" disabled={!query.trim() || !!busy}>Search</button>
-              <button type="button" className="btn" disabled={!query.trim() || !!busy} onClick={() => triggerInlineAsk({
+              <Button variant="plain" type="submit" className="builder-primary" disabled={!query.trim() || !!busy}>Search</Button>
+              <Button disabled={!query.trim() || !!busy} onClick={() => triggerInlineAsk({
                 question: query.trim(),
                 scope: "draft",
                 explicitScope: { composition_id: saved },
                 label: saved,
                 fileCount: files.length || 1,
-              })}>Ask</button>
+              })}>Ask</Button>
             </div>
           </form></>}
           {saved && can("security.manage") && <details className="builder-question-export">
             <summary>Export question package</summary>
             <p>Choose a purpose to create and download an authorized package.</p>
-            <div className="builder-actions">{(["okf","training","evaluation"] as const).map(purpose=><button key={purpose} className="btn" disabled={!!exportBusy} onClick={()=>void exportQuestions(purpose)}>{exportBusy===purpose ? "Preparing…" : "Download "+purpose}</button>)}</div>
+            <div className="builder-actions">{(["okf","training","evaluation"] as const).map(purpose=><Button key={purpose} disabled={!!exportBusy} onClick={()=>void exportQuestions(purpose)}>{exportBusy===purpose ? "Preparing…" : "Download "+purpose}</Button>)}</div>
             {exportError && <p role="alert">{exportError}</p>}
           </details>}
           {busy && <p role="status">{busy}</p>}
@@ -681,25 +678,25 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     <header className="builder-header">
       <div><small>Workspace / {canvas ? "KB canvas" : "Catalog"}</small><h1>Knowledge Builder</h1></div>
       {shared ? <small>Shared-token workspace</small> : <Link className="btn" to="/boards">Private boards</Link>}
-      <select aria-label="Knowledge base canvas" disabled={!!busy || !persistence.ready} value={canvas?.kind==="kb"?canvas.kb:""} onChange={e=>void switchCanvas(e.target.value?{kind:"kb",kb:e.target.value}:null)}>
+      <Select plain aria-label="Knowledge base canvas" disabled={!!busy || !persistence.ready} value={canvas?.kind==="kb"?canvas.kb:""} onChange={e=>void switchCanvas(e.target.value?{kind:"kb",kb:e.target.value}:null)}>
         <option value="">{built?"Source canvases":"All KBs · catalog"}</option>
         {bases.map(k=><option key={k.id} value={k.id}>{k.name} · {k.kind === "configured" ? "Configured" : k.kind === "short" ? "Short-lived" : "Long-lived"}</option>)}
-      </select>
-      {canvas && <button className="btn" disabled={!!busy} onClick={()=>void switchCanvas(null)}>Catalog</button>}
+      </Select>
+      {canvas && <Button disabled={!!busy} onClick={()=>void switchCanvas(null)}>Catalog</Button>}
       <small role="status">{persistence.status} · {canvas ? "Canvas" : "Catalog draft"}</small>
-      <button className="btn" disabled={!persistence.ready || !!busy} onClick={()=>void persistence.flush()}>Save now</button>
+      <Button disabled={!persistence.ready || !!busy} onClick={()=>void persistence.flush()}>Save now</Button>
       <Link className="btn" to="/">Back to knowledge base</Link>
-      <select aria-label="Open a composed knowledge base" disabled={!!busy || !persistence.ready} value={saved} onChange={e => {if(e.target.value)void switchCanvas({kind:"built",kb:e.target.value});}}>
+      <Select plain aria-label="Open a composed knowledge base" disabled={!!busy || !persistence.ready} value={saved} onChange={e => {if(e.target.value)void switchCanvas({kind:"built",kb:e.target.value});}}>
         <option value="">Open a built KB</option>
         {scopes.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
-      </select>
-      <button className="btn" disabled={!!busy} onClick={() => {
+      </Select>
+      <Button disabled={!!busy} onClick={() => {
         if(built){void switchCanvas(null);return;}
         if ((!files.length && !groups.length && !name) || window.confirm("Clear this draft and start a new knowledge base?")) reset();
-      }}>New KB</button>
+      }}>New KB</Button>
     </header>
-    {persistence.failure && <div className="builder-error" role="alert">{persistence.failure} <button onClick={()=>window.location.reload()}>Reload canvas</button> <button onClick={()=>navigate(null)}>Return to catalog</button></div>}
-    {error && <div className="builder-error" role="alert">{error} <button onClick={() => setError("")}>Dismiss</button></div>}
+    {persistence.failure && <div className="builder-error" role="alert">{persistence.failure} <Button variant="plain" onClick={()=>window.location.reload()}>Reload canvas</Button> <Button variant="plain" onClick={()=>navigate(null)}>Return to catalog</Button></div>}
+    {error && <div className="builder-error" role="alert">{error} <Button variant="plain" onClick={() => setError("")}>Dismiss</Button></div>}
     {!persistence.ready && !persistence.failure && <p role="status">Opening canvas…</p>}
     <div className="builder-surface" ref={board} style={{visibility:persistence.ready?"visible":"hidden"}}>
       <svg className="builder-links" aria-hidden="true">
@@ -727,13 +724,13 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         </div>
         <p className="builder-workspace-hint">Use Find or Ask above to search and answer within your scope. Group by concept adds matching files as a group.</p>
         <div className="builder-tools canvas-tools">
-          <div role="group" aria-label="Catalog view">{(["Folders","Taxonomy"] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
-          <button aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Group by concept</button>
-          <button aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</button>
-          <button aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</button>
-          <button onClick={()=>setOpen(new Set())}>Collapse all</button>
-          {removal.hiddenIds.size>0 && <button onClick={removal.restoreAll} title="Restore hidden canvas items">Restore hidden ({removal.hiddenIds.size})</button>}
-          <button onClick={()=>{setPositions({});setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange canvas</button>
+          <div role="group" aria-label="Catalog view">{(["Folders","Taxonomy"] as const).map(m => <Button variant="plain" key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</Button>)}</div>
+          <Button variant="plain" aria-pressed={ask} disabled={!mutable} title="Find files by concept and add them as a group" onClick={()=>{setAskInitialScope("all");setAsk(!ask);}}>Group by concept</Button>
+          <Button variant="plain" aria-pressed={drawing} disabled={!mutable} onClick={()=>setDrawing(!drawing)}>{drawing?"Cancel drawing":"Draw group"}</Button>
+          <Button variant="plain" aria-pressed={right} onClick={()=>{setRight(!right);view.reset();}}>Rightward tree</Button>
+          <Button variant="plain" onClick={()=>setOpen(new Set())}>Collapse all</Button>
+          {removal.hiddenIds.size>0 && <Button variant="plain" onClick={removal.restoreAll} title="Restore hidden canvas items">Restore hidden ({removal.hiddenIds.size})</Button>}
+          <Button variant="plain" onClick={()=>{setPositions({});setTargetPosition(null);requestAnimationFrame(view.fit);}}>Arrange canvas</Button>
           {view.toolbar}
         </div>
         {ask && <BuilderAsk key={query+askInitialScope} bases={bases} focus={focus} files={files} initialQuestion={query} initialScope={askInitialScope} close={()=>setAsk(false)}
@@ -779,7 +776,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
           {mode === "Taxonomy" && <p className="builder-note">Topics use indexed headings. Files without headings appear under their source folders.</p>}
           {initial ? <p role="status">Loading catalog…</p> : !visible.length ? <p>No matching knowledge bases.</p> : null}
           <details open={resultsOpen}><summary onClick={e=>{e.preventDefault();setResultsOpen(value=>!value);}}>Knowledge bases ({visible.length})</summary>
-          <button className="btn" disabled={!mutable || !visible.length} onClick={()=>void addAllResults()}>Add all results</button>
+          <Button disabled={!mutable || !visible.length} onClick={()=>void addAllResults()}>Add all results</Button>
           {visible.map(kb => {
             const id = "kb:" + kb.id;
             const loaded = catalogs[kb.id];
@@ -790,9 +787,9 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             const waiting = mode === "Taxonomy" && loaded?.length && !loaded[0].taxonomy;
             return <div className="builder-root" key={kb.id} style={nodeStyle(id)}>
               {card(node, expanded, () => void expandBase(kb, node), catalogs[kb.id]?.length ?? kb.documents)}
-              <button className="btn" disabled={!mutable} draggable={mutable} aria-label={"Drag " + kb.name + " to draft"} title="Drag this knowledge base to the draft"
-                onClick={()=>void addBase(kb)} onDragStart={e=>{e.dataTransfer.setData("text/pheasant-kb",kb.id);e.dataTransfer.effectAllowed="copy";}}>⠿ Drag to draft</button>
-              <button className="btn" disabled={!mutable} onClick={()=>void addBase(kb)}>Add all files</button>
+              <Button disabled={!mutable} draggable={mutable} aria-label={"Drag " + kb.name + " to draft"} title="Drag this knowledge base to the draft"
+                onClick={()=>void addBase(kb)} onDragStart={e=>{e.dataTransfer.setData("text/pheasant-kb",kb.id);e.dataTransfer.effectAllowed="copy";}}>⠿ Drag to draft</Button>
+              <Button disabled={!mutable} onClick={()=>void addBase(kb)}>Add all files</Button>
               {expanded && (waiting ? <p role="status">Loading topics…</p> : trees.get(kb.id)?.size ? children(kb.id, trees.get(kb.id)!, id) : <p>No accessible files.</p>)}
             </div>;
           })}</details>
@@ -801,16 +798,16 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
         </div>
         {rect && <div className="builder-marquee" style={{left:Math.min(rect.x,rect.x2),top:Math.min(rect.y,rect.y2),width:Math.abs(rect.x2-rect.x),height:Math.abs(rect.y2-rect.y)}}/>}
         {menu && <div className="builder-menu" style={{left:menu.x,top:menu.y}}>
-          {menu.node?.kind==="kb" && menu.node.kb!==canvas?.kb && <button onClick={()=>void switchCanvas({kind:"kb",kb:menu.node!.kb})}>Open KB canvas</button>}
-          {menu.node && <button onClick={()=>hideNode(menu.node!)} title="Hide this item and keep its draft links">Remove from canvas</button>}
-          {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <button onClick={()=>change(menu.node!.files,true,menu.node!.selector)}>Unlink from draft</button>}
-          {menu.node?.files.length ? <button disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</button>:null}
-          <button disabled={!mutable} onClick={()=>{setAskInitialScope("all");setAsk(true);}}>Add from Ask</button>
-          <button disabled={!mutable} onClick={()=>setDrawing(true)}>Draw a group</button>
-          {!!files.length && <button disabled={!mutable} onClick={()=>collect(files,"manual","Linked files")}>Group linked files</button>}
-          {!!menu.node?.files.length && <button onClick={()=>{setQuestionsOpen(true);setMenu(null);}}>What can this answer?</button>}
-          <button onClick={()=>setOpen(new Set())}>Collapse all</button>
-          <button onClick={view.fit}>Fit to frame</button>
+          {menu.node?.kind==="kb" && menu.node.kb!==canvas?.kb && <Button variant="plain" onClick={()=>void switchCanvas({kind:"kb",kb:menu.node!.kb})}>Open KB canvas</Button>}
+          {menu.node && <Button variant="plain" onClick={()=>hideNode(menu.node!)} title="Hide this item and keep its draft links">Remove from canvas</Button>}
+          {menu.node?.files.some(f=>chosen.has(identity(f))) && mutable && <Button variant="plain" onClick={()=>change(menu.node!.files,true,menu.node!.selector)}>Unlink from draft</Button>}
+          {menu.node?.files.length ? <Button variant="plain" disabled={!mutable} onClick={()=>collect(menu.node!.files,"manual",menu.node!.name)}>Add selection as group</Button>:null}
+          <Button variant="plain" disabled={!mutable} onClick={()=>{setAskInitialScope("all");setAsk(true);}}>Add from Ask</Button>
+          <Button variant="plain" disabled={!mutable} onClick={()=>setDrawing(true)}>Draw a group</Button>
+          {!!files.length && <Button variant="plain" disabled={!mutable} onClick={()=>collect(files,"manual","Linked files")}>Group linked files</Button>}
+          {!!menu.node?.files.length && <Button variant="plain" onClick={()=>{setQuestionsOpen(true);setMenu(null);}}>What can this answer?</Button>}
+          <Button variant="plain" onClick={()=>setOpen(new Set())}>Collapse all</Button>
+          <Button variant="plain" onClick={view.fit}>Fit to frame</Button>
         </div>}
       </section>
       <div className="builder-dock">
@@ -836,49 +833,49 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
               setQuestionsOpen(false);
             }} close={()=>setQuestionsOpen(false)} /> : <>
           {focus && nodeQuestions && <QuestionChip scope={inDraft ? draftQuestions : nodeQuestions} open={()=>setQuestionsOpen(true)} />}
-          {hits && <div><button className="btn" onClick={() => setHits(null)}>Close results</button>
+          {hits && <div><Button onClick={() => setHits(null)}>Close results</Button>
             <h2>{hits.length} results</h2>{hits.map((hit,i) => <article key={i}><strong>{hit.path}</strong><p>{hit.snippet || hit.text}</p></article>)}</div>}
           {hits && <details className="builder-package-matches"><summary>Optional package matches ({packageHits.length+questionPackageHits.length})</summary>
             {packageHits.map((item,i)=><article key={item.package_id+":"+i}><strong>{item.package_id}</strong><small>{item.origin} · {item.source} / {item.path} · revision {item.revision}</small>
               <details><summary>Matching trace</summary><p>{Array.isArray(item.discovery_path)?item.discovery_path.join(" → "):item.discovery_path || "Package match"}</p></details>
               {[...item.passages,...(item.question_passages??[])].map((passage,j)=><details key={passage.chunk_id+":"+j}><summary>{passage.question_id?"Question evidence":"Evidence passage"}</summary><blockquote>{passage.text}</blockquote>
                 <small>{passage.chunk_id}{passage.locator?.kind==="text_span"?" · bytes "+passage.locator.start+"–"+passage.locator.end:""}{passage.evidence_revision!=null ? " · revision "+passage.evidence_revision : ""}</small>
-                <button className="btn" onClick={()=>inspect(fileFocus({origin:item.origin,id:item.artifact_id,source:item.source,path:item.path}))}>Open evidence file</button></details>)}
+                <Button onClick={()=>inspect(fileFocus({origin:item.origin,id:item.artifact_id,source:item.source,path:item.path}))}>Open evidence file</Button></details>)}
             </article>)}
             {questionPackageHits.map((item,i)=><article key={"question:"+item.package_id+":"+i}><strong>{item.package_id}</strong><small>Found via question · {item.origin} · {item.source} / {item.path} · revision {item.revision}</small>
               <details><summary>Matching trace</summary><p>{Array.isArray(item.discovery_path)?item.discovery_path.join(" → "):item.discovery_path || "Question companion match"}</p></details>
               {item.passages.map((passage,j)=><details key={passage.chunk_id+":"+j}><summary>Evidence passage</summary><blockquote>{passage.text}</blockquote>
                 <small>{passage.chunk_id}{passage.evidence_revision!=null ? " · revision "+passage.evidence_revision : ""}</small>
-                <button className="btn" onClick={()=>inspect(fileFocus({origin:item.origin,id:item.artifact_id,source:item.source,path:item.path}))}>Open evidence file</button></details>)}
+                <Button onClick={()=>inspect(fileFocus({origin:item.origin,id:item.artifact_id,source:item.source,path:item.path}))}>Open evidence file</Button></details>)}
             </article>)}
           </details>}
           {!hits && (focus ? <>
             <small>{focus.kind === "kb" ? "Knowledge base" : focus.kind === "topic" ? "Taxonomy" : focus.kind} · {focus.kb}</small>
             <h2>{focus.name}</h2>
-            {focus.kind==="group" && mutable && <button className="btn" onClick={()=>{setGroups(prev=>prev.filter(g=>g.uid!==focus.id));setFocus(null);}}>Ungroup and keep links</button>}
+            {focus.kind==="group" && mutable && <Button onClick={()=>{setGroups(prev=>prev.filter(g=>g.uid!==focus.id));setFocus(null);}}>Ungroup and keep links</Button>}
             {focus.description && <p>{focus.description}</p>}
             <p>{plural(focus.files.length)} selected · {focus.files.filter(f=>chosen.has(identity(f))).length} linked to the draft</p>
-            <details><summary>Provenance</summary><p>Each file retains its original knowledge base, source and path when the new KB is built.</p>{focus.files.map(f=><details key={identity(f)}><summary>{f.path}</summary><p>Knowledge base: {f.origin} · Source: {f.source}</p><p>Groups: {groups.filter(g=>g.members.some(member=>identity(member)===identity(f))).map(g=>g.name).join(", ") || "None"}</p><button className="btn" onClick={()=>inspect(fileFocus(f))}>Inspect file</button></details>)}</details>
-            {!focus.file && <div><button className="btn" onClick={()=>{
+            <details><summary>Provenance</summary><p>Each file retains its original knowledge base, source and path when the new KB is built.</p>{focus.files.map(f=><details key={identity(f)}><summary>{f.path}</summary><p>Knowledge base: {f.origin} · Source: {f.source}</p><p>Groups: {groups.filter(g=>g.members.some(member=>identity(member)===identity(f))).map(g=>g.name).join(", ") || "None"}</p><Button onClick={()=>inspect(fileFocus(f))}>Inspect file</Button></details>)}</details>
+            {!focus.file && <div><Button onClick={()=>{
               const counts = new Map<string,number>();
               for(const file of focus.files) counts.set(file.source,(counts.get(file.source) ?? 0)+1);
               const top = [...counts].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([source,count])=>`${source} (${count})`).join(", ");
               const examples = focus.files.slice(0,3).map(f=>f.path).join(", ");
               const baseCount = new Set(focus.files.map(f=>f.origin)).size;
               setSelectionSummary(`${plural(focus.files.length)} from ${counts.size} ${counts.size === 1 ? "source" : "sources"} across ${baseCount} ${baseCount === 1 ? "knowledge base" : "knowledge bases"}; ${focus.files.filter(f=>chosen.has(identity(f))).length} linked. ${top ? `Top sources: ${top}. ` : ""}${examples ? `Example files: ${examples}.` : "Expand this item to load its files."}`);
-            }}>Summarize selection</button>{selectionSummary && <p>{selectionSummary}</p>}</div>}
+            }}>Summarize selection</Button>{selectionSummary && <p>{selectionSummary}</p>}</div>}
             {focus.file && previewKey && <div className="builder-summary">
               {summary?.text ? <p>{summary.text}</p> : <>
-                <button className="btn" disabled={!!summary && !summary.error} onClick={()=>void summarize(focus.file!,previewKey)}>
-                  {summary && !summary.error ? "Summarizing…" : "Generate summary"}</button>
+                <Button disabled={!!summary && !summary.error} onClick={()=>void summarize(focus.file!,previewKey)}>
+                  {summary && !summary.error ? "Summarizing…" : "Generate summary"}</Button>
                 {summary?.error && <p role="alert">{summary.error}</p>}</>}
             </div>}
             {focus.file && groups.filter(g=>g.members.some(f=>identity(f)===identity(focus.file!))).map(g=>
               <small key={g.uid}>{g.name} · {g.kind} · {g.query} · {g.scope}</small>)}
             {focus.file && <p className="builder-path">{focus.file.source} / {focus.file.path}</p>}
             {focus.file && <BuilderCompanionHistory artifactId={focus.file.id} origin={focus.file.origin} scope={saved ? {composition_id:saved} : {expression:selectionExpression([focus.file])}} />}
-            {mutable && focus.files.length > 0 && <button className="btn" onClick={() => change(focus.files, !!included,focus.selector)}>
-              {included ? "Remove " : "Connect "}{plural(focus.files.length)}</button>}
+            {mutable && focus.files.length > 0 && <Button onClick={() => change(focus.files, !!included,focus.selector)}>
+              {included ? "Remove " : "Connect "}{plural(focus.files.length)}</Button>}
             {focus.file ? <pre aria-label="File preview">{preview}</pre> :
               <p>{plural(focus.files.length)} in this selection. Each file is included once, even when it appears under several topics.</p>}
           </> : <><small>Inspector</small><h2>Explore the catalog</h2>

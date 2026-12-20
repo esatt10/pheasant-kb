@@ -1,11 +1,3 @@
-"""DDL for live sources (`federation/`, `services/live_sources.py`).
-
-Kept out of `schema.py`, which the module ratchet wants split rather than
-grown; it joins ``CORE_SCHEMA`` there, as `guide_schema` does, and
-``REQUIRED_COLUMNS`` joins `_migrate_postgres`'s map so an upgraded region
-gets the tables (CLAUDE.md §6, the first trap).
-"""
-
 from __future__ import annotations
 
 LIVE_SCHEMA = """
@@ -50,5 +42,4 @@ CREATE TABLE IF NOT EXISTS live_kept_items (
 );
 """
 
-#: The newest column of each table, for `_migrate_postgres`'s `required` map.
 REQUIRED_COLUMNS = {"live_calls": "started_at", "live_kept_items": "kept_at"}

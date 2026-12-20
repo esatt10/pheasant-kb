@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button, TextArea } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import yaml from "js-yaml";
 import { api } from "../api/client";
@@ -12,10 +13,6 @@ import { diffContext, lineDiff } from "../util/diff";
 
 type Mode = "form" | "yaml";
 
-/**
- * The region's configuration. Admin → Configuration hosts it (`embedded`);
- * `/config` opens that tab, so the old address still lands somewhere.
- */
 export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
   const configQuery = useQuery({ queryKey: ["config"], queryFn: api.getConfig });
@@ -41,8 +38,6 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
   const saveToServer = () => {
     setSaveError(null);
     setSaved(false);
-    // Raw YAML mode saves the user's exact text (preserving comments); form
-    // mode saves the edited config object and lets the server render it.
     if (mode === "yaml") {
       save.mutate({ yaml_text: yamlText });
     } else {
@@ -66,11 +61,6 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
     }
   }, [mode, yamlText, working]);
 
-  // Diff baseline must be rendered the same way as `proposedYaml`, else an
-  // unedited page shows spurious changes. In Raw YAML mode the editor is seeded
-  // from the user's sparse `raw_yaml`, so diff against that. In Form mode the
-  // editor holds the fully-resolved `effective` config, so diff against the
-  // effective config dumped the same way (not the sparse file).
   const baseline = useMemo(() => {
     const data = configQuery.data;
     if (!data) return "";
@@ -139,11 +129,6 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
       )}
 
-      {/* The things people actually want to change live above the raw config
-          editor, as purpose-built panels: what this knowledge base is, what
-          answers questions and how hard it looks, and whether semantic search
-          is on. Everything else is still reachable through the form/YAML
-          editor below — the UI is a superset of the file, not a subset. */}
       <section className="section">
         <h2 className="section__title">Knowledge base</h2>
         <div className="card" style={{ padding: 16 }}>
@@ -182,28 +167,28 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
       <h2 className="section__title">Full configuration</h2>
       <div className="config-toolbar">
         <div className="tabs">
-          <button className={mode === "form" ? "tab active" : "tab"} onClick={() => setMode("form")}>
+          <Button variant="plain" className={mode === "form" ? "tab active" : "tab"} onClick={() => setMode("form")}>
             Form
-          </button>
+          </Button>
           <span>
-            <button className={mode === "yaml" ? "tab active" : "tab"} onClick={() => setMode("yaml")}>
+            <Button variant="plain" className={mode === "yaml" ? "tab active" : "tab"} onClick={() => setMode("yaml")}>
               Raw YAML
-            </button>
+            </Button>
           </span>
         </div>
         <div className="spacer" />
         <span>
-          <button className="btn" onClick={() => setShowDiff((v) => !v)}>
+          <Button onClick={() => setShowDiff((v) => !v)}>
             {showDiff ? "Hide diff" : `Preview diff (${changedCount})`}
-          </button>
+          </Button>
         </span>
-        <button className="btn" onClick={exportYaml}>
+        <Button onClick={exportYaml}>
           Export adjusted YAML
-        </button>
+        </Button>
         <span>
-          <button data-permission="settings.manage" className="btn btn--primary" onClick={saveToServer} disabled={save.isPending}>
+          <Button variant="primary" data-permission="settings.manage" onClick={saveToServer} disabled={save.isPending}>
             {save.isPending ? "Saving…" : "Save to pheasant"}
-          </button>
+          </Button>
         </span>
       </div>
 
@@ -234,8 +219,8 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
       {mode === "form" ? (
         <ObjectEditor value={working} onChange={setWorking} />
       ) : (
-        <textarea
-          className="text-input code yaml-editor"
+        <TextArea
+          className="code yaml-editor"
           value={yamlText}
           onChange={(e) => setYamlText(e.target.value)}
           spellCheck={false}

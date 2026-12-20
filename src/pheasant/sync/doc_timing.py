@@ -1,19 +1,3 @@
-"""Collect each committed document's stage timestamps during a sync.
-
-`persistence/document_timings.py` stores them; this is the part that runs in
-the sync. A queued task carries what happened before the indexer ran it in
-its payload's ``_timing`` (``enqueued_at`` from the publish, ``claimed_at``
-and ``started_at`` from the lane, `sync/lanes.py`); ``for_task`` makes that
-ambient for the task, ``recording`` opens one sync's collection, the commit
-loop calls ``committed`` once per document, and the collection is written when
-the sync exits, including exceptional exits. The legacy visible_at field
-records that exit time. Only a separate reader can confirm search visibility.
-
-Context variables, because a writer runs several lanes at once, each on its
-own thread, and the commit loop is the thread that called ``sync_source``.
-Every write is best-effort: losing a timing row must never fail a sync.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -38,8 +22,6 @@ class _Run:
 
 @contextmanager
 def for_task(task: Any) -> Iterator[None]:
-    """Make ``task``'s queue timestamps the ones the next sync records."""
-
     payload = getattr(task, "payload", None) or {}
     timing = dict(payload.get("_timing") or {})
     timing.setdefault("task_id", str(payload.get("_task_id") or getattr(task, "id", "") or ""))
@@ -53,9 +35,7 @@ def for_task(task: Any) -> Iterator[None]:
 
 @contextmanager
 def recording(engine: Any, source_name: str, mode: str) -> Iterator[None]:
-    """Collect the documents one sync commits, and write them as it ends."""
-
-    if _RUN.get() is not None:  # a follow-up pass inside the same sync
+    if _RUN.get() is not None:
         yield
         return
     timing = dict(_TASK.get() or {})
@@ -72,8 +52,6 @@ def recording(engine: Any, source_name: str, mode: str) -> Iterator[None]:
 
 
 def committed(relative_path: str, prepared_at: str) -> None:
-    """One document of the current sync is committed."""
-
     run = _RUN.get()
     if run is not None:
         run.documents.append((relative_path, prepared_at, stamp()))

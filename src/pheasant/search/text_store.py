@@ -7,8 +7,6 @@ import time
 from typing import Any
 
 from pheasant.persistence.state_store import StateStore
-
-# The section predicates live with the other criteria; re-exported for importers.
 from pheasant.search.criteria import (  # noqa: F401
     optional_row_value as _row_value,
 )
@@ -34,98 +32,17 @@ from pheasant.search.ranking import DEFAULT_RANKING, RankingParameters
 
 logger = logging.getLogger(__name__)
 
-# --- ranking -------------------------------------------------------------
-#
-# BM25 column weights, positionally matching the chunks_fts schema:
-#   chunk_id, source_id, artifact_id (UNINDEXED), title, path, heading_path, text
-#
-# `title` holds the file's BASENAME (see StateStore._fts_title); `path` is the
-# full relative path. Weighting them above `text` is what makes "readme" find
-# the file *named* README rather than the file that happens to say "readme"
-# most often in a short body — untuned, a filename match was worth exactly one
-# body word, and BM25's length normalization then ranked by body brevity.
-# The values now live on `RankingParameters`, whose defaults are these exact
-# numbers; `bm25_weights` renders this same string. They stayed constants for
-# as long as they were the output of a one-off tuning pass and stopped being
-# constants when a plane appeared whose job is to propose better ones.
 _BM25_WEIGHTS = DEFAULT_RANKING.bm25_weights
 
-# The same four weights for Postgres. `ts_rank_cd` takes exactly four weight
-# classes and its array is ordered {D, C, B, A} — the reverse of how the
-# columns read above — so this is 1/2/3/8 written backwards and normalized onto
-# ts_rank_cd's 0-1 scale (divide by 8, the title weight). Four BM25 columns
-# mapping onto exactly four tsvector weight classes is luck, not design; it is
-# what makes the port preserve the *ordering* of field importance rather than
-# having to collapse two fields together.
 _TS_RANK_WEIGHTS = DEFAULT_RANKING.ts_rank_weights
 
-# ts_rank_cd's normalization flag. **32 = rank / (rank + 1)** — term-frequency
-# *saturation*, applied per term.
-#
-# This is the second half of making Postgres rank like BM25, and it is not a
-# tuning knob. BM25 scores a term as `IDF x tf/(tf + k1)`: the tenth occurrence
-# of a word is worth almost nothing more than the third. `ts_rank_cd` grows
-# roughly linearly with occurrences, so without saturation a long document that
-# repeats a common query word outranks the short document actually about the
-# rare one — even once IDF is applied, because linear growth outruns a 2.6x
-# weight difference.
-#
-# Measured on the parity corpus, summing IDF-weighted per-term ranks for
-# "gateway restarts nightly" (correct answer: runbook.md):
-#
-#   flag  0 (none)          notes.md 1.50   > runbook.md 0.375   WRONG
-#   flag  1 (log length)    notes.md 0.199  > runbook.md 0.132   WRONG
-#   flag 33 (1|32)          notes.md 0.145  > runbook.md 0.127   WRONG
-#   flag 32 (saturation)    runbook.md 0.368 > notes.md 0.323    correct
-#
-# Length normalization is deliberately *not* combined in (33 above): saturation
-# already defuses repetition, and dividing by document length on top penalizes
-# the document that matched two of the three query terms.
 _TS_RANK_NORMALIZATION = 32
 
-# Postgres has to evaluate ``ts_rank_cd`` against the stored position list for
-# every candidate row.  An OR query made from a planner's whole sentence can
-# admit most of a code corpus ("main", framework names, and so on), then pay
-# that cost once per query term.  Use the rarest terms to choose candidates
-# while retaining a wider, bounded set for final IDF-weighted ranking.  Queries
-# of four terms or fewer are unchanged.
 _POSTGRES_MAX_MATCH_TERMS = 4
 _POSTGRES_MAX_RANK_TERMS = 12
 
-# Structural priors, applied as a DIVISOR on the (negative) BM25 cost, so they
-# scale a match rather than displacing it: a strong deep hit still beats a weak
-# shallow one, but ties break toward the more central file. An additive penalty
-# was tried first and measurably hurt legitimately-deep code (a checkpoint
-# implementation went from rank 34 to 43) while fixing the same document
-# queries, so proportional it is.
-#
-#   depth  — 412 files in the demo corpus are named README.md, so their
-#            basenames are textually identical and BM25 *cannot* separate them.
-#            The signal that the repository's own README is the one you meant
-#            is structural, not lexical: it sits at the root.
-#   tests  — "where is X implemented" should not return X's test suite first.
-#            Both the lexical and the vector arm ranked tests/ above the
-#            implementation for every code query measured.
-#   samples— same, one notch softer: sample code is often a legitimate answer.
-#
-# The three coefficients are `RankingParameters.depth_prior` / `test_prior` /
-# `sample_prior`, whose defaults are 0.05 / 0.60 / 0.30 — the measured values
-# this comment describes. `_structural_prior_sql` renders the expression;
-# `tests/test_ranking_parameters.py` pins the default rendering against the
-# literal string this used to be.
-
 
 def _structural_prior_sql(ranking: RankingParameters) -> str:
-    """The divisor expression, rendered from one parameter point.
-
-    Interpolated into SQL rather than parameterized, and safely: every value
-    is a `float` that has already been through `clamp`, so the rendering is
-    `%g` of a bounded number and no caller-controlled text reaches the
-    statement. A placeholder would be portable but would also add three
-    positional parameters to an already order-sensitive assembly, in the one
-    expression that appears before every `WHERE` clause.
-    """
-
     return f"""(
     1.0
     + {ranking.depth_prior} * (length(artifacts.relative_path)
@@ -144,31 +61,12 @@ def _structural_prior_sql(ranking: RankingParameters) -> str:
 )"""
 
 
-# How much a `preference` rule is worth is `RankingParameters.prefer_bonus`
-# (0.35). The prior is a *divisor* on a negative BM25 cost, so subtracting
-# from it makes a match rank better. Sized to outweigh roughly six levels of
-# path depth (`depth_prior` 0.05) — enough that "prefer docs/" actually moves
-# a deep document above a shallow one, small enough that it cannot promote an
-# irrelevant match over a strong one.
-#
-# `prior_floor` (0.25) is the floor on the divisor. It must stay positive or
-# the ranking inverts, and a caller with several preference rules could
-# otherwise drive it to zero — which is why `ranking.BOUNDS` refuses to clamp
-# it below 0.01 however a config file or a proposed bundle spells it.
-
-
 def _structural_prior(
     steering: Any,
     tokens: list[str],
     *,
     ranking: RankingParameters = DEFAULT_RANKING,
 ) -> tuple[str, list[object]]:
-    """The ranking divisor, plus any `preference` bonus in force.
-
-    Returns SQL and its params, because a preference is a per-query LIKE
-    pattern and cannot live in the module-level constant. ``GREATEST``, not
-    ``MAX``: in Postgres the two-argument scalar is ``GREATEST``.
-    """
     prior = _structural_prior_sql(ranking)
     if not steering:
         return prior, []
@@ -187,14 +85,6 @@ def _structural_prior(
 def _postgres_document_frequencies(
     state: Any, tokens: list[str], source_name: str | None = None
 ) -> tuple[int, dict[str, int]]:
-    """``(total chunks, {term: how many chunks contain it})`` in one round trip.
-
-    Computed per query rather than maintained in a table. It is a GIN index
-    probe per query term — a handful of terms, all indexed — and it is always
-    correct, where a cached table is a second thing to invalidate on every
-    write and a silent source of stale ranking when it drifts.
-    """
-
     if not tokens:
         return 0, {}
     source_join = " AND f.source_id = ?" if source_name else ""
@@ -213,27 +103,6 @@ def _postgres_document_frequencies(
 
 
 def _postgres_total_chunks(state: Any, source_name: str | None = None) -> int:
-    """Corpus size for IDF — from the planner's estimate, not ``count(*)``.
-
-    This was a correlated ``(SELECT count(*) FROM chunks_fts)`` inside the
-    per-query document-frequency lookup, so **every text search** paid a full
-    sequential scan of the largest table in the database. Postgres has no
-    SQLite-style O(1) count, so the cost grew linearly with the corpus — on
-    the exact backend chosen for corpora too big for SQLite.
-
-    ``reltuples`` is what the planner itself uses, maintained by autovacuum. It
-    is approximate, and that is fine *here specifically*: it feeds
-    ``ln(1 + (N - df + 0.5) / (df + 0.5))``, where a few percent of drift moves
-    every term's IDF by the same negligible amount and cannot reorder results.
-    A negative value means the table has never been analyzed (``-1`` is the
-    documented sentinel for "no statistics"), and a zero on a table with rows
-    would zero out every score, so both fall back to the real count — paid once
-    on a cold database rather than on every query forever.
-    """
-
-    # A source-filtered query is already routed to one logical shard. Its
-    # btree-backed exact count is small and, importantly, prevents source-local
-    # ranking from paying for or being skewed by every unrelated corpus.
     if source_name:
         exact = state.rows(
             "SELECT count(*) AS n FROM chunks_fts WHERE source_id = ?", (source_name,)
@@ -251,15 +120,6 @@ def _postgres_total_chunks(state: Any, source_name: str | None = None) -> int:
 
 
 def _idf(total_docs: int, document_frequency: int) -> float:
-    """BM25's inverse document frequency, the +1 variant.
-
-    ``ln(1 + (N - df + 0.5) / (df + 0.5))`` — the form Lucene and SQLite's
-    FTS5 both use, chosen over the classic ``ln((N - df + 0.5)/(df + 0.5))``
-    because that one goes *negative* for a term appearing in more than half
-    the corpus, which would make a common word actively push documents down
-    the ranking rather than merely counting for little.
-    """
-
     df = max(0, int(document_frequency))
     n = max(df, int(total_docs))
     return math.log(1.0 + (n - df + 0.5) / (df + 0.5))
@@ -272,25 +132,6 @@ def _postgres_rank_expression(
     *,
     ranking: RankingParameters = DEFAULT_RANKING,
 ) -> tuple[str, list[object], list[str]]:
-    """A BM25-shaped ranking expression for Postgres.
-
-    ``ts_rank_cd`` has **no inverse document frequency**: it accumulates cover
-    density, so a long document repeating a common query word outranks the
-    short one that is actually about the rare term. That is not a tuning miss
-    — no normalization flag fixes it, because normalization is about document
-    *length* and the missing ingredient is corpus-wide *term rarity*. Measured
-    directly: for "gateway restarts nightly", plain ``ts_rank_cd`` put a decoy
-    repeating "gateway" six times above the one runbook containing "restarts".
-
-    So the expression is built the way BM25 is: a **sum over query terms** of
-    that term's rank times its IDF. The IDFs are computed here and inlined as
-    float literals (they are ours, not user input); the terms themselves stay
-    bound parameters.
-
-    Falls back to a single un-weighted ``ts_rank_cd`` when the corpus is empty,
-    where every IDF would be identical anyway.
-    """
-
     unique = list(dict.fromkeys(tokens))
     weights = ranking.ts_rank_weights
     started = time.perf_counter()
@@ -311,10 +152,6 @@ def _postgres_rank_expression(
             [],
             unique,
         )
-    # A zero-frequency token cannot admit or score a row.  Among terms that
-    # exist, lower document frequency means higher retrieval signal and a much
-    # smaller GIN candidate set.  Lexical position is the deterministic tie
-    # break because ``_query_tokens`` is sorted.
     ranked_tokens = sorted(
         (token for token in unique if frequencies.get(token, 0) > 0),
         key=lambda token: (frequencies.get(token, 0), token),
@@ -338,14 +175,9 @@ def _postgres_rank_expression(
 class SearchStore:
     def __init__(self, state: StateStore, ranking: Any = None):
         self.state = state
-        # A `RankingResolver` (fleet parameters, refreshed on a TTL), a plain
-        # `RankingParameters` (a tuning trial pinning one point), or None —
-        # which is every existing caller, and gets the shipped defaults.
         self.ranking = ranking
 
     def ranking_parameters(self) -> RankingParameters:
-        """The point this search ranks under."""
-
         resolver = self.ranking
         if resolver is None:
             return DEFAULT_RANKING
@@ -353,12 +185,6 @@ class SearchStore:
         return current() if callable(current) else resolver
 
     def _memory_sql(self, policy: Any, now: str | None) -> tuple[str, str, list[object]]:
-        """`(join, where_suffix, params)` enforcing an agent-memory policy.
-
-        All three are empty unless the region has memory records *and* the
-        policy asks for something — so the query a memory-less region runs is
-        character-for-character the one it ran before Step 33.6.
-        """
         if policy is None or now is None:
             return "", "", []
         from pheasant.artifacts.policy import sql_predicate
@@ -380,51 +206,24 @@ class SearchStore:
         exclude: Any = None,
         exclude_sources: list[str] | None = None,
     ) -> list[dict]:
-        # Natural-language queries ("where does the X service run") must not
-        # fall to FTS5's implicit-AND — a single unmatched stopword would
-        # zero out the whole query (found by the Step-33.4 memory benchmark).
-        # OR the sanitized tokens instead and let BM25 rank by token rarity;
-        # quoting each token also neutralizes FTS5 query-syntax characters.
         tokens = _query_tokens(query)
-        # Step 33.8 — alias expansion. Additive: the caller's own tokens always
-        # survive, so a remembered synonym can widen a search and never narrow
-        # one. This is the whole reason steering is worth having — it changes
-        # queries that return no memory at all.
         if steering:
             tokens = steering.expand(tokens)
         match_expr = query
 
         ranking = self.ranking_parameters()
         prior_sql, prior_params = _structural_prior(steering, tokens, ranking=ranking)
-        # The filters every lexical query shape applies, as an `AND …` suffix
-        # and its params in placeholder order.
-        # All three joined Postgres tables carry source_id. Leaving this
-        # unqualified makes the primary query fail as ambiguous and used to
-        # send every scoped search down the corpus-wide LIKE fallback. It is
-        # the one filter on `chunks_fts`'s own columns, so the BM25 statement
-        # applies it inside its index scan and every other filter outside.
         source_where, source_params = source_scope_sql(
             "chunks_fts.source_id", source_name, exclude_sources
         )
         filter_where = source_where
         filter_params: list[object] = list(source_params)
-        # Restrict to one section of a document's taxonomy. Pushed into SQL
-        # rather than filtered afterwards: a section is a narrow slice, and
-        # post-filtering a globally-ranked page of hits can return nothing from
-        # the requested section while its chunks sit just past the cut.
         if section_needle(section):
             filter_where += " AND LOWER(COALESCE(chunks.heading_path, '')) LIKE ?"
             filter_params.append(f"%{section_needle(section)}%")
-        # One file or folder of a source: in SQL for the reason `section` is.
         scope_where, scope_params = path_scope_sql(path_prefix, exclude)
         filter_where += scope_where
         filter_params.extend(scope_params)
-        # Step 33.6 — agent-memory policy. Pushed into SQL for the same reason
-        # as `section`: `mode="only"` is a very narrow slice, and post-filtering
-        # a globally-ranked page would return an empty list while the matching
-        # memories sat just past the cut. The join is added *only* when the
-        # region actually has memory records, so a region without agent memory
-        # runs the identical query it ran before this step.
         memory_join, memory_where, memory_params = self._memory_sql(memory_policy, memory_now)
         filter_where += memory_where
         filter_params.extend(memory_params)
@@ -435,13 +234,10 @@ class SearchStore:
         joined_where = filter_where[len(source_where) :]
         joined_params = filter_params[len(source_params) :]
         rows: list[Any] | None = None
-        # Which mechanism ranked this search, for `pheasant_retrieval_lexical_total`.
         bm25_counts = bm25_counts_for(self.state, ranking)
         configured = getattr(self.state, "lexical_index", None) == "pg_textsearch"
         lexical: tuple[str, str] = ("tsvector", "weights_differ" if configured else "configured")
         bm25_text = bm25_query_text(tokens) if bm25_counts else ""
-        # No searchable term at all: the tsvector path below handles that
-        # shape already (its LIKE fallback), so there is nothing to win here.
         if bm25_counts and bm25_text:
             started = time.perf_counter()
             try:
@@ -460,10 +256,6 @@ class SearchStore:
                 )
                 lexical = ("pg_textsearch", path)
             except Exception:
-                # Migration refused to start without the extension, so this
-                # is an index dropped or broken since boot. The tsvector
-                # column and its GIN index are always there; rank with them
-                # rather than with the LIKE scan below.
                 warn_bm25_unavailable()
                 lexical = ("tsvector", "bm25_failed")
             finally:
@@ -482,11 +274,6 @@ class SearchStore:
                 self.state, tokens, source_name, ranking=ranking
             )
             match_expr = " | ".join(match_tokens) if match_tokens else query
-            # Params are positional, so they must be assembled in the order the
-            # placeholders appear in the final SQL: the ranking expression
-            # (`-{rank_sql}`) precedes the divisor (`/ {prior_sql}`), which
-            # precedes the CROSS JOIN's tsquery, which precedes every WHERE
-            # clause.
             params: list[object] = [
                 *rank_params,
                 *prior_params,
@@ -495,16 +282,6 @@ class SearchStore:
                 max_results,
             ]
             where = "search_vector @@ query_ts" + filter_where
-            # `ts_rank_cd` is positive-better and everything downstream (the
-            # ORDER BY, and the `raw < 0` score mapping below) is built around
-            # a negative-better cost, so it is negated here.
-            #
-            # The weight array is ordered {D,C,B,A}. It carries the measured
-            # 8/3/2/1 column weights from the 2026-08-03 retrieval overhaul,
-            # normalized onto ts_rank_cd's 0-1 scale: title A, path B,
-            # heading_path C, text D. This preserves the *ordering* of the four
-            # fields' importance, not BM25's arithmetic: it is the fallback when
-            # the pg_textsearch index cannot answer.
             sql = f"""
                 SELECT chunks_fts.chunk_id, chunks_fts.source_id, chunks_fts.artifact_id,
                        chunks_fts.path, chunks_fts.heading_path, chunks.text,
@@ -545,11 +322,6 @@ class SearchStore:
                     fallback_params.append(f"%{section_needle(section)}%")
                 fallback_where += scope_where
                 fallback_params.extend(scope_params)
-                # The fallback has to enforce the same policy. Leaving it out
-                # would make a corrected memory reappear on exactly the path
-                # taken when the ranked query fails — a leak that only shows up in
-                # the degraded configuration, which is the worst place to have
-                # one.
                 fallback_where += memory_where
                 fallback_params.extend(memory_params)
                 fallback_where += exclusion_where
@@ -565,23 +337,9 @@ class SearchStore:
                     WHERE {fallback_where} LIMIT ?""",
                     tuple(fallback_params),
                 )
-        # No concept-term expansion pass. It used to top up short result sets
-        # from `artifact_terms`, and it was measured dead: it only ran when FTS
-        # returned FEWER than max_results, and on a real corpus every query
-        # matched hundreds to thousands of chunks, so it never fired once. What
-        # it did cost was an extra query per search and a table that had grown
-        # to 1.27M rows / 554k distinct concepts over 2,132 files. Concept
-        # nodes are kept — they still back the graph-facts panel and
-        # `similar_to` edges, which is what they are actually good at — but
-        # they are no longer a retrieval path.
         count_lexical(*lexical)
         results = []
         for i, row in enumerate(rows, start=1):
-            # The rank is a cost: more negative = better. Map it to a monotone
-            # [0, 1) relevance so downstream merges (hybrid mode) keep the
-            # lexical ordering — the old 1/(1+|cost|) *inverted* it (found by
-            # the Step-33.4 memory benchmark). The LIKE-fallback rows carry
-            # rank_score 0.0 and keep their historical 1.0.
             raw_rank = float(row["rank_score"] or 0.0)
             score = (-raw_rank / (1.0 - raw_rank)) if raw_rank < 0 else 1.0
             results.append(_row_result(row, i, score, "full-text/path match"))
@@ -589,11 +347,6 @@ class SearchStore:
 
 
 def _row_result(row, rank: int, score: float, reason: str) -> dict:
-    # The section this chunk sits in, when the source extracts a taxonomy.
-    # The SQL has always selected `heading_path`; it reached Python and was
-    # dropped here, so a hit could never say *which* section matched. Added
-    # only when non-empty, so a corpus without taxonomy returns the exact
-    # payload it did before.
     heading_path = _row_value(row, "heading_path")
     chunk_detail = {
         "chunk_id": row["chunk_id"],
@@ -628,15 +381,6 @@ def _row_result(row, rank: int, score: float, reason: str) -> dict:
     return result
 
 
-# Words that carry no retrieval signal but wreck BM25 when they survive into
-# the query. The OR-expansion above means every token contributes, and BM25
-# weights a token by how *rare* it is — so an uncommon framing verb outscores
-# the noun the question is actually about. Measured on the agent-framework
-# corpus: "locate" appears in 15 chunks and "readme" in 724, so adding
-# "locate" to `locate readme` pushed the repository's own README.md from rank
-# 121 to 135 and put an unrelated `_compaction.py` into the top five. These
-# are dropped from ranking, never from the user's intent — the answer step
-# still sees the original question.
 _STOPWORDS = frozenset(
     """
     a an the this that these those there here it its
@@ -654,24 +398,12 @@ _STOPWORDS = frozenset(
     """.split()
 )
 
-#: The same words, for a reader of the question outside ranking: what an
-#: answer reads inside a cited document (``assistant.document_assembly``).
 QUERY_STOPWORDS = _STOPWORDS
 
-#: Applied when every token is a stopword ("what is it about") — a query with
-#: no content words still has to return something, so the stopword filter
-#: yields rather than emptying the query.
 _MIN_CONTENT_TOKENS = 1
 
 
 def _query_tokens(query: str, drop_stopwords: bool = True) -> list[str]:
-    """Searchable tokens for a query: raw, underscore-split and camel-split.
-
-    ``drop_stopwords`` filters framing words that only add BM25 noise. It
-    yields when filtering would leave nothing to search for, so a question
-    made entirely of function words degrades to the old behavior instead of
-    matching nothing.
-    """
     tokens: set[str] = set()
     for raw in re.findall(r"[A-Za-z][A-Za-z0-9_]{1,}", query):
         tokens.add(raw.lower())
@@ -689,7 +421,6 @@ def _query_tokens(query: str, drop_stopwords: bool = True) -> list[str]:
     return sorted(tokens)
 
 
-#: Terms too generic to describe a corpus, on top of the query stopwords.
 _VOCAB_NOISE = frozenset(
     """
     self none true false null return def class import from print str int float bool
@@ -700,25 +431,10 @@ _VOCAB_NOISE = frozenset(
 )
 
 
-#: How many raw vocabulary terms to read for every one published.
-#:
-#: Deliberately **not** `search.ranking.filter_overfetch`, and named so the
-#: difference is visible: that parameter is retrieval's, tunable, and
-#: attributed to the `filters` stage of a *query*. This is contract
-#: publication — it runs once per sync, has nothing to do with `max_results`,
-#: and its post-filter is a fixed stopword/noise list rather than anything a
-#: caller asked for. One name covering both behaviours is exactly the
-#: confusion `tests/test_ranking_parameters.py` guards against.
 VOCAB_OVERFETCH = 4
 
 
 def corpus_vocabulary(state: StateStore, limit: int = 64) -> list[tuple[str, int]]:
-    """The corpus's most widely used terms, with how many chunks hold each.
-
-    From ``ts_stat`` over the ``search_vector`` the queries run against.
-    ``ts_stat`` scans rather than reading a maintained table, so callers hold
-    the answer (``search/corpus_shape.py``) rather than asking per question.
-    """
     try:
         rows = state.rows(
             "SELECT word AS term, ndoc AS doc FROM "
@@ -727,7 +443,7 @@ def corpus_vocabulary(state: StateStore, limit: int = 64) -> list[tuple[str, int
             "ORDER BY ndoc DESC, word ASC LIMIT ?",
             (limit * VOCAB_OVERFETCH,),
         )
-    except Exception:  # a database refusing the scan — degrade quietly
+    except Exception:
         logger.warning("Corpus vocabulary unavailable; returning an empty one", exc_info=True)
         return []
     out: list[tuple[str, int]] = []

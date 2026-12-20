@@ -1,10 +1,3 @@
-"""Opt-in, worker-only candidate enrichment with independently checked evidence.
-
-No request handler constructs this object. An operator must supply an approved
-provider, a separate validator and a durable budget reservation callback.
-Unconfigured or unapproved sources never send document text to a model.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -38,13 +31,6 @@ def enrich(
     lineage_id: str = "",
     revision: str = "",
 ) -> dict:
-    """Produce at most three verified candidates or abstain.
-
-    `reserve(kb, source, input_ceiling, output_ceiling, cost_ceiling)` must
-    atomically reserve durable quota before any provider call. Provider callables
-    take (system, prompt, max_output_tokens, timeout_seconds) and must implement
-    their own network deadline; neither callable receives tools or browse access.
-    """
     if (
         policy is None
         or (kb, source) not in policy.allowed_sources
@@ -80,10 +66,8 @@ def enrich(
     if len(ids) != len(units):
         return {"status": "invalid_units", "questions": []}
     prompt = json.dumps({"units": units}, ensure_ascii=False)
-    # UTF-8 bytes conservatively upper-bound token count for supported text.
     if len(prompt.encode()) > policy.max_input_tokens:
         return {"status": "budget_exceeded", "questions": []}
-    # One generation plus at most three independent checks.
     if not reserve(
         kb, source, policy.max_input_tokens * 4, policy.max_output_tokens * 4, policy.max_cost
     ):
@@ -233,11 +217,6 @@ def enrich(
 def configured_enrich(
     state, kb, source, units, lineage_id, revision, *, path=None, guard_policy=None
 ):
-    """Load an operator-owned policy and make budgeted calls only for its allowlist.
-
-    The worker supplies the authoritative KB/source, current revision, and the
-    committed chunks. No request-supplied model or provider choice is used.
-    """
     import os
     import uuid
     from datetime import UTC, datetime
@@ -303,8 +282,6 @@ def configured_enrich(
         )
         if not math.isfinite(policy.max_cost) or not math.isfinite(policy.timeout_seconds):
             raise ValueError("invalid budget")
-        # Reserve worst-case list of one generation plus three independent checks.
-        # Per-token rates are operator-supplied upper bounds, in microdollars/million.
         in_rate = int(config["input_rate_micros_per_million"])
         out_rate = int(config["output_rate_micros_per_million"])
         in_cap, out_cap = int(config["daily_input_tokens"]), int(config["daily_output_tokens"])
@@ -315,7 +292,6 @@ def configured_enrich(
         window = datetime.now(UTC).date().isoformat()
 
         def reserve(budget_kb, budget_source, input_tokens, output_tokens, max_cost):
-            # Include system-prompt overhead for each of the four calls.
             input_tokens += 8192
             cost = math.ceil((input_tokens * in_rate + output_tokens * out_rate) / 1_000_000)
             if cost > max_cost * 1_000_000:

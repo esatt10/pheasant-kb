@@ -1,11 +1,3 @@
-"""Step 31.1 — the public conformance bar, applied to us first.
-
-The built-in FilesystemConnector and the canonical example plugin
-(``tests/fixtures/pheasant-connector-example``) both pass the exact
-``pheasant.testing.ConnectorConformance`` harness a third-party package
-would subclass.
-"""
-
 from __future__ import annotations
 
 import sys

@@ -13,18 +13,6 @@ def node_link(
     source_ids: list[str] | None = None,
     exclude_source_ids: list[str] | None = None,
 ) -> dict:
-    """Node-link JSON, optionally bounded and filtered.
-
-    Filtering happens *before* the limit is applied, so asking for a
-    concept-free overview returns a full budget of structural nodes rather
-    than a budget's worth of nodes that then mostly get dropped.
-    ``total_nodes``/``total_links`` always report the unfiltered graph, so
-    the caller can tell "filtered out" from "truncated away".
-
-    ``source_ids`` keeps only those sources' nodes (a pooled knowledge base's)
-    and ``exclude_source_ids`` leaves those out (the configured one's view);
-    both are sent to a graph service only when given.
-    """
     remote = getattr(graph, "remote_node_link", None)
     if callable(remote):
         return remote(
@@ -56,9 +44,6 @@ def node_link(
             return False
         return True
 
-    # Pinned for the whole export: a sync running underneath must not be able
-    # to change the graph between the counts and the node/link walk (and a
-    # reader must never iterate the live dicts at all).
     with graph.reading():
         if node_limit is None and link_limit is None and not filtering:
             payload = graph.to_node_link()
@@ -79,9 +64,6 @@ def node_link(
         nodes = []
         selected_ids: set[str] = set()
         eligible = 0
-        # Live iteration under the read lock: copying every node and edge up
-        # front cost seconds on a large graph, and the copy bought nothing
-        # because the lock already excludes the writer.
         for node_id, attrs in graph.iter_nodes():
             if not keep(attrs):
                 continue

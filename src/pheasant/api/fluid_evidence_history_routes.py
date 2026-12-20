@@ -1,5 +1,3 @@
-"""Opt-in retained composition evidence history adapters."""
-
 from typing import Any
 
 from fastapi import FastAPI, HTTPException

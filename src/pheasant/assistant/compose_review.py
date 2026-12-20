@@ -1,33 +1,3 @@
-"""Check a composed artifact against the passages it was written from.
-
-A compose answer (``chat.COMPOSE_SYSTEM``) is assembled from parts the
-passages document, and the way it goes wrong is specific: an identifier the
-documentation never had (a removed argument, a plausible invention), or a real
-one carried onto the wrong component — an argument of one resource written on
-another. Neither is visible to a reader who has not got the documentation open,
-and neither shows in a grounded/responsive score. Measured on one corpus: three
-of four 18-resource configurations passed the target tool's own validator, and
-the fourth failed on exactly these two shapes, once each.
-
-So the artifact is checked before it is returned, in two passes:
-
-1. **Suspects, deterministically.** Every assignment key in the artifact's code
-   blocks that appears in *no* passage, and is not a name the artifact declares
-   or reaches through a ``var.`` / ``local.`` / ``each.`` chain, is a suspect.
-   No model, no format knowledge beyond ``key = value`` / ``key: value``.
-2. **Reviewed.** One JSON call reads the artifact beside the passages, is told
-   the suspects, and lists what is really wrong — a confirmed suspect, or an
-   identifier documented for a different component than the one it is written
-   on, which a presence check cannot see — with the passage for the right form.
-
-Suspects are not acted on while a reviewer answers: an artifact's own map keys
-look exactly like undocumented arguments, and 16 of them sent one correct
-configuration to a rewrite that broke it. Only with no reviewer do they go to
-the writer unconfirmed. What is confirmed goes back as a list — one rewrite of
-the whole artifact with exactly those identifiers corrected. Nothing confirmed:
-nothing is rewritten, and the step says the check ran.
-"""
-
 from __future__ import annotations
 
 import re
@@ -37,19 +7,9 @@ from typing import Any
 from pheasant.assistant.replies import json_object
 
 _FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
-#: ``key = value`` / ``key: value`` at the start of a line. Snake-case keys of
-#: three characters or more only: single words (``name``, ``type``) are too
-#: common in prose to be evidence either way.
 _KEY = re.compile(r"^\s*([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\s*[=:](?!=)", re.M)
-#: Names the artifact declares itself: quoted labels, and every segment of a
-#: ``var.`` / ``local.`` / ``module.`` / ``each.`` chain (``local.names.key_vault``
-#: makes ``key_vault`` a key of the artifact's own map). Its own vocabulary,
-#: which no passage is expected to contain.
 _LABEL = re.compile(r"\"([A-Za-z0-9_\-]+)\"")
 _CHAIN = re.compile(r"\b(?:var|local|module|each)((?:\.[A-Za-z0-9_]+)+)")
-#: A labelled block: ``kind "type" "name" {``. The first label is the
-#: component type its keys are checked against; a block with one label
-#: (``variable "x" {``) declares the artifact's own name and has no type.
 _HEADER = re.compile(r'^\s*([A-Za-z_][\w-]*)\s+"([^"]+)"\s+"[^"]+"\s*\{')
 
 REVIEW_SYSTEM = """You review a configuration or program that was assembled \
@@ -97,24 +57,14 @@ states, not against preferences of your own."""
 
 @dataclass
 class Review:
-    """What the check found, and how it found it."""
-
     issues: list[dict[str, str]] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
-    #: The component each unknown key is written on, when it has one.
     where: dict[str, str] = field(default_factory=dict)
-    #: Components the question asked for that the artifact leaves out.
     omitted: list[str] = field(default_factory=list)
-    #: ``var.x`` references with no ``variable "x"`` declaration.
     unresolved: list[str] = field(default_factory=list)
-    #: ``(component, argument)`` its reference page requires and it leaves out.
     required: list[tuple[str, str]] = field(default_factory=list)
-    #: Components whose configuration would not do what the question says
-    #: they are for: ``{"component", "problem"}``.
     purpose: list[dict[str, str]] = field(default_factory=list)
-    #: The answer to a request for an artifact contains no code at all.
     no_artifact: bool = False
-    #: Component types the artifact declares that no passage mentions at all.
     types: list[str] = field(default_factory=list)
     reviewed: bool = False
     error: str | None = None
@@ -132,8 +82,6 @@ class Review:
         )
 
     def revision(self) -> str:
-        """The rewrite instruction: exactly what to correct, nothing else."""
-
         lines = []
         if self.no_artifact:
             lines.append(
@@ -247,13 +195,6 @@ def _declared(code: str) -> set[str]:
 
 
 def _blocks(code: str) -> list[tuple[str | None, str | None, str]]:
-    """``(keyword, type, text)`` for each top-level block; untyped text has
-    ``None`` for both.
-
-    Brace depth is counted per line, which is all a labelled-block format
-    needs; a format without labelled blocks comes back as untyped text and is
-    checked against every passage.
-    """
     out: list[tuple[str | None, str | None, str]] = []
     depth, keyword, current, buffer = 0, None, None, []
     for line in code.split("\n"):
@@ -273,20 +214,10 @@ def _blocks(code: str) -> list[tuple[str | None, str | None, str]]:
 
 
 def components(code: str) -> list[tuple[str | None, str]]:
-    """``(type, text)`` for each top-level block of any kind."""
-
     return [(kind, body) for _, kind, body in _blocks(code)]
 
 
 def declared_components(code: str) -> list[tuple[str | None, str]]:
-    """``(type, text)`` with only the artifact's primary declaration kind typed.
-
-    One type name can head blocks of different kinds — a declaration and a
-    lookup of the same thing — and they are documented apart, so checking a
-    lookup against the declaration's page flags arguments it was never meant
-    to have. The kind the artifact uses most is the one it declares with; any
-    other kind is checked like untyped text.
-    """
     blocks = _blocks(code)
     counts: dict[str, int] = {}
     for keyword, kind, _ in blocks:
@@ -297,23 +228,10 @@ def declared_components(code: str) -> list[tuple[str | None, str]]:
 
 
 def page_name(document: Any) -> str:
-    """What a document is called: its title, else its path.
-
-    Hydrated evidence (``retrieval.Document``) has a ``relative_path`` and no
-    ``title``. Reading ``title`` alone found no component's own page in a real
-    answer, so every per-page check fell back silently, while every test,
-    whose documents carried a title, passed.
-    """
     return str(getattr(document, "title", None) or getattr(document, "relative_path", None) or "")
 
 
 def names_page(component: str, title: str) -> bool:
-    """Whether ``title`` is ``component``'s own page: a file named after it.
-
-    The file stem is the component's name or its trailing segment —
-    ``azurerm_subnet`` and ``subnet.html.markdown``,
-    ``Microsoft.ApiManagement/service/backends`` and ``backends``.
-    """
     wanted = component.lower()
     stem = title.replace("\\", "/").rsplit("/", 1)[-1].split(".", 1)[0].lower()
     return len(stem) >= 4 and (
@@ -322,8 +240,6 @@ def names_page(component: str, title: str) -> bool:
 
 
 def reference_pages(component: str, documents: dict) -> list[str]:
-    """The passages that are ``component``'s own page, named after it."""
-
     return [
         document.text or ""
         for document in documents.values()
@@ -332,16 +248,6 @@ def reference_pages(component: str, documents: dict) -> list[str]:
 
 
 def component_evidence(component: str, documents: dict) -> str | None:
-    """What documents ``component``: its own reference page when there is one,
-    else every example block of that type in any passage. ``None`` when nothing
-    does, so the key is checked against every passage instead.
-
-    The page outranks other pages' examples: an example inside another
-    component's page is maintained with that component and goes stale — the
-    private-endpoint page's subnet still sets an argument the subnet's own page
-    no longer has, and counting it let the removed argument through.
-    """
-
     pages = reference_pages(component, documents)
     if pages:
         return "\n".join(pages).lower()
@@ -360,12 +266,6 @@ _REQUIRED = re.compile(r"^\*\s+`([a-z][a-z0-9_]*)`\s+-\s+\(Required\)", re.M)
 
 
 def required_arguments(page: str) -> list[str]:
-    """Top-level arguments a reference page marks ``(Required)``.
-
-    Read from its arguments section up to the first nested block's own list
-    ("An `x` block supports…") or the next heading, so a field that is required
-    only inside an optional nested block is never demanded at the top.
-    """
     start = _ARGUMENTS.search(page)
     if not start:
         return []
@@ -375,8 +275,6 @@ def required_arguments(page: str) -> list[str]:
 
 
 def missing_required(answer: str, documents: dict) -> list[tuple[str, str]]:
-    """``(component, argument)`` for each required argument a block leaves out."""
-
     code = "\n".join(code_blocks(answer))
     missing: list[tuple[str, str]] = []
     for component, body in declared_components(code):
@@ -391,13 +289,6 @@ def missing_required(answer: str, documents: dict) -> list[tuple[str, str]]:
 
 
 def undocumented_types(answer: str, documents: dict) -> list[str]:
-    """Component types the artifact declares that appear in no passage at all.
-
-    An invented type is the one identifier a key check cannot see, because it
-    has no page to check keys against. Measured: told to prefer one provider,
-    the writer declared a resource type that provider does not have, and the
-    target tool refused the artifact.
-    """
     code = "\n".join(code_blocks(answer))
     everything = "\n".join(document.text or "" for document in documents.values()).lower()
     kinds = dict.fromkeys(kind for kind, _ in declared_components(code) if kind)
@@ -405,17 +296,6 @@ def undocumented_types(answer: str, documents: dict) -> list[str]:
 
 
 def suspects(answer: str, documents: dict) -> dict[str, str | None]:
-    """Assignment keys the passages do not document where the artifact uses them.
-
-    A key inside a labelled block must be documented for that block's type;
-    any other key must appear in some passage. The artifact's own names are
-    never suspects. Returns ``{key: component or None}`` in artifact order.
-
-    A component whose own page was read only in part (an excerpt) cannot
-    show that a key is absent from it, so there a key is a suspect only when
-    no passage has it at all. Measured: eleven arguments of excerpted pages,
-    every one valid, were sent to a rewrite as undocumented.
-    """
     code = "\n".join(code_blocks(answer))
     if not code:
         return {}
@@ -443,12 +323,6 @@ _VAR_REF = re.compile(r"\bvar\.([A-Za-z0-9_\-]+)")
 
 
 def unresolved(answer: str) -> list[str]:
-    """Variables the artifact references and never declares, in order.
-
-    Only where the artifact declares variables at all, so a format without
-    ``variable`` blocks is never held to the convention. Deterministic: an
-    undeclared reference is a defect whatever any reviewer says about it.
-    """
     code = "\n".join(code_blocks(answer))
     declared = set(_VARIABLE.findall(code))
     if not declared:
@@ -457,9 +331,6 @@ def unresolved(answer: str) -> list[str]:
 
 
 def documented_where_used(identifier: str, code: str, documents: dict) -> bool:
-    """True when every labelled block using ``identifier`` as a key has it in its
-    own component's evidence. Untyped uses decide nothing (``False``)."""
-
     key = re.compile(rf"^\s*{re.escape(identifier)}\s*[=:{{]", re.M)
     uses = [kind for kind, body in declared_components(code) if kind and key.search(body)]
     if not uses:
@@ -472,8 +343,6 @@ def documented_where_used(identifier: str, code: str, documents: dict) -> bool:
 
 
 def undocumented_keys(answer: str, evidence_text: str) -> list[str]:
-    """Assignment keys in the artifact's code that no passage contains."""
-
     code = "\n".join(code_blocks(answer))
     if not code:
         return []
@@ -495,13 +364,6 @@ def review(
     max_output_tokens: int = 2000,
     reference: dict | None = None,
 ) -> Review:
-    """Run both passes. Never raises: an unavailable reviewer is a note.
-
-    ``reference`` holds components' own pages read for the deterministic
-    checks only; the model reviewer sees the passages the answer was written
-    from, so what it is asked about is what the writer had.
-    """
-
     texts = []
     for index in sorted(documents):
         document = documents[index]
@@ -518,9 +380,6 @@ def review(
         types=undocumented_types(answer, pages),
     )
     if not code_blocks(answer):
-        # A request for an artifact answered with none: measured, a writer told
-        # every component must work declined the whole request in prose, and
-        # with nothing to check the review used to report "nothing to correct".
         result.no_artifact = True
         return result
     if llm is None:
@@ -555,16 +414,10 @@ def review(
         if not isinstance(entry, dict):
             continue
         identifier = str(entry.get("identifier") or "").strip().strip("`")
-        # Only what the artifact really contains: a reviewer citing an
-        # identifier the code does not use would have a rewrite chase nothing.
         if not identifier or identifier not in code:
             continue
         if any(issue["identifier"] == identifier for issue in result.issues):
             continue
-        # The passages outrank the reviewer: an identifier the component's own
-        # evidence documents is not wrong there, however the reviewer read a
-        # deprecation note elsewhere (measured: a correct subnet argument
-        # "fixed" back to the name the provider had removed).
         if documented_where_used(identifier, code, pages):
             continue
         result.issues.append(
@@ -575,10 +428,6 @@ def review(
                 "fix": str(entry.get("fix") or "").strip()[:120],
             }
         )
-    # A suspect on a component that the reviewer neither reported nor cleared is
-    # still a suspect: silence is not evidence that a key the scoped check could
-    # not find on that component is fine. An untyped one (outside any labelled
-    # block) is mostly the language's own syntax, so it needs a confirmation.
     reported = {issue["identifier"] for issue in result.issues}
     result.unknown = [
         key
