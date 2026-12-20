@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from "react";
+import { Button, Select } from "../components/form";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { AccessPanel } from "../admin/AccessPanel";
@@ -74,7 +75,7 @@ export function AdminPage() {
         <h1>Administration</h1>
         <div className="tabs admin-tabs" role="tablist" aria-label="Administration sections">
           {offered.map((entry) => (
-            <button
+            <Button variant="plain"
               key={entry.id}
               role="tab"
               aria-selected={current.id === entry.id}
@@ -82,7 +83,7 @@ export function AdminPage() {
               onClick={() => setTab(entry.id)}
             >
               {entry.label}
-            </button>
+            </Button>
           ))}
         </div>
       </header>
@@ -154,8 +155,7 @@ function ScopeBar({
     <div className="admin-scope">
       <label className="small">
         <span className="pill pill--accent admin-pill">Per knowledge base</span> Applies to{" "}
-        <select
-          className="text-input text-input--small"
+        <Select compact
           aria-label="Which knowledge base these settings apply to"
           value={chosen ? chosen.id : ""}
           onChange={(event) => onChange(event.target.value || null)}
@@ -166,7 +166,7 @@ function ScopeBar({
               {entry.name} only
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <p className="muted small">
         {chosen

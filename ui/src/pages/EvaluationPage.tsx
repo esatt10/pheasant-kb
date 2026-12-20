@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Button } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import {
@@ -140,18 +141,17 @@ export function EvaluationPage() {
         <h1>Retrieval quality</h1>
         <div className="page__actions">
           {finished && (
-            <button data-permission="evaluation.manage" className="btn" onClick={() => removeRun.mutate()} disabled={removeRun.isPending}
+            <Button data-permission="evaluation.manage" onClick={() => removeRun.mutate()} disabled={removeRun.isPending}
               title="Delete operational history; the published report remains in Artifacts">
               Delete run history
-            </button>
+            </Button>
           )}
-          <button data-permission="evaluation.manage"
-            className="btn btn--primary"
+          <Button variant="primary" data-permission="evaluation.manage"
             onClick={() => start.mutate()}
             disabled={start.isPending || live?.status === "running"}
           >
             {live?.status === "running" ? "Running…" : "Run evaluation"}
-          </button>
+          </Button>
         </div>
       </header>
       <PreviewNotice feature="Retrieval quality" />
@@ -173,14 +173,13 @@ export function EvaluationPage() {
             </p>
             <div className="eval-tiles">
               {orderedVector(data.health_vector).map((name) => (
-                <button
+                <Button variant="plain"
                   key={name}
-                  type="button"
                   className="eval-tiles__item"
                   onClick={() => setOpenMetric(openMetric === name ? null : name)}
                 >
                   <HealthTile name={name} entry={data.health_vector[name]} />
-                </button>
+                </Button>
               ))}
             </div>
             {openMetric && openCalculation ? (
@@ -251,14 +250,14 @@ export function EvaluationPage() {
             <h2 className="section__title">Trend</h2>
             <div className="eval-trend__controls">
               {TREND_METRICS.map((metric) => (
-                <button
+                <Button variant="plain"
                   key={metric}
                   type="button"
                   className={`chip ${trendMetric === metric ? "chip--active" : ""}`}
                   onClick={() => setTrendMetric(metric)}
                 >
                   {metric.replace(/_/g, " ")}
-                </button>
+                </Button>
               ))}
             </div>
             <p className="muted small">
@@ -418,9 +417,9 @@ function QualityState({
       {status.next_step ? <p className="muted small">{status.next_step}</p> : null}
       {counted && status.state !== "ready" ? <p className="muted small">{counted}</p> : null}
       {canRun && status.state !== "ready" ? (
-        <button data-permission="evaluation.manage" className="btn" onClick={onRun} disabled={running}>
+        <Button data-permission="evaluation.manage" onClick={onRun} disabled={running}>
           {status.state === "off" ? "Run one anyway" : "Run a batch now"}
-        </button>
+        </Button>
       ) : null}
     </section>
   );

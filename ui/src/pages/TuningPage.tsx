@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Checkbox, TextInput } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { RateTile, StageBars, SweepChart } from "../tuning/charts";
@@ -143,28 +144,24 @@ export function TuningPage() {
           </p>
         </div>
         <div className="page__actions">
-          <label>Baseline name <input className="text-input" value={baselineName}
+          <label>Baseline name <TextInput value={baselineName}
             onChange={event => setBaselineName(event.target.value)} /></label>
-          <button className="btn" disabled={!baselineName.trim() || baseline.isPending}
-            onClick={() => baseline.mutate()}>Save configured base</button>
+          <Button disabled={!baselineName.trim() || baseline.isPending}
+            onClick={() => baseline.mutate()}>Save configured base</Button>
           {baseline.data ? <span className="muted small">Saved {baseline.data.bundle_id}; apply it from Bundles.</span> : null}
           {baseline.isError ? <span className="error">{(baseline.error as Error).message}</span> : null}
-          <button
-            type="button"
-            className="btn"
+          <Button
             onClick={() => start.mutate({ diagnose_only: true })}
             disabled={running || start.isPending}
           >
             Diagnose only
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary"
+          </Button>
+          <Button variant="primary"
             onClick={() => start.mutate({})}
             disabled={running || start.isPending}
           >
             {running ? "Running…" : "Run a tuning batch"}
-          </button>
+          </Button>
         </div>
       </header>
       <PreviewNotice feature="Retrieval tuning" />
@@ -196,14 +193,12 @@ export function TuningPage() {
             </p>
           ) : null}
           {running ? (
-            <button
-              type="button"
-              className="btn"
+            <Button
               onClick={() => cancel.mutate()}
               disabled={cancel.isPending}
             >
               Cancel this batch
-            </button>
+            </Button>
           ) : null}
           {status.data.status === "cancelled" ? (
             <p className="muted small">
@@ -287,14 +282,12 @@ export function TuningPage() {
               .
             </p>
             {active.provenance === "bundle" ? (
-              <button
-                type="button"
-                className="btn"
+              <Button
                 onClick={() => rollback.mutate("base")}
                 disabled={rollback.isPending}
               >
                 Roll back to configured values
-              </button>
+              </Button>
             ) : null}
             <table className="data-table">
               <thead>
@@ -322,8 +315,7 @@ export function TuningPage() {
                         </span>
                       </td>
                       <td>
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={isPinned}
                           aria-label={`Pin ${spec.name}`}
                           onChange={() =>
@@ -438,9 +430,9 @@ export function TuningPage() {
             </tbody>
           </table>
           {report.data.trials.length > 8 ? (
-            <button type="button" className="btn" onClick={() => setShowAllTrials((shown) => !shown)}>
+            <Button onClick={() => setShowAllTrials((shown) => !shown)}>
               {showAllTrials ? "Show fewer" : `Show all ${report.data.trials.length}`}
-            </button>
+            </Button>
           ) : null}
         </section>
       ) : null}
@@ -486,14 +478,12 @@ export function TuningPage() {
                     {entry.superseded_at ? ` · replaced ${entry.superseded_at}` : ""}
                   </span>
                   {!entry.active ? (
-                    <button
-                      type="button"
-                      className="btn"
+                    <Button
                       onClick={() => rollback.mutate(entry.bundle_id)}
                       disabled={rollback.isPending}
                     >
                       Roll back to this
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
                 <div className="bundle__params">
@@ -519,14 +509,12 @@ export function TuningPage() {
                   <code>{bundle.bundle_id}</code>
                   {bundle.active ? <span className="badge badge--live">live</span> : null}
                   {!bundle.active ? (
-                    <button
-                      type="button"
-                      className="btn btn--primary"
+                    <Button variant="primary"
                       onClick={() => apply.mutate(bundle.bundle_id)}
                       disabled={apply.isPending}
                     >
                       Apply to the fleet
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
                 <div className="bundle__params">

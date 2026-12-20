@@ -1,4 +1,5 @@
 import { ArtifactsPanel, SHOW_ARTIFACTS_EVENT } from "../artifacts/ArtifactsPanel";
+import { Button } from "../components/form";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DragHandle } from "../browser/DragHandle";
@@ -248,7 +249,7 @@ export function Notebook() {
       onDock: dock("taxonomy"),
       subtitle: browserLocation(state.browser),
       stripActions: (
-        <button
+        <Button variant="plain"
           type="button"
           className="btn btn--small btn--icon btn--ghost"
           onClick={() => dispatch({ type: "close-browser" })}
@@ -256,7 +257,7 @@ export function Notebook() {
           title="Close"
         >
           ✕
-        </button>
+        </Button>
       ),
     },
     chat: {
@@ -460,7 +461,7 @@ export function Notebook() {
               ["sources", "Sources"],
             ] as const
           ).map(([id, label]) => (
-            <button
+            <Button variant="plain"
               key={id}
               type="button"
               role="tab"
@@ -472,7 +473,7 @@ export function Notebook() {
               {id === "sources" && (state.sourceFilter || state.alsoSources.length) ? (
                 <span className="nb-tabs__dot" aria-label="(filtered)" />
               ) : null}
-            </button>
+            </Button>
           ))}
         </nav>
       ) : null}
@@ -569,9 +570,7 @@ export function Notebook() {
               <span className="pane__title">Chat</span>
               <div className="pane__actions">
                 {compact ? null : (
-                  <button
-                    type="button"
-                    className="btn btn--small"
+                  <Button size="small"
                     onClick={() => {
                       if (taxonomyInPanel) {
                         const previous = groupTabs.includes(lastUtilityTab.current)
@@ -585,31 +584,28 @@ export function Notebook() {
                     title={taxonomyInPanel ? "Return to source selection" : "Browse folders and files (or type @taxonomy)"}
                   >
                     {taxonomyInPanel ? "Show sources" : "Taxonomy"}
-                  </button>
+                  </Button>
                 )}
                 {state.turns.length > 0 ? (
-                  <button
-                    className="btn btn--small"
+                  <Button size="small"
                     onClick={() => dispatch({ type: "new-conversation" })}
                     title="Clear this thread and start fresh"
                   >
                     {compact ? "New chat" : "New conversation"}
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  className="btn btn--small"
+                <Button size="small"
                   onClick={() => setShowWorkflowDialog(true)}
                   title="Choose how questions are answered"
                 >
                   {state.workflow ?? "Workflow"}
-                </button>
-                <button
-                  className="btn btn--small"
+                </Button>
+                <Button size="small"
                   onClick={() => setShowModelDialog(true)}
                   title="Connect an LLM to synthesize answers"
                 >
                   {status.data?.ready ? (compact ? "Model ✓" : "Model connected") : compact ? "Model" : "Connect model"}
-                </button>
+                </Button>
                 <TileFold />
               </div>
             </header>
@@ -682,7 +678,7 @@ export function Notebook() {
                     ))}
                   </div>
                   {compact ? null : (
-                    <button
+                    <Button variant="plain"
                       type="button"
                       className="btn btn--small btn--icon btn--ghost panel__popout"
                       onClick={() => dispatch({ type: "undock-tab", tab: activeTab })}
@@ -690,7 +686,7 @@ export function Notebook() {
                       title={`Open ${PANEL_TAB_LABELS[activeTab]} as its own tile (or drag its tab to any column)`}
                     >
                       ⧉
-                    </button>
+                    </Button>
                   )}
                   <TileFold />
                 </header>
@@ -732,22 +728,22 @@ export function Notebook() {
           <div className="modal" onClick={(event) => event.stopPropagation()}>
             <header className="modal__header">
               <h2>How questions are answered</h2>
-              <button
+              <Button variant="plain"
                 className="btn btn--ghost btn--icon"
                 onClick={() => setShowWorkflowDialog(false)}
                 aria-label="Close"
               >
                 ✕
-              </button>
+              </Button>
             </header>
             <WorkflowPanel
               selected={state.workflow}
               onSelect={(workflow) => dispatch({ type: "set-workflow", workflow })}
             />
             <div className="modal__footer">
-              <button className="btn btn--primary" onClick={() => setShowWorkflowDialog(false)}>
+              <Button variant="primary" onClick={() => setShowWorkflowDialog(false)}>
                 Done
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -797,20 +793,20 @@ function SelectedNodeCard({
         </span>
         <span className="selected-node-card__type">{type.replace(/_/g, " ")}</span>
       </div>
-      <button type="button" className="btn btn--small btn--primary" onClick={onDetails}>
+      <Button variant="primary" size="small" onClick={onDetails}>
         Details
-      </button>
-      <button type="button" className="btn btn--small" onClick={onCenter} title="Explore around this node">
+      </Button>
+      <Button size="small" onClick={onCenter} title="Explore around this node">
         Center
-      </button>
-      <button
+      </Button>
+      <Button variant="plain"
         type="button"
         className="btn btn--ghost btn--icon btn--small"
         onClick={onClose}
         aria-label="Clear the selection"
       >
         ✕
-      </button>
+      </Button>
     </div>
   );
 }

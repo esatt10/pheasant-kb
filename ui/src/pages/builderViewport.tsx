@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../components/form";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -323,11 +324,11 @@ export function useBuilderViewport(): BuilderViewport {
 
   const toolbar = (
     <div className="builder-viewport-toolbar" role="group" aria-label="Catalog view controls">
-      <button type="button" onClick={fit} title="Fit the catalog to this view">Fit</button>
-      <button type="button" onClick={() => zoom(-0.1)} aria-label="Zoom out" title="Zoom out">−</button>
+      <Button variant="plain" onClick={fit} title="Fit the catalog to this view">Fit</Button>
+      <Button variant="plain" onClick={() => zoom(-0.1)} aria-label="Zoom out" title="Zoom out">−</Button>
       <output aria-label={`Zoom ${Math.round(scale * 100)} percent`}>{Math.round(scale * 100)}%</output>
-      <button type="button" onClick={() => zoom(0.1)} aria-label="Zoom in" title="Zoom in">+</button>
-      <button type="button" onClick={reset} title="Return to 100% and the top left">Reset</button>
+      <Button variant="plain" onClick={() => zoom(0.1)} aria-label="Zoom in" title="Zoom in">+</Button>
+      <Button variant="plain" onClick={reset} title="Return to 100% and the top left">Reset</Button>
     </div>
   );
 

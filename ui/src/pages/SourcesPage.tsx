@@ -1,4 +1,5 @@
 import "../sources/sources-page.css";
+import { Button, TextInput } from "../components/form";
 import { Fragment, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -141,13 +142,13 @@ export function SourcesPage() {
       <div className="page__header sources-page__header">
         <div><p className="sources-page__eyebrow">Knowledge base</p><h1>Sources</h1><p className="muted">Bring your knowledge together and keep it up to date.</p></div>
         <div className="button-row">
-          <button data-permission="sources.manage" className="btn" onClick={() => setShowWizard(true)}>
+          <Button data-permission="sources.manage" onClick={() => setShowWizard(true)}>
             Advanced…
-          </button>
+          </Button>
           {sourceExtensions.map(({ type, addLabel, Editor }) => (
-            <button key={type} data-permission="sources.manage" className="btn" onClick={() => setExtensionEditor({ Editor })}>
+            <Button key={type} data-permission="sources.manage" onClick={() => setExtensionEditor({ Editor })}>
               {addLabel}
-            </button>
+            </Button>
           ))}
 
         </div>
@@ -164,13 +165,13 @@ export function SourcesPage() {
         <div className={`banner banner--${notice.kind} sync-notice`} role="status">
           <span>{notice.text}</span>
           {notice.retry ? (
-            <button data-permission="sources.manage" className="btn btn--small" onClick={() => sync.mutate(notice.retry!)}>
+            <Button size="small" data-permission="sources.manage" onClick={() => sync.mutate(notice.retry!)}>
               Retry
-            </button>
+            </Button>
           ) : null}
-          <button className="btn btn--small btn--ghost" onClick={() => setNotice(null)}>
+          <Button variant="ghost" size="small" onClick={() => setNotice(null)}>
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
       {sources.isError && (
@@ -180,7 +181,7 @@ export function SourcesPage() {
       <div className="sources-page__layout"><section aria-labelledby="your-sources-heading">
       <div className="sources-page__section-heading">
         <h2 id="your-sources-heading">Your sources <span className="muted">{visibleSources?.length ?? ""}</span></h2>
-        <input type="search" className="text-input" aria-label="Filter sources by name"
+        <TextInput type="search" aria-label="Filter sources by name"
           placeholder="Filter by name" value={filter} onChange={(event) => {
             const next = new URLSearchParams(params);
             if (event.target.value) next.set("filter", event.target.value);
@@ -369,9 +370,9 @@ export function SourcesPage() {
           <div className="modal modal--narrow" onClick={(e) => e.stopPropagation()}>
             <header className="modal__header">
               <h2>YAML patch</h2>
-              <button className="btn btn--ghost btn--icon" onClick={() => setPatch(null)}>
+              <Button variant="plain" className="btn btn--ghost btn--icon" aria-label="Close" onClick={() => setPatch(null)}>
                 ✕
-              </button>
+              </Button>
             </header>
             <p className="muted small">
               Add this to your pheasant.yaml to make the source durable across restarts.
@@ -402,16 +403,16 @@ function SourceSyncButton({ source, syncing, queued, onSync }: { source: string;
     }
   };
   return <>
-    <button data-permission="sources.manage" data-sync-origin={source} type="button" className="btn btn--small btn--primary" disabled={pending} onClick={onSync}>
+    <Button variant="primary" size="small" data-permission="sources.manage" data-sync-origin={source} disabled={pending} onClick={onSync}>
       {syncing ? "Syncing…" : receipt?.error ? "Unconfirmed" : pending ? "Queued" : "Sync"}
-    </button>
+    </Button>
     {(syncing || queued) && (
-      <button data-permission="sources.manage" type="button" className="btn btn--small btn--danger" disabled={stopping} onClick={() => void stop()}>
+      <Button variant="danger" size="small" data-permission="sources.manage" disabled={stopping} onClick={() => void stop()}>
         {stopping ? "Stopping…" : "Stop"}
-      </button>
+      </Button>
     )}
     {stopError && <span className="error small" role="alert">{stopError}</span>}
-    {receipt && <span className="source-receipt">{receipt.error ? <span className="error" role="alert">{receipt.error} </span> : null}{receipt.receipt.requestId ? <Link data-sync-origin={source} to={receipt.href}>View sync activity</Link> : null}{!receipt.pending || receipt.error ? <button type="button" className="btn btn--small btn--ghost" onClick={() => forgetSyncReceipt(source)} aria-label={`Dismiss sync receipt for ${source}`}>Dismiss</button> : null}</span>}
+    {receipt && <span className="source-receipt">{receipt.error ? <span className="error" role="alert">{receipt.error} </span> : null}{receipt.receipt.requestId ? <Link data-sync-origin={source} to={receipt.href}>View sync activity</Link> : null}{!receipt.pending || receipt.error ? <Button variant="ghost" size="small" onClick={() => forgetSyncReceipt(source)} aria-label={`Dismiss sync receipt for ${source}`}>Dismiss</Button> : null}</span>}
   </>;
 }
 
@@ -540,10 +541,8 @@ function SourceTeam({ source }: { source: SourceRecord }) {
   return (
     <div className="muted small source-team">
       {source.owner ? `Owner: ${source.owner}` : "No owner"}{" "}
-      <button
+      <Button variant="ghost" size="small"
         data-permission="sources.manage"
-        type="button"
-        className="btn btn--small btn--ghost"
         disabled={owner.isPending}
         onClick={() => {
           const next = window.prompt("Owner's email (leave empty to clear)", source.owner ?? "");
@@ -551,22 +550,20 @@ function SourceTeam({ source }: { source: SourceRecord }) {
         }}
       >
         Change owner
-      </button>
+      </Button>
       {sharing ? (
         <>
           {" "}
           <span className="pill" title="Each person sees only the documents shared with them there">
             follows sharing
           </span>{" "}
-          <button
+          <Button variant="ghost" size="small"
             data-permission="sources.manage"
-            type="button"
-            className="btn btn--small btn--ghost"
             disabled={refresh.isPending}
             onClick={() => refresh.mutate()}
           >
             {refresh.isSuccess ? "Refreshing sharing" : "Refresh sharing"}
-          </button>
+          </Button>
         </>
       ) : null}
       {owner.isError ? <div className="error">{(owner.error as Error).message}</div> : null}

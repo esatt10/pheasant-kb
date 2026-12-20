@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button, TextArea } from "../components/form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import yaml from "js-yaml";
 import { api } from "../api/client";
@@ -166,28 +167,28 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
       <h2 className="section__title">Full configuration</h2>
       <div className="config-toolbar">
         <div className="tabs">
-          <button className={mode === "form" ? "tab active" : "tab"} onClick={() => setMode("form")}>
+          <Button variant="plain" className={mode === "form" ? "tab active" : "tab"} onClick={() => setMode("form")}>
             Form
-          </button>
+          </Button>
           <span>
-            <button className={mode === "yaml" ? "tab active" : "tab"} onClick={() => setMode("yaml")}>
+            <Button variant="plain" className={mode === "yaml" ? "tab active" : "tab"} onClick={() => setMode("yaml")}>
               Raw YAML
-            </button>
+            </Button>
           </span>
         </div>
         <div className="spacer" />
         <span>
-          <button className="btn" onClick={() => setShowDiff((v) => !v)}>
+          <Button onClick={() => setShowDiff((v) => !v)}>
             {showDiff ? "Hide diff" : `Preview diff (${changedCount})`}
-          </button>
+          </Button>
         </span>
-        <button className="btn" onClick={exportYaml}>
+        <Button onClick={exportYaml}>
           Export adjusted YAML
-        </button>
+        </Button>
         <span>
-          <button data-permission="settings.manage" className="btn btn--primary" onClick={saveToServer} disabled={save.isPending}>
+          <Button variant="primary" data-permission="settings.manage" onClick={saveToServer} disabled={save.isPending}>
             {save.isPending ? "Saving…" : "Save to pheasant"}
-          </button>
+          </Button>
         </span>
       </div>
 
@@ -218,8 +219,8 @@ export function ConfigPage({ embedded = false }: { embedded?: boolean } = {}) {
       {mode === "form" ? (
         <ObjectEditor value={working} onChange={setWorking} />
       ) : (
-        <textarea
-          className="text-input code yaml-editor"
+        <TextArea
+          className="code yaml-editor"
           value={yamlText}
           onChange={(e) => setYamlText(e.target.value)}
           spellCheck={false}
