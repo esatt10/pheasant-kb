@@ -13,6 +13,7 @@ import { PooledKnowledgeBasesPanel } from "../admin/PooledKnowledgeBasesPanel";
 import { TelemetryPanel } from "../admin/TelemetryPanel";
 import { UsagePanel } from "../admin/UsagePanel";
 import { WebResearchPanel } from "../admin/WebResearchPanel";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useUiExtensions } from "../extensions";
 import { api, getActiveKnowledgeBase } from "../api/client";
 import { knowledgeBases } from "../api/knowledgeBases";
@@ -115,32 +116,35 @@ export function AdminPage() {
         </div>
       </header>
       <ScopeBar section={section} knowledgeBase={scopeKb} onChange={setScopeKb} />
-      {current.id === "access" ? <AccessPanel /> : null}
-      {current.id === "models" ? <ModelsPanel /> : null}
-      {current.id === "usage" ? <UsagePanel /> : null}
-      {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
-      {current.id === "controls" ? <ControlsPanel /> : null}
-      {current.id === "web" ? <WebResearchPanel scope={scope} /> : null}
-      {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
-      {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
-      {current.id === "config" ? (
+      {/* One broken tab shows its own error; the tabs and the rest of the page stay. */}
+      <ErrorBoundary key={current.id} label="this Admin tab">
+        {current.id === "access" ? <AccessPanel /> : null}
+        {current.id === "models" ? <ModelsPanel /> : null}
+        {current.id === "usage" ? <UsagePanel /> : null}
+        {current.id === "telemetry" ? <TelemetryPanel onOpenTab={setTab} /> : null}
+        {current.id === "controls" ? <ControlsPanel /> : null}
+        {current.id === "web" ? <WebResearchPanel scope={scope} /> : null}
+        {current.id === "answers" ? <AnswersPanel scope={scope} /> : null}
+        {current.id === "guard" ? <ContentGuardPanel scope={scope} /> : null}
+        {current.id === "config" ? (
+          <Suspense fallback={<span className="spinner" />}>
+            <ConfigPage embedded />
+          </Suspense>
+        ) : null}
+        {current.id === "audit" ? <AuditPanel /> : null}
+        {current.id === "fleet" ? (
+          <>
+            {/* The ones sharing this region first, then the fleet's other regions. */}
+            <PooledKnowledgeBasesPanel />
+            <KnowledgeBaseAccessPanel />
+            <FleetPanel />
+          </>
+        ) : null}
+        {/* An extension's panel may load on first use; only it waits, not the tabs. */}
         <Suspense fallback={<span className="spinner" />}>
-          <ConfigPage embedded />
+          {extensionTabs.map(({ id, Panel }) => (current.id === id ? <Panel key={id} /> : null))}
         </Suspense>
-      ) : null}
-      {current.id === "audit" ? <AuditPanel /> : null}
-      {current.id === "fleet" ? (
-        <>
-          {/* The ones sharing this region first, then the fleet's other regions. */}
-          <PooledKnowledgeBasesPanel />
-          <KnowledgeBaseAccessPanel />
-          <FleetPanel />
-        </>
-      ) : null}
-      {/* An extension's panel may load on first use; only it waits, not the tabs. */}
-      <Suspense fallback={<span className="spinner" />}>
-        {extensionTabs.map(({ id, Panel }) => (current.id === id ? <Panel key={id} /> : null))}
-      </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }
