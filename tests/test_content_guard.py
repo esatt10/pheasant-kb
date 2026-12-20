@@ -115,6 +115,12 @@ def test_placeholders_and_prose_are_not_findings(text: str) -> None:
         'password: ""',
         "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
         "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        # The local stack's own findings: code naming where a secret lives,
+        # and a volume mounted for one, are not the secret.
+        '            "api_key": credential.api_key,',
+        '        _, secret = connections.named(name, providers_allowed=("google_drive",))',
+        "      - pheasant-worker-secret:/run/pheasant/secrets:ro",
+        "      - pheasant-worker-secret:/worker-secret",
     ],
 )
 def test_env_references_placeholders_and_aws_examples_are_not_findings(text: str) -> None:
@@ -123,6 +129,7 @@ def test_env_references_placeholders_and_aws_examples_are_not_findings(text: str
 
 def test_real_looking_values_are_still_findings_beside_the_ignored_ones() -> None:
     assert "password_assignment" in _detected("password: ${A}\npassword: S3cure!pass#2026")
+    assert "password_assignment" in _detected("api_key = credential.api_key\napi_key: Kq7.x9Vb2Lm")
     assert "aws_access_key" in _detected(f"AKIAIOSFODNN7EXAMPLE and {AWS_KEY}")
     secret = "aws_secret_access_key = " + "Zq8Lm2Vx9Rt4Wb7Nc1Hd5Ke3Jf6Gp0Ya" + "/Ux+SzQ3"
     assert "aws_secret_key" in _detected(secret)

@@ -159,6 +159,16 @@ def _real_secret(value: str) -> bool:
     return bool(re.search(r"[\d\W_]", value)) or len(value) >= 16
 
 
+#: An attribute reference (``credential.api_key``, ``connections.named``) or a
+#: path (a volume ``worker-secret:/run/...``) assigned to a secret-named key is
+#: code or configuration naming where the secret lives, not the secret.
+_SECRET_REFERENCE = re.compile(r"^(?:[A-Za-z_]+(?:\.[A-Za-z_]+)+|\.{0,2}/\S*|~/\S*)$")
+
+
+def _assigned_secret(value: str) -> bool:
+    return not _SECRET_REFERENCE.match(value) and _real_secret(value)
+
+
 def _phone(value: str) -> bool:
     digits = re.sub(r"\D", "", value)
     return 10 <= len(digits) <= 15 and len(set(digits)) > 2
@@ -258,7 +268,7 @@ DETECTORS: tuple[Detector, ...] = (
         ),
         ("pass", "pwd", "secret", "key", "token"),
         group=1,
-        check=_real_secret,
+        check=_assigned_secret,
         fold=True,
     ),
     Detector(
