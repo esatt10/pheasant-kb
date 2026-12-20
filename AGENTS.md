@@ -44,3 +44,12 @@ your own harness rather than the region's answering workflow — use
 region, use `.agents/skills/pheasant-compose/SKILL.md` (MCP `compose_artifact`).
 To add content and wait until it is searchable before relying on it, use
 `.agents/skills/pheasant-ingest/SKILL.md`.
+
+## House style: no comments, no docstrings
+
+Code carries neither (tool directives like `# noqa` excepted), and
+`tests/test_no_comments.py` and `ui/tests/no-comments.test.mjs` fail on them.
+Put rationale in `docs/`, in `CLAUDE.md` or in the commit message. Text a
+program reads at runtime (MCP descriptions, route and schema descriptions,
+argparse help) is an explicit string, not a docstring. To read the explanation
+of a line that predates this rule: `git show 95cfd69c:<path>`.
