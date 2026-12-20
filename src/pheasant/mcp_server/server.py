@@ -15,6 +15,7 @@ from pheasant.mcp_server.archive_tools import register_archive_tools
 from pheasant.mcp_server.assistant_tools import register_assistant_tools
 from pheasant.mcp_server.compose_tools import register_compose_tools
 from pheasant.mcp_server.connection_tools import register_connection_tools
+from pheasant.mcp_server.descriptions import PROMPTS, RESOURCES, TOOLS
 from pheasant.mcp_server.fleet_tools import register_fleet_tools
 from pheasant.mcp_server.fluid_ask_tools import register_fluid_ask_tools
 from pheasant.mcp_server.fluid_canvas_tools import register_fluid_canvas_tools
@@ -111,7 +112,7 @@ def create_mcp_server(
         **_cache_hints(server_class),
     )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_knowledge_bases"])
     @anticipated
     def list_knowledge_bases(
         overview: bool = False, access: bool = False, composition_v1: bool = False
@@ -123,7 +124,7 @@ def create_mcp_server(
 
         return tools.list_knowledge_bases(overview, access, composition_v1)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["register_source"])
     @anticipated
     def register_source(
         knowledge_base: str,
@@ -182,7 +183,7 @@ def create_mcp_server(
             crawl=crawl,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["start_sync_source"])
     @anticipated
     def start_sync_source(
         knowledge_base: str,
@@ -195,21 +196,21 @@ def create_mcp_server(
 
         return tools.start_sync_source(knowledge_base, source_name, mode, max_depth, full_scan)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_job"])
     @anticipated
     def get_job(job_id: str) -> dict:
         """Inspect phase, counts, messages, and outcome of a background job."""
 
         return tools.get_job(job_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_jobs"])
     @anticipated
     def list_jobs(active_only: bool = False, limit: int = 50) -> dict:
         """List recent background jobs, with active jobs first."""
 
         return tools.list_jobs(active_only, limit)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_sources"])
     @anticipated
     def list_sources(
         knowledge_base: str,
@@ -223,21 +224,21 @@ def create_mcp_server(
 
         return tools.list_sources(knowledge_base, enabled, status, source_type, limit, offset)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["disable_source"])
     @anticipated
     def disable_source(knowledge_base: str, source_name: str) -> dict:
         """Disable a source without deleting its state."""
 
         return tools.disable_source(knowledge_base, source_name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["remove_source"])
     @anticipated
     def remove_source(knowledge_base: str, source_name: str) -> dict:
         """Remove a source and its indexed state."""
 
         return tools.remove_source(knowledge_base, source_name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["promote_runtime_source_to_config"])
     @anticipated
     def promote_runtime_source_to_config(
         knowledge_base: str,
@@ -254,7 +255,7 @@ def create_mcp_server(
             write,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["sync_source"])
     @anticipated
     def sync_source(
         knowledge_base: str,
@@ -275,7 +276,7 @@ def create_mcp_server(
             knowledge_base, source_name, mode, max_depth=max_depth, full_scan=full_scan
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["scan_source"])
     @anticipated
     def scan_source(
         knowledge_base: str,
@@ -286,7 +287,7 @@ def create_mcp_server(
 
         return tools.scan_source(knowledge_base, source_name, max_depth=max_depth)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["sync_all"])
     @anticipated
     def sync_all(
         knowledge_base: str,
@@ -298,7 +299,7 @@ def create_mcp_server(
 
         return tools.sync_all(knowledge_base, mode, max_depth=max_depth, full_scan=full_scan)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["search_context"])
     @anticipated
     def search_context(  # noqa: PLR0913 - additive principal params (32.2)
         knowledge_base: str,
@@ -402,7 +403,7 @@ def create_mcp_server(
             composition_v1=composition_v1,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["search_context_batch"])
     @anticipated
     def search_context_batch(  # noqa: PLR0913 - the same criteria as search_context
         knowledge_base: str,
@@ -476,7 +477,7 @@ def create_mcp_server(
             composition_v1=composition_v1,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["describe_retrieval"])
     @anticipated
     def describe_retrieval(knowledge_base: str) -> dict:
         """Report how this knowledge base retrieves, and what you can override.
@@ -491,7 +492,7 @@ def create_mcp_server(
 
         return tools.describe_retrieval(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["preview_retrieval"])
     @anticipated
     def preview_retrieval(  # noqa: PLR0913 - mirrors search_context's criteria
         knowledge_base: str,
@@ -528,7 +529,7 @@ def create_mcp_server(
             exclude_source_types=exclude_source_types,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_relevant_files"])
     @anticipated
     def get_relevant_files(
         knowledge_base: str,
@@ -557,14 +558,14 @@ def create_mcp_server(
             principal_groups=principal_groups,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_sync_status"])
     @anticipated
     def get_sync_status(knowledge_base: str) -> dict:
         """Return source freshness and last sync status."""
 
         return tools.get_sync_status(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_sync_history"])
     @anticipated
     def get_sync_history(
         knowledge_base: str,
@@ -585,7 +586,7 @@ def create_mcp_server(
     register_compose_tools(mcp, tools, anticipated)
     register_research_tools(mcp, tools, anticipated)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["record_evidence"])
     @anticipated
     def record_evidence(
         knowledge_base: str,
@@ -618,7 +619,7 @@ def create_mcp_server(
             outcome_reference,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["start_evaluation"])
     @anticipated
     def start_evaluation(
         knowledge_base: str,
@@ -635,21 +636,21 @@ def create_mcp_server(
 
         return tools.start_evaluation(knowledge_base, mode, as_of, force)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_evaluation_status"])
     @anticipated
     def get_evaluation_status(knowledge_base: str, run_id: str | None = None) -> dict:
         """How far an evaluation batch has got: phase, units done, attempts, status."""
 
         return tools.get_evaluation_status(knowledge_base, run_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_evaluation_report"])
     @anticipated
     def get_evaluation_report(knowledge_base: str, run_id: str | None = None) -> dict:
         """Return the latest knowledge-effectiveness report, with its gates and limits."""
 
         return tools.get_evaluation_report(knowledge_base, run_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["start_retrieval_tuning"])
     @anticipated
     def start_retrieval_tuning(
         knowledge_base: str,
@@ -667,49 +668,49 @@ def create_mcp_server(
 
         return tools.start_retrieval_tuning(knowledge_base, diagnose_only, apply, force)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_retrieval_tuning_status"])
     @anticipated
     def get_retrieval_tuning_status(knowledge_base: str, experiment_id: str | None = None) -> dict:
         """How far a tuning batch has got: phase, units done, attempts, status."""
 
         return tools.get_retrieval_tuning_status(knowledge_base, experiment_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_retrieval_diagnosis"])
     @anticipated
     def get_retrieval_diagnosis(knowledge_base: str, experiment_id: str | None = None) -> dict:
         """Where retrieval loses documents, by pipeline stage, and what a parameter can reach."""
 
         return tools.get_retrieval_diagnosis(knowledge_base, experiment_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_retrieval_parameters"])
     @anticipated
     def get_retrieval_parameters(knowledge_base: str) -> dict:
         """What this region ranks with, whether a tuning bundle is in force, and what is tunable."""
 
         return tools.get_retrieval_parameters(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_tuning_bundles"])
     @anticipated
     def list_tuning_bundles(knowledge_base: str, limit: int = 20) -> dict:
         """Configuration bundles this region has produced, and which one is live."""
 
         return tools.list_tuning_bundles(knowledge_base, limit)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["apply_tuning_bundle"])
     @anticipated
     def apply_tuning_bundle(knowledge_base: str, bundle_id: str, applied_by: str = "mcp") -> dict:
         """Make a bundle this region's live retrieval overlay, for every replica."""
 
         return tools.apply_tuning_bundle(knowledge_base, bundle_id, applied_by)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["rollback_tuning_bundle"])
     @anticipated
     def rollback_tuning_bundle(knowledge_base: str, to: str = "base") -> dict:
         """Roll the retrieval overlay back to the configured base, or to an earlier bundle."""
 
         return tools.rollback_tuning_bundle(knowledge_base, to)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["explain_retrieval_measures"])
     @anticipated
     def explain_retrieval_measures(knowledge_base: str, term: str | None = None) -> dict:
         """What every tuning measure means, and the misreading each one invites.
@@ -720,21 +721,21 @@ def create_mcp_server(
 
         return tools.explain_retrieval_measures(knowledge_base, term)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_tuning_objective"])
     @anticipated
     def get_tuning_objective(knowledge_base: str) -> dict:
         """What "better" means here, and what optimizing it accepts getting worse."""
 
         return tools.get_tuning_objective(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_retrieval_lineage"])
     @anticipated
     def get_retrieval_lineage(knowledge_base: str, limit: int = 50) -> dict:
         """Every retrieval configuration this region has served: what changed, when, and why."""
 
         return tools.get_retrieval_lineage(knowledge_base, limit)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_retrieval_health"])
     @anticipated
     def get_retrieval_health(knowledge_base: str, since: str | None = None) -> dict:
         """How retrieval is behaving on live traffic: empty rate by stage, arm contribution.
@@ -745,21 +746,21 @@ def create_mcp_server(
 
         return tools.get_retrieval_health(knowledge_base, since)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["cancel_retrieval_tuning"])
     @anticipated
     def cancel_retrieval_tuning(knowledge_base: str, experiment_id: str | None = None) -> dict:
         """Ask the running tuning batch to stop. Resumable: its trials are already stored."""
 
         return tools.cancel_retrieval_tuning(knowledge_base, experiment_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["pin_retrieval_parameters"])
     @anticipated
     def pin_retrieval_parameters(knowledge_base: str, pinned: list[str]) -> dict:
         """Settle ranking parameters so no tuning batch proposes them again."""
 
         return tools.pin_retrieval_parameters(knowledge_base, pinned)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_tuning_trials"])
     @anticipated
     def list_tuning_trials(
         knowledge_base: str, experiment_id: str | None = None, limit: int = 50
@@ -768,28 +769,34 @@ def create_mcp_server(
 
         return tools.list_tuning_trials(knowledge_base, experiment_id, limit)
 
-    @mcp.resource("pheasant://knowledge-bases")
+    @mcp.resource("pheasant://knowledge-bases", description=RESOURCES["knowledge_bases_resource"])
     @anticipated_resource
     def knowledge_bases_resource() -> str:
         """Return registered knowledge bases as JSON."""
 
         return _json(tools.list_knowledge_bases())
 
-    @mcp.resource("pheasant://evaluation/taxonomy")
+    @mcp.resource(
+        "pheasant://evaluation/taxonomy", description=RESOURCES["evaluation_taxonomy_resource"]
+    )
     @anticipated_resource
     def evaluation_taxonomy_resource() -> str:
         """Return the evidence taxonomy as JSON: what each event type licenses."""
 
         return _json(tools.get_evaluation_taxonomy(""))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/sources")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/sources", description=RESOURCES["sources_resource"]
+    )
     @anticipated_resource
     def sources_resource(kb_id: str) -> str:
         """Return configured source status for a knowledge base as JSON."""
 
         return _json(tools.get_sync_status(kb_id))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/graph")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/graph", description=RESOURCES["graph_resource"]
+    )
     @anticipated_resource
     def graph_resource(kb_id: str) -> str:
         """Return the current graph snapshot as JSON."""
@@ -797,49 +804,66 @@ def create_mcp_server(
         tools._require_knowledge_base(kb_id)
         return _json(node_link(tools.graph))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/sources/{source_id}/manifest")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/sources/{source_id}/manifest",
+        description=RESOURCES["source_manifest_resource"],
+    )
     @anticipated_resource
     def source_manifest_resource(kb_id: str, source_id: str) -> str:
         """Return the manifest for one source as JSON."""
 
         return _json(tools.get_source_manifest(kb_id, source_id))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/sources/{source_id}/history")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/sources/{source_id}/history",
+        description=RESOURCES["source_history_resource"],
+    )
     @anticipated_resource
     def source_history_resource(kb_id: str, source_id: str) -> str:
         """Return lifecycle history for one source as JSON."""
 
         return _json(tools.get_sync_history(kb_id, source_id))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/sync-history")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/sync-history",
+        description=RESOURCES["sync_history_resource"],
+    )
     @anticipated_resource
     def sync_history_resource(kb_id: str) -> str:
         """Return lifecycle history for a knowledge base as JSON."""
 
         return _json(tools.get_sync_history(kb_id))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/sources/{source_id}/repo-map")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/sources/{source_id}/repo-map",
+        description=RESOURCES["source_repo_map_resource"],
+    )
     @anticipated_resource
     def source_repo_map_resource(kb_id: str, source_id: str) -> str:
         """Return a repository map resource for one source as JSON."""
 
         return _json(tools.get_repo_map(kb_id, source_id))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/nodes/{node_id}")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/nodes/{node_id}", description=RESOURCES["node_resource"]
+    )
     @anticipated_resource
     def node_resource(kb_id: str, node_id: str) -> str:
         """Return an explanation for one graph node as JSON."""
 
         return _json(tools.explain_node(kb_id, node_id))
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/graph-slices/{node_id}")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/graph-slices/{node_id}",
+        description=RESOURCES["graph_slice_resource"],
+    )
     @anticipated_resource
     def graph_slice_resource(kb_id: str, node_id: str) -> str:
         """Return a small graph slice rooted at one node as JSON."""
 
         return _json(tools.get_graph_slice(kb_id, node_id, depth=2))
 
-    @mcp.prompt()
+    @mcp.prompt(description=PROMPTS["use_pheasant_for_coding_task"])
     def use_pheasant_for_coding_task(task: str = "") -> str:
         """Guide an agent through a pheasant-backed coding workflow."""
 
@@ -850,7 +874,7 @@ def create_mcp_server(
             f"{suffix}"
         )
 
-    @mcp.prompt()
+    @mcp.prompt(description=PROMPTS["use_pheasant_for_document_research"])
     def use_pheasant_for_document_research(query: str = "") -> str:
         """Guide an agent through provenance-first document research."""
 

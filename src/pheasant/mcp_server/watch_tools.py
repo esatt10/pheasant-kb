@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class WatchTools:
     """``services.watches`` adapters. Parse, call, return."""
@@ -126,7 +128,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     """Register the watch tools. ``mcp`` and ``anticipated`` are handed in so
     this module imports no SDK, for the reason ``register_readiness_tools`` gives."""
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["watch_question"])
     @anticipated
     def watch_question(  # noqa: PLR0913 - one argument per field
         knowledge_base: str,
@@ -154,7 +156,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, question, artifact_id, sources, title, principal
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_watches"])
     @anticipated
     def list_watches(
         knowledge_base: str,
@@ -168,7 +170,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_watches(knowledge_base, state, limit, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["update_watch"])
     @anticipated
     def update_watch(
         knowledge_base: str,
@@ -183,7 +185,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.update_watch(knowledge_base, watch_id, state, seen, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["unwatch"])
     @anticipated
     def unwatch(knowledge_base: str, watch_id: str, principal: str | None = None) -> dict:
         """Stop watching. watch_id is the watch's (= the artifact's) id, or "all"
@@ -193,7 +195,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.unwatch(knowledge_base, watch_id, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_watch_changes"])
     @anticipated
     def list_watch_changes(
         knowledge_base: str,
@@ -207,7 +209,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_watch_changes(knowledge_base, watch_id, limit, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_watch_notices"])
     @anticipated
     def list_watch_notices(
         knowledge_base: str,
@@ -222,7 +224,7 @@ def register_watch_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_watch_notices(knowledge_base, unread_only, limit, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["mark_watch_notices_read"])
     @anticipated
     def mark_watch_notices_read(
         knowledge_base: str, ids: list[str] | None = None, principal: str | None = None

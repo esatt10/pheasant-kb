@@ -17,7 +17,17 @@ from urllib.request import Request, urlopen
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure durable acknowledgment, visibility and physical cleanup identically on "
+            "fleets.\n"
+            "\n"
+            "Run inside an API container so its token and database URL stay in the process:\n"
+            "python /app/scripts/benchmark_mutations.py --base http://127.0.0.1:8765 "
+            "--samples 5\n"
+            "Only the uniquely-named probe artifacts and source created here are removed.\n"
+        )
+    )
     parser.add_argument("--base", default="http://127.0.0.1:8765")
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--timeout", type=float, default=900)

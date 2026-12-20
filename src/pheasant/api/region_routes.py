@@ -16,7 +16,10 @@ from pheasant.services import region_status
 
 
 def register_region_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/region/status")
+    @app.get(
+        "/region/status",
+        description="What is still waking or warming after the region scaled up, if anything.",
+    )
     def region_status_route() -> dict:
         """What is still waking or warming after the region scaled up, if anything."""
 

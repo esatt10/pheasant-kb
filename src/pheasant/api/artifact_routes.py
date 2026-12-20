@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from pheasant.services import artifact_lifecycle, artifact_render, artifact_settings
 from pheasant.services import artifacts as artifact_service
@@ -21,6 +21,14 @@ from pheasant.services import artifacts as artifact_service
 
 class SaveArtifactBody(BaseModel):
     """Keep an answer the stream kept (``answer_id``), given content, or a thread."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Keep an answer the stream kept (``answer_id``), given content, or a thread."
+            )
+        }
+    )
 
     title: str | None = None
     #: ``files`` / ``report`` / ``thread``; unset reads it off the content.
@@ -43,6 +51,14 @@ class SaveArtifactBody(BaseModel):
 
 class SelectionBody(BaseModel):
     """Artifacts by ids, or by a filter; ``dry_run`` says what a delete would take."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Artifacts by ids, or by a filter; ``dry_run`` says what a delete would take."
+            )
+        }
+    )
 
     ids: list[str] | None = None
     owner: str | None = None
@@ -105,7 +121,10 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
 
     register_record_routes(app, services)
 
-    @app.get("/artifacts")
+    @app.get(
+        "/artifacts",
+        description="Transport adapter. The operation is `services.artifacts.list_artifacts`.",
+    )
     def list_artifacts(
         limit: int = 50,
         owner: str | None = None,
@@ -126,7 +145,9 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
             archived=archived,
         )
 
-    @app.post("/artifacts")
+    @app.post(
+        "/artifacts", description="Transport adapter. The operation is `services.artifacts.save`."
+    )
     def save_artifact(body: SaveArtifactBody, request: Request) -> dict:
         """Transport adapter. The operation is `services.artifacts.save`."""
 
@@ -151,13 +172,19 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/artifacts/settings")
+    @app.get(
+        "/artifacts/settings",
+        description="Transport adapter. The operation is `services.artifact_settings.describe`.",
+    )
     def get_artifact_settings(knowledge_base: str | None = None) -> dict:
         """Transport adapter. The operation is `services.artifact_settings.describe`."""
 
         return artifact_settings.describe(services, knowledge_base)
 
-    @app.put("/artifacts/settings")
+    @app.put(
+        "/artifacts/settings",
+        description="Transport adapter. The operation is `services.artifact_settings.update`.",
+    )
     def configure_artifacts(
         body: dict[str, Any], principal: str | None = None, knowledge_base: str | None = None
     ) -> dict:
@@ -167,7 +194,10 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
             services, body, artifact_service.owner(principal), knowledge_base
         )
 
-    @app.post("/artifacts/delete")
+    @app.post(
+        "/artifacts/delete",
+        description="Bulk delete (`services.artifact_lifecycle.delete_many`); ``dry_run`` first.",
+    )
     def delete_artifacts(body: SelectionBody) -> dict:
         """Bulk delete (`services.artifact_lifecycle.delete_many`); ``dry_run`` first."""
 
@@ -175,31 +205,48 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
             services, body.selection(), principal=body.principal, dry_run=body.dry_run
         )
 
-    @app.post("/artifacts/archive")
+    @app.post(
+        "/artifacts/archive",
+        description="Transport adapter. The operation is `services.artifact_lifecycle.archive`.",
+    )
     def archive_artifacts(body: SelectionBody) -> dict:
         """Transport adapter. The operation is `services.artifact_lifecycle.archive`."""
 
         return artifact_lifecycle.archive(services, body.selection(), principal=body.principal)
 
-    @app.post("/artifacts/restore")
+    @app.post(
+        "/artifacts/restore",
+        description="Transport adapter. The operation is `services.artifact_lifecycle.restore`.",
+    )
     def restore_artifacts(body: SelectionBody) -> dict:
         """Transport adapter. The operation is `services.artifact_lifecycle.restore`."""
 
         return artifact_lifecycle.restore(services, body.selection(), principal=body.principal)
 
-    @app.get("/artifacts/{artifact_id}")
+    @app.get(
+        "/artifacts/{artifact_id}",
+        description="Transport adapter. The operation is `services.artifacts.get`.",
+    )
     def get_artifact(artifact_id: str, principal: str | None = None) -> dict:
         """Transport adapter. The operation is `services.artifacts.get`."""
 
         return artifact_service.get(services, artifact_id, principal)
 
-    @app.delete("/artifacts/{artifact_id}")
+    @app.delete(
+        "/artifacts/{artifact_id}",
+        description="Transport adapter. The operation is `services.artifacts.delete`.",
+    )
     def delete_artifact(artifact_id: str, principal: str | None = None) -> dict:
         """Transport adapter. The operation is `services.artifacts.delete`."""
 
         return artifact_service.delete(services, artifact_id, principal)
 
-    @app.get("/artifacts/{artifact_id}/view")
+    @app.get(
+        "/artifacts/{artifact_id}/view",
+        description=(
+            "The artifact, or one file, as a pheasant-styled page (`services.artifacts.view`)."
+        ),
+    )
     def view_artifact(
         artifact_id: str,
         file: str | None = None,
@@ -214,7 +261,12 @@ def register_artifact_routes(app: FastAPI, *, services: Any) -> None:
         )
         return _send(rendered, attachment=False)
 
-    @app.get("/artifacts/{artifact_id}/export")
+    @app.get(
+        "/artifacts/{artifact_id}/export",
+        description=(
+            "A file to save: ``html``, ``markdown`` or ``zip``, or one ``file`` as written."
+        ),
+    )
     def export_artifact(
         artifact_id: str,
         format: str = "html",  # noqa: A002 - the public parameter's name

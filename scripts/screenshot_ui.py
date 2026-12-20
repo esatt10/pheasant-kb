@@ -870,7 +870,28 @@ def _shoot_run_states(port: int, config) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Regenerate the UI screenshots the README shows.\n"
+            "\n"
+            "Repeatable on purpose. A screenshot checked in once and never regenerated is a\n"
+            "picture of a UI that no longer exists — the same rot `sync_version.py` exists\n"
+            "to prevent for image tags — so this seeds a region, drives a real browser\n"
+            "against the real built UI, and overwrites `docs/assets/ui/*.png`.\n"
+            "\n"
+            "    npm --prefix ui ci && npm --prefix ui run build\n"
+            "    PHEASANT_DATABASE_URL=postgresql://... python scripts/screenshot_ui.py\n"
+            "\n"
+            "The state store is PostgreSQL with pg_textsearch, so point\n"
+            "`PHEASANT_DATABASE_URL` at an empty database on the `deploy/postgres` image;\n"
+            "the region is written into it.\n"
+            "\n"
+            "Everything it shows is produced by the product: the corpus is indexed by the\n"
+            "ordinary pipeline, the records are written through `POST /artifacts/records`,\n"
+            "and the proposals on the Artifacts page are mined from real searches this\n"
+            "script performs. Nothing is mocked for the camera.\n"
+        )
+    )
     parser.add_argument(
         "--keep", action="store_true", help="Leave the seeded region on disk for inspection."
     )

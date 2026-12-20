@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class SourceUrlTools:
     """``services.source_urls`` adapter. Parse, call, return."""
@@ -46,7 +48,7 @@ class SourceUrlTools:
 
 
 def register_source_url_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["edit_source_urls"])
     @anticipated
     def edit_source_urls(
         knowledge_base: str,

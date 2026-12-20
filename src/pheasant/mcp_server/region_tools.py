@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class RegionTools:
     """``services.region_status`` adapter. Parse, call, return."""
@@ -77,7 +79,7 @@ class RegionTools:
 
 
 def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_region_status"])
     @anticipated
     def get_region_status(knowledge_base: str) -> dict:
         """Say whether the region is fully awake, and if not, what is still starting.
@@ -95,7 +97,7 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_region_status(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_region_controls"])
     @anticipated
     def get_region_controls(knowledge_base: str) -> dict:
         """The operator's controls over this knowledge base (Admin only).
@@ -120,7 +122,7 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_region_controls(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_region_controls"])
     @anticipated
     def set_region_controls(
         knowledge_base: str,
@@ -159,7 +161,7 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             max_concurrent_answers,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_telemetry_status"])
     @anticipated
     def get_telemetry_status(knowledge_base: str, window_hours: float = 24) -> dict:
         """Where this region's telemetry goes and what it records (Admin only).
@@ -184,7 +186,7 @@ def register_region_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_telemetry_status(knowledge_base, window_hours)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["test_telemetry_destination"])
     @anticipated
     def test_telemetry_destination(knowledge_base: str, destination: str) -> dict:
         """Send one test span to a telemetry destination and say what happened

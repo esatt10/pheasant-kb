@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from pheasant.api.artifact_routes import channel as artifact_channel
 from pheasant.assistant.workflows import step_payload
@@ -151,6 +151,14 @@ class AttachedDocument(BaseModel):
 class AttachRequest(BaseModel):
     """Files to ask about: ``text`` base64 (or utf-8) per ``content_encoding``."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Files to ask about: ``text`` base64 (or utf-8) per ``content_encoding``."
+            )
+        }
+    )
+
     documents: list[AttachedDocument]
     content_encoding: str = "base64"
     knowledge_base: str | None = None
@@ -159,11 +167,27 @@ class AttachRequest(BaseModel):
 class ConfirmRequest(ChatRequest):
     """The question asked with attachments, and the receipt ids its answer cited."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "The question asked with attachments, and the receipt ids its answer cited."
+            )
+        }
+    )
+
     cited: list[str] | None = None
 
 
 class VisualRequest(BaseModel):
     """Draw `request` from named passages (`node_ids`) or from a search for it."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Draw `request` from named passages (`node_ids`) or from a search for it."
+            )
+        }
+    )
 
     request: str
     node_ids: list[str] = []
@@ -179,6 +203,14 @@ class VisualRequest(BaseModel):
 class AssessRequest(BaseModel):
     """Judge `passages` (and optionally `answer`) for `question` — your own evidence."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Judge `passages` (and optionally `answer`) for `question` — your own evidence."
+            )
+        }
+    )
+
     question: str
     passages: list[Any]
     intent: str | None = None
@@ -188,6 +220,12 @@ class AssessRequest(BaseModel):
 
 class VoiceSessionRequest(BaseModel):
     """Start one dictation. ``session_id`` is a pasted key's opaque handle."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "Start one dictation. ``session_id`` is a pasted key's opaque handle."
+        }
+    )
 
     session_id: str | None = None
 
@@ -209,7 +247,15 @@ def register_assistant_routes(
 
     from pheasant.api.app import observed, record_retrieval
 
-    @app.post("/assistant/chat")
+    @app.post(
+        "/assistant/chat",
+        description=(
+            "Transport adapter. The operation is `services.assistant.answer`.\n"
+            "\n"
+            "What stays here is HTTP's: the session key a browser pasted, which MCP\n"
+            "has no session to hold."
+        ),
+    )
     async def assistant_chat(req: ChatRequest, request: Request) -> dict:
         """Transport adapter. The operation is `services.assistant.answer`.
 
@@ -272,7 +318,10 @@ def register_assistant_routes(
         )
         return answer
 
-    @app.post("/assistant/attachments")
+    @app.post(
+        "/assistant/attachments",
+        description="Add files to ask about. The operation is `services.attachments.add`.",
+    )
     def assistant_attach(req: AttachRequest) -> dict:
         """Add files to ask about. The operation is `services.attachments.add`."""
 
@@ -292,7 +341,15 @@ def register_assistant_routes(
         ]
         return attachments.add(services, items, req.knowledge_base)
 
-    @app.get("/assistant/suggestions")
+    @app.get(
+        "/assistant/suggestions",
+        description=(
+            "Starter questions from each source's guide (`services.source_guides.starters`).\n"
+            "\n"
+            "Every one was checked against a search scoped to its source, so the chat\n"
+            "never opens on a question the region cannot answer."
+        ),
+    )
     def assistant_suggestions(request: Request, knowledge_base: str | None = None) -> dict:
         """Starter questions from each source's guide (`services.source_guides.starters`).
 
@@ -304,7 +361,15 @@ def register_assistant_routes(
 
         return source_guides.starters(services, knowledge_base, _principal(request))
 
-    @app.post("/assistant/attachments/confirm")
+    @app.post(
+        "/assistant/attachments/confirm",
+        description=(
+            "Whether an answer read before indexing stands, now that it is indexed.\n"
+            "\n"
+            "`services.attachments.confirm`: ``pending`` (no search) until every\n"
+            "attachment is indexed, then ``confirmed`` or ``updated`` with a new answer."
+        ),
+    )
     def assistant_confirm(req: ConfirmRequest, request: Request) -> dict:
         """Whether an answer read before indexing stands, now that it is indexed.
 
@@ -326,7 +391,21 @@ def register_assistant_routes(
             ),
         )
 
-    @app.post("/assistant/chat/stream")
+    @app.post(
+        "/assistant/chat/stream",
+        description=(
+            "The same answer as ``/assistant/chat``, with progress as it happens.\n"
+            "\n"
+            "Server-sent events: a ``step`` when each workflow stage finishes,\n"
+            "optional provisional ``draft`` text during generation, then a single\n"
+            "verified ``answer`` (or ``error``). The agent loop can take a while, and a\n"
+            'client that shows "planning… retrieved 35 passages… grading" is\n'
+            "waiting rather than wondering. The answer runs in a worker thread;\n"
+            "completed LangGraph steps wake the SSE coroutine on the event loop.\n"
+            "The async generator holds no anyio thread-pool token while waiting,\n"
+            "and there is no polling delay before the final answer event."
+        ),
+    )
     async def assistant_chat_stream(req: ChatRequest, request: Request):
         """The same answer as ``/assistant/chat``, with progress as it happens.
 
@@ -507,7 +586,15 @@ def register_assistant_routes(
             },
         )
 
-    @app.get("/assistant/chat/answers/{answer_id}")
+    @app.get(
+        "/assistant/chat/answers/{answer_id}",
+        description=(
+            "A streamed answer collected after its connection dropped.\n"
+            "\n"
+            "Transport adapter over `services.answer_resume.read`, and HTTP only:\n"
+            "it is the stream's other half, and MCP has no stream to lose."
+        ),
+    )
     def assistant_chat_answer(answer_id: str, request: Request) -> dict:
         """A streamed answer collected after its connection dropped.
 
@@ -532,7 +619,10 @@ def register_assistant_routes(
                 event.session_id = str(conversation)[:200]
         return collected
 
-    @app.post("/assistant/visual")
+    @app.post(
+        "/assistant/visual",
+        description="Transport adapter. The operation is `services.assistant.visualize`.",
+    )
     def assistant_visual(req: VisualRequest) -> dict:
         """Transport adapter. The operation is `services.assistant.visualize`."""
 
@@ -551,7 +641,10 @@ def register_assistant_routes(
             env=connection_environment(),
         )
 
-    @app.post("/assistant/assess")
+    @app.post(
+        "/assistant/assess",
+        description="Transport adapter. The operation is `services.assistant.assess_evidence`.",
+    )
     def assistant_assess(req: AssessRequest) -> dict:
         """Transport adapter. The operation is `services.assistant.assess_evidence`."""
 
@@ -567,7 +660,16 @@ def register_assistant_routes(
             env=connection_environment(),
         )
 
-    @app.get("/assistant/voice")
+    @app.get(
+        "/assistant/voice",
+        description=(
+            "Whether the composer may offer dictation. The operation is\n"
+            "`services.voice.voice_status`.\n"
+            "\n"
+            "HTTP only, on purpose: dictation is for a person's microphone, and an\n"
+            "agent sends its question as text through ``ask_knowledge_base``."
+        ),
+    )
     def assistant_voice(session_id: str | None = None) -> dict:
         """Whether the composer may offer dictation. The operation is
         `services.voice.voice_status`.
@@ -582,7 +684,18 @@ def register_assistant_routes(
             services, credential=session_keys().get(session_id), env=connection_environment()
         )
 
-    @app.post("/assistant/voice/session")
+    @app.post(
+        "/assistant/voice/session",
+        description=(
+            "A short-lived secret for one live transcription session.\n"
+            "\n"
+            "The operation is `services.voice.start_voice_session`; HTTP only, like\n"
+            "``GET /assistant/voice``. The browser streams its microphone straight\n"
+            "to the transcriber with this secret — the region's key never leaves\n"
+            "the process and no audio passes through it. ``no-store``: a secret\n"
+            "that a cache kept would outlive the dictation it was minted for."
+        ),
+    )
     def assistant_voice_session(req: VoiceSessionRequest) -> Response:
         """A short-lived secret for one live transcription session.
 
@@ -683,7 +796,17 @@ def register_assistant_routes(
         finally:
             relay_gate.release()
 
-    @app.get("/assistant/apps/knowledge-view")
+    @app.get(
+        "/assistant/apps/knowledge-view",
+        description=(
+            "The MCP App view, for the UI to host exactly as an MCP host would.\n"
+            "\n"
+            "One renderer for agents and people: the chat panel loads this into a\n"
+            "sandboxed iframe and speaks the host half of the MCP Apps protocol.\n"
+            "Served with a ``sandbox`` CSP so that opening it directly still runs\n"
+            "it in an opaque origin, never in the API's."
+        ),
+    )
     def knowledge_view() -> Response:
         """The MCP App view, for the UI to host exactly as an MCP host would.
 
@@ -706,7 +829,17 @@ def register_assistant_routes(
             },
         )
 
-    @app.get("/media")
+    @app.get(
+        "/media",
+        description=(
+            "An indexed image's bytes. The operation is `services.media.get_media`.\n"
+            "\n"
+            "Served inline with ``nosniff`` and a restrictive CSP: the type comes\n"
+            "from the extension pheasant indexed (raster formats only, never SVG),\n"
+            "and a browser must not be talked into reading it as anything else.\n"
+            "Content-addressed, so it is safe to cache for as long as it exists."
+        ),
+    )
     def media(node_id: str, principal: str | None = None) -> Response:
         """An indexed image's bytes. The operation is `services.media.get_media`.
 

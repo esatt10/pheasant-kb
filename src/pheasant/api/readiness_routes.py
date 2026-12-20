@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from pheasant.config.schema import SourceConfig, SourceType
 from pheasant.registry.source_registry import SourceRegistry
@@ -30,6 +30,10 @@ from pheasant.services import snapshots as snapshot_service
 
 class ReadinessCheckRequest(BaseModel):
     """Which gate sets to evaluate. Empty means all four."""
+
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Which gate sets to evaluate. Empty means all four."}
+    )
 
     gate_sets: list[str] | None = None
 
@@ -68,7 +72,17 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
     gets one answer whichever transport it uses.
     """
 
-    @app.get("/readiness/contract")
+    @app.get(
+        "/readiness/contract",
+        description=(
+            "What this build supports, with a digest a harness can pin.\n"
+            "\n"
+            "Served whether or not `readiness.enabled` is set: a harness's first\n"
+            'question is "can this region be measured", and answering it with a 404\n'
+            "is indistinguishable from an old build that has no contract at all.\n"
+            "The payload reports `readiness_enabled` so the caller can tell."
+        ),
+    )
     def readiness_contract() -> dict:
         """What this build supports, with a digest a harness can pin.
 
@@ -82,7 +96,17 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
 
         return build_contract(config)
 
-    @app.post("/readiness/check")
+    @app.post(
+        "/readiness/check",
+        description=(
+            "Probe this region and return the go/no-go verdict per gate set.\n"
+            "\n"
+            "Gated on `readiness.enabled`, unlike the contract above, because this\n"
+            "one *writes*: it submits documents to a scratch source, indexes them\n"
+            "and seals snapshots. A region that has not opted in should not have a\n"
+            "stranger's HTTP request start indexing."
+        ),
+    )
     def readiness_check(req: ReadinessCheckRequest) -> dict:
         """Probe this region and return the go/no-go verdict per gate set.
 
@@ -142,7 +166,10 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
             config.sources.append(source)
         return engine.sync_source(source_name, mode="incremental")
 
-    @app.post("/ingest/submit")
+    @app.post(
+        "/ingest/submit",
+        description="Persist documents with an idempotency key and a receipt per item.",
+    )
     def ingest_submit(req: SubmitDocumentsRequest) -> dict:
         """Persist documents with an idempotency key and a receipt per item."""
 
@@ -168,7 +195,10 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
             ),
         )
 
-    @app.get("/ingest/status")
+    @app.get(
+        "/ingest/status",
+        description="Receipts: accepted, indexed, rejected or failed, per submitted item.",
+    )
     def ingest_status(
         knowledge_base: str | None = None,
         idempotency_key: str | None = None,
@@ -183,7 +213,15 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
             submission_id=submission_id,
         )
 
-    @app.get("/queue")
+    @app.get(
+        "/queue",
+        description=(
+            "Outstanding index tasks, each with its pre-claim state.\n"
+            "\n"
+            "What a ``status: queued`` sync is doing between being published and\n"
+            "being claimed by an indexer, which no other route can see."
+        ),
+    )
     def index_queue(knowledge_base: str | None = None, limit: int = 50) -> dict:
         """Outstanding index tasks, each with its pre-claim state.
 
@@ -193,7 +231,10 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
 
         return index_queue_service.queue_status(services, knowledge_base, limit=limit)
 
-    @app.get("/indexing/timings")
+    @app.get(
+        "/indexing/timings",
+        description="Time from change detection to sync end: p50/p95/p99 per stage.",
+    )
     def indexing_timings(
         knowledge_base: str | None = None,
         hours: float = 24.0,
@@ -208,7 +249,10 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
             services, knowledge_base, hours=hours, source=source, recent=recent
         )
 
-    @app.post("/ingest/acknowledge")
+    @app.post(
+        "/ingest/acknowledge",
+        description="Cross the index barrier for receipts whose artifacts now exist.",
+    )
     def ingest_acknowledge(
         knowledge_base: str | None = None, submission_id: str | None = None
     ) -> dict:
@@ -216,7 +260,9 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
 
         return ingestion_service.acknowledge_indexed(services, knowledge_base, submission_id)
 
-    @app.get("/ingest/reconcile")
+    @app.get(
+        "/ingest/reconcile", description="Submitted against held, with the silent-loss count named."
+    )
     def ingest_reconcile(
         knowledge_base: str | None = None, submission_id: str | None = None
     ) -> dict:
@@ -224,7 +270,9 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
 
         return ingestion_service.reconcile(services, knowledge_base, submission_id)
 
-    @app.post("/snapshots/seal")
+    @app.post(
+        "/snapshots/seal", description="Seal the current state as a run's reference snapshot."
+    )
     def snapshot_seal(req: SealSnapshotRequest) -> dict:
         """Seal the current state as a run's reference snapshot."""
 
@@ -238,13 +286,16 @@ def register_readiness_routes(app: FastAPI, *, config: Any, services: Any, engin
             ),
         )
 
-    @app.get("/snapshots")
+    @app.get("/snapshots", description="Every snapshot this region holds, saying which are sealed.")
     def snapshot_list(knowledge_base: str | None = None, limit: int = 50) -> dict:
         """Every snapshot this region holds, saying which are sealed."""
 
         return snapshot_service.catalogue(services, knowledge_base, limit=limit)
 
-    @app.get("/snapshots/{snapshot_id}")
+    @app.get(
+        "/snapshots/{snapshot_id}",
+        description="One snapshot's manifest, and whether the region still stands there.",
+    )
     def snapshot_get(snapshot_id: str) -> dict:
         """One snapshot's manifest, and whether the region still stands there."""
 

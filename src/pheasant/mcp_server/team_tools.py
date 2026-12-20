@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class TeamTools:
     """``services.team`` / ``verification`` / ``audit`` adapters."""
@@ -139,7 +141,7 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     """Register the Team ready tools; ``mcp`` and ``anticipated`` are handed in
     so this module imports no SDK."""
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_source_owner"])
     @anticipated
     def set_source_owner(knowledge_base: str, source_name: str, owner: str | None = None) -> dict:
         """Hand a source to someone by sign-in name or email (owner null clears
@@ -148,7 +150,7 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.set_source_owner(knowledge_base, source_name, owner)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["refresh_source_permissions"])
     @anticipated
     def refresh_source_permissions(knowledge_base: str, source_name: str) -> dict:
         """Re-read who may open each file of a Google Drive or SharePoint source,
@@ -158,7 +160,7 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.refresh_source_permissions(knowledge_base, source_name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["verify_answer"])
     @anticipated
     def verify_answer(
         knowledge_base: str,
@@ -176,7 +178,7 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.verify_answer(knowledge_base, watch_id, days, remove, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_verifications"])
     @anticipated
     def list_verifications(knowledge_base: str, state: str | None = None, limit: int = 100) -> dict:
         """Verified answers, the ones needing a re-check first: the question, who
@@ -185,7 +187,7 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_verifications(knowledge_base, state, limit)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_audit_events"])
     @anticipated
     def list_audit_events(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -223,7 +225,7 @@ def register_team_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             format,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["stewardship"])
     @anticipated
     def stewardship(  # noqa: PLR0913 - one argument per action's input
         knowledge_base: str,

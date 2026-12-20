@@ -20,7 +20,15 @@ class TelemetryTestBody(BaseModel):
 
 
 def register_telemetry_status_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/telemetry")
+    @app.get(
+        "/telemetry",
+        description=(
+            "Where the region's traces, logs and metrics go (Application Insights\n"
+            "through Container Apps' managed agent included), what it records, the\n"
+            "signal names and KQL to find them, and each extension's telemetry\n"
+            "(Admin; the collector addresses are an operator admin's)."
+        ),
+    )
     def get_telemetry(window_hours: float = 24) -> dict:
         """Where the region's traces, logs and metrics go (Application Insights
         through Container Apps' managed agent included), what it records, the
@@ -29,7 +37,13 @@ def register_telemetry_status_routes(app: FastAPI, *, services: Any) -> None:
 
         return telemetry_status.describe(services, window_hours)
 
-    @app.post("/telemetry/test")
+    @app.post(
+        "/telemetry/test",
+        description=(
+            "Send one test span to ``prometheus``, ``stdout``, ``otlp`` or\n"
+            "``azure_monitor`` and say what happened (operator admin)."
+        ),
+    )
     def test_telemetry(body: TelemetryTestBody) -> dict:
         """Send one test span to ``prometheus``, ``stdout``, ``otlp`` or
         ``azure_monitor`` and say what happened (operator admin)."""

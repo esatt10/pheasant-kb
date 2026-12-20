@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class ConnectionTools:
     """``services.connections`` and ``services.quick_add`` adapters."""
@@ -135,7 +137,7 @@ class ConnectionTools:
 
 
 def register_connection_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_connections"])
     @anticipated
     def list_connections() -> dict:
         """List connected accounts and what can be connected.
@@ -149,7 +151,7 @@ def register_connection_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_connections()
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["connect_service"])
     @anticipated
     def connect_service(
         provider: str,
@@ -175,7 +177,7 @@ def register_connection_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.connect_service(provider, fields, name, method, verify)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["start_service_sign_in"])
     @anticipated
     def start_service_sign_in(
         provider: str = "google_drive",
@@ -192,14 +194,14 @@ def register_connection_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.start_service_sign_in(provider, name, client_id, client_secret)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["test_connection"])
     @anticipated
     def test_connection(name: str) -> dict:
         """Ask a connection's service again whether it still accepts it."""
 
         return tools.test_connection(name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["remove_connection"])
     @anticipated
     def remove_connection(name: str, force: bool = False) -> dict:
         """Remove a connection. Refused while a source reads with it, unless
@@ -207,7 +209,7 @@ def register_connection_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.remove_connection(name, force)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["add_source"])
     @anticipated
     def add_source(
         knowledge_base: str,

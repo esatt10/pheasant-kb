@@ -18,6 +18,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.security.authorization import background_target
 from pheasant.telemetry.job_rows import job_target
 
@@ -151,7 +152,7 @@ class ResearchTools:
 
 
 def register_research_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["research_knowledge_base"])
     @anticipated
     def research_knowledge_base(
         knowledge_base: str,

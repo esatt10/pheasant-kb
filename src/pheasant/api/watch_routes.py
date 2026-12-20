@@ -48,14 +48,22 @@ class NoticesRead(BaseModel):
 
 
 def register_watch_routes(app: FastAPI, *, services: Any) -> None:
-    @app.post("/watches")
+    @app.post(
+        "/watches",
+        description=(
+            "Watch a question (or an artifact). The answer is kept once and shared:\n"
+            "a second person watching the same question joins the same artifact."
+        ),
+    )
     def watch(body: WatchBody, request: Request) -> dict:
         """Watch a question (or an artifact). The answer is kept once and shared:
         a second person watching the same question joins the same artifact."""
 
         return watches.watch(services, _request(body, channel(request)))
 
-    @app.get("/watches")
+    @app.get(
+        "/watches", description="The caller's watches, unread changes first, with unread totals."
+    )
     def list_watches(
         state: str | None = None, limit: int = 200, principal: str | None = None
     ) -> dict:
@@ -63,7 +71,10 @@ def register_watch_routes(app: FastAPI, *, services: Any) -> None:
 
         return watches.list_watches(services, principal, state=state, limit=limit)
 
-    @app.get("/watches/notices")
+    @app.get(
+        "/watches/notices",
+        description="What was removed or paused under the caller's watches, newest first.",
+    )
     def list_notices(
         unread_only: bool = False, limit: int = 50, principal: str | None = None
     ) -> dict:
@@ -71,19 +82,24 @@ def register_watch_routes(app: FastAPI, *, services: Any) -> None:
 
         return watch_notices.list_notices(services, principal, unread_only=unread_only, limit=limit)
 
-    @app.post("/watches/notices/read")
+    @app.post(
+        "/watches/notices/read",
+        description="Mark notices read (all of the caller's unread ones without ``ids``).",
+    )
     def mark_notices_read(body: NoticesRead) -> dict:
         """Mark notices read (all of the caller's unread ones without ``ids``)."""
 
         return watch_notices.mark_notices_read(services, body.principal, body.ids)
 
-    @app.get("/watches/{watch_id}")
+    @app.get("/watches/{watch_id}", description="One watch with its latest answer.")
     def get_watch(watch_id: str, principal: str | None = None) -> dict:
         """One watch with its latest answer."""
 
         return watches.get_watch(services, watch_id, principal)
 
-    @app.patch("/watches/{watch_id}")
+    @app.patch(
+        "/watches/{watch_id}", description="Pause or resume a watch, or mark its changes seen."
+    )
     def update_watch(watch_id: str, body: WatchPatch) -> dict:
         """Pause or resume a watch, or mark its changes seen."""
 
@@ -94,19 +110,30 @@ def register_watch_routes(app: FastAPI, *, services: Any) -> None:
             watches.WatchUpdate(state=body.state, seen=body.seen),
         )
 
-    @app.delete("/watches/{watch_id}")
+    @app.delete(
+        "/watches/{watch_id}",
+        description="Stop watching (``all`` for every watch). The question artifact stays.",
+    )
     def unwatch(watch_id: str, principal: str | None = None) -> dict:
         """Stop watching (``all`` for every watch). The question artifact stays."""
 
         return watches.unwatch(services, watch_id, principal)
 
-    @app.get("/watches/{watch_id}/changes")
+    @app.get(
+        "/watches/{watch_id}/changes",
+        description="The answer's versions, newest first: before, after, and what moved.",
+    )
     def list_changes(watch_id: str, limit: int = 20, principal: str | None = None) -> dict:
         """The answer's versions, newest first: before, after, and what moved."""
 
         return watches.list_changes(services, watch_id, principal, limit=limit)
 
-    @app.post("/artifacts/{artifact_id}/watch")
+    @app.post(
+        "/artifacts/{artifact_id}/watch",
+        description=(
+            "Watch a saved artifact: told before it is removed, re-checked if a question."
+        ),
+    )
     def watch_artifact(artifact_id: str, principal: str | None = None) -> dict:
         """Watch a saved artifact: told before it is removed, re-checked if a question."""
 
@@ -114,7 +141,7 @@ def register_watch_routes(app: FastAPI, *, services: Any) -> None:
             services, watches.WatchRequest(artifact_id=artifact_id, principal=principal)
         )
 
-    @app.delete("/artifacts/{artifact_id}/watch")
+    @app.delete("/artifacts/{artifact_id}/watch", description="Stop watching a saved artifact.")
     def unwatch_artifact(artifact_id: str, principal: str | None = None) -> dict:
         """Stop watching a saved artifact."""
 

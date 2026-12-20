@@ -1,6 +1,7 @@
 """Opt-in composition search for MCP workspace and pinned endpoints."""
 
 from pheasant.mcp_server import kb_endpoints
+from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.services import builder_concepts, builder_questions, fluid, fluid_search, kb_scope
 
 
@@ -17,7 +18,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             service, actor = fluid.builder_context(tools.services)
             return operation(service, actor, origins=set(endpoint.knowledge_bases), **kwargs)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_question_companions"])
     @anticipated
     def list_question_companions(
         composition_id: str | None = None,
@@ -34,7 +35,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             cursor=cursor,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_question_companion"])
     @anticipated
     def get_question_companion(
         artifact_id: str | None = None,
@@ -61,7 +62,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             expression=expression,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_builder_questions"])
     @anticipated
     def list_builder_questions(
         composition_id: str | None = None,
@@ -82,7 +83,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             target=target,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["start_question_companion_job"])
     @anticipated
     def start_question_companion_job(
         artifact_ids: list[str],
@@ -101,7 +102,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
             expression=expression,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["search_builder_concepts"])
     @anticipated
     def search_builder_concepts(
         query: str,
@@ -120,7 +121,7 @@ def register_fluid_search_tools(mcp, tools, anticipated):
                 service, actor, query, depth, knowledge_bases, files, limit
             )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["search_composition"])
     @anticipated
     def search_composition(
         composition_v1: bool,

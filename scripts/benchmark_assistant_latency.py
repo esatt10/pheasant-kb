@@ -1180,7 +1180,32 @@ def _arms_summary(rows: list[dict[str, Any]], baseline: str, names: list[str]) -
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure completed assistant answers over HTTP, SSE, or streamable HTTP MCP.\n"
+            "\n"
+            "SSE also records first provisional answer text separately from workflow\n"
+            "progress and verified completion. Neither earlier event substitutes for the\n"
+            "completed-answer metric.\n"
+            "\n"
+            "Case files are JSON arrays/objects or JSONL. A case has a stable ``id``, an\n"
+            "independently assigned ``complexity`` (moderate/complex/difficult/negative), a\n"
+            "``question``, and optional ``depth``, ``answerable``, ``expected_facts``,\n"
+            "``acceptable_passage_ids`` and ``negative_reason`` labels. The automated\n"
+            "quality values are lexical checks for triage, not a substitute for reviewing\n"
+            "claim support against the labeled evidence.\n"
+            "\n"
+            "``--arms FILE`` runs an A/B: every case once per arm per repeat, with the\n"
+            "arm's ``options`` laid over the case's, in a seeded order shuffled per case so\n"
+            "that drift on the server falls on every arm alike. The summary then has one\n"
+            "block per arm (p50/p90 answer time, fact coverage, how often the acceptance\n"
+            "gate accepted or sent a draft to a rewrite, and the time spent writing and\n"
+            "rewriting) and a comparison of each arm with the baseline arm, paired by case.\n"
+            'An arms file is ``{"baseline": "name", "arms": [{"name": ..., "options":\n'
+            "{...}}, ...]}``; ``benchmarks/answer-latency-arms.json`` is the one for the\n"
+            "answer-time experiments. ``--cases`` may be given more than once.\n"
+        )
+    )
     parser.add_argument("--base-url", required=True)
     parser.add_argument(
         "--token-env", required=True, help="environment variable containing the API token"

@@ -48,14 +48,27 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
 
         return model_routing.save(services, body)
 
-    @app.get("/models")
+    @app.get(
+        "/models",
+        description=(
+            "The answering, judgement and embedding models this region offers,\n"
+            "the default of each, and the embedding in force."
+        ),
+    )
     def list_models() -> dict:
         """The answering, judgement and embedding models this region offers,
         the default of each, and the embedding in force."""
 
         return models.describe(services)
 
-    @app.put("/models/embedding")
+    @app.put(
+        "/models/embedding",
+        description=(
+            "Switch the region's embedding model (application Admin). Every\n"
+            "chunk already indexed is re-embedded; ``embedding.state`` says when\n"
+            "the index is back in one space."
+        ),
+    )
     def select_embedding(body: EmbeddingSelection) -> dict:
         """Switch the region's embedding model (application Admin). Every
         chunk already indexed is re-embedded; ``embedding.state`` says when
@@ -63,7 +76,13 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
 
         return models.select_embedding(services, body.embedding)
 
-    @app.put("/models/defaults")
+    @app.put(
+        "/models/defaults",
+        description=(
+            "Choose the region's default answering and judgement models (Admin):\n"
+            "``chat`` / ``decision`` by catalog id, ``null`` for the deployment's."
+        ),
+    )
     def set_default_models(body: dict[str, Any]) -> dict:
         """Choose the region's default answering and judgement models (Admin):
         ``chat`` / ``decision`` by catalog id, ``null`` for the deployment's."""
@@ -84,7 +103,20 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
             chosen["organization"] = query.get("organization")
         return chosen
 
-    @app.get("/usage/sessions")
+    @app.get(
+        "/usage/sessions",
+        description=(
+            "The sessions a person, organization or model took part in (Admin),\n"
+            "newest first, read from the interaction ledger when asked.\n"
+            "\n"
+            "Filters: ``person``, ``organization``, ``model``, ``calls``\n"
+            "(questions | actions | jobs | all), ``match`` (a wildcard search,\n"
+            "``*`` any characters and ``?`` one, over each call's question, answer,\n"
+            "operation and session), ``modality``, ``operation`` (a wildcard),\n"
+            "``client``, ``token``, ``kind`` and ``job``. ``before`` is the previous\n"
+            "page's ``next_cursor``."
+        ),
+    )
     def usage_sessions(request: Request, days: int = 7, before: str | None = None) -> dict:
         """The sessions a person, organization or model took part in (Admin),
         newest first, read from the interaction ledger when asked.
@@ -104,7 +136,15 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
     def export_usage_session(session_key: str, request: Request, days: int = 7):
         return _export(days=days, session_key=session_key, **_filters(request))
 
-    @app.get("/usage/sessions/{session_key:path}")
+    @app.get(
+        "/usage/sessions/{session_key:path}",
+        description=(
+            "One session's calls, parent first with their depth, each answer's\n"
+            "steps and models, and a KQL query for its spans in Log Analytics\n"
+            "(Admin). Filters as ``/usage/sessions``; ``after`` is the previous\n"
+            "page's ``next_cursor``."
+        ),
+    )
     def usage_session(
         session_key: str, request: Request, days: int = 7, after: str | None = None
     ) -> dict:
@@ -119,7 +159,13 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
             services, session_key, days=days, after=after, **_filters(request)
         )
 
-    @app.get("/usage/jobs/{job_id}")
+    @app.get(
+        "/usage/jobs/{job_id}",
+        description=(
+            "Every ledger row of one job (Admin): the call that started it, the\n"
+            "job's own row, the polls that waited on it and what it saved."
+        ),
+    )
     def usage_job(job_id: str, request: Request, days: int = 7) -> dict:
         """Every ledger row of one job (Admin): the call that started it, the
         job's own row, the polls that waited on it and what it saved."""
@@ -160,7 +206,14 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
             },
         )
 
-    @app.get("/models/prices")
+    @app.get(
+        "/models/prices",
+        description=(
+            "Each catalog model's price per million tokens: the catalog's, any\n"
+            "runtime override and the one in force, with the change history\n"
+            "(operator admin)."
+        ),
+    )
     def get_model_prices() -> dict:
         """Each catalog model's price per million tokens: the catalog's, any
         runtime override and the one in force, with the change history
@@ -170,7 +223,14 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
 
         return model_prices.describe(services)
 
-    @app.put("/models/prices")
+    @app.put(
+        "/models/prices",
+        description=(
+            'Set or clear prices by catalog id (operator admin): ``{"prices": {id:\n'
+            "{input, output, cached_input} | null}}``. Applies to calls made from\n"
+            "now on; what was already spent keeps its price."
+        ),
+    )
     def set_model_prices(body: dict[str, Any]) -> dict:
         """Set or clear prices by catalog id (operator admin): ``{"prices": {id:
         {input, output, cached_input} | null}}``. Applies to calls made from
@@ -180,7 +240,14 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
 
         return model_prices.update(services, body)
 
-    @app.get("/usage")
+    @app.get(
+        "/usage",
+        description=(
+            "Tokens by model, questions, searches, people, latency and size over\n"
+            "the last ``days`` days (Admin). Cost, at the prices the operator stated\n"
+            "in the catalog, is shown to the operator only."
+        ),
+    )
     def usage(days: int = 30) -> dict:
         """Tokens by model, questions, searches, people, latency and size over
         the last ``days`` days (Admin). Cost, at the prices the operator stated
@@ -190,7 +257,14 @@ def register_model_routes(app: FastAPI, *, services: Any) -> None:
 
         return usage_service.describe(services, days=days)
 
-    @app.get("/usage/export")
+    @app.get(
+        "/usage/export",
+        description=(
+            "The Admin page's measures as one file (Admin): ``csv`` (a ZIP of one\n"
+            "table per section, plus ``report.json``) or ``json``. ``download=false``\n"
+            "returns the JSON envelope MCP ``export_usage`` returns instead."
+        ),
+    )
     def export_usage(days: int = 30, format: str = "csv", download: bool = True):  # noqa: A002
         """The Admin page's measures as one file (Admin): ``csv`` (a ZIP of one
         table per section, plus ``report.json``) or ``json``. ``download=false``

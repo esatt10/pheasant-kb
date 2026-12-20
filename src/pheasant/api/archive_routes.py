@@ -29,7 +29,16 @@ class ArchiveDocumentsRequest(BaseModel):
 
 
 def register_archive_routes(app: FastAPI, *, services: Any) -> None:
-    @app.post("/documents/archive")
+    @app.post(
+        "/documents/archive",
+        description=(
+            "Remove documents from the index and hold them out of every sync.\n"
+            "\n"
+            "A folder or connector document is archived and can be reinstated; an\n"
+            "upload's bytes are deleted. On an api replica the removal is queued\n"
+            "for the indexer (``status: queued``)."
+        ),
+    )
     def archive_documents(req: ArchiveDocumentsRequest) -> dict:
         """Remove documents from the index and hold them out of every sync.
 
@@ -39,13 +48,19 @@ def register_archive_routes(app: FastAPI, *, services: Any) -> None:
 
         return archive.archive_documents(services, _request(req, "http"))
 
-    @app.post("/documents/reinstate")
+    @app.post(
+        "/documents/reinstate",
+        description="Let archived documents back in; their sources sync to read them again.",
+    )
     def reinstate_documents(req: ArchiveDocumentsRequest) -> dict:
         """Let archived documents back in; their sources sync to read them again."""
 
         return archive.reinstate_documents(services, _request(req, "http"))
 
-    @app.get("/documents/archived")
+    @app.get(
+        "/documents/archived",
+        description="The documents held out of the index, by source then path, paged.",
+    )
     def archived_documents(  # noqa: PLR0913 - one parameter per filter
         source_name: str | None = None,
         path_prefix: str | None = None,

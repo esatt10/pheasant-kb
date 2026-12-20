@@ -14,7 +14,7 @@ import yaml
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from pheasant.api.access_routes import register_access_routes
 from pheasant.api.activity_routes import register_activity_routes
@@ -241,6 +241,10 @@ class ConfigWriteRequest(BaseModel):
 class EmbeddingsRequest(BaseModel):
     """Turn semantic search on/off and configure the provider."""
 
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Turn semantic search on/off and configure the provider."}
+    )
+
     enabled: bool | None = None
     provider: str | None = None
     model: str | None = None
@@ -269,6 +273,17 @@ class RetrievalRequest(BaseModel):
     sets one knob must not silently reset the other nine to their defaults.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Tune the typed retrieval criteria (``assistant.retrieval``).\n"
+                "\n"
+                'Every field is optional and ``None`` means "leave it alone" — a PUT that\n'
+                "sets one knob must not silently reset the other nine to their defaults."
+            )
+        }
+    )
+
     max_rounds: int | None = None
     per_query_results: int | None = None
     max_context_passages: int | None = None
@@ -287,6 +302,12 @@ class RetrievalRequest(BaseModel):
 class ConfigSectionRequest(BaseModel):
     """One config section's new value, plus what to do with it."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "One config section's new value, plus what to do with it."
+        }
+    )
+
     values: dict
     persist: bool = True
 
@@ -300,6 +321,20 @@ class EvidenceRequest(BaseModel):
     distinction would collapse them at the one point where the information
     still exists.
     """
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "One typed observation about one retrieved thing.\n"
+                "\n"
+                "``event_type`` is required and drawn from the taxonomy rather than being a\n"
+                'boolean "useful": *cited*, *selected*, *accepted* and *validated* are four\n'
+                "claims of very different strength, and an API that let a caller skip the\n"
+                "distinction would collapse them at the one point where the information\n"
+                "still exists."
+            )
+        }
+    )
 
     query: str
     target_id: str
@@ -322,6 +357,19 @@ class EvaluationRunRequest(BaseModel):
     two different questions.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Start one evaluation batch.\n"
+                "\n"
+                '``mode`` picks between "how does the region answer that historical\n'
+                'question now" and "what could it have known at ``as_of``". A report always\n'
+                "names which ran; a longitudinal chart that mixed them would be comparing\n"
+                "two different questions."
+            )
+        }
+    )
+
     mode: str = "current_state"
     as_of: str | None = None
     force: bool = False
@@ -337,6 +385,19 @@ class TuningRunRequest(BaseModel):
     should imply that.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Start one tuning batch.\n"
+                "\n"
+                "``apply`` is separate from ``force`` on purpose. ``force`` runs a batch a\n"
+                "region has not enabled -- read-only, and safe. ``apply`` lets the winner\n"
+                'change what every replica serves, and no amount of "I meant to run it"\n'
+                "should imply that."
+            )
+        }
+    )
+
     force: bool = False
     apply: bool = False
     diagnose_only: bool = False
@@ -345,12 +406,20 @@ class TuningRunRequest(BaseModel):
 class TuningApplyRequest(BaseModel):
     """Make one bundle the region's live retrieval overlay."""
 
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Make one bundle the region's live retrieval overlay."}
+    )
+
     bundle_id: str
     applied_by: str = "api"
 
 
 class TuningCancelRequest(BaseModel):
     """Ask the running batch to stand down."""
+
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Ask the running batch to stand down."}
+    )
 
     experiment_id: str | None = None
     requested_by: str = "ui"
@@ -365,6 +434,19 @@ class TuningRollbackRequest(BaseModel):
     as a fresh apply that happens to use old numbers.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Stand the overlay down, to the base or to an earlier bundle.\n"
+                "\n"
+                '``to`` defaults to ``"base"`` — the configured values, which are the thing\n'
+                "an operator can read in a file. An earlier bundle id steps back to a\n"
+                "decision somebody made before, and is recorded as a rollback rather than\n"
+                "as a fresh apply that happens to use old numbers."
+            )
+        }
+    )
+
     to: str = "base"
 
 
@@ -375,6 +457,18 @@ class TuningPinRequest(BaseModel):
     the state the caller wants rather than a delta against one they may not
     have read.
     """
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Parameters an operator has settled and does not want re-litigated.\n"
+                "\n"
+                "Replaces the whole list rather than adding to it, so the request describes\n"
+                "the state the caller wants rather than a delta against one they may not\n"
+                "have read."
+            )
+        }
+    )
 
     pinned: list[str]
 
@@ -387,6 +481,10 @@ class KnowledgeBaseRequest(BaseModel):
 
 class QuickAddRequest(BaseModel):
     """One-field source creation: paste a path or URL and go."""
+
+    model_config = ConfigDict(
+        json_schema_extra={"description": "One-field source creation: paste a path or URL and go."}
+    )
 
     target: str
     name: str | None = None
@@ -408,6 +506,12 @@ class QuickAddRequest(BaseModel):
 class RemoteExtractPagesRequest(BaseModel):
     """One page range of one PDF: ``[first_page, stop_page)``, zero-based."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "One page range of one PDF: ``[first_page, stop_page)``, zero-based."
+        }
+    )
+
     content_base64: str
     first_page: int
     stop_page: int
@@ -417,6 +521,12 @@ class RemoteExtractPagesRequest(BaseModel):
 
 class RemotePrepareRequest(BaseModel):
     """Immutable coordinator task accepted by an opt-in indexing worker."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "Immutable coordinator task accepted by an opt-in indexing worker."
+        }
+    )
 
     source: dict
     item: dict
@@ -443,6 +553,19 @@ class RemotePrepareBatchRequest(BaseModel):
     worker stops rather than finishing a batch nobody is waiting for.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Several preparation tasks in one request (Phase 35.5).\n"
+                "\n"
+                "``idempotency_keys`` is content-addressed by the coordinator, so a retry\n"
+                "after a timeout carries the same keys and is answered from cache instead\n"
+                "of re-parsed. ``deadline_seconds`` is the caller's remaining budget: the\n"
+                "worker stops rather than finishing a batch nobody is waiting for."
+            )
+        }
+    )
+
     tasks: list[RemotePrepareRequest]
     idempotency_keys: list[str] | None = None
     deadline_seconds: float | None = None
@@ -450,6 +573,12 @@ class RemotePrepareBatchRequest(BaseModel):
 
 class GraphQueryRequest(BaseModel):
     """One bounded operation on the internal graph-query service."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "One bounded operation on the internal graph-query service."
+        }
+    )
 
     operation: str
     parameters: dict[str, Any] = {}
@@ -1745,7 +1874,25 @@ def create_app(
     for transient_type in database_exception_types():
         app.add_exception_handler(transient_type, transient_error)
 
-    @app.get("/health")
+    @app.get(
+        "/health",
+        description=(
+            "Liveness: is this process running at all.\n"
+            "\n"
+            "Carries the role so a pod can be identified from a probe response —\n"
+            '"which of these five containers is the indexer" is otherwise a\n'
+            "question you answer by reading manifests.\n"
+            "\n"
+            "``async def`` — deliberately, though this handler does no I/O at\n"
+            "all — because a sync ``def`` route is dispatched through anyio's\n"
+            "shared worker-thread pool exactly like every other sync route, and\n"
+            "that pool has nothing to do with the shed-exemption below. This is\n"
+            "the liveness probe: a busy pod that fails it gets restarted by the\n"
+            "thing meant to protect it. Measured: with the pool's forty tokens\n"
+            "held by other sync handlers, a sync ``def /health`` took 4.29s to\n"
+            "answer; this one, unaffected by the pool, took 0.05s."
+        ),
+    )
     async def health() -> dict:
         """Liveness: is this process running at all.
 
@@ -1774,7 +1921,33 @@ def create_app(
             payload["leader"] = bool(orchestration.leader)
         return payload
 
-    @app.get("/ready")
+    @app.get(
+        "/ready",
+        description=(
+            "Readiness: can this process do its role's job.\n"
+            "\n"
+            "Distinct from `/health` on purpose, because Kubernetes uses them for\n"
+            "different things: a failing liveness probe restarts the pod, a failing\n"
+            "readiness probe takes it out of the Service. A process whose state\n"
+            "store has gone away should stop receiving traffic, not be restarted\n"
+            "into the same problem.\n"
+            "\n"
+            "Deliberately **not** gated on the index being populated. An empty\n"
+            "knowledge base still answers searches correctly (with nothing), and a\n"
+            "replica that stayed unready through a multi-hour first index would\n"
+            "take the whole Service down for that time — which is the opposite of\n"
+            "what the readiness probe is for.\n"
+            "\n"
+            "``async def`` for the same reason as `/health`: this route is\n"
+            "exempt from shedding (`deployment/serving.py`'s ``ALWAYS_ALLOWED``),\n"
+            "and that exemption is worthless if the route still queues for an\n"
+            "anyio thread-pool token like a non-exempt one would. The one blocking\n"
+            "call left (`state.rows`) is offloaded explicitly below rather than\n"
+            "left to make the whole route sync, so a saturated pool can still\n"
+            "delay this probe briefly on that one call — but never on FastAPI's\n"
+            "own dispatch, which no longer costs a token at all."
+        ),
+    )
     async def ready() -> dict:
         """Readiness: can this process do its role's job.
 
@@ -1891,7 +2064,17 @@ def create_app(
         if max_mb is not None and len(encoded) > int(max_mb) * 1024 * 1024 * 4 // 3 + 4:
             raise HTTPException(status_code=413, detail="indexing task exceeds max_file_size_mb")
 
-    @app.post("/internal/indexing/extract-pages")
+    @app.post(
+        "/internal/indexing/extract-pages",
+        description=(
+            "One page range of one long PDF, for `sync/pdf_split.py`.\n"
+            "\n"
+            "The HTTP twin of the gRPC worker's ``ExtractPages``, so a fleet of HTTP\n"
+            "workers (the Kubernetes manifests) reads a long PDF in parallel too.\n"
+            "Pages come back untidied; the coordinator joins and tidies them, which\n"
+            "is what keeps the text identical to a local read."
+        ),
+    )
     def remote_extract_pages(
         req: RemoteExtractPagesRequest,
         authorization: Annotated[str | None, Header()] = None,
@@ -1919,7 +2102,10 @@ def create_app(
             raise HTTPException(status_code=422, detail=f"{type(exc).__name__}: {exc}") from exc
         return {"pages": pages, "reader_version": pdf_reader_version(req.math)}
 
-    @app.post("/internal/indexing/prepare")
+    @app.post(
+        "/internal/indexing/prepare",
+        description="Stateless authenticated parse/chunk worker for remote coordinators.",
+    )
     def remote_prepare(
         req: RemotePrepareRequest,
         authorization: Annotated[str | None, Header()] = None,
@@ -1936,7 +2122,19 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"parsed": parsed}
 
-    @app.post("/internal/indexing/prepare-batch")
+    @app.post(
+        "/internal/indexing/prepare-batch",
+        description=(
+            "Prepare several tasks in one request (Phase 35.5).\n"
+            "\n"
+            "The value is not the round trips saved — though on a large source that\n"
+            "is most of the transport cost. It is that a batch carries the caller's\n"
+            "remaining deadline and a content address per task, so a worker can\n"
+            "decline work whose caller has given up and answer a duplicate from\n"
+            "cache. Those two together are what make at-least-once retry cheap\n"
+            "enough to actually do."
+        ),
+    )
     def remote_prepare_batch(
         req: RemotePrepareBatchRequest,
         authorization: Annotated[str | None, Header()] = None,
@@ -2021,7 +2219,30 @@ def create_app(
                 app.state.metrics_queue = queue
             return queue
 
-    @app.get("/metrics")
+    @app.get(
+        "/metrics",
+        description=(
+            "Prometheus exposition text (Phase 35.1).\n"
+            "\n"
+            "Named ``metrics_endpoint``, not ``metrics``: every route in this module\n"
+            "is a closure over ``create_app``, so a local named ``metrics`` would\n"
+            "shadow the imported :mod:`pheasant.telemetry.metrics` for *every other\n"
+            "route in the file* — the search handler would raise ``AttributeError``\n"
+            "on ``metrics.REGISTRY`` and only at request time.\n"
+            "\n"
+            "Graph size and job state are sampled here rather than tracked\n"
+            "incrementally: both are cheap to read, and a gauge updated from a\n"
+            "write path drifts the moment any path forgets to update it.\n"
+            "\n"
+            "``async def`` for the same reason as `/health` and `/ready`: this\n"
+            "route is shed-exempt and that exemption means nothing if it still\n"
+            "queues for an anyio thread-pool token. Only `queue.depth()` is\n"
+            "genuinely blocking (a SQL query, or on the ``nats`` backend a broker\n"
+            "round trip through `sync/queue.py`'s own event-loop bridge), so only\n"
+            "that call is offloaded; the graph and job reads above it are\n"
+            "in-memory and stay on the loop."
+        ),
+    )
     async def metrics_endpoint() -> PlainTextResponse:
         """Prometheus exposition text (Phase 35.1).
 
@@ -2178,7 +2399,18 @@ def create_app(
         kb_id = services.knowledge_base(None)  # `/k/<kb>` or the header; else the configured
         return _with_sync_state(SourceRegistry(config, state).list_sources(knowledge_base=kb_id))
 
-    @app.get("/sources/types")
+    @app.get(
+        "/sources/types",
+        description=(
+            "Every source type this deployment can register, built-in or plugin.\n"
+            "\n"
+            "The form that creates sources has to offer exactly what YAML accepts,\n"
+            "which on a machine with connector plugins installed is more than the\n"
+            "built-in enum. ``path_role`` tells a caller whether the schema's\n"
+            "mandatory ``path`` is real for that type or just a placeholder the\n"
+            "connector never reads."
+        ),
+    )
     def source_types() -> dict:
         """Every source type this deployment can register, built-in or plugin.
 
@@ -2436,7 +2668,10 @@ def create_app(
             "config_path": target,
         }
 
-    @app.get("/sources/{source_id}/repo-map")
+    @app.get(
+        "/sources/{source_id}/repo-map",
+        description="Transport adapter. The operation is `services.graph.repo_map`.",
+    )
     def repo_map(source_id: str) -> dict:
         """Transport adapter. The operation is `services.graph.repo_map`."""
 
@@ -2769,7 +3004,17 @@ def create_app(
         jobs=jobs,
     )
 
-    @app.get("/fs/host-path")
+    @app.get(
+        "/fs/host-path",
+        description=(
+            "Can pheasant see this path — and if not, exactly how to fix it.\n"
+            "\n"
+            "The most common first-run failure is a real host path that simply is\n"
+            'not mounted into the container. Answering "does not exist" there is\n'
+            "true and useless; this returns the bind mount, the ``docker run``\n"
+            "flag and the ``allow_workspace_roots`` entry needed to make it work."
+        ),
+    )
     def fs_host_path(path: str) -> dict:
         """Can pheasant see this path — and if not, exactly how to fix it.
 
@@ -2791,7 +3036,16 @@ def create_app(
                 report["policy_error"] = str(exc)
         return report
 
-    @app.post("/sources/{source_id}/scan")
+    @app.post(
+        "/sources/{source_id}/scan",
+        description=(
+            "Estimate what a source would index, without indexing it.\n"
+            "\n"
+            'The pre-flight for the "point it at anything" workflow: file count,\n'
+            "size, where the weight sits, how many files each depth cap admits,\n"
+            "and whether the configured limits would refuse the sync."
+        ),
+    )
     def scan_source(source_id: str, depth: int | None = None) -> dict:
         """Estimate what a source would index, without indexing it.
 
@@ -2804,7 +3058,17 @@ def create_app(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @app.get("/artifacts/candidates")
+    @app.get(
+        "/artifacts/candidates",
+        description=(
+            "Proposals formation has made, awaiting a decision.\n"
+            "\n"
+            "Evidence, not memory: nothing listed here is retrievable, and nothing\n"
+            "becomes retrievable until it is promoted. `principal` narrows to what\n"
+            "one caller may see -- a candidate carrying a writer is that principal's\n"
+            "business, because the record it would become is scoped to them."
+        ),
+    )
     def memory_candidates(
         status: str = "pending",
         rule_id: str | None = None,
@@ -2829,7 +3093,23 @@ def create_app(
             "counts": state.memory_candidate_counts(),
         }
 
-    @app.get("/artifacts/candidates/{candidate_id}/evidence")
+    @app.get(
+        "/artifacts/candidates/{candidate_id}/evidence",
+        description=(
+            "Why this was proposed: the calls behind it, and their spans.\n"
+            "\n"
+            "Three layers, because a reviewer asks three questions in order. *What\n"
+            "is being claimed* is the candidate itself. *On what basis* is the set\n"
+            "of interactions — what was asked, what came back. *How do I check it*\n"
+            "is the trace: each call's span, its parent, when it ran and how long\n"
+            "it took, which is what lets somebody follow one proposal back through\n"
+            "the collector to the request that produced it.\n"
+            "\n"
+            "Evidence can age out from under a pending proposal — the hot window is\n"
+            "retention-bounded — so this reports what survives and says how much is\n"
+            "missing rather than failing."
+        ),
+    )
     def memory_candidate_evidence(candidate_id: str) -> dict:
         """Why this was proposed: the calls behind it, and their spans.
 
@@ -2865,7 +3145,17 @@ def create_app(
             "found": len(interactions),
         }
 
-    @app.post("/artifacts/candidates/{candidate_id}/promote")
+    @app.post(
+        "/artifacts/candidates/{candidate_id}/promote",
+        description=(
+            "Admit one proposal. **This is the crossing** from evidence to memory.\n"
+            "\n"
+            "It writes through the ordinary `MemoryStore.append`, so the result is\n"
+            "an ordinary record in an ordinary file, indexed by the ordinary\n"
+            "pipeline -- there is no second ingestion path here any more than there\n"
+            "is for a record a person typed."
+        ),
+    )
     def memory_candidate_promote(candidate_id: str, principal: str | None = None) -> dict:
         """Admit one proposal. **This is the crossing** from evidence to memory.
 
@@ -2884,7 +3174,16 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @app.post("/artifacts/candidates/{candidate_id}/reject")
+    @app.post(
+        "/artifacts/candidates/{candidate_id}/reject",
+        description=(
+            "Decline one proposal, permanently.\n"
+            "\n"
+            "A rejection is a decision: the rule that proposed it will not suggest\n"
+            "it again. Re-proposing what somebody already declined is the fastest\n"
+            "way to make a review queue worth ignoring."
+        ),
+    )
     def memory_candidate_reject(candidate_id: str, principal: str | None = None) -> dict:
         """Decline one proposal, permanently.
 
@@ -2900,7 +3199,17 @@ def create_app(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
 
-    @app.post("/evaluation/evidence")
+    @app.post(
+        "/evaluation/evidence",
+        description=(
+            "Record one typed piece of interaction evidence.\n"
+            "\n"
+            "The only way proof enters the system. Everything else the evaluation\n"
+            "plane knows is *derived* -- exposure from the interaction ledger, an\n"
+            "explicit accept from an admitted memory candidate -- and derivation\n"
+            "can only ever say what the region did, never whether it helped."
+        ),
+    )
     def evaluation_evidence(req: EvidenceRequest) -> dict:
         """Record one typed piece of interaction evidence.
 
@@ -2930,7 +3239,17 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.get("/evaluation/taxonomy")
+    @app.get(
+        "/evaluation/taxonomy",
+        description=(
+            "Every event type, its polarity and strength, and what it licenses.\n"
+            "\n"
+            "Served so a caller instrumenting a surface can pick the honest event\n"
+            "rather than guessing, and so the two defaults that matter most --\n"
+            "exposure is not success, non-selection is not a negative -- are stated\n"
+            "where an integrator will actually read them."
+        ),
+    )
     def evaluation_taxonomy() -> dict:
         """Every event type, its polarity and strength, and what it licenses.
 
@@ -2960,7 +3279,22 @@ def create_app(
             },
         }
 
-    @app.post("/evaluation/run")
+    @app.post(
+        "/evaluation/run",
+        description=(
+            "Start a batch as a background job and return its id.\n"
+            "\n"
+            "A run replays every cohort through the real search path once per\n"
+            "variant, which is minutes of work on a real corpus -- far past what a\n"
+            "request should hold open. It goes through the same job registry a first\n"
+            "index uses, so the UI, the CLI and an agent all watch it the same way.\n"
+            "\n"
+            "The run takes the evaluation lease, so several API replicas pointed at\n"
+            "one `/state` produce one run rather than N. It never takes `sync_lock`:\n"
+            "a replay inside the scheduler's lock would stall incremental sync for\n"
+            "every source in the region."
+        ),
+    )
     def evaluation_run(req: EvaluationRunRequest) -> dict:
         """Start a batch as a background job and return its id.
 
@@ -3029,7 +3363,7 @@ def create_app(
         ).start()
         return {"job_id": job.id, "status": "running", "mode": req.mode, "knowledge_base": kb_id}
 
-    @app.get("/evaluation/report")
+    @app.get("/evaluation/report", description="The most recent report, or a named one.")
     def evaluation_report(run: str | None = None, knowledge_base: str | None = None) -> dict:
         """The most recent report, or a named one."""
 
@@ -3071,7 +3405,18 @@ def create_app(
     # read comes off `/state` rather than an in-process registry so a browser
     # talking to a replica that did not start the batch still sees it.
 
-    @app.post("/tuning/run")
+    @app.post(
+        "/tuning/run",
+        description=(
+            "Start a tuning batch as a background job.\n"
+            "\n"
+            "Read-only unless ``apply`` is set. The batch takes the ``__tuning__``\n"
+            "lease, so several replicas pointed at one `/state` produce one batch;\n"
+            "it never takes ``sync_lock``; and it stands down while the index queue\n"
+            "has work in it, because indexing is somebody waiting and this is a\n"
+            "measurement."
+        ),
+    )
     def tuning_run(req: TuningRunRequest) -> dict:
         """Start a tuning batch as a background job.
 
@@ -3148,7 +3493,9 @@ def create_app(
         ).start()
         return {"job_id": job.id, "status": "running"}
 
-    @app.get("/tuning/status")
+    @app.get(
+        "/tuning/status", description="What a tuning batch is doing right now, read from `/state`."
+    )
     def tuning_status(experiment: str | None = None) -> dict:
         """What a tuning batch is doing right now, read from `/state`."""
 
@@ -3161,7 +3508,7 @@ def create_app(
         payload["tracking_backend"] = str(config.tuning.tracking.backend)
         return payload
 
-    @app.get("/tuning/report")
+    @app.get("/tuning/report", description="The most recent tuning report, or a named one.")
     def tuning_report(experiment: str | None = None) -> dict:
         """The most recent tuning report, or a named one."""
 
@@ -3194,7 +3541,15 @@ def create_app(
             )
         }
 
-    @app.get("/tuning/parameters")
+    @app.get(
+        "/tuning/parameters",
+        description=(
+            "What this region is ranking with, where it came from, and what is tunable.\n"
+            "\n"
+            "The first question an operator looking at an unexpected ranking has to\n"
+            "answer, and it must be answerable without running anything."
+        ),
+    )
     def tuning_parameters() -> dict:
         """What this region is ranking with, where it came from, and what is tunable.
 
@@ -3230,7 +3585,17 @@ def create_app(
             )
         }
 
-    @app.post("/tuning/bundles/apply")
+    @app.post(
+        "/tuning/bundles/apply",
+        description=(
+            "Make a bundle the fleet's live retrieval overlay.\n"
+            "\n"
+            "Fleet-scoped: one row, and every replica reading this `/state` resolves\n"
+            "it within its refresh window. There is deliberately no per-principal or\n"
+            "per-request variant of this endpoint — retrieval parameters that varied\n"
+            "by caller would make two agents disagree about what the region holds."
+        ),
+    )
     def tuning_apply(req: TuningApplyRequest) -> dict:
         """Make a bundle the fleet's live retrieval overlay.
 
@@ -3257,7 +3622,10 @@ def create_app(
         ranking_resolver.invalidate()
         return {"applied": True, "bundle": payload}
 
-    @app.post("/tuning/bundles/rollback")
+    @app.post(
+        "/tuning/bundles/rollback",
+        description="Stand the active overlay down, to the base or an earlier bundle.",
+    )
     def tuning_rollback(req: TuningRollbackRequest | None = None) -> dict:
         """Stand the active overlay down, to the base or an earlier bundle."""
 
@@ -3274,7 +3642,16 @@ def create_app(
         ranking_resolver.invalidate()
         return {"reverted": reverted is not None, "bundle": reverted, "to": target}
 
-    @app.get("/tuning/lineage")
+    @app.get(
+        "/tuning/lineage",
+        description=(
+            "Every configuration this region has served, newest first.\n"
+            "\n"
+            'The answer to "what changed, when, and what were we serving before" —\n'
+            "which is the question people ask after a regression, at exactly the\n"
+            "moment the active row no longer holds it."
+        ),
+    )
     def tuning_lineage(limit: int = 50) -> dict:
         """Every configuration this region has served, newest first.
 
@@ -3297,7 +3674,17 @@ def create_app(
             ),
         }
 
-    @app.get("/tuning/glossary")
+    @app.get(
+        "/tuning/glossary",
+        description=(
+            "What every measure on this surface means, and what it does not.\n"
+            "\n"
+            "Served rather than documented because documentation a reader has to go\n"
+            "and find arrives after the mistake. Each entry says what the number\n"
+            "is, what to do if it moves, and — the field that is usually missing —\n"
+            "the misreading it invites."
+        ),
+    )
     def tuning_glossary(term: str | None = None) -> dict:
         """What every measure on this surface means, and what it does not.
 
@@ -3316,7 +3703,17 @@ def create_app(
             return entry
         return glossary.catalog()
 
-    @app.get("/tuning/objectives")
+    @app.get(
+        "/tuning/objectives",
+        description=(
+            'The definitions of "better" this region can tune for.\n'
+            "\n"
+            "Every entry states what it *trades away* as well as what it\n"
+            "optimizes: an objective without a stated trade is a preference\n"
+            "presented as an optimum, and picking one by its name alone is how a\n"
+            "region ends up optimizing for a caller it does not have."
+        ),
+    )
     def tuning_objectives() -> dict:
         """The definitions of "better" this region can tune for.
 
@@ -3334,7 +3731,19 @@ def create_app(
             "configured_by": "tuning.objective.metric, or tuning.objective.weights",
         }
 
-    @app.get("/tuning/health")
+    @app.get(
+        "/tuning/health",
+        description=(
+            "Pipeline behaviour on live traffic, between batches.\n"
+            "\n"
+            "Read from the sampled stage digests on the interaction ledger, so it\n"
+            "needs no cohort, no replay and no proof — and consequently says what\n"
+            "the pipeline *did*, never whether an answer was correct. Its value is\n"
+            "as a change detector: an empty-rate that moves after a bundle is\n"
+            "applied is a fact about the bundle, visible without waiting for the\n"
+            "next batch."
+        ),
+    )
     def tuning_health(since: str | None = None, limit: int = 5000) -> dict:
         """Pipeline behaviour on live traffic, between batches.
 
@@ -3366,7 +3775,17 @@ def create_app(
         }
         return payload
 
-    @app.get("/tuning/trials")
+    @app.get(
+        "/tuning/trials",
+        description=(
+            "Every trial in an experiment, for charting.\n"
+            "\n"
+            "This is what makes experiment observability native rather than a link\n"
+            "to another system: `/state` already holds the parameter point, the\n"
+            "score, the motivating stage and the rationale for every trial, so the\n"
+            "sweep an operator wants to look at is a query, not an export."
+        ),
+    )
     def tuning_trials(experiment: str | None = None, limit: int = 500) -> dict:
         """Every trial in an experiment, for charting.
 
@@ -3400,7 +3819,17 @@ def create_app(
             "sweeps": _tuning_sweeps(rows, tuning_store.PRIMARY_METRIC),
         }
 
-    @app.post("/tuning/cancel")
+    @app.post(
+        "/tuning/cancel",
+        description=(
+            "Ask the running batch to stand down at its next checkpoint.\n"
+            "\n"
+            "Lands as a column, not a signal to a thread: the replica serving this\n"
+            "request is usually not the one running the batch. The batch stops with\n"
+            "its trials already stored, so a cancel is resumable rather than\n"
+            "destructive."
+        ),
+    )
     def tuning_cancel(req: TuningCancelRequest) -> dict:
         """Ask the running batch to stand down at its next checkpoint.
 
@@ -3431,7 +3860,17 @@ def create_app(
             )
         return {"cancelled": True, "experiment_id": experiment_id}
 
-    @app.patch("/tuning/pinned")
+    @app.patch(
+        "/tuning/pinned",
+        description=(
+            "Pin parameters so no batch proposes them.\n"
+            "\n"
+            "Applies to the running process and is persisted with the rest of the\n"
+            "config, so it survives a restart — a pin that evaporated on redeploy\n"
+            "would be re-litigated by the next scheduled batch, which is the thing\n"
+            "pinning exists to prevent."
+        ),
+    )
     def tuning_pin(req: TuningPinRequest) -> dict:
         """Pin parameters so no batch proposes them.
 
@@ -3458,7 +3897,16 @@ def create_app(
         )
         return {"pinned": config.tuning.pinned_parameters, "persisted": wrote}
 
-    @app.delete("/tuning/experiments/{experiment_id}")
+    @app.delete(
+        "/tuning/experiments/{experiment_id}",
+        description=(
+            "Delete a finished experiment and its trials.\n"
+            "\n"
+            "Bundles survive on purpose: one of them may be the live overlay, and\n"
+            "erasing the provenance of the configuration a fleet is serving is a\n"
+            "worse outcome than keeping a row that points at a pruned experiment."
+        ),
+    )
     def tuning_prune(experiment_id: str) -> dict:
         """Delete a finished experiment and its trials.
 
@@ -3485,7 +3933,21 @@ def create_app(
             )
         return {"pruned": experiment_id, "removed": removed}
 
-    @app.get("/evaluation/status")
+    @app.get(
+        "/evaluation/status",
+        description=(
+            "What a batch is doing right now — read from `/state`, not a process.\n"
+            "\n"
+            "This is the endpoint a progress bar polls, and the reason it reads the\n"
+            "database rather than the in-process job registry is the two cases that\n"
+            "actually happen: a browser talking to an API replica that did not start\n"
+            "the run, and a watcher reconnecting after the container that *was*\n"
+            "running it stopped. An in-memory registry answers neither.\n"
+            "\n"
+            "A batch whose heartbeat expired reports `interrupted`, with what it had\n"
+            "finished and how far it got — never a spinner nobody will ever stop."
+        ),
+    )
     def evaluation_status(run: str | None = None, knowledge_base: str | None = None) -> dict:
         """What a batch is doing right now — read from `/state`, not a process.
 
@@ -3506,7 +3968,17 @@ def create_app(
         # showing an error for a batch that has not happened yet.
         return retrieval_quality.status(services, knowledge_base, run)
 
-    @app.get("/evaluation/cohorts")
+    @app.get(
+        "/evaluation/cohorts",
+        description=(
+            "The query sets the last runs used, and what each one is for.\n"
+            "\n"
+            "Served because a reader looking at a number needs to know which\n"
+            "questions produced it — and because a cohort that is empty (no anchor\n"
+            "yet, no holdout yet) explains an `insufficient_evidence` far better\n"
+            "than the metric can."
+        ),
+    )
     def evaluation_cohorts(limit: int = 20, knowledge_base: str | None = None) -> dict:
         """The query sets the last runs used, and what each one is for.
 
@@ -3537,7 +4009,16 @@ def create_app(
             ]
         }
 
-    @app.get("/evaluation/metrics")
+    @app.get(
+        "/evaluation/metrics",
+        description=(
+            "Per-query rows behind an aggregate: the audit trail, on demand.\n"
+            "\n"
+            "The report carries the aggregates; this is how a reader gets from one of\n"
+            "them to the queries, ranks and proof events that produced it without\n"
+            "downloading every per-query row in the document."
+        ),
+    )
     def evaluation_metrics(
         run: str | None = None,
         metric: str | None = None,
@@ -3574,7 +4055,16 @@ def create_app(
             ),
         }
 
-    @app.get("/evaluation/trend")
+    @app.get(
+        "/evaluation/trend",
+        description=(
+            "One metric's history across snapshots, oldest first.\n"
+            "\n"
+            "Defaults to the anchor cohort because it is the only one whose\n"
+            "membership is frozen: a rolling trend moves for two reasons at once and\n"
+            'cannot separate "the region changed" from "the questions changed".'
+        ),
+    )
     def evaluation_trend(
         metric: str = "known_positive_reciprocal_rank",
         cohort: str = "anchor",
@@ -3625,7 +4115,19 @@ def create_app(
         audit(result["source"], "memory_consolidate", result["report"])
         return result
 
-    @app.post("/artifacts/synthesize")
+    @app.post(
+        "/artifacts/synthesize",
+        description=(
+            "LLM-merge a near-duplicate memory cluster deterministic\n"
+            "compaction could not resolve into one canonical record. Off by\n"
+            "default (`memory.synthesis.enabled`) and never automatic — see\n"
+            '`MemorySynthesisSettings`. 200 with `{"skipped": reason}` when\n'
+            "synthesis is disabled, no memory source is configured, or no model\n"
+            "is reachable — matching `POST /memory/consolidate`'s posture: this\n"
+            "is a well-formed request the server declined by its own\n"
+            "configuration, not a client error."
+        ),
+    )
     def memory_synthesize() -> dict:
         """LLM-merge a near-duplicate memory cluster deterministic
         compaction could not resolve into one canonical record. Off by
@@ -3676,7 +4178,22 @@ def create_app(
     # Registered BEFORE /jobs/{job_id}: FastAPI matches routes in declaration
     # order, so the parameterised path would otherwise capture "stream" as a
     # job id and answer this with a 404.
-    @app.get("/jobs/stream")
+    @app.get(
+        "/jobs/stream",
+        description=(
+            "Server-sent events, one per job update.\n"
+            "\n"
+            "The alternative — polling `/jobs` on a timer — is the wrong shape for\n"
+            "something that changes hundreds of times over a few minutes and then\n"
+            "not at all for an hour.\n"
+            "\n"
+            "Deliberately an **async** generator polling snapshots, not a sync\n"
+            "generator blocking on ``queue.get(timeout=...)``. In fleet mode the\n"
+            "writer is another process, so an in-process subscriber can never see\n"
+            "its updates; the shared atomic snapshots are the source of truth for\n"
+            "both local and remote jobs. Cancellation occurs at the next sleep."
+        ),
+    )
     def stream_jobs():
         """Server-sent events, one per job update.
 
@@ -3769,7 +4286,10 @@ def create_app(
         if inbound_method(authorization, token_env, INGESTION_LAND, identity) is None:
             raise HTTPException(status_code=401, detail="invalid job clear service token")
 
-    @app.delete(JOBS_CLEAR_PATH)
+    @app.delete(
+        JOBS_CLEAR_PATH,
+        description="Remove terminal shared snapshots where the state volume is writable.",
+    )
     def internal_clear_finished_jobs(
         job_id: str | None = None,
         authorization: Annotated[str | None, Header()] = None,
@@ -3793,7 +4313,19 @@ def create_app(
             "checkpoints": state.list_source_checkpoints(),
         }
 
-    @app.post("/search")
+    @app.post(
+        "/search",
+        description=(
+            "Transport adapter. The operation is `services.retrieval.search`.\n"
+            "\n"
+            "Everything that decides *what* a search returns — over-fetch, criteria,\n"
+            "the memory policy, the metric, the graph generation — lives there, so\n"
+            "the MCP tool of the same name cannot answer differently. What is left\n"
+            "here is the two things that are genuinely HTTP's: turning a request\n"
+            "model into the service's request, and recording the interaction against\n"
+            "the `Request` that carried it."
+        ),
+    )
     def search_context(req: SearchRequest, request: Request) -> dict:
         """Transport adapter. The operation is `services.retrieval.search`.
 
@@ -3814,7 +4346,17 @@ def create_app(
         )
         return payload
 
-    @app.post("/search/batch")
+    @app.post(
+        "/search/batch",
+        description=(
+            "Transport adapter. The operation is `services.retrieval.search_batch`.\n"
+            "\n"
+            "Recorded as one interaction with no query text: the ledger's formation\n"
+            "rules read a query's words against what it retrieved, and a batch's\n"
+            "concatenated queries are not a query anybody asked. The merged hits are\n"
+            "still recorded as served."
+        ),
+    )
     def search_batch(req: BatchSearchRequest, request: Request) -> dict:
         """Transport adapter. The operation is `services.retrieval.search_batch`.
 
@@ -3844,7 +4386,10 @@ def create_app(
         )
         return payload
 
-    @app.post("/relevant-files")
+    @app.post(
+        "/relevant-files",
+        description="Transport adapter. The operation is `services.retrieval.relevant_files`.",
+    )
     def relevant_files(req: SearchRequest, request: Request) -> dict:
         """Transport adapter. The operation is `services.retrieval.relevant_files`."""
 
@@ -3879,7 +4424,15 @@ def create_app(
 
         graph_service.require_readable(services, artifact_id, principal, principal_groups)
 
-    @app.get("/files/summary")
+    @app.get(
+        "/files/summary",
+        description=(
+            "Transport adapter. The operation is `services.graph.file_summary`.\n"
+            "\n"
+            "The ACL check moved with it: it was an HTTP-only guard, so the MCP tool\n"
+            "of the same name served artifact rows without one."
+        ),
+    )
     def file_summary(
         path: str,
         source_name: str | None = None,
@@ -3926,7 +4479,23 @@ def create_app(
         content = rows[0]["content"] if rows else None
         return {"node_id": node_id, "content": content}
 
-    @app.get("/taxonomy")
+    @app.get(
+        "/taxonomy",
+        description=(
+            "The structural outline of taxonomy-enabled documents.\n"
+            "\n"
+            "Reads the `heading` nodes the sync emitted (it does not re-parse), so\n"
+            "the tree served here is exactly what the graph and the chunks'\n"
+            "`heading_path` agree on. Nests by the `level` each heading carries,\n"
+            "which is the same nesting the graph's `contains` edges encode —\n"
+            "rebuilt here rather than traversed so one document's outline is one\n"
+            "response, in document order.\n"
+            "\n"
+            "`path` filters to a single document; `source` to one source. A source\n"
+            "with taxonomy disabled simply has no heading nodes, so it returns an\n"
+            "empty tree rather than an error."
+        ),
+    )
     def taxonomy(
         source: str | None = None,
         path: str | None = None,
@@ -4090,7 +4659,17 @@ def create_app(
             return payload
         return graph_views.scope_neighbors(payload, scope, serving_graph.nodes.get(node_id))
 
-    @app.get("/graph/slice")
+    @app.get(
+        "/graph/slice",
+        description=(
+            "A bounded sub-graph around a node.\n"
+            "\n"
+            "``exclude_edge_types`` drops edges from the *traversal*, not just the\n"
+            "output — the canvas uses it to leave out `indexes`, the source→artifact\n"
+            "shortcut that otherwise flattens the directory tree out of any bounded\n"
+            "view of the graph."
+        ),
+    )
     def graph_slice_route(
         node_id: str,
         depth: int = 1,
@@ -4126,7 +4705,17 @@ def create_app(
             state, config.knowledge_base_id, kb_scope.requested(), context=services
         )
 
-    @app.get("/graph/diagnostics")
+    @app.get(
+        "/graph/diagnostics",
+        description=(
+            "Structural health of the graph, for the full-screen workspace.\n"
+            "\n"
+            "Which nodes are hubs, how much is disconnected, which edge types carry\n"
+            "weight -- for the knowledge base the request names, kept per published\n"
+            "generation (`services/graph_views.py`), so an unchanged graph is\n"
+            "summarized once rather than walked on every visit."
+        ),
+    )
     def graph_diagnostics(top: int = 20) -> dict:
         """Structural health of the graph, for the full-screen workspace.
 
@@ -4184,7 +4773,10 @@ def create_app(
             ],
         }
 
-    @app.get("/nodes/explain")
+    @app.get(
+        "/nodes/explain",
+        description="Transport adapter. The operation is `services.graph.explain_node`.",
+    )
     def explain_node(node_id: str) -> dict:
         """Transport adapter. The operation is `services.graph.explain_node`."""
 
@@ -4205,7 +4797,16 @@ def create_app(
         if inbound_method(authorization, env_name, GRAPH_QUERY, identity) is None:
             raise HTTPException(status_code=401, detail="invalid graph query token")
 
-    @app.post("/internal/graph/query")
+    @app.post(
+        "/internal/graph/query",
+        description=(
+            "Execute one graph operation where the snapshot is resident.\n"
+            "\n"
+            "The operation surface is intentionally query-shaped. There is no\n"
+            "generic graph dump hidden behind search/neighbors, so API replicas\n"
+            "cannot accidentally reconstruct and retain the full graph."
+        ),
+    )
     def internal_graph_query(
         req: GraphQueryRequest,
         authorization: Annotated[str | None, Header()] = None,
@@ -4793,7 +5394,17 @@ def create_app(
             ]
         }
 
-    @app.patch("/config/section/{section}")
+    @app.patch(
+        "/config/section/{section}",
+        description=(
+            "Validate, persist and (where safe) hot-apply one config section.\n"
+            "\n"
+            "Validation goes through the *whole* config rather than the section\n"
+            "alone: sections are not independent (``storage`` paths derive from\n"
+            "``pheasant.state_path``), and validating a fragment in isolation\n"
+            "accepts combinations the loader would reject."
+        ),
+    )
     def patch_config_section(section: str, req: ConfigSectionRequest) -> dict:
         """Validate, persist and (where safe) hot-apply one config section.
 
@@ -4874,7 +5485,20 @@ def create_app(
             "config_path": str(app.state.config_path),
         }
 
-    @app.put("/knowledge-base")
+    @app.put(
+        "/knowledge-base",
+        description=(
+            "Edit this knowledge base's identity.\n"
+            "\n"
+            "``description`` is free to change. ``name`` is not cosmetic — it *is*\n"
+            "``kb_id``: the graph's root node id, the key every stable artifact ID\n"
+            "hangs off, and the identity a Synapse router routes to (CLAUDE.md §4\n"
+            "rule 3). Renaming is allowed, but it is reported as what it is: the\n"
+            "existing graph belongs to the old name and a full re-index is needed\n"
+            "to rebuild it under the new one. Silently accepting the rename and\n"
+            "leaving an orphaned graph behind would be the actual bug."
+        ),
+    )
     def update_knowledge_base(req: KnowledgeBaseRequest) -> dict:
         """Edit this knowledge base's identity.
 
@@ -5032,7 +5656,15 @@ def create_app(
             "keywords": keyword_catalog(settings) + live_sources.keyword_rows(services),
         }
 
-    @app.post("/assistant/key")
+    @app.post(
+        "/assistant/key",
+        description=(
+            "Hold a user-supplied key in memory for this session only.\n"
+            "\n"
+            "The key never leaves this process: not to disk, not to the config,\n"
+            "not into any response body. The caller gets an opaque session id."
+        ),
+    )
     def assistant_key(req: AssistantKeyRequest) -> dict:
         """Hold a user-supplied key in memory for this session only.
 
@@ -5134,7 +5766,10 @@ def create_app(
             **_retrieval_payload(),
         }
 
-    @app.get("/assistant/workflows")
+    @app.get(
+        "/assistant/workflows",
+        description="Every question-answering workflow this deployment can run.",
+    )
     def assistant_workflows() -> dict:
         """Every question-answering workflow this deployment can run."""
         from pheasant.assistant.chat import resolve_provider
@@ -5260,7 +5895,19 @@ def create_app(
     # Mounted *before* the UI so the SPA catch-all cannot swallow /mcp.
     if mcp_asgi_app is not None:
 
-        @app.api_route("/mcp", methods=["GET", "POST", "DELETE"], include_in_schema=False)
+        @app.api_route(
+            "/mcp",
+            methods=["GET", "POST", "DELETE"],
+            include_in_schema=False,
+            description=(
+                "Send the slash-less form to the mount, preserving method + body.\n"
+                "\n"
+                "Starlette's ``Mount`` only matches paths that continue past the\n"
+                "prefix, so the ``/mcp`` we advertise would 405 while ``/mcp/``\n"
+                "worked. 307 (not 302) is what keeps a POST a POST and carries the\n"
+                "JSON-RPC body with it."
+            ),
+        )
         async def _mcp_no_slash():
             """Send the slash-less form to the mount, preserving method + body.
 
@@ -5290,6 +5937,7 @@ def _mcp_tool_summaries() -> list[dict]:
     there shows up in the UI without a second edit (rule 8: the tool
     surface is public API, and this is one of its shop windows).
     """
+    from pheasant.mcp_server.descriptions import FACADE_SUMMARIES
     from pheasant.mcp_server.tools import PheasantTools
 
     summaries = []
@@ -5299,8 +5947,7 @@ def _mcp_tool_summaries() -> list[dict]:
         member = getattr(PheasantTools, name, None)
         if not callable(member):
             continue
-        doc = (member.__doc__ or "").strip().splitlines()
-        summaries.append({"name": name, "description": doc[0] if doc else ""})
+        summaries.append({"name": name, "description": FACADE_SUMMARIES.get(name, "")})
     return summaries
 
 

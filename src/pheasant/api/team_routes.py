@@ -50,20 +50,32 @@ def _filters(**values: Any) -> dict[str, Any]:
 def register_team_routes(
     app: FastAPI, *, services: Any, start_sync: Callable[[str], dict[str, Any]]
 ) -> None:
-    @app.put("/sources/{name}/owner")
+    @app.put(
+        "/sources/{name}/owner",
+        description="Hand a source to someone (its current owner, or an Admin).",
+    )
     def set_source_owner(name: str, body: OwnerBody) -> dict:
         """Hand a source to someone (its current owner, or an Admin)."""
 
         return team.set_owner(services, name, body.owner, body.knowledge_base)
 
-    @app.get("/sources/{name}/stewardship")
+    @app.get(
+        "/sources/{name}/stewardship",
+        description=(
+            "Who added the source's documents, their owners where they came from,\n"
+            "and its stewards (suggested, confirmed, dismissed)."
+        ),
+    )
     def source_stewardship(name: str, knowledge_base: str | None = None) -> dict:
         """Who added the source's documents, their owners where they came from,
         and its stewards (suggested, confirmed, dismissed)."""
 
         return stewardship.describe_source(services, name, knowledge_base)
 
-    @app.get("/documents/stewardship")
+    @app.get(
+        "/documents/stewardship",
+        description="One document's attribution and its newest contributions.",
+    )
     def document_stewardship(
         source_name: str,
         path: str,
@@ -86,14 +98,26 @@ def register_team_routes(
     ) -> dict:
         return stewardship.list_suggestions(services, status, source_name, knowledge_base, limit)
 
-    @app.post("/stewardship/suggestions/{suggestion_id}")
+    @app.post(
+        "/stewardship/suggestions/{suggestion_id}",
+        description=(
+            "Confirm or dismiss a suggested steward (the source's owner, or an\n"
+            "Admin). A steward is who questions are routed to; it grants nothing."
+        ),
+    )
     def decide_steward(suggestion_id: str, body: StewardDecision) -> dict:
         """Confirm or dismiss a suggested steward (the source's owner, or an
         Admin). A steward is who questions are routed to; it grants nothing."""
 
         return stewardship.decide(services, suggestion_id, body.action, body.knowledge_base)
 
-    @app.post("/sources/{name}/permissions/refresh")
+    @app.post(
+        "/sources/{name}/permissions/refresh",
+        description=(
+            "Re-read who may open each file, as a job: an incremental sync, so\n"
+            "unchanged files are not read again and only their sharing is rewritten."
+        ),
+    )
     def refresh_permissions(name: str, knowledge_base: str | None = None) -> dict:
         """Re-read who may open each file, as a job: an incremental sync, so
         unchanged files are not read again and only their sharing is rewritten."""
@@ -105,7 +129,10 @@ def register_team_routes(
     def list_members(kb_id: str) -> dict:
         return kb_members.list_members(services, kb_id)
 
-    @app.post("/knowledge-bases/{kb_id}/members")
+    @app.post(
+        "/knowledge-bases/{kb_id}/members",
+        description="Add a person to a team space (its owner or an Admin).",
+    )
     def add_member(kb_id: str, body: MemberBody) -> dict:
         """Add a person to a team space (its owner or an Admin)."""
 
@@ -115,7 +142,13 @@ def register_team_routes(
     def remove_member(kb_id: str, member: str) -> dict:
         return kb_members.remove_member(services, kb_id, member)
 
-    @app.post("/watches/{watch_id}/verify")
+    @app.post(
+        "/watches/{watch_id}/verify",
+        description=(
+            'Vouch for a watched question\'s answer. It lapses to "needs re-check"\n'
+            "when the evidence changes, and never decides who may read it."
+        ),
+    )
     def verify(watch_id: str, body: VerifyBody) -> dict:
         """Vouch for a watched question's answer. It lapses to "needs re-check"
         when the evidence changes, and never decides who may read it."""
@@ -126,13 +159,13 @@ def register_team_routes(
     def unverify(watch_id: str, principal: str | None = None) -> dict:
         return verification.unverify(services, watch_id, principal)
 
-    @app.get("/verifications")
+    @app.get("/verifications", description="Verified answers, the ones needing a re-check first.")
     def list_verifications(state: str | None = None, limit: int = 100) -> dict:
         """Verified answers, the ones needing a re-check first."""
 
         return verification.list_verifications(services, state=state, limit=limit)
 
-    @app.get("/audit")
+    @app.get("/audit", description="Who did what, newest first (Admins). ``before`` pages back.")
     def list_audit(
         actor: str | None = None,
         action: str | None = None,
@@ -165,7 +198,7 @@ def register_team_routes(
             ),
         )
 
-    @app.get("/audit/export")
+    @app.get("/audit/export", description="The matching events as one CSV or JSON Lines file.")
     def export_audit(
         format: str = "csv",
         actor: str | None = None,

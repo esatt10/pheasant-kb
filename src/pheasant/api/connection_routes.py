@@ -58,14 +58,28 @@ def _actor(request: Request) -> str | None:
 
 
 def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> None:
-    @app.get("/connections")
+    @app.get(
+        "/connections",
+        description=(
+            "Connected accounts (never a secret), what can be connected, and whether\n"
+            "this process can hold them (``vault``)."
+        ),
+    )
     def list_connections() -> dict:
         """Connected accounts (never a secret), what can be connected, and whether
         this process can hold them (``vault``)."""
 
         return connections.list_connections(services)
 
-    @app.post("/connections")
+    @app.post(
+        "/connections",
+        description=(
+            "Check a token or key with its service and store it as a connection.\n"
+            "\n"
+            "A secret the service rejects is refused (``CONNECTION_REJECTED``) and\n"
+            "not stored."
+        ),
+    )
     def connect(req: ConnectRequest, request: Request) -> dict:
         """Check a token or key with its service and store it as a connection.
 
@@ -84,7 +98,10 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
             ),
         )
 
-    @app.post("/connections/oauth/start")
+    @app.post(
+        "/connections/oauth/start",
+        description="Begin a browser sign-in (Google Drive): open ``authorize_url``.",
+    )
     def start_sign_in(req: SignInStartRequest, request: Request) -> dict:
         """Begin a browser sign-in (Google Drive): open ``authorize_url``."""
 
@@ -116,13 +133,19 @@ def register_connection_routes(app: FastAPI, *, services: Any, config: Any) -> N
             query = urlencode({"connection_error": result["detail"], "connection": result["name"]})
         return RedirectResponse(f"{result['return_to']}?{query}", status_code=303)
 
-    @app.post("/connections/{name}/test")
+    @app.post(
+        "/connections/{name}/test",
+        description="Ask the service again whether it accepts this connection.",
+    )
     def test_connection(name: str) -> dict:
         """Ask the service again whether it accepts this connection."""
 
         return connections.check(services, name)
 
-    @app.delete("/connections/{name}")
+    @app.delete(
+        "/connections/{name}",
+        description="Remove a connection; refused while a source reads with it unless ``force``.",
+    )
     def remove_connection(name: str, force: bool = False) -> dict:
         """Remove a connection; refused while a source reads with it unless ``force``."""
 

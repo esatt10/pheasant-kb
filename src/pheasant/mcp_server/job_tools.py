@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class JobTools:
     """``services.export_jobs`` / ``services.job_wait`` adapters. Parse, call, return."""
@@ -73,7 +75,7 @@ def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     """Register the job tools. ``mcp`` and ``anticipated`` are handed in so this
     module imports no SDK, for the reason ``register_readiness_tools`` gives."""
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["start_source_export"])
     @anticipated
     def start_source_export(  # noqa: PLR0913 - one argument per option
         knowledge_base: str,
@@ -106,7 +108,7 @@ def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             principal_groups,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["wait_for_job"])
     @anticipated
     def wait_for_job(job_id: str, timeout_seconds: float = 30.0) -> dict:
         """Wait for a background job (an export, upload, sync or composition) to
@@ -119,7 +121,7 @@ def register_job_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.wait_for_job(job_id, timeout_seconds)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_activity"])
     @anticipated
     def list_activity(
         knowledge_base: str,

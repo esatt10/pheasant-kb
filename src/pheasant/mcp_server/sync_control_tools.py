@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.mcp_server.region_tools import RegionTools
 from pheasant.mcp_server.sync_pipeline_tools import SyncPipelineTools
 
@@ -76,7 +77,7 @@ class SyncControlTools(SyncPipelineTools, RegionTools):
 
 
 def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["cancel_sync"])
     @anticipated
     def cancel_sync(
         knowledge_base: str,
@@ -103,7 +104,7 @@ def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.cancel_sync(knowledge_base, source_name, reason, requested_by)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["wait_for_sync"])
     @anticipated
     def wait_for_sync(
         knowledge_base: str,
@@ -130,7 +131,7 @@ def register_sync_control_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.wait_for_sync(knowledge_base, source_name, since, timeout_seconds)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["wait_for_visible"])
     @anticipated
     def wait_for_visible(
         knowledge_base: str,

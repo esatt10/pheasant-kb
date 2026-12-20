@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from pheasant.services import retrieval as retrieval_service
 
@@ -134,6 +134,14 @@ class SearchRequest(SearchCriteria):
 
 class BatchSearchRequest(SearchCriteria):
     """Up to 25 queries under one set of criteria; see `services.retrieval.search_batch`."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Up to 25 queries under one set of criteria; see `services.retrieval.search_batch`."
+            )
+        }
+    )
 
     queries: list[str]
     # Each query's own payload under `searches`. Off to receive only the

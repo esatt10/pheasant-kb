@@ -39,7 +39,12 @@ MAX_STREAM_SECONDS = 300.0
 
 
 def register_activity_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
-    @app.get("/activity")
+    @app.get(
+        "/activity",
+        description=(
+            "Every action as one item: requested, waiting, claimed, running, stalled, done."
+        ),
+    )
     def list_activity(
         knowledge_base: str | None = None,
         limit: int = 50,
@@ -52,7 +57,10 @@ def register_activity_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
             services, jobs, knowledge_base, limit=limit, active_only=active, request_id=request_id
         )
 
-    @app.delete("/activity/extensions")
+    @app.delete(
+        "/activity/extensions",
+        description="Dismiss finished extension work from Activity without removing its output.",
+    )
     def clear_extension_activity(
         knowledge_base: str | None = None, item_id: str | None = None
     ) -> dict:
@@ -60,7 +68,14 @@ def register_activity_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
 
         return activity_service.clear_extension_activity(services, knowledge_base, item_id)
 
-    @app.get("/activity/stream")
+    @app.get(
+        "/activity/stream",
+        description=(
+            "``GET /activity`` as server-sent events: a ``snapshot`` on every change.\n"
+            "\n"
+            "``since`` is ``Last-Event-ID`` for a client that cannot set headers."
+        ),
+    )
     async def stream_activity(
         request: Request,
         knowledge_base: str | None = None,

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.mcp_server.compose_tools import ComposeTools
+from pheasant.mcp_server.descriptions import RESOURCES, TOOLS
 from pheasant.mcp_server.research_tools import ResearchTools
 
 APP_URI = "ui://pheasant/knowledge-view.html"
@@ -286,7 +287,7 @@ def register_assistant_tools(
 
     register_artifact_tools(mcp, tools, anticipated, anticipated_resource)
 
-    @mcp.tool(meta=app_meta())
+    @mcp.tool(meta=app_meta(), description=TOOLS["ask_knowledge_base"])
     @anticipated
     def ask_knowledge_base(  # noqa: PLR0913 - mirrors the HTTP surface
         knowledge_base: str,
@@ -390,7 +391,7 @@ def register_assistant_tools(
             composition_v1=composition_v1,
         )
 
-    @mcp.tool(meta=app_meta())
+    @mcp.tool(meta=app_meta(), description=TOOLS["create_visual"])
     @anticipated
     def create_visual(
         knowledge_base: str,
@@ -441,7 +442,7 @@ def register_assistant_tools(
             source_name=source_name,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["assess_evidence"])
     @anticipated
     def assess_evidence(
         knowledge_base: str,
@@ -488,7 +489,7 @@ def register_assistant_tools(
             relevance=relevance,
         )
 
-    @mcp.tool(meta=app_meta())
+    @mcp.tool(meta=app_meta(), description=TOOLS["get_image"])
     @anticipated
     def get_image(
         knowledge_base: str,
@@ -511,7 +512,10 @@ def register_assistant_tools(
             )
         )
 
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/media/{node_id}")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/media/{node_id}",
+        description=RESOURCES["media_resource"],
+    )
     @anticipated_resource
     def media_resource(kb_id: str, node_id: str) -> bytes:
         """An indexed image's bytes (the same read `get_image` performs)."""

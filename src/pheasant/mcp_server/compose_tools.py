@@ -25,6 +25,7 @@ from pheasant.assistant.artifact_files import (  # noqa: F401
     declared_types,
 )
 from pheasant.mcp_server.artifact_tools import ArtifactTools
+from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.security.authorization import background_target
 from pheasant.telemetry.job_rows import job_child, observed_job
 
@@ -165,7 +166,7 @@ class ComposeTools(ArtifactTools):
 
 
 def register_compose_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["compose_artifact"])
     @anticipated
     def compose_artifact(
         knowledge_base: str,

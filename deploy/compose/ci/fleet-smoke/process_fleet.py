@@ -727,7 +727,11 @@ def ui_check(base: str, token: str) -> tuple[bool, str] | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        description=(
+            "The role-split fleet, as processes, with the assistant features driven through it."
+        )
+    )
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--keep", action="store_true", help="leave the fleet running")

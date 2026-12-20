@@ -265,7 +265,59 @@ GATE_SETTING = {
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+        description=(
+            "Set the Decisions gates' thresholds from labelled examples.\n"
+            "\n"
+            "The Decisions API returns probabilities; ``assistant.decisions`` acts on them\n"
+            "through thresholds, and the API's own guidance is the rule this script\n"
+            "enforces: set a threshold from labelled examples and the cost of each kind of\n"
+            "mistake, never from the model agreeing with itself.\n"
+            "\n"
+            "It asks **the questions the workflow asks**, built by the same functions\n"
+            "(``decision_gates.evidence_input``, ``SUFFICIENCY``/``CRITERIA``,\n"
+            "``_relevance_questions``, ``GROUNDED``/``RESPONSIVE``), so a threshold\n"
+            "calibrated here is a threshold for the prompts that run.\n"
+            "\n"
+            "Two sources of labels:\n"
+            "\n"
+            "``--scifact DIR``\n"
+            "    SciFact's expert annotations (the benchmark ``fetch_benchmark_corpus.py``\n"
+            "    already uses), turned into labels for all three gates:\n"
+            "\n"
+            "    * **relevance** — a claim's annotated documents are relevant; the\n"
+            "      unannotated abstracts that share the most words with it are the\n"
+            "      negatives. Hard negatives on purpose — they are what retrieval returns\n"
+            "      — and approximate: SciFact is sparsely judged, so an unannotated\n"
+            "      document is *probably*, not certainly, irrelevant.\n"
+            '    * **sufficiency** — "is it true that <claim>?" over a window holding the\n'
+            "      annotated document (sufficient: an expert says it settles the claim)\n"
+            "      versus a window of decoys alone (insufficient).\n"
+            "    * **acceptance** — an answer quoting the expert's rationale sentences and\n"
+            "      citing their document (accepted); the same sentences cited to a decoy\n"
+            "      (rejected: miscitation); and an answer asserting the claim where the\n"
+            "      expert's label is CONTRADICT, or denying it where it is SUPPORT\n"
+            "      (rejected: the cited passage says the opposite).\n"
+            "\n"
+            "``--labels FILE``\n"
+            "    Your own JSONL, one example per line::\n"
+            "\n"
+            '        {"gate": "sufficiency", "question": "...", "intent": "knowledge",\n'
+            '         "passages": [{"title": "...", "text": "..."}], "label": true}\n'
+            '        {"gate": "relevance", "question": "...", "passages": [...],\n'
+            '         "labels": [true, false, ...]}\n'
+            '        {"gate": "accept", "question": "...", "answer": "... [1]",\n'
+            '         "passages": [{"title": "...", "text": "..."}], "label": false}\n'
+            "\n"
+            "Costs say which mistake is worse and default to the workflow's: pruning a\n"
+            "passage the answer needed costs five times reading one it did not; calling\n"
+            "thin evidence sufficient, or accepting a bad answer, costs twice the extra\n"
+            "round or rewrite the opposite mistake buys.\n"
+            "\n"
+            "Network: this calls the Decisions API (``OPENAI_API_KEY``), and ``--scifact``\n"
+            "downloads SciFact once into ``--cache``. Run it where the key lives — for the\n"
+            "lab, inside the api container.\n"
+        ),
+        formatter_class=argparse.RawTextHelpFormatter,
     )
     parser.add_argument("--scifact", type=Path, help="cache directory for the SciFact release")
     parser.add_argument("--claims", type=int, default=60)

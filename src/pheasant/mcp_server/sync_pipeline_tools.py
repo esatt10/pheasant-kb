@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class SyncPipelineTools:
     """``services.sync_pipelines`` adapters. Parse, call, return."""
@@ -112,7 +114,7 @@ class SyncPipelineTools:
 
 
 def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_sync_pipelines"])
     @anticipated
     def list_sync_pipelines(knowledge_base: str) -> dict:
         """List every source's sync pipeline: how and when it syncs, and how it went.
@@ -128,7 +130,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
 
         return tools.list_sync_pipelines(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["describe_sync_pipeline"])
     @anticipated
     def describe_sync_pipeline(knowledge_base: str, source_name: str) -> dict:
         """Describe one source's sync pipeline in depth.
@@ -144,7 +146,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
 
         return tools.describe_sync_pipeline(knowledge_base, source_name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["configure_sync_pipeline"])
     @anticipated
     def configure_sync_pipeline(
         knowledge_base: str,
@@ -172,7 +174,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
 
         return tools.configure_sync_pipeline(knowledge_base, source_name, settings, sync_now)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["configure_sync_defaults"])
     @anticipated
     def configure_sync_defaults(
         knowledge_base: str, default_source_interval_seconds: int | None
@@ -186,7 +188,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
 
         return tools.configure_sync_defaults(knowledge_base, default_source_interval_seconds)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["delete_sync_pipeline"])
     @anticipated
     def delete_sync_pipeline(knowledge_base: str, source_name: str, what: str) -> dict:
         """Delete a pipeline's schedule, or the pipeline itself.
@@ -200,7 +202,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
 
         return tools.delete_sync_pipeline(knowledge_base, source_name, what)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_pipeline_documents"])
     @anticipated
     def list_pipeline_documents(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -237,7 +239,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
             principal_groups,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["recheck_documents"])
     @anticipated
     def recheck_documents(
         knowledge_base: str, source_name: str, paths: list[str], when: str = "now"
@@ -248,7 +250,7 @@ def register_sync_pipeline_tools(mcp: Any, tools: Any, anticipated: Any) -> None
 
         return tools.recheck_documents(knowledge_base, source_name, paths, when)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_ingest_monitor"])
     @anticipated
     def get_ingest_monitor(knowledge_base: str) -> dict:
         """Per source: its lane (index partition, owning indexer), freshness

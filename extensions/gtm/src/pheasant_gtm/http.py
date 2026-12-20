@@ -97,12 +97,18 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
     def query_catalog(source_name: str, criteria: gtm_catalog.CatalogQuery) -> dict:
         return gtm_catalog.query(services, source_name, criteria)
 
-    @app.get("/gtm/catalogs/{source_name}/activity")
+    @app.get(
+        "/gtm/catalogs/{source_name}/activity",
+        description="Whether the catalog's research is running and how far along it is.",
+    )
     def catalog_activity(source_name: str) -> dict:
         """Whether the catalog's research is running and how far along it is."""
         return gtm_catalog.activity(services, source_name)
 
-    @app.post("/gtm/catalogs/{source_name}/stop")
+    @app.post(
+        "/gtm/catalogs/{source_name}/stop",
+        description="Stop the catalog's research; a later refresh resumes it.",
+    )
     def stop_catalog_research(source_name: str) -> dict:
         """Stop the catalog's research; a later refresh resumes it."""
         return gtm_catalog.stop(services, source_name)
@@ -130,7 +136,10 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.put("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
+    @app.put(
+        "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}",
+        description="Set an operator's value for one field; it is published as ``manual``.",
+    )
     def override_field(
         source_name: str, company_id: str, field: str, override: gtm_catalog.FieldOverride
     ) -> dict:
@@ -139,12 +148,18 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             services, source_name, company_id, {field: override.model_dump(exclude_none=True)}
         )
 
-    @app.get("/gtm/catalogs/{source_name}/companies/{company_id}/fields")
+    @app.get(
+        "/gtm/catalogs/{source_name}/companies/{company_id}/fields",
+        description="The fields a value can be set for, published or not, and those set.",
+    )
     def manual_fields(source_name: str, company_id: str) -> dict:
         """The fields a value can be set for, published or not, and those set."""
         return gtm_catalog.manual_fields(services, source_name, company_id)
 
-    @app.post("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}/revert")
+    @app.post(
+        "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}/revert",
+        description="Publish an operator's value again over the research that replaced it.",
+    )
     def revert_field_override(
         source_name: str,
         company_id: str,
@@ -159,7 +174,10 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             {field: {"revert": True, **({"keep": keep} if keep else {})}},
         )
 
-    @app.delete("/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}")
+    @app.delete(
+        "/gtm/catalogs/{source_name}/companies/{company_id}/fields/{field}",
+        description="Clear an operator's value; the researched value is published again.",
+    )
     def clear_field_override(source_name: str, company_id: str, field: str) -> dict:
         """Clear an operator's value; the researched value is published again."""
         return gtm_catalog.set_field_overrides(services, source_name, company_id, {field: None})
@@ -191,7 +209,13 @@ def register_gtm_routes(app: FastAPI, *, services: Any) -> None:
             descriptions=descriptions,
         )
 
-    @app.get("/gtm/telemetry")
+    @app.get(
+        "/gtm/telemetry",
+        description=(
+            "GTM research for an operator: runs by phase, issues by stage, pages and\n"
+            "tokens, catalogs' companies by state, recent runs (Admin)."
+        ),
+    )
     def telemetry(window_hours: float = 168) -> dict:
         """GTM research for an operator: runs by phase, issues by stage, pages and
         tokens, catalogs' companies by state, recent runs (Admin)."""

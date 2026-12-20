@@ -109,7 +109,10 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         lambda: kb_service.beat(services, remove_source),
     ]
 
-    @app.get("/knowledge-bases")
+    @app.get(
+        "/knowledge-bases",
+        description="Transport adapter. The operation is `services.knowledge_bases.list_all`.",
+    )
     def list_knowledge_bases(include_archived: bool = True, composition_v1: bool = False) -> dict:
         """Transport adapter. The operation is `services.knowledge_bases.list_all`."""
 
@@ -141,7 +144,12 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
         )
 
     # Static before the id route, or "overview" reads as a knowledge base.
-    @app.get("/knowledge-bases/access")
+    @app.get(
+        "/knowledge-bases/access",
+        description=(
+            "Who can open each knowledge base. The operation is `services.kb_access.access_map`."
+        ),
+    )
     def knowledge_base_access() -> dict:
         """Who can open each knowledge base. The operation is `services.kb_access.access_map`."""
 
@@ -149,7 +157,12 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
 
         return kb_access.access_map(services)
 
-    @app.put("/knowledge-bases/{kb_id}/access")
+    @app.put(
+        "/knowledge-bases/{kb_id}/access",
+        description=(
+            "Visibility, owner and members in one change (`services.kb_access.set_access`)."
+        ),
+    )
     def set_knowledge_base_access(kb_id: str, body: AccessBody) -> dict:
         """Visibility, owner and members in one change (`services.kb_access.set_access`)."""
 
@@ -191,13 +204,23 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
     def knowledge_base_removal_impact(kb_id: str) -> dict:
         return kb_service.removal_impact(services, kb_id)
 
-    @app.delete("/knowledge-bases/{kb_id}")
+    @app.delete(
+        "/knowledge-bases/{kb_id}",
+        description=(
+            "Schedules the removal; `cancel-removal` undoes it until the grace period ends."
+        ),
+    )
     def remove_knowledge_base(kb_id: str, acknowledge_dependents: bool = False) -> dict:
         """Schedules the removal; `cancel-removal` undoes it until the grace period ends."""
 
         return kb_service.schedule_purge(services, kb_id, acknowledge_dependents)
 
-    @app.post("/knowledge-bases/{kb_id}/remove-now")
+    @app.post(
+        "/knowledge-bases/{kb_id}/remove-now",
+        description=(
+            "An admin's override of the grace period; `confirm` names the knowledge base again."
+        ),
+    )
     def remove_knowledge_base_now(kb_id: str, body: RemoveNowBody) -> dict:
         """An admin's override of the grace period; `confirm` names the knowledge base again."""
 

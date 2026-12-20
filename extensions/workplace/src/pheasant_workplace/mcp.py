@@ -5,18 +5,19 @@ from __future__ import annotations
 from typing import Any
 
 from pheasant_workplace import service
+from pheasant_workplace.descriptions import TOOLS
 
 
 def register_workplace_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     services = tools.services
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_workplace_bindings"])
     @anticipated
     def list_workplace_bindings(knowledge_base: str) -> dict:
         """Slack and Teams channels bound to a knowledge base, with their sources."""
         return service.list_bindings(services)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["bind_workplace_channel"])
     @anticipated
     def bind_workplace_channel(
         knowledge_base: str,
@@ -37,13 +38,13 @@ def register_workplace_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             save_source=save_source,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["unbind_workplace_channel"])
     @anticipated
     def unbind_workplace_channel(knowledge_base: str, platform: str, channel_id: str) -> dict:
         """Remove a channel's binding."""
         return service.unbind_channel(services, platform, channel_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_notice_delivery"])
     @anticipated
     def set_notice_delivery(
         knowledge_base: str,

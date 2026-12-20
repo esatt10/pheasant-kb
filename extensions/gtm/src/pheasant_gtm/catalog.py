@@ -208,6 +208,22 @@ class TechnologySelection(Model):
     filtered. Names and families that are not in the catalog are refused.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Which catalogued technologies a run looks for: families, then single names.\n"
+                "\n"
+                "Every field narrows or widens the whole catalog (both tiers, products and\n"
+                "practices, every family) in this order: ``tiers`` and ``kinds``, then\n"
+                "``families`` (empty: all) less ``exclude_families``, then ``include`` adds\n"
+                "named technologies whatever their family, and ``exclude`` removes names. A\n"
+                'family is a taxonomy concept ID, label or alias ("erp", "WMS", "Data &\n'
+                'analytics"), and includes its narrower concepts. A watch list is never\n'
+                "filtered. Names and families that are not in the catalog are refused."
+            )
+        }
+    )
+
     tiers: list[Literal["core", "extended"]] = Field(
         default_factory=lambda: ["core", "extended"], min_length=1, max_length=2
     )

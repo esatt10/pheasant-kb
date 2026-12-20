@@ -229,7 +229,7 @@ def register_identity_routes(app: Any, service: IdentityService, *, resource_nam
 def build_router(service: IdentityService) -> APIRouter:
     router = APIRouter(tags=["identity"])
 
-    @router.get("/auth/config")
+    @router.get("/auth/config", description="What a client may know before it holds a credential.")
     def auth_config() -> dict:
         """What a client may know before it holds a credential."""
 
@@ -260,7 +260,14 @@ def build_router(service: IdentityService) -> APIRouter:
         response.delete_cookie(COOKIE)
         return response
 
-    @router.get("/auth/login")
+    @router.get(
+        "/auth/login",
+        description=(
+            "Start a sign-in. ``org`` names a connected organization (its tenant\n"
+            "id or domain); without it, and with organizations connected, the\n"
+            "person is asked which."
+        ),
+    )
     def auth_login(
         request: Request,
         next: str | None = None,  # noqa: A002

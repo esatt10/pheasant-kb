@@ -33,14 +33,27 @@ class ResolveBody(BaseModel):
 
 
 def register_fleet_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/fleet")
+    @app.get(
+        "/fleet",
+        description=(
+            "The knowledge bases the caller administers, how many slots are free,\n"
+            "and their capacity requests. The operator sees every slot, with usage."
+        ),
+    )
     def list_fleet() -> dict:
         """The knowledge bases the caller administers, how many slots are free,
         and their capacity requests. The operator sees every slot, with usage."""
 
         return fleet.describe(services)
 
-    @app.post("/fleet/knowledge-bases")
+    @app.post(
+        "/fleet/knowledge-bases",
+        description=(
+            "Claim a free slot for a new knowledge base (Admin). The caller, and\n"
+            "anyone in ``admins``, becomes its Admin. ``409 FLEET_NO_CAPACITY`` when\n"
+            "no slot is free."
+        ),
+    )
     def create_knowledge_base(body: CreateBody) -> dict:
         """Claim a free slot for a new knowledge base (Admin). The caller, and
         anyone in ``admins``, becomes its Admin. ``409 FLEET_NO_CAPACITY`` when
@@ -50,7 +63,10 @@ def register_fleet_routes(app: FastAPI, *, services: Any) -> None:
             services, name=body.name, description=body.description, admins=list(body.admins)
         )
 
-    @app.post("/fleet/requests")
+    @app.post(
+        "/fleet/requests",
+        description="Ask the operator for more knowledge-base slots, or more room here.",
+    )
     def request_capacity(body: CapacityBody) -> dict:
         """Ask the operator for more knowledge-base slots, or more room here."""
 
@@ -58,7 +74,10 @@ def register_fleet_routes(app: FastAPI, *, services: Any) -> None:
             services, quantity=body.quantity, reason=body.reason, kind=body.kind
         )
 
-    @app.patch("/fleet/requests/{request_id}")
+    @app.patch(
+        "/fleet/requests/{request_id}",
+        description="Record the operator's answer to a capacity request. Provisions nothing.",
+    )
     def resolve_request(request_id: str, body: ResolveBody) -> dict:
         """Record the operator's answer to a capacity request. Provisions nothing."""
 

@@ -16,7 +16,15 @@ from pheasant.services import sync_wait, visibility
 
 
 def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/sources/{source_name}/wait")
+    @app.get(
+        "/sources/{source_name}/wait",
+        description=(
+            "Wait (up to 55 s) until nothing is outstanding for the source.\n"
+            "\n"
+            "``state`` is ``finished`` (``last_sync`` says how), ``running``,\n"
+            "``queued`` or ``not_started``; call again while ``timed_out``."
+        ),
+    )
     def wait_for_sync(
         source_name: str,
         since: str | None = None,
@@ -34,7 +42,17 @@ def register_sync_wait_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/visibility/wait")
+    @app.get(
+        "/visibility/wait",
+        description=(
+            "Wait (up to 55 s) until the write a token names is searchable.\n"
+            "\n"
+            "Pass the complete ``visibility.token`` unchanged. Call again while\n"
+            "``timed_out``. A fleet report also requires its exact indexed page.\n"
+            "Removal completes with ``state=removed`` and ``visible=false``.\n"
+            "Failed and superseded operations stop the wait without success."
+        ),
+    )
     def wait_for_visible(
         token: str,
         timeout_seconds: float = visibility.DEFAULT_WAIT_SECONDS,

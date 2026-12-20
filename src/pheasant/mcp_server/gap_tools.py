@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class GapTools:
     """``services.gaps`` adapters. Parse, call, return."""
@@ -120,7 +122,7 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     """Register the gap tools. ``mcp`` and ``anticipated`` are handed in so this
     module imports no SDK, for the reason ``register_readiness_tools`` gives."""
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_gaps"])
     @anticipated
     def list_gaps(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -137,14 +139,14 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_gaps(knowledge_base, status, cause, sort, limit, offset)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["describe_gap"])
     @anticipated
     def describe_gap(knowledge_base: str, gap_id: str) -> dict:
         """One gap: demand, cause and evidence, its questions, history, actions."""
 
         return tools.describe_gap(knowledge_base, gap_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["update_gap"])
     @anticipated
     def update_gap(  # noqa: PLR0913 - one argument per action field
         knowledge_base: str,
@@ -166,7 +168,7 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, gap_id, action, owner, reason, target, text, candidate_id, note
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["recheck_gap"])
     @anticipated
     def recheck_gap(knowledge_base: str, gap_id: str) -> dict:
         """Ask a gap's question again now; it closes only on a document it had
@@ -174,7 +176,7 @@ def register_gap_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.recheck_gap(knowledge_base, gap_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["mark_unanswered"])
     @anticipated
     def mark_unanswered(
         knowledge_base: str,

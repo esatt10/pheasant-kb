@@ -113,7 +113,23 @@ def config_for(work: Path, docs: Path, port: int) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Seed a small region for the UI render check. Prints the config path.\n"
+            "\n"
+            "Its own file rather than a string inside `ui/ci-render.mjs`, for two reasons\n"
+            "that both cost time before it moved here. Escaping a Python program through a\n"
+            "JavaScript template literal is a minefield — every backslash means something to\n"
+            "both languages — and the first version failed with an unterminated string\n"
+            "literal that was invisible in either file alone. And a seeding routine that\n"
+            "lives in a `.mjs` is a Python program nothing lints, formats or typechecks.\n"
+            "\n"
+            "It deliberately does **not** import from `tests/`. The version that did pulled\n"
+            "in pytest, so it passed locally where the dev extra is installed and failed in\n"
+            "CI's Node-only job; and a CI script coupled to test internals breaks whenever a\n"
+            "fixture is renamed, for a check that has nothing to do with the tests.\n"
+        )
+    )
     parser.add_argument("--work", required=True)
     parser.add_argument("--port", type=int, default=8799)
     args = parser.parse_args()

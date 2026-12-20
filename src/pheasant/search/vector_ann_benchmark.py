@@ -38,7 +38,11 @@ def _exact(matrix: np.ndarray, ids: list[str], query: np.ndarray, k: int, own: s
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure what an ANN index would cost this region in recall, before turning it on."
+        )
+    )
     parser.add_argument("--config", type=Path, default=Path("pheasant.yaml"))
     parser.add_argument("--index", default="ivf_hnsw_sq", choices=sorted(vector_ann.INDEX_TYPES))
     parser.add_argument("--queries", type=int, default=32)

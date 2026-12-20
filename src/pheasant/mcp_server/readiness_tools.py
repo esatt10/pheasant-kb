@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from pheasant.config.schema import SourceConfig, SourceType
+from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.registry.source_registry import SourceRegistry
 
 
@@ -266,7 +267,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     time travel, and an agent that assumes otherwise will ingest during a run.
     """
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_readiness_contract"])
     @anticipated
     def get_readiness_contract(knowledge_base: str | None = None) -> dict:
         """Report what this build supports, with a digest a harness can pin.
@@ -284,7 +285,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_readiness_contract(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["run_readiness_check"])
     @anticipated
     def run_readiness_check(
         knowledge_base: str | None = None,
@@ -299,7 +300,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.run_readiness_check(knowledge_base, gate_sets)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["submit_documents"])
     @anticipated
     def submit_documents(
         knowledge_base: str,
@@ -330,7 +331,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, documents, source_name, submission_id, agent_id, content_encoding
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_ingest_status"])
     @anticipated
     def get_ingest_status(
         knowledge_base: str,
@@ -341,14 +342,14 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_ingest_status(knowledge_base, idempotency_key, submission_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["acknowledge_ingest"])
     @anticipated
     def acknowledge_ingest(knowledge_base: str, submission_id: str | None = None) -> dict:
         """Cross the index barrier for receipts whose artifacts now exist."""
 
         return tools.acknowledge_ingest(knowledge_base, submission_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_index_queue"])
     @anticipated
     def get_index_queue(knowledge_base: str, limit: int = 50) -> dict:
         """Outstanding index tasks and whether an indexer has claimed each one.
@@ -367,7 +368,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_index_queue(knowledge_base, limit)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_indexing_timings"])
     @anticipated
     def get_indexing_timings(
         knowledge_base: str,
@@ -384,7 +385,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_indexing_timings(knowledge_base, hours, source, recent)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["reconcile_ingest"])
     @anticipated
     def reconcile_ingest(knowledge_base: str, submission_id: str | None = None) -> dict:
         """Reconcile submissions against what the region holds.
@@ -395,7 +396,7 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.reconcile_ingest(knowledge_base, submission_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["seal_snapshot"])
     @anticipated
     def seal_snapshot(
         knowledge_base: str,
@@ -414,14 +415,14 @@ def register_readiness_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.seal_snapshot(knowledge_base, label, sealed_by, note)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_snapshot"])
     @anticipated
     def get_snapshot(knowledge_base: str, snapshot_id: str) -> dict:
         """Return a snapshot's manifest and whether the region still stands there."""
 
         return tools.get_snapshot(knowledge_base, snapshot_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_snapshots"])
     @anticipated
     def list_snapshots(knowledge_base: str, limit: int = 50) -> dict:
         """Return every snapshot this region holds, saying which are sealed."""

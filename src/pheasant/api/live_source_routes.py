@@ -41,13 +41,16 @@ class KeepItemRequest(BaseModel):
 
 
 def register_live_source_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/live-sources")
+    @app.get(
+        "/live-sources",
+        description="Every live source, the region's switch and each source's last day of calls.",
+    )
     def list_live_sources() -> dict:
         """Every live source, the region's switch and each source's last day of calls."""
 
         return live_sources.list_all(services)
 
-    @app.post("/live-sources")
+    @app.post("/live-sources", description="Register a live source and make its @key.")
     def register_live_source(req: RegisterLiveSourceRequest) -> dict:
         """Register a live source and make its @key."""
 
@@ -62,13 +65,21 @@ def register_live_source_routes(app: FastAPI, *, services: Any) -> None:
             probe=req.probe,
         )
 
-    @app.get("/live-sources/settings")
+    @app.get(
+        "/live-sources/settings",
+        description="Whether live sources are asked, by default, and their limits.",
+    )
     def live_search_settings(knowledge_base: str | None = None) -> dict:
         """Whether live sources are asked, by default, and their limits."""
 
         return live_sources.describe_settings(services, knowledge_base)
 
-    @app.put("/live-sources/settings")
+    @app.put(
+        "/live-sources/settings",
+        description=(
+            "Turn live sources on or off, or change the default and limits, for every replica."
+        ),
+    )
     def update_live_search_settings(
         changes: dict[str, Any], knowledge_base: str | None = None
     ) -> dict:
@@ -76,25 +87,37 @@ def register_live_source_routes(app: FastAPI, *, services: Any) -> None:
 
         return live_sources.update_settings(services, changes, None, knowledge_base)
 
-    @app.get("/live-sources/{name}")
+    @app.get(
+        "/live-sources/{name}",
+        description="One live source: how it is reached, what was kept, its recent calls.",
+    )
     def describe_live_source(name: str) -> dict:
         """One live source: how it is reached, what was kept, its recent calls."""
 
         return live_sources.describe(services, name)
 
-    @app.post("/live-sources/{name}/test")
+    @app.post(
+        "/live-sources/{name}/test",
+        description="The tools pheasant may call on it and, with a query, one search of it.",
+    )
     def test_live_source(name: str, req: TestLiveSourceRequest) -> dict:
         """The tools pheasant may call on it and, with a query, one search of it."""
 
         return live_sources.test(services, name, req.query)
 
-    @app.post("/live-sources/{name}/keep")
+    @app.post(
+        "/live-sources/{name}/keep",
+        description="Read one result whole and index it as a document of the source.",
+    )
     def keep_live_item(name: str, req: KeepItemRequest) -> dict:
         """Read one result whole and index it as a document of the source."""
 
         return live_sources.keep_item(services, name, req.item_id)
 
-    @app.post("/live-sources/{name}/forget")
+    @app.post(
+        "/live-sources/{name}/forget",
+        description="Stop keeping one result; the next sync removes its document.",
+    )
     def forget_live_item(name: str, req: KeepItemRequest) -> dict:
         """Stop keeping one result; the next sync removes its document."""
 

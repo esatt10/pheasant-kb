@@ -30,6 +30,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class InventoryTools:
     """``services.inventory`` adapters. Parse, call, return."""
@@ -278,7 +280,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
     """Register the inventory tools. ``mcp`` and ``anticipated`` are handed in so
     this module imports no SDK, for the reason ``register_readiness_tools`` gives."""
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["describe_knowledge_base"])
     @anticipated
     def describe_knowledge_base(
         knowledge_base: str,
@@ -298,7 +300,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.describe_knowledge_base(knowledge_base, principal, principal_groups)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_documents"])
     @anticipated
     def list_documents(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -342,7 +344,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             exclude_documents,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["describe_source"])
     @anticipated
     def describe_source(
         knowledge_base: str,
@@ -363,7 +365,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.describe_source(knowledge_base, source_name, principal, principal_groups)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["describe_document"])
     @anticipated
     def describe_document(
         knowledge_base: str,
@@ -389,7 +391,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, path, source_name, principal, principal_groups
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_entity"])
     @anticipated
     def get_entity(
         knowledge_base: str,
@@ -407,7 +409,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_entity(knowledge_base, entity_id, name, principal, principal_groups)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_quality_issues"])
     @anticipated
     def list_quality_issues(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -445,7 +447,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             principal_groups,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_document_links"])
     @anticipated
     def list_document_links(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -488,7 +490,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             direction,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["browse_source"])
     @anticipated
     def browse_source(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -519,7 +521,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, source_name, path, limit, offset, principal, principal_groups
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["read_document"])
     @anticipated
     def read_document(  # noqa: PLR0913 - one argument per filter
         knowledge_base: str,
@@ -543,7 +545,7 @@ def register_inventory_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, path, source_name, chunk_id, principal, principal_groups
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["export_source"])
     @anticipated
     def export_source(  # noqa: PLR0913 - one argument per option
         knowledge_base: str,

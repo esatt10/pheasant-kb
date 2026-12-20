@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class WebResearchTools:
     """``services.web_research`` adapters. Parse, call, return."""
@@ -37,7 +39,7 @@ class WebResearchTools:
 
 
 def register_web_research_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["configure_web_research"])
     @anticipated
     def configure_web_research(
         knowledge_base: str,

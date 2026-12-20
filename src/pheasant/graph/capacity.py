@@ -288,7 +288,37 @@ def run(scales: tuple[int, ...], root: Path) -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "What a knowledge graph actually costs, measured (Phase 35.3).\n"
+            "\n"
+            "pheasant holds the whole graph in memory as a :class:`~pheasant.graph.simple.\n"
+            "SimpleMultiDiGraph` and persists it as one zstd node-link blob. That is fine\n"
+            "at 5 MB of corpus and impossible at hundreds of GB, and the interesting\n"
+            "question — the one that decides whether to shard, to move the graph into the\n"
+            "database, or to do nothing — is *where between those it stops being fine*.\n"
+            "\n"
+            'Phase 34.7 asked a version of this and answered "not a memory problem",\n'
+            "measuring 20.5 MB at 13.5k nodes and 205 MB at 135k. That was true and is\n"
+            "still true, but it stopped at 10x the demo corpus and drew the conclusion for\n"
+            "every scale. This module exists so the recommendation is a number rather than\n"
+            "an extrapolation, and so it can be re-run on real hardware instead of trusted\n"
+            "from a doc.\n"
+            "\n"
+            "Run it with ``python -m pheasant.graph.capacity``. Deterministic, offline, and\n"
+            "it measures four things per scale point:\n"
+            "\n"
+            "* **resident bytes** — what the container actually has to be given, via\n"
+            "  ``tracemalloc`` for the graph itself plus RSS delta for the true cost\n"
+            "  including interpreter overhead;\n"
+            "* **persisted bytes** — compressed and uncompressed, since the uncompressed\n"
+            "  size is what a save has to serialize and hold transiently;\n"
+            "* **save and load seconds** — the load is what a restart pays before serving,\n"
+            "  and the save is what every checkpoint pays;\n"
+            "* **edge-scan milliseconds** — the ``_scan_edges`` query path, which is\n"
+            "  O(edges) with no index and lands on user-visible search latency.\n"
+        )
+    )
     parser.add_argument(
         "--files",
         default="2000,20000,100000,500000",

@@ -356,7 +356,16 @@ def run_capacity(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Offline sync-throughput benchmark for local capacity planning.\n"
+            "\n"
+            "Run with ``python -m pheasant.sync.benchmark``. The fixture is generated in a\n"
+            "temporary directory, uses deterministic text and optional stub embeddings, and\n"
+            "never calls a network service. Results are JSON so CI or a capacity worksheet\n"
+            "can compare worker counts without scraping prose.\n"
+        )
+    )
     parser.add_argument(
         "--mode",
         choices=("workers", "capacity"),

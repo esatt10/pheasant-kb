@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class AccessTools:
     """``services.access`` adapters."""
@@ -94,7 +96,7 @@ class AccessTools:
 
 
 def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_access"])
     @anticipated
     def list_access() -> dict:
         """Who has access to this knowledge base and what you may grant.
@@ -106,7 +108,7 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_access()
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["grant_access"])
     @anticipated
     def grant_access(
         email: str,
@@ -125,7 +127,7 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.grant_access(email, role, organization, display_name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["revoke_access"])
     @anticipated
     def revoke_access(email: str, organization: str | None = None) -> dict:
         """Remove a person's access. Their sessions, personal keys and connected
@@ -134,7 +136,7 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.revoke_access(email, organization)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["connect_organization"])
     @anticipated
     def connect_organization(
         tenant_id: str,
@@ -153,7 +155,7 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.connect_organization(tenant_id, name, domains, default_role)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["disconnect_organization"])
     @anticipated
     def disconnect_organization(tenant_id: str) -> dict:
         """Disconnect an organization (Admin only): its people can no longer
@@ -161,7 +163,7 @@ def register_access_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.disconnect_organization(tenant_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["offboarding"])
     @anticipated
     def offboarding(
         action: str = "list",

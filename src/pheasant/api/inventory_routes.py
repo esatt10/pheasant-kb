@@ -75,7 +75,10 @@ def ranged_bytes(
 
 
 def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/knowledge-base/overview")
+    @app.get(
+        "/knowledge-base/overview",
+        description="Sources with their document counts, totals and file types.",
+    )
     def knowledge_base_overview(
         principal: str | None = None,
         principal_groups: list[str] | None = Query(default=None),
@@ -84,7 +87,13 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
 
         return inventory.overview(services, None, principal, principal_groups)
 
-    @app.get("/documents")
+    @app.get(
+        "/documents",
+        description=(
+            "The indexed documents, filtered and paged. ``extension`` and\n"
+            "``exclude_document`` repeat."
+        ),
+    )
     def list_documents(  # noqa: PLR0913 - one parameter per filter
         source_name: str | None = None,
         extension: list[str] | None = Query(default=None),
@@ -116,7 +125,10 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/sources/{source_name}/overview")
+    @app.get(
+        "/sources/{source_name}/overview",
+        description="One source in detail: what it holds and what it links to.",
+    )
     def describe_source(
         source_name: str,
         principal: str | None = None,
@@ -126,7 +138,20 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
 
         return inventory_detail.source(services, source_name, None, principal, principal_groups)
 
-    @app.get("/sources/{source_name}/export", response_model=None)
+    @app.get(
+        "/sources/{source_name}/export",
+        response_model=None,
+        description=(
+            "Every document of one source (or of one folder in it) as one file.\n"
+            "\n"
+            "The JSON answer is MCP ``export_source``'s, paged by size. ``download=true``\n"
+            "is this adapter's own difference, on purpose: the whole selection as one\n"
+            "attachment (``source_export.export_source_file``), written to a temporary\n"
+            "file and streamed, so ``curl -O`` and the UI get one archive holding the\n"
+            "source's tree rather than parts each holding a slice of it. The paging\n"
+            "headers stay, for a source past the one-file ceiling."
+        ),
+    )
     def export_source(  # noqa: PLR0913 - one argument per option
         source_name: str,
         format: str = "zip",  # noqa: A002 - the public query parameter's name
@@ -182,7 +207,10 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             background=BackgroundTask(Path(handle.name).unlink, missing_ok=True),
         )
 
-    @app.get("/documents/detail")
+    @app.get(
+        "/documents/detail",
+        description="One document in detail: outline, symbols, links in and out.",
+    )
     def describe_document(
         path: str,
         source_name: str | None = None,
@@ -195,7 +223,10 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             services, path, source_name, None, principal, principal_groups
         )
 
-    @app.get("/entities")
+    @app.get(
+        "/entities",
+        description="One entity's card: its names, sources and the documents mentioning it.",
+    )
     def get_entity(
         id: str | None = None,  # noqa: A002 - the query parameter's name
         name: str | None = None,
@@ -212,7 +243,9 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             principal_groups=principal_groups,
         )
 
-    @app.get("/quality")
+    @app.get(
+        "/quality", description="The files flagged for cleanup, worst first, each with its reasons."
+    )
     def quality_issues(  # noqa: PLR0913 - one argument per filter
         source_name: str | None = None,
         severity: str | None = None,
@@ -237,7 +270,10 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/documents/links")
+    @app.get(
+        "/documents/links",
+        description="Links between documents, summarised and paged. ``edge_type`` repeats.",
+    )
     def list_document_links(  # noqa: PLR0913 - one parameter per filter
         source_name: str | None = None,
         other_source: str | None = None,
@@ -268,7 +304,14 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/documents/tree")
+    @app.get(
+        "/documents/tree",
+        description=(
+            "One folder of a source: its sub-folders with counts, and its files.\n"
+            "\n"
+            "With no ``source_name``, the level above every source: the sources."
+        ),
+    )
     def browse_source(  # noqa: PLR0913 - one parameter per filter
         source_name: str | None = None,
         path: str = "",
@@ -294,7 +337,7 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/documents/content")
+    @app.get("/documents/content", description="One document's content, classified for a viewer.")
     def read_document(
         path: str,
         source_name: str | None = None,
@@ -315,7 +358,18 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             ),
         )
 
-    @app.get("/documents/raw")
+    @app.get(
+        "/documents/raw",
+        description=(
+            "A binary document's original bytes, for a browser's own viewer.\n"
+            "\n"
+            "HTTP only, on purpose: a PDF viewer, an ``<img>`` and an ``<audio>``\n"
+            "element read bytes, and an agent reads the extracted text through\n"
+            "``read_document`` instead. Served inline with ``nosniff`` so a browser\n"
+            "renders it as the type pheasant indexed and nothing else; the UI\n"
+            "fetches it with its token and hands the viewer an object URL."
+        ),
+    )
     def raw_document(
         request: Request,
         path: str,
@@ -360,7 +414,20 @@ def register_inventory_routes(app: FastAPI, *, services: Any) -> None:
             )
         return FileResponse(found["path"], media_type=found["mime_type"], headers=headers)
 
-    @app.get("/documents/page")
+    @app.get(
+        "/documents/page",
+        description=(
+            "A fetched web page's HTML as it was indexed, for the viewer's frame.\n"
+            "\n"
+            "HTTP only, like ``/documents/raw``: it exists so a person can set the\n"
+            "page beside the text extracted from it, and an agent reads that text\n"
+            "through ``read_document``. It is somebody else's markup served from\n"
+            "this origin, so it can never run here: ``Content-Security-Policy:\n"
+            "sandbox`` gives a direct navigation an opaque origin with no scripts,\n"
+            "and ``attachment`` makes that navigation a download in the first place.\n"
+            "The UI fetches the text and draws it in a frame that runs nothing."
+        ),
+    )
     def page_snapshot(
         path: str,
         source_name: str | None = None,

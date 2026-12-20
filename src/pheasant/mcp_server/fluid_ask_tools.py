@@ -1,11 +1,12 @@
 """Opt-in extractive composition Ask for workspace MCP endpoints."""
 
 from pheasant.mcp_server import kb_endpoints
+from pheasant.mcp_server.descriptions import TOOLS
 from pheasant.services import fluid, fluid_ask, kb_scope
 
 
 def register_fluid_ask_tools(mcp, tools, anticipated):
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["ask_composition"])
     @anticipated
     def ask_composition(
         composition_v1: bool,

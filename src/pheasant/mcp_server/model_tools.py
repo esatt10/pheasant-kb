@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class ModelTools:
     """``services.models`` adapters. Parse, call, return."""
@@ -181,13 +183,13 @@ class ModelTools:
 
 
 def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_model_routing"])
     @anticipated
     def get_model_routing(knowledge_base: str) -> dict:
         """Get automatic model routing settings, defaults and whether you can save them."""
         return tools.get_model_routing(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["configure_model_routing"])
     @anticipated
     def configure_model_routing(knowledge_base: str, configuration: dict) -> dict:
         """Save region routing defaults (Contributor/Admin). configuration has mode
@@ -198,7 +200,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         """
         return tools.configure_model_routing(knowledge_base, configuration)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_models"])
     @anticipated
     def list_models(knowledge_base: str) -> dict:
         """List the models this region offers, by kind, and the default of each.
@@ -215,7 +217,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_models(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["select_embedding_model"])
     @anticipated
     def select_embedding_model(knowledge_base: str, embedding: str) -> dict:
         """Switch the embedding model the whole region indexes and searches with
@@ -229,7 +231,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.select_embedding_model(knowledge_base, embedding)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_usage"])
     @anticipated
     def get_usage(knowledge_base: str, days: int = 30) -> dict:
         """What the region was used for over the last ``days`` days (Admin only).
@@ -246,7 +248,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_usage(knowledge_base, days)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_model_prices"])
     @anticipated
     def get_model_prices(knowledge_base: str) -> dict:
         """What each catalog model costs per million tokens (operator admin only).
@@ -259,7 +261,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.get_model_prices(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_model_prices"])
     @anticipated
     def set_model_prices(knowledge_base: str, prices: dict) -> dict:
         """Set or clear model prices at runtime (operator admin only).
@@ -273,7 +275,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.set_model_prices(knowledge_base, prices)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["export_usage"])
     @anticipated
     def export_usage(knowledge_base: str, days: int = 30, format: str = "csv") -> dict:  # noqa: A002
         """The Admin page's usage measures as one file (Admin only).
@@ -290,7 +292,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.export_usage(knowledge_base, days, format)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["export_usage_traces"])
     @anticipated
     def export_usage_traces(  # noqa: PLR0913 - one argument per filter, as on HTTP
         knowledge_base: str,
@@ -338,7 +340,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             job=job,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_default_models"])
     @anticipated
     def set_default_models(
         knowledge_base: str, chat: str | None = None, decision: str | None = None
@@ -351,7 +353,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.set_default_models(knowledge_base, chat, decision)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_usage_sessions"])
     @anticipated
     def list_usage_sessions(
         knowledge_base: str,
@@ -411,7 +413,7 @@ def register_model_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             before,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_usage_session"])
     @anticipated
     def get_usage_session(
         knowledge_base: str,

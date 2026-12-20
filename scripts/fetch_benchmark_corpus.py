@@ -194,7 +194,39 @@ def judgements(claims: list[dict], paths: dict[int, str]) -> list[dict[str, Any]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Materialize a public retrieval benchmark as a pheasant source directory.\n"
+            "\n"
+            "The demo corpus this replaces was written by the seeding script, which meant\n"
+            "its known-positives were written by the seeding script too — so every number\n"
+            "the evaluation and tuning planes produced over it was, at bottom, a\n"
+            "measurement of the fixture's own opinion. That is fine for asserting the\n"
+            "machinery runs and worthless for showing what the machinery *says*.\n"
+            "\n"
+            "SciFact fixes that at the root. Each claim comes with the document whose\n"
+            "sentences a domain expert annotated as supporting or contradicting it, which\n"
+            "is the same judgement pheasant calls typed proof: somebody looked, and said so.\n"
+            "It is also the canonical small retrieval benchmark — one of the BEIR tasks,\n"
+            "and the dataset most open-source retrieval stacks report on — so the numbers\n"
+            "are comparable to something outside this repository.\n"
+            "\n"
+            "Three properties this script owes its callers.\n"
+            "\n"
+            "**Deterministic.** The subset is chosen by a stated rule with a fixed seed, not\n"
+            "picked. A demo corpus assembled by hand until the charts looked good would be\n"
+            "a worse lie than the synthetic one, because it would look real.\n"
+            "\n"
+            "**Network only here.** The offline suite never runs this. It is invoked by the\n"
+            "screenshot script and by CI, both of which already have network, and its output\n"
+            "is an ordinary directory of documents that pheasant indexes through the normal\n"
+            "pipeline with no special casing.\n"
+            "\n"
+            "**Mixed formats, on purpose.** A quarter of the abstracts are written as real\n"
+            "PDFs. The retrieval numbers then come from a corpus that genuinely exercised\n"
+            "the PDF extraction path, rather than from Markdown standing in for documents.\n"
+        )
+    )
     parser.add_argument("--manifest", default=str(DEFAULT_MANIFEST))
     parser.add_argument("--cache", default=str(REPO / ".benchmark-cache"))
     parser.add_argument("--out", required=True, help="Where to write the corpus directory.")

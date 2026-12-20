@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class FleetTools:
     """``services.fleet`` adapters. Parse, call, return."""
@@ -149,7 +151,7 @@ class FleetTools:
 
 
 def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_fleet"])
     @anticipated
     def list_fleet() -> dict:
         """List the knowledge bases you administer in this fleet and its capacity.
@@ -163,7 +165,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.list_fleet()
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["create_knowledge_base"])
     @anticipated
     def create_knowledge_base(
         name: str,
@@ -190,7 +192,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             name, description, admins, placement, ttl_days, visibility, template, copy_from, sources
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["manage_knowledge_base"])
     @anticipated
     def manage_knowledge_base(
         knowledge_base: str,
@@ -231,7 +233,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             acknowledge_dependents,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["request_capacity"])
     @anticipated
     def request_capacity(quantity: int = 1, reason: str = "", kind: str = "slots") -> dict:
         """Ask the region's operator for more capacity (Admin only).
@@ -243,7 +245,7 @@ def register_fleet_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
 
         return tools.request_capacity(quantity, reason, kind)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["resolve_capacity_request"])
     @anticipated
     def resolve_capacity_request(request_id: str, status: str, note: str = "") -> dict:
         """Record the operator's answer to a capacity request: ``status`` is

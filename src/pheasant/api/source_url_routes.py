@@ -26,7 +26,15 @@ class EditSourceUrlsRequest(BaseModel):
 
 
 def register_source_url_routes(app: FastAPI, *, services: Any) -> None:
-    @app.post("/sources/{source_name}/urls")
+    @app.post(
+        "/sources/{source_name}/urls",
+        description=(
+            "Add URLs to a web collection or remove them, keeping every other page.\n"
+            "\n"
+            "``urls`` is the list afterwards; ``added``/``removed`` what changed, and\n"
+            "``already_listed``/``not_listed`` what did not need to."
+        ),
+    )
     def edit_source_urls(source_name: str, req: EditSourceUrlsRequest) -> dict:
         """Add URLs to a web collection or remove them, keeping every other page.
 

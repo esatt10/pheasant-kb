@@ -398,7 +398,17 @@ def run_repository_benchmark(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Offline architecture regression benchmark over real public repositories.\n"
+            "\n"
+            "CI checks out five public repositories, then this module samples their actual\n"
+            "source files deterministically. All indexing and retrieval remain offline: the\n"
+            "stub embedder supplies vectors, the assistant is disabled, and no provider key\n"
+            "is read. The committed budgets are deliberately guard rails for significant\n"
+            "regressions rather than microbenchmark assertions on a shared GitHub runner.\n"
+        )
+    )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--repositories-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

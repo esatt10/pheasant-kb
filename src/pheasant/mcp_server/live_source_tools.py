@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 ACTIONS = ("list", "describe", "add", "test", "keep", "forget", "settings", "on", "off")
 
 
@@ -83,7 +85,7 @@ class LiveSourceTools:
 
 
 def register_live_source_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["live_sources"])
     @anticipated
     def live_sources(  # noqa: PLR0913 - one argument per field
         knowledge_base: str,

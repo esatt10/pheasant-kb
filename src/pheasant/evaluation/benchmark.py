@@ -296,7 +296,41 @@ def run_benchmark(*, queries: int = 40, files: int = 120, seed: int = 1337) -> d
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Measure what an evaluation batch actually costs, and check the model against "
+            "it.\n"
+            "\n"
+            '`capacity.py` holds the coefficients that answer "how big should the evaluation\n'
+            'node and its volume be". This is the run that produces them, and the run that\n'
+            "notices when they have rotted.\n"
+            "\n"
+            "Deterministic and fully offline: a seeded generator writes a synthetic corpus\n"
+            "and a synthetic ledger, then a **real** batch runs through the real search path\n"
+            "— no mocked retrieval anywhere, for the same reason\n"
+            "`pheasant.artifacts.benchmark` refuses to mock its own. A measurement taken\n"
+            "against a stand-in measures the stand-in.\n"
+            "\n"
+            "What comes out is three things:\n"
+            "\n"
+            "* **measured** — what this machine actually did: seconds, milliseconds per\n"
+            "  replay, bytes landed in ``/state``, peak checkpoint bytes.\n"
+            "* **projected** — what :func:`pheasant.capacity.project_evaluation` said it\n"
+            "  would do, for the same shape.\n"
+            "* **ladder** — the projection at production cohort sizes, which is the table an\n"
+            "  operator sizing a volume actually reads.\n"
+            "\n"
+            "The comparison is the point. A model whose numbers nobody checks against a\n"
+            "machine is a model that quietly stops describing anything, and the specific\n"
+            "failure it guards is the one this repository has already shipped once: a\n"
+            "coefficient measured on a small corpus, extrapolated as a line, that was\n"
+            "actually a curve.\n"
+            "\n"
+            "Reproduce with::\n"
+            "\n"
+            "    python -m pheasant.evaluation.benchmark --output evaluation-capacity.json\n"
+        )
+    )
     parser.add_argument("--queries", type=int, default=40)
     parser.add_argument("--files", type=int, default=120)
     parser.add_argument("--seed", type=int, default=1337)

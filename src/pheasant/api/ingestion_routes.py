@@ -79,7 +79,24 @@ def register_ingestion_routes(
         if inbound_method(authorization, token_env, INGESTION_LAND, identity) is None:
             raise HTTPException(status_code=401, detail="invalid landing service token")
 
-    @app.api_route(LANDING_PATH, methods=["GET", "POST"])
+    @app.api_route(
+        LANDING_PATH,
+        methods=["GET", "POST"],
+        description=(
+            "Write one submitted document where committed state is writable.\n"
+            "\n"
+            "This is the far side of `ingestion/landing_service.py`, and the whole\n"
+            "of what crosses the boundary: a serving replica cannot write `/state`,\n"
+            "so it forwards the bytes and this performs the identical local write.\n"
+            "`LocalLandingZone` is the same object a standalone container uses, so\n"
+            "there is one implementation of the write rather than a second ingestion\n"
+            "path — which is the property the whole module exists to protect.\n"
+            "\n"
+            "``GET`` answers where a source *would* land without writing anything,\n"
+            "because a caller registering the source needs this process's absolute\n"
+            "path rather than a guess built from its own mounts."
+        ),
+    )
     async def internal_land(
         request: Request,
         source_name: str,
@@ -152,7 +169,28 @@ def register_ingestion_routes(
             refusal = LandingZoneUnwritable(name, exc)
             raise HTTPException(status_code=refusal.status, detail=str(refusal)) from exc
 
-    @app.post("/sources/upload")
+    @app.post(
+        "/sources/upload",
+        description=(
+            "Index documents dropped into the UI, with no filesystem setup.\n"
+            "\n"
+            "The files land in a directory under ``/state/uploads`` which is\n"
+            "registered as an ordinary ``document_folder`` source — so they flow\n"
+            "through the same connector → chunk → graph pipeline as everything\n"
+            "else, get the same idempotent re-sync, and can be removed by deleting\n"
+            "the source. There is deliberately no second ingestion path.\n"
+            "\n"
+            "Uploading again into the same source name adds to it rather than\n"
+            'replacing it, which is what "drop a few more files in" should mean. A\n'
+            "file whose name already holds the same bytes is not stored twice: it is\n"
+            "reported ``unchanged``.\n"
+            "\n"
+            "``background=true`` answers as soon as the files are received, with an\n"
+            "``upload`` job that lands them, registers the source and starts its\n"
+            "sync; the person carries on and the jobs tray shows the progress. The\n"
+            "same files dropped again while that job runs return the same job."
+        ),
+    )
     async def upload_documents(
         files: Annotated[list[UploadFile], File()],
         source_name: Annotated[str, Form()] = "uploads",

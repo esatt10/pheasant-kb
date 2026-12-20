@@ -24,6 +24,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from pheasant.mcp_server.descriptions import RESOURCES, TOOLS
+
 ARTIFACT_APP_URI = "ui://pheasant/artifact-view.html"
 ARTIFACT_APP_MIME = "text/html;profile=mcp-app"
 ARTIFACT_APP_PATH = Path(__file__).parent / "apps" / "artifact_view.html"
@@ -195,7 +197,10 @@ class ArtifactTools:
 def register_artifact_tools(
     mcp: Any, tools: Any, anticipated: Any, anticipated_resource: Any
 ) -> None:
-    @mcp.resource("pheasant://knowledge-bases/{kb_id}/artifact-records")
+    @mcp.resource(
+        "pheasant://knowledge-bases/{kb_id}/artifact-records",
+        description=RESOURCES["artifact_records_resource"],
+    )
     @anticipated_resource
     def artifact_records_resource(kb_id: str) -> str:
         """The region's current typed artifact knowledge, visible to this caller."""
@@ -204,7 +209,7 @@ def register_artifact_tools(
         tools._require_knowledge_base(kb_id)
         return json.dumps(list_records(tools.services), default=str)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["save_retrieval_baseline"])
     @anticipated
     def save_retrieval_baseline(knowledge_base: str, name: str) -> dict:
         """Keep the complete configured base as a named, immutable tuning bundle.
@@ -217,7 +222,7 @@ def register_artifact_tools(
         tools._require_knowledge_base(knowledge_base)
         return save_base(tools.services, name)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["delete_evaluation_run"])
     @anticipated
     def delete_evaluation_run(knowledge_base: str, run_id: str) -> dict:
         """Delete a terminal evaluation job and its replay/metric history; outputs survive."""
@@ -226,7 +231,7 @@ def register_artifact_tools(
         tools._require_knowledge_base(knowledge_base)
         return delete_evaluation(tools.services, run_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["delete_tuning_experiment"])
     @anticipated
     def delete_tuning_experiment(knowledge_base: str, experiment_id: str) -> dict:
         """Delete terminal tuning history and cold trials; promoted configurations survive."""
@@ -235,7 +240,7 @@ def register_artifact_tools(
         tools._require_knowledge_base(knowledge_base)
         return delete_tuning(tools.services, experiment_id)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["record_artifact"])
     @anticipated
     def record_artifact(
         knowledge_base: str,
@@ -274,7 +279,7 @@ def register_artifact_tools(
             ),
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_artifact_records"])
     @anticipated
     def list_artifact_records(
         knowledge_base: str,
@@ -288,7 +293,7 @@ def register_artifact_tools(
         tools._require_knowledge_base(knowledge_base)
         return list_records(tools.services, principal, scope=scope, current_only=current_only)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_artifact_candidates"])
     @anticipated
     def list_artifact_candidates(
         knowledge_base: str,
@@ -300,7 +305,7 @@ def register_artifact_tools(
         """Review unadmitted artifact proposals and their observation evidence."""
         return tools.list_memory_candidates(knowledge_base, status, rule_id, principal, max_results)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["promote_artifact_candidate"])
     @anticipated
     def promote_artifact_candidate(
         knowledge_base: str, candidate_id: str, principal: str | None = None
@@ -308,7 +313,7 @@ def register_artifact_tools(
         """Admit a reviewed proposal through the typed artifact write path."""
         return tools.promote_memory_candidate(knowledge_base, candidate_id, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["reject_artifact_candidate"])
     @anticipated
     def reject_artifact_candidate(
         knowledge_base: str, candidate_id: str, principal: str | None = None
@@ -316,13 +321,13 @@ def register_artifact_tools(
         """Reject an artifact proposal permanently; formation will not suggest it again."""
         return tools.reject_memory_candidate(knowledge_base, candidate_id, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["consolidate_artifacts"])
     @anticipated
     def consolidate_artifacts(knowledge_base: str) -> dict:
         """Apply scope TTLs, supersession retention, reinforcement and compaction."""
         return tools.memory_consolidate(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["synthesize_artifacts"])
     @anticipated
     def synthesize_artifacts(knowledge_base: str) -> dict:
         """Explicitly synthesize a redundant artifact cluster when configured."""
@@ -341,7 +346,7 @@ def register_artifact_tools(
 
         return artifact_app_html()
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_artifacts"])
     @anticipated
     def list_artifacts(
         knowledge_base: str,
@@ -376,7 +381,10 @@ def register_artifact_tools(
             archived=archived,
         )
 
-    @mcp.tool(meta={"ui": {"resourceUri": ARTIFACT_APP_URI}, "ui/resourceUri": ARTIFACT_APP_URI})
+    @mcp.tool(
+        meta={"ui": {"resourceUri": ARTIFACT_APP_URI}, "ui/resourceUri": ARTIFACT_APP_URI},
+        description=TOOLS["get_artifact"],
+    )
     @anticipated
     def get_artifact(knowledge_base: str, artifact_id: str, principal: str | None = None) -> dict:
         """One kept artifact with its contents, shown in pheasant's artifact view.
@@ -391,7 +399,7 @@ def register_artifact_tools(
 
         return tools.get_artifact(knowledge_base, artifact_id, principal=principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["save_artifact"])
     @anticipated
     def save_artifact(
         knowledge_base: str,
@@ -440,7 +448,7 @@ def register_artifact_tools(
             scope=scope,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["view_artifact"])
     @anticipated
     def view_artifact(
         knowledge_base: str,
@@ -463,7 +471,7 @@ def register_artifact_tools(
             knowledge_base, artifact_id, file=file, mode=mode, theme=theme, principal=principal
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["export_artifact"])
     @anticipated
     def export_artifact(
         knowledge_base: str,
@@ -483,7 +491,7 @@ def register_artifact_tools(
             knowledge_base, artifact_id, format=format, file=file, principal=principal
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["delete_artifact"])
     @anticipated
     def delete_artifact(
         knowledge_base: str, artifact_id: str, principal: str | None = None
@@ -492,7 +500,7 @@ def register_artifact_tools(
 
         return tools.delete_artifact(knowledge_base, artifact_id, principal=principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["delete_artifacts"])
     @anticipated
     def delete_artifacts(
         knowledge_base: str,
@@ -523,7 +531,7 @@ def register_artifact_tools(
             principal=principal,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["archive_artifacts"])
     @anticipated
     def archive_artifacts(
         knowledge_base: str,
@@ -552,7 +560,7 @@ def register_artifact_tools(
             principal=principal,
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["get_artifact_settings"])
     @anticipated
     def get_artifact_settings(knowledge_base: str) -> dict:
         """How this region keeps artifacts: auto_save, indexing schedule, retention.
@@ -563,7 +571,7 @@ def register_artifact_tools(
 
         return tools.artifact_settings(knowledge_base)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["configure_artifacts"])
     @anticipated
     def configure_artifacts(
         knowledge_base: str, changes: dict, principal: str | None = None

@@ -34,7 +34,16 @@ class ExportJobBody(BaseModel):
 
 
 def register_job_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
-    @app.post("/sources/{source_name}/exports", status_code=202)
+    @app.post(
+        "/sources/{source_name}/exports",
+        status_code=202,
+        description=(
+            "Start exporting a source (or one folder of it) as a background job.\n"
+            "\n"
+            "Idempotent: the same request over unchanged content returns the job\n"
+            "already running, or the finished one and its file (``reused``)."
+        ),
+    )
     def start_source_export(source_name: str, body: ExportJobBody | None = None) -> dict:
         """Start exporting a source (or one folder of it) as a background job.
 
@@ -56,20 +65,35 @@ def register_job_routes(app: FastAPI, *, services: Any, jobs: Any) -> None:
             ),
         )
 
-    @app.get("/jobs/{job_id}/download", response_model=None)
+    @app.get(
+        "/jobs/{job_id}/download",
+        response_model=None,
+        description="A finished export's file (``part`` for a selection past one file).",
+    )
     def download_job_file(job_id: str, part: int = 0) -> FileResponse:
         """A finished export's file (``part`` for a selection past one file)."""
 
         path, filename, media_type = export_jobs.download(services, jobs, job_id, part)
         return FileResponse(path, media_type=media_type, filename=filename)
 
-    @app.get("/jobs/{job_id}/wait")
+    @app.get(
+        "/jobs/{job_id}/wait",
+        description="The job once it finishes, or as it stands after the wait (``timed_out``).",
+    )
     def wait_for_job(job_id: str, timeout_seconds: float = 30.0) -> dict:
         """The job once it finishes, or as it stands after the wait (``timed_out``)."""
 
         return job_wait.wait_for_job(jobs, job_id, timeout_seconds)
 
-    @app.get("/jobs/{job_id}/events")
+    @app.get(
+        "/jobs/{job_id}/events",
+        description=(
+            "One job as server-sent events: every change, then the terminal record.\n"
+            "\n"
+            "An async generator polling the shared record, for the reason\n"
+            "``/jobs/stream`` gives: the job may be running in another process."
+        ),
+    )
     def job_events(job_id: str) -> StreamingResponse:
         """One job as server-sent events: every change, then the terminal record.
 

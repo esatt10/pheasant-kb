@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pheasant.mcp_server.descriptions import TOOLS
+
 
 class GuardTools:
     """``services.content_guard`` adapters."""
@@ -115,7 +117,7 @@ class GuardTools:
 
 
 def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["set_guard_policy"])
     @anticipated
     def set_guard_policy(
         knowledge_base: str, changes: dict[str, Any] | None = None, principal: str | None = None
@@ -127,7 +129,7 @@ def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         business_contact_exception (GTM, workspace only), scope. Audited."""
         return tools.set_guard_policy(knowledge_base, changes, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["list_sensitive_findings"])
     @anticipated
     def list_sensitive_findings(
         knowledge_base: str,
@@ -145,7 +147,7 @@ def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
             knowledge_base, source_name, category, None, status, exception, limit, offset
         )
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["resolve_finding"])
     @anticipated
     def resolve_finding(
         knowledge_base: str,
@@ -159,7 +161,7 @@ def register_guard_tools(mcp: Any, tools: Any, anticipated: Any) -> None:
         dismiss, or erase (remove it and keep it out of every sync). Audited."""
         return tools.resolve_finding(knowledge_base, source_name, path, action, note, principal)
 
-    @mcp.tool()
+    @mcp.tool(description=TOOLS["scan_for_sensitive_content"])
     @anticipated
     def scan_for_sensitive_content(
         knowledge_base: str, source_name: str | None = None, offset: int = 0, limit: int = 500

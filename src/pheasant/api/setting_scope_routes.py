@@ -17,7 +17,10 @@ from pheasant.services import setting_scopes
 
 
 def register_setting_scope_routes(app: FastAPI, *, services: Any) -> None:
-    @app.get("/settings/scopes")
+    @app.get(
+        "/settings/scopes",
+        description="Transport adapter. The operation is `services.setting_scopes.catalog`.",
+    )
     def list_setting_scopes(knowledge_base: str | None = None) -> dict:
         """Transport adapter. The operation is `services.setting_scopes.catalog`."""
 
