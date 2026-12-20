@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.config.schema import SourceType
+from pheasant.persistence import workspace_scope
 
 
 def adopt_source(config: Any, state: Any, source: Any) -> bool:
@@ -28,7 +29,7 @@ def adopt_source(config: Any, state: Any, source: Any) -> bool:
 def taxonomy_enabled(config: Any, state: Any) -> bool:
     rows = state.rows(
         "SELECT data_json FROM region_settings WHERE kb_id=? AND section='artifacts'",
-        (config.knowledge_base_id,),
+        (workspace_scope.settings_key(config.knowledge_base_id),),
     )
     values = json.loads(rows[0]["data_json"]) if rows else {}
     return bool(values.get("taxonomy_enabled", config.artifacts.taxonomy_enabled))

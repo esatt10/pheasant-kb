@@ -8,6 +8,8 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import workspace_scope
+
 logger = logging.getLogger(__name__)
 
 SECTION = "models"
@@ -26,9 +28,11 @@ def catalog(config: Any) -> list[Any]:
 
 def stored_id(state: Any, kb_id: str) -> str | None:
     try:
-        rows = state.rows(
-            "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?", (kb_id, SECTION)
-        )
+        with workspace_scope.pool():
+            rows = state.rows(
+                "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?",
+                (kb_id, SECTION),
+            )
     except Exception:  # noqa: BLE001 - a state store with no schema yet has no selection
         return None
     if not rows:
@@ -50,13 +54,14 @@ def active_id(config: Any, state: Any) -> str | None:
 
 def select(state: Any, kb_id: str, embedding_id: str, actor: str | None) -> None:
     now = datetime.now(UTC).isoformat(timespec="seconds")
-    state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (kb_id, SECTION, json.dumps({"embedding": embedding_id}), now, actor),
-    )
+    with workspace_scope.pool():
+        state.execute(
+            "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
+            "data_json=excluded.data_json, updated_at=excluded.updated_at, "
+            "updated_by=excluded.updated_by",
+            (kb_id, SECTION, json.dumps({"embedding": embedding_id}), now, actor),
+        )
 
 
 def _point(settings: Any, entry: Any) -> None:

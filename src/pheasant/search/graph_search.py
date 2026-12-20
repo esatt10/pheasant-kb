@@ -7,6 +7,7 @@ from typing import Any
 
 from pheasant.graph.provenance import PROVENANCE_ATTRIBUTES, UNRANKED_EDGE_TYPES
 from pheasant.graph.simple import UNSEARCHED_NODE_TYPES, SimpleMultiDiGraph
+from pheasant.search.criteria import arm_scope, source_admits
 from pheasant.search.text_store import _STOPWORDS
 
 logger = logging.getLogger(__name__)
@@ -34,16 +35,21 @@ def search_graph(
     include_relationships: bool = True,
     node_index: Any = None,
     wasm_relationship_search: bool = False,
+    source_names: list[str] | None = None,
 ) -> list[dict[str, Any]]:
+    scoped = None if source_name else source_names
     remote = getattr(graph, "remote_search", None)
     if callable(remote):
+        extra: dict[str, Any] = {"source_names": list(scoped)} if scoped is not None else {}
         return remote(
             query=query,
             max_results=max_results,
             source_name=source_name,
             include_relationships=include_relationships,
             wasm_relationship_search=wasm_relationship_search,
+            **extra,
         )
+    scope = arm_scope(source_name, scoped)
 
     q = query.strip().lower()
     tokens = _tokens(query)
@@ -56,9 +62,9 @@ def search_graph(
     joined = getattr(graph, "search_candidates", None)
     if node_index is not None:
         if callable(joined):
-            resolved = joined(node_index, tokens, source_name)
+            resolved = joined(node_index, tokens, scope)
         else:
-            candidates = node_index.candidates(tokens, source_name=source_name)
+            candidates = node_index.candidates(tokens, source_name=scope)
 
     matcher = _reject_matcher(tokens, q)
     with graph.reading():
@@ -72,7 +78,7 @@ def search_graph(
         for node_id, attrs in walk:
             if not attrs or attrs.get("type") in UNSEARCHED_NODE_TYPES:
                 continue
-            if source_name and attrs.get("source_id") != source_name:
+            if not source_admits(scope, attrs.get("source_id")):
                 continue
             blob = blobs.get(node_id)
             if blob is not None and not _may_match(blob, tokens, q, matcher):
@@ -89,7 +95,7 @@ def search_graph(
     ]
 
     if include_relationships and len(results) < max_results:
-        rel_hits = _relationship_hits(graph, tokens, q, source_name, wasm_relationship_search)
+        rel_hits = _relationship_hits(graph, tokens, q, scope, wasm_relationship_search)
         rel_hits.sort(key=lambda item: -item[0])
         for _, hit in rel_hits[: max_results - len(results)]:
             results.append(hit)
@@ -142,7 +148,7 @@ def _relationship_hits(
     graph: SimpleMultiDiGraph,
     tokens: list[str],
     q: str,
-    source_name: str | None,
+    source_name: Any,
     wasm_relationship_search: bool = False,
 ) -> list[tuple[float, dict[str, Any]]]:
     hits: list[tuple[float, dict[str, Any]]] = []
@@ -158,7 +164,7 @@ def _scan_edges_accelerated(
     graph: SimpleMultiDiGraph,
     tokens: list[str],
     q: str,
-    source_name: str | None,
+    source_name: Any,
 ) -> list[tuple[float, dict[str, Any]]]:
     try:
         from pheasant.sandbox.accel import scan_edges_wasm
@@ -171,7 +177,7 @@ def _scan_edges_accelerated(
         return _scan_edges(graph, tokens, q, source_name)
 
 
-def _edge_candidates(graph: SimpleMultiDiGraph, tokens: list[str], source_name: str | None):
+def _edge_candidates(graph: SimpleMultiDiGraph, tokens: list[str], source_name: Any):
     narrow = getattr(graph, "candidate_edges", None)
     if callable(narrow) and tokens:
         return narrow(tokens, source_name)
@@ -192,7 +198,7 @@ def _scan_edges(
     graph: SimpleMultiDiGraph,
     tokens: list[str],
     q: str,
-    source_name: str | None,
+    source_name: Any,
 ) -> list[tuple[float, dict[str, Any]]]:
     hits: list[tuple[float, dict[str, Any]]] = []
     nodes = graph.node_map()
@@ -201,7 +207,7 @@ def _scan_edges(
         source_label = str((nodes.get(source) or {}).get("label") or source)
         target_label = str((nodes.get(target) or {}).get("label") or target)
         for _key, data in edge_map.items():
-            if source_name and data.get("source_id") != source_name:
+            if not source_admits(source_name, data.get("source_id")):
                 continue
             etype = str(data.get("type") or "related")
             if etype in UNRANKED_EDGE_TYPES:

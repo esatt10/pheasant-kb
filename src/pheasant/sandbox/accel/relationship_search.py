@@ -43,10 +43,11 @@ def _serialize_input(
 
 def _edge_rows(
     graph: SimpleMultiDiGraph,
-    source_name: str | None,
+    source_name: Any,
     tokens: list[str] | None = None,
 ) -> list[tuple[str, str, dict[str, Any], str, str]]:
     nodes = graph.node_map()
+    scope = set(source_name) if isinstance(source_name, (list, tuple)) else None
     rows = []
     narrow = getattr(graph, "candidate_edges", None)
     edges = narrow(tokens, source_name) if (callable(narrow) and tokens) else graph.iter_edges()
@@ -60,6 +61,8 @@ def _edge_rows(
         for _key, data in edge_map.items():
             if data.get("type") in UNRANKED_EDGE_TYPES:
                 continue
+            if scope is not None and str(data.get("source_id") or "") not in scope:
+                continue
             rows.append((source, target, data, source_label, target_label))
     return rows
 
@@ -68,7 +71,7 @@ def scan_edges_wasm(
     graph: SimpleMultiDiGraph,
     tokens: list[str],
     q: str,
-    source_name: str | None,
+    source_name: Any,
 ) -> list[tuple[float, dict[str, Any]]]:
     edge_rows = _edge_rows(graph, source_name, tokens)
     serializable_rows = [
@@ -84,7 +87,9 @@ def scan_edges_wasm(
 
     store, instance = new_instance()
     exports = instance.exports(store)
-    payload = _serialize_input(serializable_rows, tokens, q, source_name)
+    payload = _serialize_input(
+        serializable_rows, tokens, q, "" if isinstance(source_name, (list, tuple)) else source_name
+    )
 
     in_ptr = exports["wasm_alloc"](store, len(payload))
     exports["memory"].write(store, payload, in_ptr)

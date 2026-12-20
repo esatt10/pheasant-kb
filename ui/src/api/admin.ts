@@ -106,6 +106,18 @@ export interface UsageReport {
   })[];
   people_omitted: number;
   unpriced_models: string[];
+  workspace?: string | null;
+  meters?: {
+    by_workspace: {
+      workspace: string;
+      searches: number;
+      questions: number;
+      chunks_indexed: number;
+      chunks_stored: number | null;
+      chunks_stored_on: string | null;
+    }[];
+    definitions: Record<string, string>;
+  };
   size: {
     sources: number;
     documents: number;

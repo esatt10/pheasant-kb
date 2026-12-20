@@ -107,6 +107,7 @@ FLAGSHIP_DEFAULTS: dict[str, Any] = {
         "graph_checkpoint_seconds": 120,
         "graph_checkpoint_max_seconds": 300,
         "max_state_size_gb": 250,
+        "row_security": True,
     },
     "search": {
         "max_results_default": 100,

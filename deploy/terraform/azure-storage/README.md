@@ -30,6 +30,20 @@ existing region's vectors from its file share is the owner's step and is in
 the URI, restart, and check `GET /knowledge-bases/overview` reports the same
 chunk count. Rolling back is unsetting `uri`; the file-share copy is untouched.
 
+## Company workspaces
+
+`workspaces` lists [company workspace](../../../docs/how-to/workspaces.md)
+ids. Each gets its own encryption scope (Microsoft-managed key, with
+infrastructure encryption) and a private container whose default scope is
+that one and which refuses any other, with the identity's data role on that
+container alone. `workspace_storage` names each one's container, scope and
+table URI. Listing none (the default) creates nothing, and the shared
+container above is unchanged either way.
+
+This step provisions the storage only. The vector store still writes every
+knowledge base's table under `vector_uri`; pointing a workspace's tables at
+its own container is a later change in the application.
+
 ## Check without applying
 
 ```bash

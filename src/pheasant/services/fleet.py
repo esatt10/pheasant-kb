@@ -183,6 +183,7 @@ def describe(context: ServiceContext) -> dict[str, Any]:
     mine = str(config.fleet.slot)
     everything = fleet_store.slots(store)
     usage = _slot_usage(store, config, operator) if operator else {}
+    placed = fleet_store.workspace_counts(store) if operator else {}
     listed = []
     for slot in everything:
         claimed = slot["status"] == fleet_store.CLAIMED
@@ -215,6 +216,7 @@ def describe(context: ServiceContext) -> dict[str, Any]:
                     ),
                 },
                 "usage": usage.get(str(slot["kb_id"])) if operator else None,
+                "workspaces": placed.get(str(slot["slot"]), 0) if operator else None,
             }
         )
     free = sum(1 for slot in everything if slot["status"] == fleet_store.FREE)
@@ -223,7 +225,13 @@ def describe(context: ServiceContext) -> dict[str, Any]:
         "slot": mine,
         "operator": operator,
         "currency": config.models.currency if operator else None,
-        "capacity": {"slots": len(everything), "claimed": len(everything) - free, "free": free},
+        "capacity": {
+            "slots": len(everything),
+            "claimed": len(everything) - free,
+            "free": free,
+            "unit_capacity": config.fleet.unit_capacity,
+            "placement": config.fleet.placement,
+        },
         "knowledge_bases": listed,
         "requests": [
             request
@@ -373,3 +381,62 @@ def resolve_request(
     )
     logger.info("capacity request %s: %s", request_id, status)
     return {"status": status, "request": resolved}
+
+
+def _strategy(config: Any) -> tuple[int, str]:
+    fleet = config.fleet
+    strategy = str(fleet.placement or "fill_first").strip().lower()
+    if strategy not in fleet_store.PLACEMENTS:
+        raise InvalidRequest(f"fleet.placement is one of {', '.join(fleet_store.PLACEMENTS)}")
+    return max(1, int(fleet.unit_capacity or 1)), strategy
+
+
+def place_workspace(
+    context: ServiceContext, workspace_id: str, tenant_id: str | None = None
+) -> dict[str, Any]:
+    require_permission("security.manage")
+    from pheasant.persistence import workspace_scope
+    from pheasant.services.usage import is_operator
+    from pheasant.services.workspace_errors import InvalidWorkspace, WorkspaceNoCapacity
+
+    config = context.config
+    if not is_operator(config):
+        raise FleetOperatorRequired()
+    workspace_id = str(workspace_id or "").strip().lower()
+    if not workspace_scope.valid(workspace_id) or workspace_id in {"", "*"}:
+        raise InvalidWorkspace("Name the workspace to place.")
+    store = _store(context)
+    capacity, strategy = _strategy(config)
+    placed = fleet_store.place(store, workspace_id, tenant_id, capacity, strategy)
+    if placed is None:
+        raise WorkspaceNoCapacity(
+            f"Every region in the fleet holds {capacity} workspaces (fleet.unit_capacity). "
+            "Provision another region before placing more."
+        )
+    slot = fleet_store.get_slot(store, str(placed["slot"])) or {}
+    return {
+        **placed,
+        "url": slot.get("url"),
+        "current": placed["slot"] == str(config.fleet.slot),
+        "strategy": strategy,
+        "unit_capacity": capacity,
+    }
+
+
+def record_placement(config: Any, workspace_id: str, tenant_id: str | None) -> str | None:
+    fleet = getattr(config, "fleet", None)
+    if fleet is None or not fleet.enabled or not str(fleet.slot).strip():
+        return None
+    try:
+        store = fleet_store.open_store(config)
+        if store is None:
+            return None
+        existing = fleet_store.placement_of(store, workspace_id)
+        if existing is not None:
+            return str(existing["slot"])
+        slot = str(fleet.slot)
+        if fleet_store.record_placement(store, workspace_id, slot, tenant_id, 2**31 - 1):
+            return slot
+    except Exception as exc:  # noqa: BLE001 - the directory is a record, not a gate
+        logger.warning("could not record workspace %s in the fleet: %s", workspace_id, exc)
+    return None

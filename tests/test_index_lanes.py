@@ -423,3 +423,37 @@ def test_the_writer_runs_lanes_side_by_side_and_keeps_each_task_id(
             reports[event["rid"]] = event["report"]["status"]
     assert reports == {"r1": "ok", "r2": "ok"}
     assert sorted(seen) == ["idx-a", "idx-b"]
+
+
+def test_a_workspace_with_many_knowledge_bases_takes_one_turn_among_workspaces() -> None:
+    workspaces = {"a1": "acme", "a2": "acme", "a3": "acme", "b1": "globex"}
+    lanes = LaneScheduler(
+        _FakeQueue(),
+        lambda task: None,
+        owner="test",
+        lanes=16,
+        live_lanes=1,
+        buffer=32,
+        visibility_seconds=60,
+        kb_of=lambda source: source.split("~", 1)[0],
+        stop=threading.Event(),
+        keepalive=lambda task: contextlib.nullcontext(),
+        workspace_of=lambda kb: workspaces[kb],
+    )
+    for source in ("a1~x", "a1~y", "a2~x", "a3~x", "b1~x", "b1~y"):
+        lanes.admit(_task(source))
+    order = []
+    while (item := lanes.next()) is not None:
+        order.append(item.source)
+    assert order[:4] == ["a1~x", "b1~x", "a2~x", "b1~y"]
+    assert sorted(order) == sorted(["a1~x", "a1~y", "a2~x", "a3~x", "b1~x", "b1~y"])
+
+
+def test_one_workspace_rotates_knowledge_bases_as_before() -> None:
+    lanes = _scheduler(_FakeQueue(), lambda task: None, lanes=16)
+    for source in ("a1~x", "a1~y", "a2~x", "b1~x"):
+        lanes.admit(_task(source))
+    order = []
+    while (item := lanes.next()) is not None:
+        order.append(item.source)
+    assert order == ["a1~x", "a2~x", "b1~x", "a1~y"]

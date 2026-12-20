@@ -12,3 +12,5 @@ class FleetSettings(ModelMixin):
     url: str = ""
     dsn_env: str = "PHEASANT_FLEET_DATABASE_URL"
     claimed: bool = False
+    unit_capacity: int = 80
+    placement: str = "fill_first"

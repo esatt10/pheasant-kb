@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -27,6 +26,7 @@ from pheasant.search.criteria import (
     source_type_map,
     stamp_source_types,
 )
+from pheasant.search.fair_admission import FairAdmission
 from pheasant.search.fusion import Fused
 from pheasant.search.graph_search import search_graph
 from pheasant.search.memory_hits import annotate_memory, prefer_memory
@@ -44,8 +44,8 @@ VALID_MODES = {"hybrid", "text", "graph", "vector"}
 
 MAX_RESULTS_CEILING = 500
 
-_TOP_LEVEL_SEARCHES = threading.BoundedSemaphore(4)
-_POSTGRES_LEXICAL_SEARCHES = threading.BoundedSemaphore(2)
+_TOP_LEVEL_SEARCHES = FairAdmission(4)
+_POSTGRES_LEXICAL_SEARCHES = FairAdmission(2)
 
 
 def _bounded_top_level_search(fn):
@@ -181,6 +181,9 @@ class HybridSearch:
         vector_results: list[dict[str, Any]] = []
 
         jobs: dict[str, Any] = {}
+        arm_names: dict[str, Any] = (
+            {"source_names": list(source_names)} if source_names and not source_name else {}
+        )
         if mode in {"hybrid", "text"}:
 
             def search_text() -> list[dict[str, Any]]:
@@ -217,6 +220,7 @@ class HybridSearch:
                         steering=steering,
                         **({"exclude_sources": exclude_sources} if exclude_sources else {}),
                         **({"path_prefix": path_prefix, "exclude": exclude} if scoped else {}),
+                        **arm_names,
                     )
                 finally:
                     if admitted:
@@ -231,6 +235,7 @@ class HybridSearch:
                 source_name=source_name,
                 node_index=self.node_index,
                 wasm_relationship_search=self.wasm_relationship_search,
+                **arm_names,
             )
         if mode in {"hybrid", "vector"} and self.vector is not None:
             jobs["vector"] = lambda: self.vector.search(

@@ -4702,7 +4702,7 @@
     "name": "conflicts"
    },
    "connect_organization": {
-    "description": "Let a customer's Microsoft Entra tenant sign in (Admin only).\n\n``tenant_id`` is that organization's Entra tenant id. ``domains`` are\nnames its people may type at sign-in instead (``contoso.com``).\n``default_role`` (Reader or Contributor) gives every member that role;\nwithout it members are granted one at a time with ``grant_access``.\nReturns ``admin_consent_url``, which the organization's directory admin\nopens once, and ``sign_in_url`` for its people.",
+    "description": "Let a customer's Microsoft Entra tenant sign in (Admin only).\n\n``tenant_id`` is that organization's Entra tenant id. ``domains`` are\nnames its people may type at sign-in instead (``contoso.com``).\n``default_role`` (Reader or Contributor) gives every member that role;\nwithout it members are granted one at a time with ``grant_access``.\nReturns ``admin_consent_url``, which the organization's directory admin\nopens once, and ``sign_in_url`` for its people. ``workspace`` (operator\nadmin) binds the tenant to one company workspace: its people then see\nonly that workspace.",
     "inputSchema": {
      "properties": {
       "default_role": {
@@ -4743,6 +4743,17 @@
       },
       "tenant_id": {
        "type": "string"
+      },
+      "workspace": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -5064,7 +5075,7 @@
     "name": "control_gtm_run"
    },
    "create_knowledge_base": {
-    "description": "Create a knowledge base.\n\n``placement: pool`` (default outside a fleet) makes one on this\nregion's resources at once; pass its id as ``knowledge_base`` to any\ntool. ``ttl_days`` archives it after that many days (0 never);\n``visibility: owner`` hides it; ``template: copy`` + ``copy_from``\ncopies another's sources; ``sources``: paths or URLs to add.\n``placement: slot`` claims a fleet slot (Admin, with ``admins``);\nFLEET_NO_CAPACITY: call request_capacity.",
+    "description": "Create a knowledge base.\n\n``placement: pool`` (default outside a fleet) makes one on this\nregion's resources at once; pass its id as ``knowledge_base`` to any\ntool. ``ttl_days`` archives it after that many days (0 never);\n``visibility: owner`` hides it; ``template: copy`` + ``copy_from``\ncopies another's sources; ``sources``: paths or URLs to add;\n``workspace`` (operator admin) names the company workspace it joins.\n``placement: slot`` claims a fleet slot (Admin, with ``admins``);\nFLEET_NO_CAPACITY: call request_capacity.",
     "inputSchema": {
      "properties": {
       "admins": {
@@ -5135,6 +5146,17 @@
       "visibility": {
        "default": "everyone",
        "type": "string"
+      },
+      "workspace": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
       }
      },
      "required": [
@@ -14653,6 +14675,74 @@
      "type": "object"
     },
     "name": "watch_question"
+   },
+   "workspaces": {
+    "description": "The company workspace this call is served in, and (operator admin)\nthe region's workspaces.\n\n``current``: the caller's workspace and its knowledge bases.\n``list`` / ``describe`` a ``workspace_id``: what each holds; a caller\noutside the pool sees only its own. ``create`` a ``workspace_id``\n(``name``, ``tenant_id`` binds one Entra tenant to it, ``home_kb``) or\n``update`` one (``status``: active or suspended); OPERATOR_REQUIRED\notherwise. ``place`` a ``workspace_id`` (``tenant_id``) picks the\nfleet region it belongs in, filling one before the next\n(fleet.unit_capacity). Every row a workspace holds is invisible to the\nothers.",
+    "inputSchema": {
+     "properties": {
+      "action": {
+       "default": "current",
+       "type": "string"
+      },
+      "home_kb": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "status": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "tenant_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "workspace_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      }
+     },
+     "type": "object"
+    },
+    "name": "workspaces"
    }
   }
  },

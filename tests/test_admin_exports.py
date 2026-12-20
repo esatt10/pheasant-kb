@@ -134,6 +134,7 @@ def test_the_measures_export_as_csv_tables_and_json(usage_on):
         "by_organization.csv",
         "by_channel.csv",
         "people.csv",
+        "workspaces.csv",
         "latency.csv",
         "spend.csv",
         "report.json",

@@ -118,6 +118,7 @@ One row per configured source. Primary key `id`.
 | `config_json` | VARCHAR | The source's full resolved config, as JSON text. |
 | `last_indexed_at` | VARCHAR | ISO-8601 UTC. |
 | `last_status` | VARCHAR | Outcome of the last sync. |
+| `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 ### `artifacts.parquet`
 
@@ -139,6 +140,7 @@ One row per indexed file. Primary key `id`.
 | `last_indexed_at` | VARCHAR | ISO-8601 UTC. |
 | `status` | VARCHAR | Indexing outcome for this artifact. |
 | `acl` | VARCHAR | Access-control expression, or NULL for "the source expressed no ACL". **Data, not enforcement** — see the warning above. Added by migration, so it is present in a live export and absent from the declared schema. |
+| `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 ### `chunks.parquet`
 
@@ -160,6 +162,7 @@ true corpus extract rather than a metadata dump. Primary key `id`.
 | `token_estimate` | BIGINT | Rough token count, for budgeting a context window. |
 | `page_start` | BIGINT | The page the chunk's first line is on, for a document read with its pages (a PDF); NULL otherwise, and for a chunk indexed before pages were kept. |
 | `page_end` | BIGINT | The page its last line is on; NULL as for `page_start`. |
+| `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 ### `symbols.parquet`
 
@@ -177,6 +180,7 @@ Code symbols extracted from the corpus. Primary key `id`.
 | `start_line` / `end_line` | BIGINT | Line span in the file. |
 | `signature` | VARCHAR | Declaration text. |
 | `docstring_summary` | VARCHAR | First line of the docstring, when present. |
+| `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 ### `memory_records.parquet`
 
@@ -217,6 +221,7 @@ WHERE m.valid_until IS NULL;
 | `tier` | VARCHAR | `hot` (default) or `cold` (demoted by compaction — see `memory_compactions.parquet`). Earned, carried over on re-sync. |
 | `subsumed_by` | VARCHAR | → `memory_records.record_id` — the canonical record a near-duplicate cluster promoted, when this one was demoted. **Distinct from `supersedes`**: a subsumed record is redundant but still true, so this never narrows `valid_until`. |
 | `schema_version` | BIGINT | Record-format version. |
+| `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 Two semantics an outside reader must apply itself, because pheasant applies
 them at query time rather than at write time:
@@ -384,6 +389,7 @@ for diagnostics. Join on the columns.
 | **Identity and audit** | `idp_groups`, `idp_sync_meta`, `source_audit_events` are deliberately excluded. |
 | **Operational state** | `source_checkpoints`, `source_leases`, `index_tasks`, `sync_fingerprints`, `manifests` — transient and meaningless outside the region that wrote them. |
 | **Access-control enforcement** | See the warning at the top. |
+| `workspace_id` | VARCHAR | The [company workspace](../how-to/workspaces.md) that owns the row; the default workspace's id is the `kb_id`. |
 
 An export is therefore not a backup: it cannot restore a region. Use
 [a backup](../how-to/backup-restore.md) for that.

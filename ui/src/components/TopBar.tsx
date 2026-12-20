@@ -86,6 +86,8 @@ export function TopBar() {
   }, [queryClient]);
 
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, staleTime: 30_000, enabled: !central });
+  const workspace = useQuery({ queryKey: ["workspace", "current"], queryFn: api.currentWorkspace, staleTime: 300_000, retry: false });
+  const workspaceName = workspace.data?.scope === "workspace" && !workspace.data.default ? workspace.data.name : null;
 
   const account = identity?.person
     ? identity.display_name || identity.principal
@@ -103,6 +105,11 @@ export function TopBar() {
           <PheasantMark />
         </span>
         <span className="topbar__name">pheasant</span>
+        {workspaceName ? (
+          <span className="muted small" title="Your organization's workspace">
+            {workspaceName}
+          </span>
+        ) : null}
         {central ? <span className="muted small">Workspace</span> : <KnowledgeBaseSwitcher fallbackName={overview.data?.name} />}
       </div>
 

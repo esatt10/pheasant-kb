@@ -18,6 +18,9 @@ def migrate_derived_indexes(store: Any) -> None:
     _source_mutation_lookup(store)
     _chunks_text_hash_lookup(store)
     _large_text_compression(store)
+    from pheasant.persistence import workspace_rls
+
+    workspace_rls.migrate(store)
 
 
 def _applied(store: Any, marker: str) -> bool:

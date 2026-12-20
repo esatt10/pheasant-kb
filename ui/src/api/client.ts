@@ -565,6 +565,14 @@ function personFilter({ principal, ...rest }: UsageSelection): Record<string, st
   return { ...rest, person: principal };
 }
 
+export interface CurrentWorkspace {
+  workspace_id: string | null;
+  name?: string;
+  scope: "pool" | "none" | "workspace";
+  operator: boolean;
+  default?: boolean;
+}
+
 export const api = {
   health: () => request<{ status: string }>("/health"),
   ready: async (): Promise<ReadyStatus> => {
@@ -590,6 +598,7 @@ export const api = {
   indexingTimings: (hours = 24, recent = 20) =>
     request<IndexingTimings>(`/indexing/timings?hours=${hours}&recent=${recent}`),
   overview: () => request<Overview>("/overview"),
+  currentWorkspace: () => request<CurrentWorkspace>("/workspaces/current"),
 
   graph: (options: GraphQueryOptions = {}) =>
     request<NodeLinkGraph>(

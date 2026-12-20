@@ -8,6 +8,7 @@ from dataclasses import replace as dataclass_replace
 from typing import Any
 
 from pheasant.connections import environment as connection_environment
+from pheasant.persistence import workspace_scope
 from pheasant.search import embedding_selection
 from pheasant.security.authorization import require_permission
 from pheasant.security.identity import current_identity
@@ -80,7 +81,7 @@ def _saved_defaults(config: Any, state: Any) -> dict[str, Any]:
     try:
         rows = state.rows(
             "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?",
-            (config.knowledge_base_id, DEFAULTS_SECTION),
+            (workspace_scope.settings_key(config.knowledge_base_id), DEFAULTS_SECTION),
         )
     except Exception:  # noqa: BLE001 - a region without the row answers as provisioned
         return {}
@@ -164,7 +165,7 @@ def set_defaults(context: ServiceContext, changes: dict[str, Any]) -> dict[str, 
         "data_json=excluded.data_json, updated_at=excluded.updated_at, "
         "updated_by=excluded.updated_by",
         (
-            context.config.knowledge_base_id,
+            workspace_scope.settings_key(context.config.knowledge_base_id),
             DEFAULTS_SECTION,
             json.dumps(saved),
             datetime.now(UTC).isoformat(timespec="seconds"),
@@ -389,6 +390,9 @@ def chosen(config: Any, chat: str | None = None, decision: str | None = None) ->
 
 def select_embedding(context: ServiceContext, embedding_id: str) -> dict[str, Any]:
     require_permission("security.manage")
+    from pheasant.services.setting_scopes import require_pool
+
+    require_pool(context, "the embedding model")
     config = context.config
     entries = embedding_selection.catalog(config)
     if not entries:

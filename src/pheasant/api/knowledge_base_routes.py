@@ -41,6 +41,7 @@ class CreateBody(BaseModel):
     template: str = "empty"
     copy_from: str | None = None
     sources: list[str] = Field(default_factory=list)
+    workspace: str | None = None
 
 
 class RemoveNowBody(BaseModel):
@@ -95,6 +96,7 @@ def register_knowledge_base_routes(app: FastAPI, *, services: Any, remove_source
                 template=body.template,
                 copy_from=body.copy_from,
                 sources=list(body.sources),
+                workspace=body.workspace,
                 actor="ui",
                 transport="http",
             ),

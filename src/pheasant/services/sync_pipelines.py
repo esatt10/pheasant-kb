@@ -103,19 +103,24 @@ def set_defaults(
         not isinstance(seconds, int) or isinstance(seconds, bool) or seconds < 0
     ):
         raise InvalidRequest("default_source_interval_seconds must be a whole number of seconds")
-    context.state.execute(
-        "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
-        "data_json=excluded.data_json, updated_at=excluded.updated_at, "
-        "updated_by=excluded.updated_by",
-        (
-            context.config.knowledge_base_id,
-            SCHEDULE_SECTION,
-            json.dumps({"default_source_interval_seconds": seconds}),
-            _iso(time.time()),
-            actor,
-        ),
-    )
+    from pheasant.persistence import workspace_scope
+    from pheasant.services.setting_scopes import require_pool
+
+    require_pool(context, "the default sync cadence")
+    with workspace_scope.pool():
+        context.state.execute(
+            "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
+            "data_json=excluded.data_json, updated_at=excluded.updated_at, "
+            "updated_by=excluded.updated_by",
+            (
+                context.config.knowledge_base_id,
+                SCHEDULE_SECTION,
+                json.dumps({"default_source_interval_seconds": seconds}),
+                _iso(time.time()),
+                actor,
+            ),
+        )
     return defaults(context)
 
 

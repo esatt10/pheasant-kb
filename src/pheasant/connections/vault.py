@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pheasant.persistence import workspace_scope
+
 KEY_FILE = "credential.key"
 SEAL_PREFIX = "v1."
 STATUSES = ("connected", "pending")
@@ -163,7 +165,7 @@ def put(
             name, provider, method, status, sealed, key_id, details_json, oauth_state,
             created_at, updated_at, created_by, check_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(name) DO UPDATE SET
+        ON CONFLICT(workspace_id, name) DO UPDATE SET
             provider=excluded.provider, method=excluded.method, status=excluded.status,
             sealed=excluded.sealed, key_id=excluded.key_id,
             details_json=excluded.details_json, oauth_state=excluded.oauth_state,
@@ -202,7 +204,10 @@ def record_check(state: Any, name: str, check: dict[str, Any], details: dict | N
 
 
 def get(state: Any, name: str) -> Connection | None:
-    rows = state.rows("SELECT * FROM connections WHERE name=?", (name,))
+    rows = state.rows(
+        "SELECT * FROM connections WHERE name=? ORDER BY (workspace_id = ?) DESC LIMIT 1",
+        (name, workspace_scope.workspace()),
+    )
     return _row(rows[0]) if rows else None
 
 

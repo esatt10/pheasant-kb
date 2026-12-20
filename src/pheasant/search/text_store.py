@@ -7,13 +7,14 @@ import time
 from typing import Any
 
 from pheasant.persistence.state_store import StateStore
-from pheasant.search.criteria import (  # noqa: F401
-    optional_row_value as _row_value,
-)
 from pheasant.search.criteria import (
+    arm_scope,
     path_scope_sql,
     section_needle,
     source_scope_sql,
+)
+from pheasant.search.criteria import (  # noqa: F401
+    optional_row_value as _row_value,
 )
 from pheasant.search.criteria import (
     section_matches as section_matches,
@@ -83,12 +84,16 @@ def _structural_prior(
 
 
 def _postgres_document_frequencies(
-    state: Any, tokens: list[str], source_name: str | None = None
+    state: Any, tokens: list[str], source_name: str | list[str] | None = None
 ) -> tuple[int, dict[str, int]]:
     if not tokens:
         return 0, {}
-    source_join = " AND f.source_id = ?" if source_name else ""
-    params: tuple[object, ...] = (list(tokens), source_name) if source_name else (list(tokens),)
+    if isinstance(source_name, list):
+        source_join, scope_params = source_scope_sql("f.source_id", source_name, None)
+        params: tuple[object, ...] = (list(tokens), *scope_params)
+    else:
+        source_join = " AND f.source_id = ?" if source_name else ""
+        params = (list(tokens), source_name) if source_name else (list(tokens),)
     rows = state.rows(
         "SELECT t.term AS term, count(f.chunk_id) AS df "
         "FROM unnest(?::text[]) AS t(term) "
@@ -102,7 +107,13 @@ def _postgres_document_frequencies(
     }
 
 
-def _postgres_total_chunks(state: Any, source_name: str | None = None) -> int:
+def _postgres_total_chunks(state: Any, source_name: str | list[str] | None = None) -> int:
+    if isinstance(source_name, list):
+        scope_sql, scope_params = source_scope_sql("source_id", source_name, None)
+        exact = state.rows(
+            f"SELECT count(*) AS n FROM chunks_fts WHERE TRUE{scope_sql}", tuple(scope_params)
+        )
+        return int(exact[0]["n"]) if exact else 0
     if source_name:
         exact = state.rows(
             "SELECT count(*) AS n FROM chunks_fts WHERE source_id = ?", (source_name,)
@@ -128,7 +139,7 @@ def _idf(total_docs: int, document_frequency: int) -> float:
 def _postgres_rank_expression(
     state: Any,
     tokens: list[str],
-    source_name: str | None = None,
+    source_name: str | list[str] | None = None,
     *,
     ranking: RankingParameters = DEFAULT_RANKING,
 ) -> tuple[str, list[object], list[str]]:
@@ -205,7 +216,9 @@ class SearchStore:
         path_prefix: str | None = None,
         exclude: Any = None,
         exclude_sources: list[str] | None = None,
+        source_names: list[str] | None = None,
     ) -> list[dict]:
+        scope = arm_scope(source_name, source_names)
         tokens = _query_tokens(query)
         if steering:
             tokens = steering.expand(tokens)
@@ -214,7 +227,7 @@ class SearchStore:
         ranking = self.ranking_parameters()
         prior_sql, prior_params = _structural_prior(steering, tokens, ranking=ranking)
         source_where, source_params = source_scope_sql(
-            "chunks_fts.source_id", source_name, exclude_sources
+            "chunks_fts.source_id", scope, exclude_sources
         )
         filter_where = source_where
         filter_params: list[object] = list(source_params)
@@ -271,7 +284,7 @@ class SearchStore:
             lexical = ("tsvector", "no_terms")
         if rows is None:
             rank_sql, rank_params, match_tokens = _postgres_rank_expression(
-                self.state, tokens, source_name, ranking=ranking
+                self.state, tokens, scope, ranking=ranking
             )
             match_expr = " | ".join(match_tokens) if match_tokens else query
             params: list[object] = [
@@ -313,7 +326,7 @@ class SearchStore:
                 fallback_where = "(chunks.text LIKE ? OR artifacts.relative_path LIKE ?)"
                 fallback_params: list[object] = [f"%{query}%", f"%{query}%"]
                 source_sql, source_args = source_scope_sql(
-                    "chunks.source_id", source_name, exclude_sources
+                    "chunks.source_id", scope, exclude_sources
                 )
                 fallback_where += source_sql
                 fallback_params.extend(source_args)

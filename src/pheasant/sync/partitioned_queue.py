@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import uuid
 from collections import defaultdict
 from typing import Any
@@ -30,6 +31,8 @@ GROUP = "indexers"
 FETCH_SECONDS = 0.2
 
 PARTITION_KEY = "_partition"
+WORKSPACE_KEY = "_workspace"
+_WORKSPACE_CACHE_SECONDS = 60.0
 
 
 class PartitionedNatsQueue(NatsQueue):
@@ -37,23 +40,66 @@ class PartitionedNatsQueue(NatsQueue):
         super().__init__(*args, **kwargs)
         self.kb_id = kb_id
         self.ownership = ownership
-        self._partition_subs: dict[int, Any] = {}
+        self._partition_subs: dict[tuple[str, int], Any] = {}
         self._partition_js: Any = None
-        self._inflight: dict[int, int] = defaultdict(int)
+        self._inflight: dict[tuple[str, int], int] = defaultdict(int)
         self._inflight_lock = threading.Lock()
         self._cursor = 0
+        self._cursors: dict[str, int] = {}
+        self._workspace_cursor = ""
+        self._workspaces: dict[str, tuple[float, str]] = {}
         self._pinned: bool | None = None
 
-    def partition_subject(self, partition: int) -> str:
+    def partition_subject(self, partition: int, workspace: str = "") -> str:
+        if workspace:
+            return f"{self.subject}.w.{workspace}.p.{int(partition):03d}"
         return f"{self.subject}.p.{int(partition):03d}"
 
+    def _durable(self, partition: int, workspace: str = "") -> str:
+        if workspace:
+            return f"{self.durable}-w{workspace}-p{int(partition):03d}"
+        return f"{self.durable}-p{int(partition):03d}"
+
     def _stream_subjects(self) -> list[str]:
-        return [*super()._stream_subjects(), f"{self.subject}.p.*"]
+        return [*super()._stream_subjects(), f"{self.subject}.p.*", f"{self.subject}.w.*.p.*"]
+
+    def _lane(self, subject: str) -> tuple[str, int] | None:
+        plain = f"{self.subject}.p."
+        if subject.startswith(plain):
+            tail = subject[len(plain) :]
+            return ("", int(tail)) if tail.isdigit() else None
+        scoped = f"{self.subject}.w."
+        if subject.startswith(scoped):
+            workspace, _, tail = subject[len(scoped) :].partition(".p.")
+            if workspace and tail.isdigit():
+                return (workspace, int(tail))
+        return None
+
+    def workspace_token(self, source: str) -> str:
+        from pheasant.persistence import workspace_rls, workspace_scope
+
+        if "~" not in source:
+            return ""
+        kb = source.split("~", 1)[0]
+        now = time.monotonic()
+        hit = self._workspaces.get(kb)
+        if hit is not None and now - hit[0] < _WORKSPACE_CACHE_SECONDS:
+            return hit[1]
+        default = workspace_scope.REGION.default_workspace or self.kb_id
+        workspace = default
+        if self.state is not None:
+            workspace = workspace_rls.workspace_of_kb(self.state, kb, default)
+        token = workspace_scope.token(workspace)
+        self._workspaces[kb] = (now, token)
+        return token
 
     def _publish_subject(self, task: IndexTask) -> str:
         partition = task_partition(task, self.kb_id)
         task.payload[PARTITION_KEY] = partition
-        return self.partition_subject(partition)
+        workspace = self.workspace_token(str(task.source_id))
+        if workspace:
+            task.payload[WORKSPACE_KEY] = workspace
+        return self.partition_subject(partition, workspace)
 
     def pins(self) -> bool:
         if self._pinned is None:
@@ -64,17 +110,18 @@ class PartitionedNatsQueue(NatsQueue):
             self._pinned = (major, minor) >= (2, 11)
         return bool(self._pinned)
 
-    def _partition_sub(self, partition: int) -> Any:
+    def _partition_sub(self, partition: int, workspace: str = "") -> Any:
         js = self._connect()
+        key = (workspace, int(partition))
         with self._loop_lock:
             if js is not self._partition_js:
                 self._partition_subs = {}
                 self._partition_js = js
-            if partition in self._partition_subs:
-                return self._partition_subs[partition]
+            if key in self._partition_subs:
+                return self._partition_subs[key]
             pinned = self.pins()
-            subject = self.partition_subject(partition)
-            durable = f"{self.durable}-p{int(partition):03d}"
+            subject = self.partition_subject(partition, workspace)
+            durable = self._durable(partition, workspace)
 
             async def subscribe() -> Any:
                 from nats.js.api import ConsumerConfig, PriorityPolicy
@@ -89,17 +136,20 @@ class PartitionedNatsQueue(NatsQueue):
                     subject, durable=durable, config=config, priority_group=GROUP
                 )
 
-            self._partition_subs[partition] = self._run(subscribe())
-            return self._partition_subs[partition]
+            self._partition_subs[key] = self._run(subscribe())
+            return self._partition_subs[key]
 
     def release(self, partitions: list[int]) -> None:
         if not partitions or not self.pins():
             return
         client = self._client
+        wanted = {int(p) for p in partitions}
+        lanes = {("", p) for p in wanted}
+        lanes |= {key for key in self._partition_subs if key[1] in wanted}
 
         async def unpin() -> None:
-            for partition in partitions:
-                consumer = f"{self.durable}-p{int(partition):03d}"
+            for workspace, partition in sorted(lanes):
+                consumer = self._durable(partition, workspace)
                 try:
                     await client.request(
                         f"$JS.API.CONSUMER.UNPIN.{self.stream}.{consumer}",
@@ -114,7 +164,7 @@ class PartitionedNatsQueue(NatsQueue):
     def close(self) -> None:
         if self._client is not None and self._partition_subs:
             try:
-                self.release(sorted(self._partition_subs))
+                self.release(sorted({p for _w, p in self._partition_subs}))
             except Exception:  # noqa: BLE001 - the pin expires on its own
                 logger.debug("could not unpin on close", exc_info=True)
         super().close()
@@ -130,39 +180,49 @@ class PartitionedNatsQueue(NatsQueue):
 
     def busy(self, partition: int) -> bool:
         with self._inflight_lock:
-            return self._inflight.get(int(partition), 0) > 0
+            return any(
+                count > 0 for (_w, p), count in self._inflight.items() if p == int(partition)
+            )
 
     def claim(
         self, owner: str, *, visibility_seconds: float = DEFAULT_VISIBILITY_SECONDS
     ) -> IndexTask | None:
         held = self.ownership.held() if self.ownership is not None else None
         counts = self.subject_counts()
-        prefix = f"{self.subject}.p."
-        waiting: list[int] = []
+        waiting: dict[str, list[int]] = {}
         for subject, count in counts.items():
-            if not subject.startswith(prefix):
+            lane = self._lane(subject)
+            if lane is None:
                 continue
-            partition = int(subject[len(prefix) :])
+            workspace, partition = lane
             if held is not None and partition not in held:
                 continue
             with self._inflight_lock:
-                ours = self._inflight.get(partition, 0)
+                ours = self._inflight.get(lane, 0)
             if count > ours:
-                waiting.append(partition)
+                waiting.setdefault(workspace, []).append(partition)
         if waiting:
-            waiting.sort()
-            start = next((i for i, p in enumerate(waiting) if p >= self._cursor), 0)
-            for partition in waiting[start:] + waiting[:start]:
-                task = self._claim_from(partition)
-                if task is not None:
-                    self._cursor = partition + 1
-                    return task
+            order = sorted(waiting)
+            first = next((i for i, w in enumerate(order) if w > self._workspace_cursor), 0)
+            if len(order) == 1:
+                first = 0
+            for workspace in order[first:] + order[:first]:
+                partitions = sorted(waiting[workspace])
+                cursor = self._cursors.get(workspace, 0)
+                start = next((i for i, p in enumerate(partitions) if p >= cursor), 0)
+                for partition in partitions[start:] + partitions[:start]:
+                    task = self._claim_from(partition, workspace)
+                    if task is not None:
+                        self._cursors[workspace] = partition + 1
+                        self._cursor = partition + 1
+                        self._workspace_cursor = workspace
+                        return task
         if counts.get(self.subject, 0) and (held is None or 0 in held):
             return self._claim_legacy(owner, visibility_seconds)
         return None
 
-    def _claim_from(self, partition: int) -> IndexTask | None:
-        subscription = self._partition_sub(partition)
+    def _claim_from(self, partition: int, workspace: str = "") -> IndexTask | None:
+        subscription = self._partition_sub(partition, workspace)
 
         async def pull() -> Any:
             try:
@@ -175,14 +235,14 @@ class PartitionedNatsQueue(NatsQueue):
             message = self._run(pull())
             if message is None:
                 return None
-            task = self._task(message, partition)
+            task = self._task(message, partition, workspace)
             if task.attempts > task.max_attempts:
                 self.nack(task, "exceeded max_attempts before running")
                 continue
             fence = self.ownership.fence(partition) if self.ownership is not None else None
             if self.ownership is not None and fence is None:
                 self._run(message.nak(delay=0))
-                self._done(partition)
+                self._done(partition, workspace)
                 return None
             stream_seq = int(getattr(getattr(message.metadata, "sequence", None), "stream", 0) or 0)
             mark = commit_fence.Mark(self._sequence(), stream_seq)
@@ -202,12 +262,16 @@ class PartitionedNatsQueue(NatsQueue):
     def _sequence(self) -> int:
         return commit_fence.current_seq(self.state) if self.state is not None else 0
 
-    def _task(self, message: Any, partition: int) -> IndexTask:
+    def _task(self, message: Any, partition: int, workspace: str = "") -> IndexTask:
         raw = json.loads(message.data.decode("utf-8"))
         with self._inflight_lock:
-            self._inflight[partition] += 1
+            self._inflight[(workspace, partition)] += 1
         payload = dict(raw.get("payload") or {})
         payload[PARTITION_KEY] = partition
+        if workspace:
+            payload[WORKSPACE_KEY] = workspace
+        else:
+            payload.pop(WORKSPACE_KEY, None)
         return IndexTask(
             id=str(raw.get("id") or uuid.uuid4().hex),
             source_id=str(raw["source"]),
@@ -218,15 +282,17 @@ class PartitionedNatsQueue(NatsQueue):
             handle=message,
         )
 
-    def _done(self, partition: int) -> None:
+    def _done(self, partition: int, workspace: str = "") -> None:
+        key = (workspace, int(partition))
         with self._inflight_lock:
-            if self._inflight.get(partition, 0) > 0:
-                self._inflight[partition] -= 1
+            if self._inflight.get(key, 0) > 0:
+                self._inflight[key] -= 1
 
     def _settled(self, task: IndexTask) -> None:
-        partition = int((task.payload or {}).get(PARTITION_KEY, -1))
+        payload = task.payload or {}
+        partition = int(payload.get(PARTITION_KEY, -1))
         if partition >= 0:
-            self._done(partition)
+            self._done(partition, str(payload.get(WORKSPACE_KEY) or ""))
 
     def ack(self, task: IndexTask) -> None:
         try:
@@ -247,8 +313,7 @@ class PartitionedNatsQueue(NatsQueue):
     def depth(self) -> dict[str, int]:
         try:
             counts = self.subject_counts()
-            prefix = f"{self.subject}.p."
-            mine = f"{self.durable}-p"
+            mine = (f"{self.durable}-p", f"{self.durable}-w")
 
             async def listing() -> Any:
                 return await self._js.consumers_info(self.stream)
@@ -262,7 +327,7 @@ class PartitionedNatsQueue(NatsQueue):
                 inflight += int(getattr(consumer, "num_ack_pending", 0) or 0)
                 floor = getattr(consumer, "ack_floor", None)
                 done += int(getattr(floor, "consumer_seq", 0) or 0)
-            total = sum(n for s, n in counts.items() if s.startswith(prefix))
+            total = sum(n for s, n in counts.items() if self._lane(s) is not None)
             legacy = super().depth() if counts.get(self.subject, 0) else None
             if legacy is not None:
                 total += legacy[PENDING] + legacy[INFLIGHT]
@@ -276,9 +341,17 @@ class PartitionedNatsQueue(NatsQueue):
         return {PENDING: max(0, total - inflight), INFLIGHT: inflight, DONE: done, DEAD: dead}
 
     def partition_depths(self) -> dict[int, int]:
-        prefix = f"{self.subject}.p."
-        return {
-            int(subject[len(prefix) :]): count
-            for subject, count in self.subject_counts().items()
-            if subject.startswith(prefix) and count
-        }
+        depths: dict[int, int] = defaultdict(int)
+        for subject, count in self.subject_counts().items():
+            lane = self._lane(subject)
+            if lane is not None and count:
+                depths[lane[1]] += count
+        return dict(depths)
+
+    def workspace_depths(self) -> dict[str, int]:
+        depths: dict[str, int] = defaultdict(int)
+        for subject, count in self.subject_counts().items():
+            lane = self._lane(subject)
+            if lane is not None and count:
+                depths[lane[0]] += count
+        return dict(depths)

@@ -39,7 +39,7 @@ from pheasant.ingestion.walk import (
     aggregate_depth_counts,
     walk_source,
 )
-from pheasant.persistence import commit_fence
+from pheasant.persistence import commit_fence, workspace_scope
 from pheasant.persistence.graph_store import GraphStore
 from pheasant.persistence.manifest import ManifestStore
 from pheasant.persistence.paths import StatePaths
@@ -568,6 +568,24 @@ class SyncEngine:
         full_scan: bool = False,
         on_progress: ProgressHook | None = None,
         scheduled: bool = False,
+    ) -> list[SyncResult]:
+        with workspace_scope.pool():
+            return self._sync_all(
+                mode,
+                max_depth=max_depth,
+                full_scan=full_scan,
+                on_progress=on_progress,
+                scheduled=scheduled,
+            )
+
+    def _sync_all(
+        self,
+        mode: SyncMode,
+        *,
+        max_depth: int | None,
+        full_scan: bool,
+        on_progress: ProgressHook | None,
+        scheduled: bool,
     ) -> list[SyncResult]:
         sources = self.enabled_sources()
         queue = queue_from_config(self.config, self.state)
@@ -1542,7 +1560,11 @@ class SyncEngine:
         from pheasant.telemetry.sync_trace import traced
         from pheasant.telemetry.usage import channel
 
-        with channel("indexing"), timings.recording(self, source_name, mode):
+        with (
+            channel("indexing"),
+            workspace_scope.pool(),
+            timings.recording(self, source_name, mode),
+        ):
             embedding_selection.ensure_space(self)
             self._follow_ups.discard(source_name)
             result = traced(
@@ -1563,6 +1585,19 @@ class SyncEngine:
                 result = follow_up.run(self, source_name, mode, result, on_progress, enrich, traced)
             post_sync.run(self, source_name, mode, result)
             return result
+
+    def _metered_workspace(self, source_name: str) -> str:
+        from pheasant.persistence import workspace_rls
+        from pheasant.telemetry.usage import workspace_token
+
+        if "~" not in source_name:
+            return ""
+        kb = source_name.split("~", 1)[0]
+        known = self.__dict__.setdefault("_workspaces_by_kb", {})
+        if kb not in known:
+            default = self.config.knowledge_base_id
+            known[kb] = workspace_token(workspace_rls.workspace_of_kb(self.state, kb, default))
+        return known[kb]
 
     def region_searcher(self) -> Any:
         return follow_up.region_searcher(self)
@@ -1846,6 +1881,11 @@ class SyncEngine:
                         bytes_done=indexed_bytes,
                     )
                     self.state.replace_artifact_chunks(artifact_row, chunk_rows, fresh=cleared)
+                    usage_meter.count(
+                        "chunks_indexed",
+                        len(chunk_rows),
+                        workspace=self._metered_workspace(source.name),
+                    )
                     enrichment = self.graph_builder.add_artifact(source, parsed)
                     self.state.replace_artifact_enrichment(
                         parsed.id,

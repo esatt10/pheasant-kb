@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+ALL = "*"
+NONE = ""
+APP_ROLE = "pheasant_app"
+READ_SETTING = "pheasant.workspace_id"
+WRITE_SETTING = "pheasant.write_workspace"
+KB_SETTING = "pheasant.write_kb"
+
+_SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:~@-]{0,127}$")
+
+_SCOPE: ContextVar[str | None] = ContextVar("pheasant_workspace_scope", default=None)
+_KB: ContextVar[str | None] = ContextVar("pheasant_workspace_kb", default=None)
+_TENANT: ContextVar[str | None] = ContextVar("pheasant_workspace_tenant", default=None)
+
+
+@dataclass
+class _Region:
+    default_workspace: str = ""
+    default_kb: str = ""
+    enforced: bool = False
+    role: str = APP_ROLE
+
+
+REGION = _Region()
+
+
+def configure(default_workspace: str, *, default_kb: str = "", enforced: bool = False) -> None:
+    REGION.default_workspace = str(default_workspace or "")
+    REGION.default_kb = str(default_kb or default_workspace or "")
+    REGION.enforced = bool(enforced)
+
+
+def valid(workspace: str | None) -> bool:
+    return bool(workspace) and bool(_SAFE.match(str(workspace)))
+
+
+def current() -> str:
+    bound = _SCOPE.get()
+    return ALL if bound is None else bound
+
+
+def bound() -> str | None:
+    return _SCOPE.get()
+
+
+def current_kb() -> str | None:
+    return _KB.get()
+
+
+def bind_tenant(tenant: str | None) -> object:
+    return _TENANT.set((tenant or "").strip().lower() or None)
+
+
+def reset_tenant(token: object) -> None:
+    _TENANT.reset(token)  # type: ignore[arg-type]
+
+
+def home_tenant() -> str | None:
+    return _TENANT.get()
+
+
+def is_pool() -> bool:
+    return current() == ALL
+
+
+def workspace() -> str:
+    scope = current()
+    if scope in (ALL, NONE):
+        return REGION.default_workspace
+    return scope
+
+
+def settings_key(configured: str) -> str:
+    scope = _SCOPE.get()
+    if scope is None or scope in (ALL, NONE):
+        return configured
+    return scope
+
+
+def set_scope(workspace: str | None, kb: str | None = None) -> tuple[object, object]:
+    value = None if workspace is None else _normalize(workspace)
+    return _SCOPE.set(value), _KB.set(kb)
+
+
+def reset_scope(tokens: tuple[object, object]) -> None:
+    scope_token, kb_token = tokens
+    _KB.reset(kb_token)  # type: ignore[arg-type]
+    _SCOPE.reset(scope_token)  # type: ignore[arg-type]
+
+
+@contextmanager
+def bind(workspace: str | None, kb: str | None = None) -> Iterator[None]:
+    tokens = set_scope(workspace, kb)
+    try:
+        yield
+    finally:
+        reset_scope(tokens)
+
+
+@contextmanager
+def pool() -> Iterator[None]:
+    with bind(ALL, _KB.get()):
+        yield
+
+
+def _normalize(value: str) -> str:
+    text = str(value)
+    if text in (ALL, NONE):
+        return text
+    return text if valid(text) else NONE
+
+
+def _literal(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def prelude_sql() -> str | None:
+    if not REGION.enforced:
+        return None
+    scope = current()
+    write = workspace()
+    kb = _KB.get() or ""
+    parts = [
+        f"set_config('{READ_SETTING}', {_literal(scope)}, true)",
+        f"set_config('{WRITE_SETTING}', {_literal(write)}, true)",
+        f"set_config('{KB_SETTING}', {_literal(kb)}, true)",
+    ]
+    if scope != ALL:
+        parts.append(f"set_config('role', {_literal(REGION.role)}, true)")
+    return "SELECT 1 WHERE (" + " || ".join(parts) + ") IS NULL"
+
+
+def token(workspace: str | None) -> str:
+    value = str(workspace or "")
+    if not value or value == REGION.default_workspace:
+        return ""
+    slug = re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")[:24] or "w"
+    return f"{slug}_{hashlib.sha256(value.encode()).hexdigest()[:8]}"
+
+
+def partition_table(workspace: str) -> str:
+    digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:12]
+    return f"chunks_fts_w_{digest}"

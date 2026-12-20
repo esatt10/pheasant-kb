@@ -40,6 +40,7 @@ _COLUMNS = (
     "id,kb_id,kind,tenant_id,subject,email,role,display_name,domains_json,"
     "granted_by,granted_at,updated_at"
 )
+_READ = _COLUMNS + ",workspace_id"
 _GENERATION = 0
 _LOCK = threading.Lock()
 _SNAPSHOTS: dict[tuple[int, str], tuple[int, float, Snapshot]] = {}
@@ -68,7 +69,7 @@ def _decode(row: Any) -> dict[str, Any]:
 
 def rows(state: Any, kb_id: str) -> list[dict[str, Any]]:
     found = state.rows(
-        f"SELECT {_COLUMNS} FROM access_grants WHERE kb_id=? ORDER BY kind, tenant_id, email",
+        f"SELECT {_READ} FROM access_grants WHERE kb_id=? ORDER BY kind, tenant_id, email",
         (kb_id,),
     )
     return [_decode(row) for row in found]
@@ -76,7 +77,7 @@ def rows(state: Any, kb_id: str) -> list[dict[str, Any]]:
 
 def get(state: Any, kb_id: str, identifier: str) -> dict[str, Any] | None:
     found = state.rows(
-        f"SELECT {_COLUMNS} FROM access_grants WHERE kb_id=? AND id=?", (kb_id, identifier)
+        f"SELECT {_READ} FROM access_grants WHERE kb_id=? AND id=?", (kb_id, identifier)
     )
     return _decode(found[0]) if found else None
 

@@ -87,6 +87,7 @@ def export_usage(context: ServiceContext, *, days: int = 30, format: str = "csv"
             [{"operation": name, **latency[name]} for name in ("answer", "search")]
         ),
         "spend.csv": _csv([{**spend, "access_suspended": access["suspended"]}]),
+        "workspaces.csv": _csv(measured.get("meters", {}).get("by_workspace") or []),
         "report.json": json.dumps(document, indent=2, ensure_ascii=False, default=str) + "\n",
     }
     archive = io.BytesIO()

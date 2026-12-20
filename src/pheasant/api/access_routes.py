@@ -31,6 +31,7 @@ class OrganizationBody(BaseModel):
     name: str | None = None
     domains: list[str] = Field(default_factory=list)
     default_role: str | None = None
+    workspace: str | None = None
 
 
 def register_access_routes(app: FastAPI, *, services: Any) -> None:
@@ -86,6 +87,7 @@ def register_access_routes(app: FastAPI, *, services: Any) -> None:
                 name=body.name,
                 domains=list(body.domains),
                 default_role=body.default_role,
+                workspace=body.workspace,
             ),
         )
 

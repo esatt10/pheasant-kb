@@ -7,7 +7,7 @@ from pheasant.persistence import guard_tables
 from pheasant.registry.kb_names import local_name, owner_of
 from pheasant.security import content_guard
 from pheasant.security.authorization import require_permission
-from pheasant.services import ServiceContext, audit
+from pheasant.services import ServiceContext, audit, setting_scopes
 from pheasant.services.errors import DocumentNotFound, InvalidRequest, SourceNotFound
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ def _kb(context: ServiceContext, knowledge_base: str | None) -> str:
 def policy_for(context: ServiceContext, knowledge_base: str | None = None) -> content_guard.Policy:
     base = content_guard.config_policy(context.config)
     return content_guard.resolve(
-        context.state, context.config.knowledge_base_id, _kb(context, knowledge_base), base
+        context.state, setting_scopes.workspace_key(context), _kb(context, knowledge_base), base
     )
 
 
@@ -43,7 +43,6 @@ def _status_counts(context: ServiceContext, kb_id: str) -> dict[str, int]:
 
 def describe_policy(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
     require_permission("knowledge.use")
-    from pheasant.services import setting_scopes
 
     policy = policy_for(context, knowledge_base)
     overlay, meta = setting_scopes.read(context, SECTION, content_guard.CHANGEABLE, knowledge_base)
@@ -124,7 +123,6 @@ def update_policy(
     knowledge_base: str | None = None,
 ) -> dict[str, Any]:
     require_permission("settings.manage")
-    from pheasant.services import setting_scopes
 
     changes, scope = setting_scopes.split_scope(changes)
     if not isinstance(changes, dict) or not changes:
@@ -139,7 +137,7 @@ def update_policy(
         )
     coerced = _coerce(changes)
     before = policy_for(context, knowledge_base)
-    configured = context.config.knowledge_base_id
+    configured = setting_scopes.workspace_key(context)
     base = content_guard.config_policy(context.config)
     defaults = base.as_dict()
     where = setting_scopes.target(

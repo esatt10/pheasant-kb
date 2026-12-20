@@ -1074,6 +1074,9 @@ def create_app(
             "server.api.cors_allow_all_origins is on: every browser origin may call this "
             "unauthenticated API. Only do this behind an authenticating ingress."
         )
+    from pheasant.api.workspace_binding import install_workspace_binding
+
+    install_workspace_binding(app, services=services)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if cors_settings.cors_allow_all_origins else cors_settings.cors_origins,
@@ -1689,6 +1692,9 @@ def create_app(
     register_gap_routes(app, services=services)
     register_region_routes(app, services=services)
     register_access_routes(app, services=services)
+    from pheasant.api.workspace_routes import register_workspace_routes
+
+    register_workspace_routes(app, services=services)
     register_model_routes(app, services=services)
     register_control_routes(app, services=services)
     register_telemetry_status_routes(app, services=services)
@@ -3691,6 +3697,7 @@ def create_app(
                 bool(parameters.get("include_relationships", True)),
                 node_index=engine.node_index,
                 wasm_relationship_search=bool(parameters.get("wasm_relationship_search", False)),
+                source_names=parameters.get("source_names"),
             )
         elif operation == "neighbors":
             result = graph_neighbors(

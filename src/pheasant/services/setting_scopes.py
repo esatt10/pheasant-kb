@@ -5,11 +5,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from pheasant.persistence import workspace_scope
 from pheasant.services import ServiceContext
 from pheasant.services.errors import InvalidRequest
 
 WORKSPACE = "workspace"
 KNOWLEDGE_BASE = "knowledge_base"
+POOL = "pool"
 SCOPES = (WORKSPACE, KNOWLEDGE_BASE)
 SCOPE_KEY = "scope"
 
@@ -62,15 +64,28 @@ SECTIONS: dict[str, Section] = {
             "Admin > Content guard",
         ),
         Section("knowledge_gaps_scan", "Knowledge gap scan", KNOWLEDGE_BASE, (), "Quality"),
-        Section("session_policy", "Sessions", WORKSPACE, (), "Admin > Access"),
-        Section("region_controls", "Kill switch and spend", WORKSPACE, (), "Admin > Controls"),
-        Section("model_prices", "Model prices", WORKSPACE, (), "Admin > Models"),
+        Section("session_policy", "Sessions", POOL, (), "Admin > Access"),
+        Section("region_controls", "Kill switch and spend", POOL, (), "Admin > Controls"),
+        Section("model_prices", "Model prices", POOL, (), "Admin > Models"),
         Section("model_defaults", "Default models", WORKSPACE, (), "Admin > Models"),
         Section("model_routing", "Model routing", WORKSPACE, (), "Admin > Models"),
-        Section("models", "Embedding model", WORKSPACE, (), "Admin > Models"),
-        Section("sync_schedule", "Default sync cadence", WORKSPACE, (), "Syncs"),
+        Section("models", "Embedding model", POOL, (), "Admin > Models"),
+        Section("sync_schedule", "Default sync cadence", POOL, (), "Syncs"),
     )
 }
+
+
+def workspace_key(context: ServiceContext) -> str:
+    return workspace_scope.settings_key(context.config.knowledge_base_id)
+
+
+def require_pool(context: ServiceContext, label: str) -> None:
+    from pheasant.services.errors import OperatorRequired
+    from pheasant.services.usage import is_operator
+
+    if workspace_scope.is_pool() or is_operator(context.config):
+        return
+    raise OperatorRequired(f"change {label}, which every workspace of this region shares")
 
 
 def section(name: str) -> Section:
@@ -113,7 +128,11 @@ def read(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     spec = section(name)
     keep = set(allowed)
-    data, meta = _row(context, context.config.knowledge_base_id, name)
+    if spec.scope == POOL:
+        with workspace_scope.pool():
+            data, meta = _row(context, context.config.knowledge_base_id, name)
+    else:
+        data, meta = _row(context, workspace_key(context), name)
     overlay = {k: v for k, v in data.items() if k in keep}
     out_meta: dict[str, Any] = {
         **meta,
@@ -168,9 +187,12 @@ def target(
 ) -> Target:
     spec = section(name)
     keep = set(allowed)
-    configured = context.config.knowledge_base_id
+    configured = workspace_key(context)
+    if spec.scope == POOL:
+        require_pool(context, spec.label.lower())
+        configured = context.config.knowledge_base_id
     kb_id = pooled(context, knowledge_base)
-    if scope == KNOWLEDGE_BASE and spec.scope == WORKSPACE:
+    if scope == KNOWLEDGE_BASE and spec.scope in (WORKSPACE, POOL):
         raise InvalidRequest(
             f"{spec.label} is workspace-wide: one value for every knowledge base "
             f"(changed in {spec.where})"
@@ -233,12 +255,28 @@ def store(
         )
         return
     now = datetime.now(UTC).isoformat(timespec="seconds")
+    if section(name).scope == POOL:
+        require_pool(context, section(name).label.lower())
+        with workspace_scope.pool():
+            _write(context, target.kb_id, name, data, now, actor)
+        return
+    _write(context, target.kb_id, name, data, now, actor)
+
+
+def _write(
+    context: ServiceContext,
+    kb_id: str,
+    name: str,
+    data: dict[str, Any],
+    now: str,
+    actor: str | None,
+) -> None:
     context.state.execute(
         "INSERT INTO region_settings(kb_id, section, data_json, updated_at, updated_by) "
         "VALUES(?,?,?,?,?) ON CONFLICT(kb_id, section) DO UPDATE SET "
         "data_json=excluded.data_json, updated_at=excluded.updated_at, "
         "updated_by=excluded.updated_by",
-        (target.kb_id, name, json.dumps(data), now, actor),
+        (kb_id, name, json.dumps(data), now, actor),
     )
 
 

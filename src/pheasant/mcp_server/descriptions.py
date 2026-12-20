@@ -271,7 +271,9 @@ TOOLS: dict[str, str] = {
         "``default_role`` (Reader or Contributor) gives every member that role;\n"
         "without it members are granted one at a time with ``grant_access``.\n"
         "Returns ``admin_consent_url``, which the organization's directory admin\n"
-        "opens once, and ``sign_in_url`` for its people."
+        "opens once, and ``sign_in_url`` for its people. ``workspace`` (operator\n"
+        "admin) binds the tenant to one company workspace: its people then see\n"
+        "only that workspace."
     ),
     "connect_service": (
         "Connect an account with a token or key: GitHub, GitLab, Azure DevOps,\n"
@@ -299,7 +301,8 @@ TOOLS: dict[str, str] = {
         "region's resources at once; pass its id as ``knowledge_base`` to any\n"
         "tool. ``ttl_days`` archives it after that many days (0 never);\n"
         "``visibility: owner`` hides it; ``template: copy`` + ``copy_from``\n"
-        "copies another's sources; ``sources``: paths or URLs to add.\n"
+        "copies another's sources; ``sources``: paths or URLs to add;\n"
+        "``workspace`` (operator admin) names the company workspace it joins.\n"
         "``placement: slot`` claims a fleet slot (Admin, with ``admins``);\n"
         "FLEET_NO_CAPACITY: call request_capacity."
     ),
@@ -1039,6 +1042,20 @@ TOOLS: dict[str, str] = {
         "``session_idle_minutes`` it shortens them (0 resets one)."
     ),
     "operate_pilot_board": "Apply or replay an actor-owned board operation.",
+    "workspaces": (
+        "The company workspace this call is served in, and (operator admin)\n"
+        "the region's workspaces.\n"
+        "\n"
+        "``current``: the caller's workspace and its knowledge bases.\n"
+        "``list`` / ``describe`` a ``workspace_id``: what each holds; a caller\n"
+        "outside the pool sees only its own. ``create`` a ``workspace_id``\n"
+        "(``name``, ``tenant_id`` binds one Entra tenant to it, ``home_kb``) or\n"
+        "``update`` one (``status``: active or suspended); OPERATOR_REQUIRED\n"
+        "otherwise. ``place`` a ``workspace_id`` (``tenant_id``) picks the\n"
+        "fleet region it belongs in, filling one before the next\n"
+        "(fleet.unit_capacity). Every row a workspace holds is invisible to the\n"
+        "others."
+    ),
     "pin_retrieval_parameters": (
         "Settle ranking parameters so no tuning batch proposes them again."
     ),
@@ -1717,6 +1734,7 @@ FACADE_SUMMARIES: dict[str, str] = {
     "memory_synthesize": "Run one LLM-merge pass now (Phase 4). Off by default and never",
     "memory_write": "Append one memory record and (by default) index it immediately.",
     "offboarding": "",
+    "workspaces": "",
     "pin_retrieval_parameters": "Settle parameters so no tuning batch proposes them again.",
     "preview_retrieval": "Run retrieval criteria and report how they differ from the config.",
     "promote_memory_candidate": "Admit one proposal, making it an ordinary memory record.",

@@ -196,8 +196,8 @@ def test_http_reads_the_knowledge_base_the_request_is_bound_to(region: dict[str,
     assert catalog["knowledge_base"] == KB
     by_name = {row["section"]: row for row in catalog["sections"]}
     assert by_name["web_research"]["overrides"] == ["mode"]
-    assert by_name["region_controls"]["scope"] == "workspace"
-    assert by_name["session_policy"]["scope"] == "workspace"
+    assert by_name["region_controls"]["scope"] == "pool"
+    assert by_name["session_policy"]["scope"] == "pool"
 
 
 def test_workspace_sections_refuse_a_knowledge_base_scope(region: dict[str, Any]) -> None:

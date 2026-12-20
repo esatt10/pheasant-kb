@@ -11,6 +11,7 @@ from typing import Any
 from pheasant.persistence.usage_ledger import USAGE_SCHEMA
 
 FREE, CLAIMED = "free", "claimed"
+PLACEMENTS = ("fill_first", "spread")
 OPEN, APPROVED, DECLINED, FULFILLED = "open", "approved", "declined", "fulfilled"
 RESOLUTIONS = (APPROVED, DECLINED, FULFILLED)
 SNAPSHOT_SECONDS = 15.0
@@ -47,6 +48,12 @@ CREATE TABLE IF NOT EXISTS fleet_requests (
   resolved_at TEXT,
   resolved_by TEXT,
   note TEXT
+);
+CREATE TABLE IF NOT EXISTS fleet_workspaces (
+  workspace_id TEXT PRIMARY KEY,
+  slot TEXT NOT NULL,
+  tenant_id TEXT,
+  placed_at TEXT NOT NULL
 );
 """
     + USAGE_SCHEMA
@@ -269,3 +276,72 @@ def resolve_request(
         (status, _now(), resolved_by, note, identifier),
     )
     return get_request(store, identifier)
+
+
+def placements(store: Any) -> list[dict[str, Any]]:
+    return [
+        dict(row)
+        for row in store.rows(
+            "SELECT workspace_id, slot, tenant_id, placed_at FROM fleet_workspaces "
+            "ORDER BY slot, workspace_id"
+        )
+    ]
+
+
+def placement_of(store: Any, workspace_id: str) -> dict[str, Any] | None:
+    found = store.rows(
+        "SELECT workspace_id, slot, tenant_id, placed_at FROM fleet_workspaces "
+        "WHERE workspace_id=?",
+        (workspace_id,),
+    )
+    return dict(found[0]) if found else None
+
+
+def workspace_counts(store: Any) -> dict[str, int]:
+    return {
+        str(row["slot"]): int(row["n"])
+        for row in store.rows("SELECT slot, COUNT(*) AS n FROM fleet_workspaces GROUP BY slot")
+    }
+
+
+def record_placement(
+    store: Any, workspace_id: str, slot: str, tenant_id: str | None, unit_capacity: int
+) -> bool:
+    store.execute(
+        "INSERT INTO fleet_workspaces(workspace_id, slot, tenant_id, placed_at) "
+        "SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM fleet_workspaces WHERE slot=?) < ? "
+        "ON CONFLICT(workspace_id) DO NOTHING",
+        (workspace_id, slot, tenant_id or None, _now(), slot, unit_capacity),
+    )
+    placed = placement_of(store, workspace_id)
+    return placed is not None and placed["slot"] == slot
+
+
+def choose_slot(
+    candidates: list[str], counts: dict[str, int], unit_capacity: int, strategy: str
+) -> str | None:
+    open_slots = [slot for slot in sorted(candidates) if counts.get(slot, 0) < unit_capacity]
+    if not open_slots:
+        return None
+    if strategy == "spread":
+        return min(open_slots, key=lambda slot: (counts.get(slot, 0), slot))
+    return min(open_slots, key=lambda slot: (-counts.get(slot, 0), slot))
+
+
+def place(
+    store: Any, workspace_id: str, tenant_id: str | None, unit_capacity: int, strategy: str
+) -> dict[str, Any] | None:
+    existing = placement_of(store, workspace_id)
+    if existing is not None:
+        return existing
+    candidates = [str(slot["slot"]) for slot in slots(store)]
+    for _attempt in range(8):
+        chosen = choose_slot(candidates, workspace_counts(store), unit_capacity, strategy)
+        if chosen is None:
+            return None
+        if record_placement(store, workspace_id, chosen, tenant_id, unit_capacity):
+            return placement_of(store, workspace_id)
+        existing = placement_of(store, workspace_id)
+        if existing is not None:
+            return existing
+    return None

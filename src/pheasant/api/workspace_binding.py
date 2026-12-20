@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from pheasant.persistence import workspace_scope
+from pheasant.services import kb_scope
+from pheasant.services import workspaces as workspace_service
+
+HEADER = "x-pheasant-workspace"
+_INTERNAL = re.compile(r"^/(?:api/)?internal(?:/|$)")
+
+
+def _header(scope: dict, name: str) -> str | None:
+    wanted = name.encode()
+    for key, value in scope.get("headers") or []:
+        if key.lower() == wanted:
+            return value.decode("latin-1").strip()
+    return None
+
+
+class WorkspaceBinding:
+    def __init__(self, app: Any, *, services: Any) -> None:
+        self.app = app
+        self.services = services
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path") or "")
+        kb_override: str | None = None
+        if _INTERNAL.match(path):
+            named = _header(scope, HEADER)
+            workspace = named if named is not None else workspace_scope.ALL
+        else:
+            try:
+                workspace, kb_override = workspace_service.for_request(
+                    self.services, kb_scope.requested()
+                )
+            except Exception as error:
+                if getattr(error, "code", "") != "UNKNOWN_KNOWLEDGE_BASE":
+                    raise
+                await self._refuse(scope, send, error)
+                return
+        kb = kb_scope.requested() or kb_override
+        tokens = workspace_scope.set_scope(workspace, kb)
+        tenant = workspace_scope.bind_tenant(workspace_service.tenant_of(self.services, workspace))
+        kb_token = kb_scope.bind(kb_override) if kb_override else None
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if kb_token is not None:
+                kb_scope.unbind(kb_token)
+            workspace_scope.reset_tenant(tenant)
+            workspace_scope.reset_scope(tokens)
+
+    @staticmethod
+    async def _refuse(scope: dict, send: Any, error: Exception) -> None:
+        if scope["type"] != "http":
+            await send({"type": "websocket.close", "code": 4404})
+            return
+        body = json.dumps(
+            {
+                "detail": str(error),
+                "code": getattr(error, "code", "INVALID_REQUEST"),
+                "retryable": False,
+            }
+        ).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": int(getattr(error, "status", 404)),
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+def install_workspace_binding(app: Any, *, services: Any) -> None:
+    app.add_middleware(WorkspaceBinding, services=services)

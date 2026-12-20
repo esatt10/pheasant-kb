@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pheasant.assistant import decisions
+from pheasant.persistence import workspace_scope
 from pheasant.security.authorization import allowed, require_permission
 from pheasant.security.identity import current_identity
 from pheasant.services import ServiceContext, models
@@ -67,7 +68,7 @@ def defaults(context: ServiceContext) -> dict[str, Any]:
 def current(context: ServiceContext) -> dict[str, Any]:
     rows = context.state.rows(
         "SELECT data_json FROM region_settings WHERE kb_id=? AND section=?",
-        (context.config.knowledge_base_id, SECTION),
+        (workspace_scope.settings_key(context.config.knowledge_base_id), SECTION),
     )
     return {**defaults(context), **(json.loads(rows[0]["data_json"]) if rows else {})}
 
@@ -132,7 +133,7 @@ def save(context: ServiceContext, value: dict[str, Any]) -> dict[str, Any]:
         "data_json=excluded.data_json, updated_at=excluded.updated_at, "
         "updated_by=excluded.updated_by",
         (
-            context.config.knowledge_base_id,
+            workspace_scope.settings_key(context.config.knowledge_base_id),
             SECTION,
             json.dumps(policy),
             datetime.now(UTC).isoformat(timespec="seconds"),

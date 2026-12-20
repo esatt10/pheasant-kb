@@ -247,6 +247,7 @@ class StorageSettings(ModelMixin):
     pool_size: int = 10
     lexical_index: str = "pg_textsearch"
     keep_tsvector_index: bool = True
+    row_security: bool = False
 
 
 @dataclass

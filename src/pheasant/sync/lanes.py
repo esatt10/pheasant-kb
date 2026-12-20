@@ -49,6 +49,7 @@ class Waiting:
     claimed_at: str
     claimed: float = field(default_factory=time.monotonic)
     hold: ExitStack = field(default_factory=ExitStack)
+    workspace: str = ""
 
 
 class LaneScheduler:
@@ -67,6 +68,7 @@ class LaneScheduler:
         keepalive: Callable[[Any], Any],
         extra_work: Callable[[], tuple[str, Callable[[], Any]] | None] | None = None,
         on_claim_failure: Callable[[BaseException, int], float] | None = None,
+        workspace_of: Callable[[str], str] | None = None,
     ) -> None:
         self.queue = queue
         self.handle = handle
@@ -85,6 +87,9 @@ class LaneScheduler:
         self.waiting: dict[str, deque[Waiting]] = {}
         self.running: dict[str, Waiting] = {}
         self.turns: deque[str] = deque()
+        self.workspace_of = workspace_of or (lambda kb: "")
+        self.workspace_turns: deque[str] = deque()
+        self.kb_turns: dict[str, deque[str]] = {}
         self.threads: list[threading.Thread] = []
         self.completed = 0
 
@@ -117,12 +122,14 @@ class LaneScheduler:
 
     def admit(self, task: Any) -> Waiting:
         source = str(task.source_id)
+        kb = self.kb_of(source)
         item = Waiting(
             task=task,
             source=source,
-            kb=self.kb_of(source),
+            kb=kb,
             priority=priority_of(task),
             claimed_at=now_iso(),
+            workspace=self._workspace(kb),
         )
         timing = dict((task.payload or {}).get("_timing") or {})
         timing.setdefault("claimed_at", item.claimed_at)
@@ -131,10 +138,47 @@ class LaneScheduler:
         item.hold.enter_context(self.keepalive(task))
         with self.cond:
             self.waiting.setdefault(source, deque()).append(item)
-            if item.kb not in self.turns:
-                self.turns.append(item.kb)
+            self._take_turn(item)
             self.cond.notify_all()
         return item
+
+    def _workspace(self, kb: str) -> str:
+        try:
+            return str(self.workspace_of(kb) or "")
+        except Exception:
+            return ""
+
+    def _take_turn(self, item: Waiting) -> None:
+        if item.kb not in self.turns:
+            self.turns.append(item.kb)
+        if item.workspace not in self.workspace_turns:
+            self.workspace_turns.append(item.workspace)
+        kbs = self.kb_turns.setdefault(item.workspace, deque())
+        if item.kb not in kbs:
+            kbs.append(item.kb)
+
+    def _fair(self, pool: list[Waiting]) -> Waiting | None:
+        by_workspace: dict[str, dict[str, list[Waiting]]] = {}
+        for waiting in pool:
+            by_workspace.setdefault(waiting.workspace, {}).setdefault(waiting.kb, []).append(
+                waiting
+            )
+        for _ in range(len(self.workspace_turns)):
+            workspace = self.workspace_turns[0]
+            self.workspace_turns.rotate(-1)
+            by_kb = by_workspace.get(workspace)
+            if not by_kb:
+                continue
+            kbs = self.kb_turns.setdefault(workspace, deque())
+            for _ in range(len(kbs)):
+                kb = kbs[0]
+                kbs.rotate(-1)
+                if kb in by_kb:
+                    if kb in self.turns:
+                        self.turns.remove(kb)
+                        self.turns.append(kb)
+                    return min(by_kb[kb], key=lambda w: w.claimed)
+        return None
 
     def next(self) -> Waiting | None:
         if len(self.running) >= self.lanes:
@@ -149,16 +193,10 @@ class LaneScheduler:
             pool = [w for w in heads if w.priority == priority]
             if not pool:
                 continue
-            by_kb: dict[str, list[Waiting]] = {}
-            for waiting in pool:
-                by_kb.setdefault(waiting.kb, []).append(waiting)
-            for _ in range(len(self.turns)):
-                kb = self.turns[0]
-                self.turns.rotate(-1)
-                if kb in by_kb:
-                    chosen = min(by_kb[kb], key=lambda w: w.claimed)
-                    self.waiting[chosen.source].popleft()
-                    return chosen
+            fair = self._fair(pool)
+            if fair is not None:
+                self.waiting[fair.source].popleft()
+                return fair
             chosen = min(pool, key=lambda w: w.claimed)
             self.waiting[chosen.source].popleft()
             return chosen
@@ -245,7 +283,10 @@ class LaneScheduler:
             ):
                 return False
             source = task.source_id
-            self._start(Waiting(task, source, self.kb_of(source), BULK, now_iso()), work)
+            kb = self.kb_of(source)
+            self._start(
+                Waiting(task, source, kb, BULK, now_iso(), workspace=self._workspace(kb)), work
+            )
             return True
 
     def _maybe_extra(self) -> None:

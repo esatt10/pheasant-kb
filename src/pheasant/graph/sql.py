@@ -154,7 +154,7 @@ class SqlGraph:
         return self.rows.get_nodes(self.kb_id, node_ids, materialized)
 
     def search_candidates(
-        self, node_index: Any, tokens: list[str], source_name: str | None = None
+        self, node_index: Any, tokens: list[str], source_name: Any = None
     ) -> dict[str, dict[str, Any]] | None:
         built = node_index.candidate_query(tokens, source_name=source_name)
         if built is None:
@@ -196,7 +196,7 @@ class SqlGraph:
         return list(self.iter_edges())
 
     def candidate_edges(
-        self, tokens: list[str], source_name: str | None = None, limit: int = 2000
+        self, tokens: list[str], source_name: Any = None, limit: int = 2000
     ) -> Iterator[tuple[tuple[str, str], dict[int, dict]]]:
         return self.rows.candidate_edges(self.kb_id, tokens, source_name, limit)
 

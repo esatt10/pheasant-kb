@@ -139,6 +139,22 @@ def scoped_sources(
     return None, names
 
 
+def arm_scope(source_name: str | None, source_names: list[str] | None) -> str | list[str] | None:
+    if source_name:
+        return source_name
+    if source_names is None:
+        return None
+    return list(dict.fromkeys(str(name) for name in source_names))
+
+
+def source_admits(scope: Any, value: Any) -> bool:
+    if scope is None:
+        return True
+    if isinstance(scope, str):
+        return not scope or str(value or "") == scope
+    return str(value or "") in {str(name) for name in scope}
+
+
 def source_of(item: dict) -> str:
     provenance = item.get("provenance")
     if isinstance(provenance, dict) and provenance.get("source_id"):
@@ -218,9 +234,18 @@ def type_of(item: dict) -> str:
 
 
 def source_scope_sql(
-    column: str, source: str | None, excluded: list[str] | None
+    column: str, source: str | list[str] | tuple[str, ...] | None, excluded: list[str] | None
 ) -> tuple[str, list]:
-    sql, params = (f" AND {column} = ?", [source]) if source else ("", [])
+    if isinstance(source, (list, tuple)):
+        names = list(source)
+        if not names:
+            sql, params = " AND FALSE", []
+        elif len(names) == 1:
+            sql, params = f" AND {column} = ?", names
+        else:
+            sql, params = f" AND {column} IN ({','.join('?' for _ in names)})", names
+    else:
+        sql, params = (f" AND {column} = ?", [source]) if source else ("", [])
     if excluded:
         sql += f" AND {column} NOT IN ({','.join('?' for _ in excluded)})"
         params.extend(excluded)
