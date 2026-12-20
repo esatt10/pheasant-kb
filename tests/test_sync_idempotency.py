@@ -1699,12 +1699,14 @@ class _FlakySite:
 
         site = self
         self.broken: set[str] = set()
+        #: A status other than 500 for a broken page, by page name.
+        self.codes: dict[str, int] = {}
 
         class Pages(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802 - http.server's spelling
                 name = self.path.strip("/")
                 if name in site.broken:
-                    self.send_response(500)
+                    self.send_response(site.codes.get(name, 500))
                     self.end_headers()
                     return
                 body = f"Page {name} mentions marker{name} once.".encode()
@@ -1834,6 +1836,54 @@ def test_a_sync_that_can_read_nothing_still_fails(tmp_path: Path, flaky_site: _F
     try:
         flaky_site.broken = {"one", "two"}
         with pytest.raises(RuntimeError, match="could not read any of the 2 item"):
+            engine.sync_source("site", "incremental")
+    finally:
+        engine.close()
+
+
+def test_a_source_whose_only_page_is_permanently_refused_ends_degraded(
+    tmp_path: Path, flaky_site: _FlakySite
+) -> None:
+    """A page answering 403 (401, 404, 410 alike) was "could not read any",
+    the task failed, was redelivered five times and republished, forever. A
+    retry cannot change it, so the pass finishes ``degraded`` with the page
+    listed unreadable, and a re-sync leaves state exactly as it was."""
+
+    from pheasant.services import ServiceContext
+    from pheasant.services.inventory_detail import source as describe_source
+
+    engine = _web_engine(tmp_path, flaky_site.base, ["only"])
+    try:
+        flaky_site.broken = {"only"}
+        flaky_site.codes = {"only": 403}
+        result = engine.sync_source("site", "incremental")
+        assert result.status == "degraded"
+        assert result.details["unreadable_items"] == 1
+        assert result.details["unreadable"][0]["path"].endswith("only.txt")
+        assert "403" in result.details["unreadable"][0]["error"]
+        context = ServiceContext(config=engine.config, state=engine.state, searcher=None)
+        described = describe_source(context, "site")
+        assert described["last_sync"]["status"] == "degraded"
+        assert described["last_sync"]["unreadable_items"] == 1
+        before = _site_state(engine)
+
+        again = engine.sync_source("site", "incremental")
+        assert again.status == "degraded"
+        assert _site_state(engine) == before
+    finally:
+        engine.close()
+
+
+def test_a_page_that_answers_503_still_fails_the_pass(
+    tmp_path: Path, flaky_site: _FlakySite
+) -> None:
+    """A 5xx may pass next time, so the task keeps its retry."""
+
+    engine = _web_engine(tmp_path, flaky_site.base, ["only"])
+    try:
+        flaky_site.broken = {"only"}
+        flaky_site.codes = {"only": 503}
+        with pytest.raises(RuntimeError, match="could not read any of the 1 item"):
             engine.sync_source("site", "incremental")
     finally:
         engine.close()
