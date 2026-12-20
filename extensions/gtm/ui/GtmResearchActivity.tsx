@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ProgressBar, formatDuration } from "@pheasant/ui/components/SyncProgress";
 import { gtmApi } from "./api";
 import type { GtmCatalogActivity, GtmResearchCompany } from "./types";
+import { Button } from "@pheasant/ui/components/form";
 
 const RECENT_SECONDS = 15 * 60;
 
@@ -99,10 +100,10 @@ export function GtmResearchActivity({ source }: { source: string }) {
           {pass.runner ? ` · run by the ${pass.runner}` : ""}
         </span> : null}
       </div>
-      {active || data.state === "waiting" ? <button className="btn btn--small" data-permission="sources.manage"
+      {active || data.state === "waiting" ? <Button size="small" data-permission="sources.manage"
         disabled={stop.isPending || data.state === "stopping"} onClick={() => stop.mutate()}>
         {stop.isPending ? "Stopping…" : "Stop research"}
-      </button> : null}
+      </Button> : null}
     </div>
     {active ? <ProgressBar fraction={fraction} active={data.state === "running"} compact /> : null}
     {data.companies.length ? <ul className="gtm-activity__companies">

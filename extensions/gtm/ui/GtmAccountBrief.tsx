@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { GtmScrollArea } from "./GtmScrollArea";
 import type { GtmCompanyProfile, GtmIndustry, GtmOffering } from "./types";
+import { Button, Select } from "@pheasant/ui/components/form";
 
 const RELATIONSHIPS: Record<string, string> = {
   internal_use: "Internal use",
@@ -118,9 +119,9 @@ export function GtmAccountBrief({ profile, openDocument }: {
     return ids.map((id) => {
       const item = evidence.get(id);
       if (!item) return null;
-      return <button key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
+      return <Button variant="plain" key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
         {item.publisher} · {item.kind}{item.published ? ` · ${item.published}` : " · undated"}
-      </button>;
+      </Button>;
     });
   }
 
@@ -244,10 +245,10 @@ export function GtmAccountBrief({ profile, openDocument }: {
       <div className="gtm-brief-heading">
         <h3>Technology landscape</h3>
         {technologies.length ? <label className="gtm-technology-filter"><span className="sr-only">Technology evidence type</span>
-          <select className="text-input" value={relationship} onChange={(event) => setRelationship(event.target.value)}>
+          <Select value={relationship} onChange={(event) => setRelationship(event.target.value)}>
             <option value="">All evidence types</option>
             {Object.entries(RELATIONSHIPS).filter(([key]) => usedRelations.has(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
+          </Select>
         </label> : null}
       </div>
       {descriptions("technology_stack")}

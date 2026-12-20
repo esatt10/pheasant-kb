@@ -7,6 +7,7 @@ import { usePermissions } from "@pheasant/ui/state/permissions";
 import { classificationLabel, classificationTitle, fieldValueText, formatGtmValue } from "./GtmAccountBrief";
 import { GtmScrollArea } from "./GtmScrollArea";
 import { FieldOverride } from "./GtmManualValues";
+import { Button, Field, Select } from "@pheasant/ui/components/form";
 
 const FIELD_NAMES: Record<string, string> = {
   about: "About us",
@@ -60,7 +61,7 @@ function Citation({ cite, path, openDocument }: {
       <span className="muted small"> · {sourceName(cite.source)} · {cite.published ?? "Undated"}</span>
     </div>
     {cite.quote ? <blockquote>{cite.quote}</blockquote> : null}
-    {path ? <button className="gtm-evidence-link" onClick={() => openDocument(path)}>Open in taxonomy</button> : null}
+    {path ? <Button variant="plain" className="gtm-evidence-link" onClick={() => openDocument(path)}>Open in taxonomy</Button> : null}
   </li>;
 }
 
@@ -127,20 +128,20 @@ export function GtmResearchFields({ source, profile, openDocument }: {
   function documentSources(ids: string[]) {
     return ids.map((id) => {
       const item = profile.evidence.find((entry) => entry.id === id);
-      return item ? <button key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
+      return item ? <Button variant="plain" key={id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
         {item.publisher} · {sourceName(item.kind)}{item.published ? ` · ${item.published}` : ""}
-      </button> : null;
+      </Button> : null;
     });
   }
 
   return <details className="gtm-brief-section" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary><strong>About us and field evidence</strong></summary>
-    <label className="field"><span>Research field</span>
-      <select className="text-input" value={field} onChange={(event) => setField(event.target.value)}>
+    <Field className="field" label="Research field">
+      <Select value={field} onChange={(event) => setField(event.target.value)}>
         <option value="">All fields</option>
         {keys.map((key) => <option key={key} value={key}>{fieldName(key)}</option>)}
-      </select>
-    </label>
+      </Select>
+    </Field>
     {selected ? <section className="gtm-field-details" aria-label="Selected field">
       <div className="gtm-brief-heading"><h3>{fieldName(field)}</h3>
         <span className="pill">{selected.status.replaceAll("_", " ")}</span>
@@ -177,9 +178,9 @@ export function GtmResearchFields({ source, profile, openDocument }: {
           ? ` · ${research.independent_origins} independent ${research.independent_origins === 1 ? "source" : "sources"}`
           : ""}
       </p> : null}
-      {research?.derived_from ? <p className="small">Derived from <button
-        className="gtm-evidence-link" onClick={() => setField(research.derived_from!)}
-      >{fieldName(research.derived_from)}</button></p> : null}
+      {research?.derived_from ? <p className="small">Derived from <Button
+        variant="plain" className="gtm-evidence-link" onClick={() => setField(research.derived_from!)}
+      >{fieldName(research.derived_from)}</Button></p> : null}
       {(research?.reason || selected.reason) && !classification && selected.value == null && !selected.detail?.summary
         ? <p className="muted small">{research?.reason ?? selected.reason}</p> : null}
       {selected.detail?.statements?.length ? <details open>
@@ -205,9 +206,9 @@ export function GtmResearchFields({ source, profile, openDocument }: {
         {selected.detail?.statements?.length ? <p className="muted small">Additional publisher evidence</p> : null}
         <GtmScrollArea label="Publisher evidence">{citations(research.evidence)}</GtmScrollArea>
       </div> : references.length ? <GtmScrollArea label="Field references"><div className="gtm-evidence-list">
-        {references.map((item) => <button key={item.id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
+        {references.map((item) => <Button variant="plain" key={item.id} className="gtm-evidence-link" title="Open in taxonomy" onClick={() => openDocument(item.path ?? profile.path)}>
           {item.publisher} · {sourceName(item.kind)}{item.published ? ` · ${item.published}` : ""}
-        </button>)}
+        </Button>)}
       </div></GtmScrollArea> : null}
       {choices("Evidence by value", research?.items)}
       {choices("Alternative values", research?.alternatives)}
@@ -221,7 +222,7 @@ export function GtmResearchFields({ source, profile, openDocument }: {
         <tbody>{keys.map((key) => {
           const result = profile.fields[key];
           return <tr key={key}>
-            <td><button className="gtm-evidence-link" onClick={() => setField(key)}>{fieldName(key)}</button></td>
+            <td><Button variant="plain" className="gtm-evidence-link" onClick={() => setField(key)}>{fieldName(key)}</Button></td>
             <td>{valueLabel(result)}</td>
             <td><span className="pill">{result.status.replaceAll("_", " ")}</span></td>
           </tr>;

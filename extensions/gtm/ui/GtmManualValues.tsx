@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gtmApi } from "./api";
 import { formatGtmValue } from "./GtmAccountBrief";
 import type { GtmKeep, GtmManualValue } from "./types";
+import { Button, Field, Select, TextArea, TextInput } from "@pheasant/ui/components/form";
 
 type Definition = { definition: string; type: string; multiple?: boolean };
 
@@ -63,8 +64,8 @@ export function FieldOverride({ source, company, fieldKey, definition, keepDefau
       <p className="small">A refresh found <strong>{formatGtmValue(value)}</strong> with high confidence and replaced the manual
         value <strong>{formatGtmValue(manual?.value)}</strong>{manual?.set_at ? ` set on ${manual.set_at.slice(0, 10)}` : ""}.</p>
       <div className="button-row">
-        <button type="button" className="btn btn--small" disabled={busy} onClick={() => restore.mutate()}>Restore manual value</button>
-        <button type="button" className="btn btn--small btn--ghost" disabled={busy} onClick={() => save.mutate(null)}>Accept research</button>
+        <Button size="small" disabled={busy} onClick={() => restore.mutate()}>Restore manual value</Button>
+        <Button size="small" variant="ghost" disabled={busy} onClick={() => save.mutate(null)}>Accept research</Button>
       </div>
     </div> : null}
     {outcome === "confirmed" ? <p className="small">A refresh now confirms the manual value with its own evidence.</p> : null}
@@ -83,23 +84,23 @@ export function FieldOverride({ source, company, fieldKey, definition, keepDefau
           setProblem((caught as Error).message);
         }
       }}>
-        <label className="field"><span>Value</span>
+        <Field className="field" label="Value">
           {multiple
-            ? <textarea className="text-input" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
-            : <input className="text-input" value={text} onChange={(event) => setText(event.target.value)} />}
-        </label>
-        <label className="field"><span>Note (optional)</span>
-          <input className="text-input" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
-        </label>
-        {keepDefault === "until_confident" ? <label className="field"><span>Keep it</span>
-          <select className="text-input" value={keep} onChange={(event) => setKeep(event.target.value as GtmKeep)}>
+            ? <TextArea rows={3} value={text} onChange={(event) => setText(event.target.value)} />
+            : <TextInput value={text} onChange={(event) => setText(event.target.value)} />}
+        </Field>
+        <Field className="field" label="Note (optional)">
+          <TextInput maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+        </Field>
+        {keepDefault === "until_confident" ? <Field className="field" label="Keep it">
+          <Select value={keep} onChange={(event) => setKeep(event.target.value as GtmKeep)}>
             {(Object.keys(KEEP_LABELS) as GtmKeep[]).map((option) => <option key={option} value={option}>{KEEP_LABELS[option]}</option>)}
-          </select>
-        </label> : <p className="muted small">Descriptions and lists are kept until you clear them.</p>}
+          </Select>
+        </Field> : <p className="muted small">Descriptions and lists are kept until you clear them.</p>}
         <div className="button-row">
-          <button className="btn btn--small" disabled={busy || !text.trim()}>Save manual value</button>
-          {stored ? <button type="button" className="btn btn--small btn--ghost" disabled={busy}
-            onClick={() => save.mutate(null)}>Clear manual value</button> : null}
+          <Button type="submit" size="small" disabled={busy || !text.trim()}>Save manual value</Button>
+          {stored ? <Button size="small" variant="ghost" disabled={busy}
+            onClick={() => save.mutate(null)}>Clear manual value</Button> : null}
         </div>
       </form>
     </details>
@@ -126,14 +127,14 @@ export function ManualEntry({ source, company }: { source: string; company: stri
     {fields.isLoading ? <p className="muted small">Loading fields…</p> : null}
     {fields.error ? <p className="error small">{fields.error.message}</p> : null}
     {Object.keys(stored).length ? <ul className="small">{Object.entries(stored).map(([key, entry]) =>
-      <li key={key}><button type="button" className="gtm-evidence-link" onClick={() => setFieldKey(key)}>{key.replaceAll("_", " ")}</button>: {formatGtmValue(entry.value)}</li>)}
+      <li key={key}><Button variant="plain" className="gtm-evidence-link" onClick={() => setFieldKey(key)}>{key.replaceAll("_", " ")}</Button>: {formatGtmValue(entry.value)}</li>)}
     </ul> : null}
-    {entries.length ? <label className="field"><span>Field</span>
-      <select className="text-input" value={fieldKey} onChange={(event) => setFieldKey(event.target.value)}>
+    {entries.length ? <Field className="field" label="Field">
+      <Select value={fieldKey} onChange={(event) => setFieldKey(event.target.value)}>
         <option value="">Choose a field</option>
         {entries.map(([key]) => <option key={key} value={key}>{key.replaceAll("_", " ")}</option>)}
-      </select>
-    </label> : null}
+      </Select>
+    </Field> : null}
     {chosen ? <>
       <p className="muted small">{chosen.definition.definition}</p>
       <FieldOverride key={fieldKey} source={source} company={company} fieldKey={fieldKey} definition={chosen.definition}

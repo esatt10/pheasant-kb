@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { gtmApi } from "./api";
 import type { GtmTechnologyKind, GtmTechnologySelection as Selection, GtmTechnologyTier } from "./types";
+import { Button, Checkbox, TextInput } from "@pheasant/ui/components/form";
 
 export const allTechnologies: Selection = {
   tiers: ["core", "extended"], kinds: ["product", "practice"],
@@ -48,33 +49,26 @@ export function GtmTechnologySelection({ value, onChange }: {
     <div className="gtm-technology-selection">
       <fieldset className="field">
         <legend>Catalogs</legend>
-        {TIERS.map((tier) => <label key={tier.id} className="checkbox">
-          <input type="checkbox" checked={value.tiers.includes(tier.id)}
+        {TIERS.map((tier) => <Checkbox key={tier.id} label={<>{tier.label}{catalog.data ? ` · ${catalog.data.totals[tier.id].toLocaleString()}` : ""}</>} checked={value.tiers.includes(tier.id)}
             disabled={value.tiers.length === 1 && value.tiers.includes(tier.id)}
-            onChange={(event) => onChange({ ...value, tiers: toggled(value.tiers, tier.id, event.target.checked) })} />
-          {tier.label}{catalog.data ? ` · ${catalog.data.totals[tier.id].toLocaleString()}` : ""}
-        </label>)}
-        {KINDS.map((kind) => <label key={kind.id} className="checkbox">
-          <input type="checkbox" checked={value.kinds.includes(kind.id)}
+            onChange={(event) => onChange({ ...value, tiers: toggled(value.tiers, tier.id, event.target.checked) })} />)}
+        {KINDS.map((kind) => <Checkbox key={kind.id} label={kind.label} checked={value.kinds.includes(kind.id)}
             disabled={value.kinds.length === 1 && value.kinds.includes(kind.id)}
-            onChange={(event) => onChange({ ...value, kinds: toggled(value.kinds, kind.id, event.target.checked) })} />
-          {kind.label}
-        </label>)}
+            onChange={(event) => onChange({ ...value, kinds: toggled(value.kinds, kind.id, event.target.checked) })} />)}
       </fieldset>
       <fieldset className="field">
         <legend>Families</legend>
         <span className="muted small">
           {value.families.length ? `${value.families.length} selected` : "All families"}
           {" · "}
-          <button type="button" className="btn btn--ghost btn--small" onClick={() => onChange(allTechnologies)}>Reset</button>
+          <Button variant="ghost" size="small" onClick={() => onChange(allTechnologies)}>Reset</Button>
         </span>
         {catalog.isError ? <span className="error small">The technology catalog could not be loaded.</span> : null}
         <ul className="gtm-technology-families">
           {families.map((family) => {
             const count = value.tiers.reduce((sum, tier) => sum + family.counts[tier], 0);
             return <li key={family.id}>
-              <label className="checkbox">
-                <input type="checkbox" checked={familyOn(family.id)} onChange={(event) => {
+              <Checkbox label={<>{family.label} <span className="muted small">{count.toLocaleString()}</span></>} checked={familyOn(family.id)} onChange={(event) => {
                   const on = event.target.checked;
                   if (value.families.length === 0 && !on) {
                     onChange({ ...value, exclude_families: toggled(value.exclude_families, family.id, true) });
@@ -84,14 +78,12 @@ export function GtmTechnologySelection({ value, onChange }: {
                     onChange({ ...value, families: toggled(value.families, family.id, on) });
                   }
                 }} />
-                {family.label} <span className="muted small">{count.toLocaleString()}</span>
-              </label>
-              <button type="button" className="btn btn--ghost btn--small" aria-expanded={open === family.id}
+              <Button variant="ghost" size="small" aria-expanded={open === family.id}
                 onClick={() => { setOpen(open === family.id ? null : family.id); setFilter(""); }}>
                 {open === family.id ? "hide" : "examples"}
-              </button>
-              {value.families.length === 0 ? null : <button type="button" className="btn btn--ghost btn--small"
-                onClick={() => onChange({ ...value, families: [family.id], exclude_families: [] })}>only</button>}
+              </Button>
+              {value.families.length === 0 ? null : <Button variant="ghost" size="small"
+                onClick={() => onChange({ ...value, families: [family.id], exclude_families: [] })}>only</Button>}
               {open === family.id ? <FamilyTechnologies family={family.id} filter={filter} onFilter={setFilter}
                 value={value} familyOn={familyOn(family.id)} onChange={onChange} /> : null}
             </li>;
@@ -126,19 +118,16 @@ function FamilyTechnologies({ family, filter, onFilter, value, familyOn, onChang
   const checked = (name: string) => value.include.includes(name)
     || (familyOn && !value.exclude.includes(name));
   return <div className="gtm-technology-examples">
-    <input className="text-input" value={filter} placeholder="Filter this family" onChange={(event) => onFilter(event.target.value)} />
+    <TextInput value={filter} placeholder="Filter this family" aria-label="Filter this family" onChange={(event) => onFilter(event.target.value)} />
     {page.isLoading ? <span className="muted small">Loading…</span> : null}
     <ul>
       {rows.map((row) => <li key={row.name}>
-        <label className="checkbox" title={row.aliases.join(", ")}>
-          <input type="checkbox" checked={checked(row.name)} onChange={(event) => {
+        <Checkbox title={row.aliases.join(", ")} label={<>{row.name}{row.tier === "extended" ? <span className="muted small"> · O*NET</span> : null}</>} checked={checked(row.name)} onChange={(event) => {
             const on = event.target.checked;
             const include = familyOn ? value.include.filter((name) => name !== row.name) : toggled(value.include, row.name, on);
             const exclude = familyOn ? toggled(value.exclude, row.name, !on) : value.exclude.filter((name) => name !== row.name);
             onChange({ ...value, include, exclude });
           }} />
-          {row.name}{row.tier === "extended" ? <span className="muted small"> · O*NET</span> : null}
-        </label>
       </li>)}
     </ul>
     {page.data && page.data.total > page.data.technologies.length
