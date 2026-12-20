@@ -120,7 +120,7 @@ for (const route of ['/', '/sources', '/activity']) {
 }
 
 await open(phone, '/');
-const tabs = ['Chat', 'Sources'];
+const tabs = ['Chat', 'Sources', 'Taxonomy'];
 const tabFailures = [];
 const tabNames = (await phone.getByRole('tab').allTextContents()).map((name) => name.trim());
 if (tabNames.some((name) => !tabs.some((tab) => name.startsWith(tab)))) tabFailures.push(`extra tabs: ${tabNames.join(', ')}`);
