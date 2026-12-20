@@ -9,7 +9,7 @@ interface Shared extends Native {
 }
 
 interface TextButtonProps extends Shared {
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "plain";
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }
@@ -26,6 +26,7 @@ const VARIANT_CLASS: Record<string, string> = {
   ghost: "btn--ghost",
   danger: "btn--danger",
   icon: "btn--icon",
+  plain: "",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(props, ref) {
@@ -37,7 +38,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || pending}
       aria-busy={pending || undefined}
-      className={cx("btn", "form-control", VARIANT_CLASS[variant], size === "small" && "btn--small", pending && "form-button--pending", className)}
+      className={cx(variant !== "plain" && "btn", "form-control", VARIANT_CLASS[variant], variant !== "plain" && size === "small" && "btn--small", pending && "form-button--pending", className)}
     >
       {pending ? <span className="form-spinner" aria-hidden="true" /> : null}
       {children}
