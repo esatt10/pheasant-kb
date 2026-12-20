@@ -110,11 +110,12 @@ def _of_home_tenant(principal: str) -> bool:
 
     home = workspace_scope.home_tenant()
     identity = current_identity()
-    if home is None or identity is None or not identity.is_person or not identity.tenant_id:
+    tenant = str(getattr(identity, "tenant_id", "") or "")
+    if home is None or not getattr(identity, "is_person", False) or not tenant:
         return True
-    if (identity.principal or "").lower() != principal.lower():
+    if str(getattr(identity, "principal", "") or "").lower() != principal.lower():
         return True
-    return identity.tenant_id.lower() == home
+    return tenant.lower() == home
 
 
 def is_allowed(

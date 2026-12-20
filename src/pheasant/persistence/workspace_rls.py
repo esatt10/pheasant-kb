@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -110,13 +111,62 @@ def _migrate(store: Any) -> None:
         conn.execute("ALTER TABLE access_grants ADD COLUMN workspace_id TEXT")
     conn.commit()
     _ensure_default(store)
-    _functions(store)
-    _scope_columns(store)
-    _triggers(store)
+    marker = _definitions_marker(store)
+    if not _applied(store, marker):
+        _functions(store)
+        _scope_columns(store)
+        _triggers(store)
+        _record(store, marker)
     _partition(store)
     ensure_partitions(store)
+    _partition_defaults(store)
     _row_security(store, workspace_scope.REGION.enforced)
     conn.commit()
+
+
+DEFINITIONS_REVISION = "1"
+
+
+def _definitions_marker(store: Any) -> str:
+    tables = sorted(
+        table
+        for table in (*SOURCE_SCOPED, *WRITER_SCOPED, *KEY_SCOPED, *UNPOLICIED_SCOPED)
+        if _columns(store, table)
+    )
+    digest = hashlib.sha256(
+        "|".join([DEFINITIONS_REVISION, default_workspace(), *tables]).encode("utf-8")
+    ).hexdigest()
+    return f"workspace_rls_definitions_{digest[:16]}"
+
+
+def _column_default(store: Any, table: str, column: str) -> str:
+    found = store.rows(
+        "SELECT pg_get_expr(d.adbin, d.adrelid) AS expr FROM pg_attrdef d "
+        "JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum "
+        "WHERE d.adrelid = to_regclass(?) AND a.attname = ?",
+        (table, column),
+    )
+    return str(found[0]["expr"] or "") if found else ""
+
+
+def _partition_defaults(store: Any) -> None:
+    if _relkind(store, PARTITIONED) != "p":
+        return
+    changed = False
+    if "pheasant_writer_workspace" not in _column_default(store, PARTITIONED, "workspace_id"):
+        store.conn.execute(
+            f"ALTER TABLE {PARTITIONED} ALTER COLUMN workspace_id "
+            "SET DEFAULT pheasant_writer_workspace()"
+        )
+        changed = True
+    if workspace_scope.KB_SETTING not in _column_default(store, PARTITIONED, "kb_id"):
+        store.conn.execute(
+            f"ALTER TABLE {PARTITIONED} ALTER COLUMN kb_id "
+            f"SET DEFAULT nullif(current_setting('{workspace_scope.KB_SETTING}', true), '')"
+        )
+        changed = True
+    if changed:
+        store.conn.commit()
 
 
 def _ensure_default(store: Any) -> None:
@@ -419,7 +469,8 @@ def ensure_partitions(store: Any, workspaces: list[str] | None = None) -> list[s
             store.conn.commit()
             made.append(table)
         if made and _compression(store, PARTITIONED) == "l":
-            store.conn.execute(f"ALTER TABLE {PARTITIONED} ALTER COLUMN text SET COMPRESSION lz4")
+            for table in made:
+                store.conn.execute(f"ALTER TABLE {table} ALTER COLUMN text SET COMPRESSION lz4")
         store.conn.commit()
         if made and workspace_scope.REGION.enforced:
             for table in made:
@@ -455,8 +506,15 @@ def _policy_expression() -> str:
 
 
 def _policy(store: Any, table: str) -> None:
-    store.conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
-    store.conn.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+    flags = store.rows(
+        "SELECT relrowsecurity AS enabled, relforcerowsecurity AS forced FROM pg_class "
+        "WHERE oid = to_regclass(?)",
+        (table,),
+    )
+    if not flags or not flags[0]["enabled"]:
+        store.conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+    if not flags or not flags[0]["forced"]:
+        store.conn.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     present = store.rows(
         "SELECT 1 FROM pg_policies WHERE schemaname = current_schema() "
         "AND tablename = ? AND policyname = ?",
@@ -493,15 +551,33 @@ def _role(store: Any) -> None:
     superuser = store.rows("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
     if not member and not (superuser and superuser[0]["rolsuper"]):
         store.conn.execute(f"GRANT {APP_ROLE} TO current_user")
-    store.conn.execute(f"GRANT USAGE ON SCHEMA public TO {APP_ROLE}")
-    store.conn.execute(f"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {APP_ROLE}")
-    store.conn.execute(f"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {APP_ROLE}")
-    store.conn.execute(
-        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO {APP_ROLE}"
+    schema = store.rows("SELECT has_schema_privilege(?, 'public', 'USAGE') AS ok", (APP_ROLE,))
+    if not schema or not schema[0]["ok"]:
+        store.conn.execute(f"GRANT USAGE ON SCHEMA public TO {APP_ROLE}")
+    for row in store.rows(
+        "SELECT c.relname AS name, c.relkind AS kind FROM pg_class c "
+        "WHERE c.relnamespace = 'public'::regnamespace AND ("
+        "(c.relkind IN ('r', 'p') AND NOT has_table_privilege(?, c.oid, "
+        "'SELECT,INSERT,UPDATE,DELETE')) OR "
+        "(c.relkind = 'S' AND NOT has_sequence_privilege(?, c.oid, 'USAGE,SELECT,UPDATE')))",
+        (APP_ROLE, APP_ROLE),
+    ):
+        noun = "SEQUENCE" if row["kind"] == "S" else "TABLE"
+        store.conn.execute(f'GRANT ALL PRIVILEGES ON {noun} "{row["name"]}" TO {APP_ROLE}')
+    defaults = store.rows(
+        "SELECT 1 FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace "
+        "WHERE n.nspname = 'public' AND d.defaclacl::text LIKE ?",
+        (f"%{APP_ROLE}=%",),
     )
-    store.conn.execute(
-        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON SEQUENCES TO {APP_ROLE}"
-    )
+    if len(defaults) < 2:
+        store.conn.execute(
+            f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES "
+            f"TO {APP_ROLE}"
+        )
+        store.conn.execute(
+            f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON SEQUENCES "
+            f"TO {APP_ROLE}"
+        )
 
 
 def _row_security(store: Any, enforced: bool) -> None:

@@ -83,9 +83,9 @@ def caller_workspace(context: Any) -> str:
     from pheasant.services.usage import is_operator
 
     identity = current_identity()
-    if identity is None or not identity.is_person or is_operator(context.config):
+    if identity is None or not getattr(identity, "is_person", False) or is_operator(context.config):
         return workspace_scope.ALL
-    row = workspace_of_tenant(context, identity.tenant_id)
+    row = workspace_of_tenant(context, getattr(identity, "tenant_id", None))
     if row is None:
         return default_workspace(context)
     if row.get("status") != "active":

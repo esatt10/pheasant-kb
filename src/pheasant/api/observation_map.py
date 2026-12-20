@@ -160,6 +160,7 @@ RULES: tuple[Rule, ...] = (
             "/webhooks",
             "/gtm",
             "/workplace",
+            "/workspaces",
         )
         for rule in (
             _r(READS, family, "read"),

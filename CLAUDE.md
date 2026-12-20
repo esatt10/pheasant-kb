@@ -275,7 +275,7 @@ pheasant-kb/
 │                                destinations.py (where telemetry goes:
 │                                OTLP, Application Insights, a test span)
 ├── ui/                        ← React + Vite workspace (baked into the image)
-└── tests/                     ← 322 pytest modules, on PostgreSQL + NATS, no network
+└── tests/                     ← 326 pytest modules, on PostgreSQL + NATS, no network
 ```
 
 Key entities: **knowledge base** (`kb_id` = `pheasant.name`) → **sources** →
@@ -2381,7 +2381,7 @@ operator provisions, the users decide.
   content, sync and settings table and `FORCE ROW LEVEL SECURITY` keyed on
   a per-transaction `pheasant.workspace_id`, sent by `pg_driver` in the same
   round trip as a transaction's first statement, with the app as the
-  non-owner `pheasant_app` role. Unbound (background work, an operator
+  non-owner application role (`workspace_scope.APP_ROLE`). Unbound (background work, an operator
   admin) is the pool, `*`, which reads everything; `''` reads nothing, which
   is what a request from a tenant bound to no workspace, or a suspended one,
   gets. One Entra tenant binds one workspace (`group:organization` is that
