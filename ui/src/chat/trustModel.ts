@@ -134,7 +134,6 @@ export interface SettingsState {
   sources: string[];
   path?: string | null;
   web: string;
-  model: string | null;
 }
 
 const DEPTH_LABELS: Record<string, string> = {
@@ -143,12 +142,42 @@ const DEPTH_LABELS: Record<string, string> = {
   long: "Detailed",
 };
 
+export type WebMode = "default" | "off" | "fallback" | "always" | "agentic";
+
+export const WEB_CHOICES: { value: "off" | "fallback" | "always"; label: string; hint: string }[] = [
+  { value: "off", label: "Off", hint: "Never read the web for this answer." },
+  {
+    value: "fallback",
+    label: "Auto (recommended)",
+    hint: "Asked only when the knowledge base cited nothing, so it costs nothing on questions your sources answer.",
+  },
+  { value: "always", label: "On", hint: "Read the web for every answer, beside your sources." },
+];
+
+export function webChoice(mode: WebMode): { value: WebMode; note: string | null } {
+  if (mode === "agentic") {
+    return { value: "always", note: "Reads the web inside every search of the answer (set in Admin → Web research)." };
+  }
+  return { value: mode, note: null };
+}
+
+export function webHint(mode: WebMode): string {
+  const choice = webChoice(mode);
+  if (choice.note) return choice.note;
+  if (choice.value === "default") return "Using the web setting this knowledge base is configured with.";
+  return WEB_CHOICES.find((c) => c.value === choice.value)?.hint ?? "";
+}
+
+export function webRequest(mode: WebMode): string | null {
+  return mode === "default" ? null : mode;
+}
+
 const WEB_LABELS: Record<string, string> = {
-  auto: "web: default",
-  fallback: "web if needed",
-  always: "web always",
-  agentic: "web while researching",
-  off: "no web",
+  default: "web: default",
+  fallback: "web: auto",
+  always: "web: on",
+  agentic: "web: on while researching",
+  off: "web: off",
 };
 
 export function settingsLabel(state: SettingsState): string {
@@ -161,8 +190,7 @@ export function settingsLabel(state: SettingsState): string {
         ? state.sources[0]
         : `${state.sources.length} sources`;
   const web = WEB_LABELS[state.web] ?? `web: ${state.web}`;
-  const model = state.model ?? "default model";
-  return [depth, scope, web, model].join(" · ");
+  return [depth, scope, web].join(" · ");
 }
 
 export function howSummary(answer: ChatAnswer): string {

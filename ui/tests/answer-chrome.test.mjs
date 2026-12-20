@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { trustChips, ago, settingsLabel, howSummary, receiptHeader, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
+const { trustChips, ago, settingsLabel, howSummary, receiptHeader, WEB_CHOICES, webChoice, webHint, webRequest, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
 
 const now = Date.parse("2026-12-14T12:00:00Z");
 const cite = (index, path, used = true, source = "docs") => ({
@@ -76,10 +76,28 @@ test("ages read in words", () => {
   assert.equal(ago(null, now), null);
 });
 
-test("the settings chip says the defaults too", () => {
-  assert.equal(settingsLabel({ depth: null, sources: [], web: "auto", model: null }), "Auto length · all sources · web: default · default model");
-  assert.equal(settingsLabel({ depth: "long", sources: ["docs"], web: "off", model: "gpt-6" }), "Detailed · docs · no web · gpt-6");
-  assert.equal(settingsLabel({ depth: "short", sources: ["a", "b"], path: "x/", web: "always", model: null }), "Short · this folder · web always · default model");
+test("the settings chip says the defaults too, and no longer names the model", () => {
+  assert.equal(settingsLabel({ depth: null, sources: [], web: "default" }), "Auto length · all sources · web: default");
+  assert.equal(settingsLabel({ depth: "long", sources: ["docs"], web: "off" }), "Detailed · docs · web: off");
+  assert.equal(settingsLabel({ depth: "short", sources: ["a", "b"], path: "x/", web: "always" }), "Short · this folder · web: on");
+  assert.equal(settingsLabel({ depth: null, sources: [], web: "fallback" }), "Auto length · all sources · web: auto");
+});
+
+test("web is Off / Auto / On in the UI and keeps the four request values", () => {
+  assert.deepEqual(WEB_CHOICES.map((c) => [c.value, c.label]), [["off", "Off"], ["fallback", "Auto (recommended)"], ["always", "On"]]);
+  assert.match(WEB_CHOICES[1].hint, /cited nothing/);
+  assert.equal(webRequest("default"), null);
+  assert.deepEqual(["off", "fallback", "always", "agentic"].map(webRequest), ["off", "fallback", "always", "agentic"]);
+});
+
+test("an agentic value is shown as On with a note, never rewritten", () => {
+  const choice = webChoice("agentic");
+  assert.equal(choice.value, "always");
+  assert.match(choice.note, /Admin/);
+  assert.equal(webHint("agentic"), choice.note);
+  assert.equal(webRequest("agentic"), "agentic");
+  assert.equal(webChoice("fallback").note, null);
+  assert.equal(settingsLabel({ depth: null, sources: [], web: "agentic" }), "Auto length · all sources · web: on while researching");
 });
 
 test("how it was answered, in one line", () => {

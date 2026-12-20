@@ -45,10 +45,10 @@ import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
 import type { OpenFile } from "../state/browserNavigation";
-import { ModelRoutingSettings, routingSummary } from "./ModelRoutingSettings";
+import { ModelRoutingSettings } from "./ModelRoutingSettings";
 import { EntityCard, EntityChips } from "../graph/EntityCard";
 import { HowAnswered, TrustLine } from "./AnswerChrome";
-import { settingsLabel } from "./trustModel";
+import { settingsLabel, WEB_CHOICES, webChoice, webHint, webRequest, type WebMode } from "./trustModel";
 import { useLiveSources } from "../sources/LiveSources";
 
 export type { ChatTurn } from "../state/session";
@@ -194,7 +194,7 @@ export function ChatPanel({
   const [useLive, setUseLive] = useState(true);
   const liveSources = useLiveSources();
   const hasLive = Boolean(liveSources.data?.enabled && liveSources.data.sources.length);
-  const [webMode, setWebMode] = useState<"auto" | "fallback" | "always" | "agentic" | "off">("auto");
+  const [webMode, setWebMode] = useState<WebMode>("default");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const settingsAnchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -226,7 +226,6 @@ export function ChatPanel({
     sources: (scopedSources ?? (sourceFilter ? [sourceFilter] : [])).map((name) => sourceLabel(name)),
     path: pathScope?.path ?? null,
     web: webMode,
-    model: routingPolicy && pickable ? routingSummary(routingPolicy, pickable) : null,
   });
   const refreshArchive = useArchiveRefresh();
 
@@ -334,7 +333,7 @@ export function ChatPanel({
           conversation_id: state.conversationId,
           artifacts: useArtifacts ? null : "exclude",
           live: hasLive && !useLive ? "exclude" : null,
-          web: webMode === "auto" ? null : webMode,
+          web: webRequest(webMode),
           history,
           depth: answerDepth,
           model_routing: state.modelRouting,
@@ -856,15 +855,6 @@ export function ChatPanel({
                 </option>
               ))}
             </Select>
-            {pickable && pickable.chat.some((model) => model.id !== "configured") ? (
-              <ModelRoutingSettings
-                catalog={pickable}
-                value={state.modelRouting}
-                onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
-                decisionModel={decisionModel}
-                onDecisionModel={setDecisionModel}
-              />
-            ) : null}
             {topicTurns.length > 0 ? (
               <Button size="small" data-permission="artifacts.manage"
                 type="button"
@@ -891,31 +881,25 @@ export function ChatPanel({
             ) : null}
             <label
               className="composer__memory"
-              title="Search the web when the sources fall short: the region's default, only when the knowledge base is thin, every answer, inside every search of the answer, or never"
+              title="Search the web when the sources fall short"
             >
               web
               <Select plain
                 aria-label="Web research for this answer"
-                value={webMode}
-                onChange={(event) => setWebMode(event.target.value as typeof webMode)}
+                value={webChoice(webMode).value}
+                onChange={(event) => setWebMode(event.target.value as WebMode)}
               >
-                <option value="auto">default</option>
-                <option value="fallback">if needed</option>
-                <option value="always">always</option>
-                <option value="agentic">while researching</option>
-                <option value="off">off</option>
+                {webMode === "default" ? <option value="default">Region default</option> : null}
+                {WEB_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
               </Select>
             </label>
+            <span className="composer__note">{webHint(webMode)}</span>
             {extractive ? (
-              <>
-                <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
-                <Button size="small"
-                  onClick={onConnectModel}
-                  title="No model connected — answers are extracted passages, not synthesis."
-                >
-                  Connect a model
-                </Button>
-              </>
+              <span className="composer__note">No model connected — answers are extracted passages, not synthesis.</span>
             ) : status?.credential_source === "session" ? (
               <span>
                 Using {status.session?.provider} · key held for this session only
@@ -925,6 +909,24 @@ export function ChatPanel({
             ) : null}
           </div>
           </span>
+          {extractive ? (
+            <Button variant="plain"
+              type="button"
+              className="settings-chip"
+              onClick={onConnectModel}
+              title="No model connected — answers are extracted passages, not synthesis."
+            >
+              Connect a model
+            </Button>
+          ) : pickable && pickable.chat.some((model) => model.id !== "configured") ? (
+            <ModelRoutingSettings
+              catalog={pickable}
+              value={state.modelRouting}
+              onChange={(routing) => dispatch({ type: "set-model-routing", routing })}
+              decisionModel={decisionModel}
+              onDecisionModel={setDecisionModel}
+            />
+          ) : null}
         </div>
       </div>
     </div>

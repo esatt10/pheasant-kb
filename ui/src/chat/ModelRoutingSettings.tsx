@@ -58,9 +58,9 @@ export function ModelRoutingSettings({
   const policy = value ?? catalog.routing.settings;
   return (
     <>
-      <Button size="small"
+      <Button variant="plain"
         ref={button}
-        type="button" className="model-routing__trigger"
+        type="button" className="model-routing__trigger settings-chip"
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Choose which model answers in this conversation"
