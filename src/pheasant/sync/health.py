@@ -156,6 +156,9 @@ def file_quality(
 ) -> dict[str, Any]:
     """One file's state: ``ok``, ``warning`` or ``error``, and every flag with its reason.
 
+    A flag's severity is ``warning``, ``error`` or ``info``; ``info`` is a
+    governance mark (``masked``, ``recorded``) and leaves the status alone.
+
     ``held`` is whether the index has text for it at all. Each rule reads
     something the region already records -- the last sync's failures, the
     connector's checkpoint, the chunk rows -- so the answer is the same on any
@@ -195,8 +198,9 @@ def file_quality(
             flags.append(_flag("little_text", "warning", reason))
     if sensitive:
         flags.append(_sensitive(sensitive))
+    # ``info`` flags (the guard's masked/recorded marks) never move the status.
     severities = {flag["severity"] for flag in flags}
-    status = "error" if "error" in severities else "warning" if flags else "ok"
+    status = "error" if "error" in severities else "warning" if "warning" in severities else "ok"
     return {"status": status, "flags": flags}
 
 
@@ -215,10 +219,12 @@ def _sensitive(found: dict[str, Any]) -> dict[str, str]:
     if outcome == "indexed_unmasked":
         reason = f"{values} found in its indexed text; a full sync of its source masks them"
         return _flag("sensitive", "warning", reason)
+    # Masked and recorded values are the guard working as set: a neutral mark
+    # on the file (severity ``info``), never a reason to call it unhealthy.
     if outcome == "flagged":
         reason = f"it holds {values} the content guard records but keeps"
-        return _flag("sensitive", "warning", reason)
-    return _flag("sensitive", "warning", f"the content guard masked {values} when it was indexed")
+        return _flag("recorded", "info", reason)
+    return _flag("masked", "info", f"the content guard masked {values} when it was indexed")
 
 
 def script_shells(state: Any, name: str) -> set[str]:

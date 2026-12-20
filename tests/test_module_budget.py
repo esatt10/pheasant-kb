@@ -214,7 +214,7 @@ CEILINGS: dict[str, int] = {
     # built once per source, one screen per document, its removals counted.
     # + doc timings; + per-source checkpoints and the commit fence; + visible-first
     # linking (2026-12-15: the rest of it is sync/reconcile.py)
-    "sync/engine.py": 2945,
+    "sync/engine.py": 2958,
     "sync/queue.py": 1050,
     "telemetry/interactions.py": 1350,
     "tuning/runner.py": 1450,

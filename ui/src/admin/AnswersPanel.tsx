@@ -25,6 +25,13 @@ export function AnswersPanel({ scope }: { scope?: SettingScope } = {}) {
   );
 }
 
+/** An older server sent a bare count; read either shape, never render the object. */
+function keptCounts(stored: unknown): { answers: number; hits: number } {
+  if (typeof stored === "number") return { answers: stored, hits: 0 };
+  const value = (stored ?? {}) as { answers?: unknown; hits?: unknown };
+  return { answers: Number(value.answers) || 0, hits: Number(value.hits) || 0 };
+}
+
 /** Answer reuse for the workspace default, or one knowledge base's own. */
 function ReusePanel({ scope }: { scope?: SettingScope }) {
   const queryClient = useQueryClient();
@@ -47,6 +54,7 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
   if (settings.isError)
     return <div className="banner banner--error">{(settings.error as Error).message}</div>;
   const data = settings.data!;
+  const kept = keptCounts(data.stored);
   return (
     <section className="section controls-card" aria-labelledby="answer-reuse-title">
       <div className="controls-card__head">
@@ -61,7 +69,8 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         A question asked again is searched as usual. When the search finds exactly the same
         documents, unchanged, the kept answer is shown with a note and an Ask fresh button, and no
         model is called. Follow-ups, live sources, web research and attached files are always
-        answered anew. {data.stored} answer{data.stored === 1 ? " is" : "s are"} kept now.
+        answered anew. {kept.answers} {kept.answers === 1 ? "answer" : "answers"} kept, {kept.hits}{" "}
+        reused.
       </p>
       {change.isError ? (
         <div className="banner banner--error">{(change.error as Error).message}</div>
@@ -100,7 +109,7 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         <button
           type="button"
           className="btn btn--small"
-          disabled={clear.isPending || !data.stored}
+          disabled={clear.isPending || kept.answers === 0}
           onClick={() => clear.mutate()}
           title="Forget every kept answer (an operator admin's)"
         >

@@ -318,3 +318,17 @@ def test_an_unknown_fetch_mode_is_refused(region: dict[str, Any]) -> None:
     answer = region["client"].patch("/sync/pipelines/web", json={"fetch": "magic"})
     assert answer.status_code == InvalidRequest.status
     assert "fetch must be one of direct, rendered" in answer.text
+
+
+def test_a_refused_page_offers_rendered_fetch_and_upload() -> None:
+    from pheasant.services.ingest_monitor import fixes_for
+
+    fixes = [
+        f["action"]
+        for f in fixes_for("web_collection", "HTTPError: HTTP Error 403: Forbidden", renderer=True)
+    ]
+    assert "use_rendered" in fixes and "upload_as_files" in fixes
+    assert "use_rendered" not in [
+        f["action"]
+        for f in fixes_for("web_collection", "HTTPError: HTTP Error 403", renderer=False)
+    ]

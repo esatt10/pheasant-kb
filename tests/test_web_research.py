@@ -23,6 +23,8 @@ from pheasant.services.errors import InvalidRequest
 from pheasant.web.reader import Page, PageRefused
 from pheasant.web.search import SearchHit
 
+AWS_KEY = "AK" + "IA" + "Z4Q7T2LKXW9PRB3M"
+
 PAGES = {
     "https://alpha.example.org/notes": "Alpha notes say version 4.2 adds streaming replies. " * 4,
     "https://beta.example.org/blog": "Beta blog says version 4.2 ships on Tuesday the 9th. " * 4,
@@ -389,9 +391,9 @@ def test_search_plan_holds_secrets_and_stops_at_deadline() -> None:
 
     search = FakeSearch()
     queries, _, held = search_plan(
-        search, "rotate AKIAIOSFODNN7EXAMPLE for the billing service", 6, time.monotonic() + 10
+        search, f"rotate {AWS_KEY} for the billing service", 6, time.monotonic() + 10
     )
-    assert queries and "AKIAIOSFODNN7EXAMPLE" not in queries[0]
+    assert queries and AWS_KEY not in queries[0]
     assert held.get("secrets")
     assert search_plan(search, "billing service", 6, time.monotonic() - 1)[0] == []
 

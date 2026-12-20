@@ -61,6 +61,31 @@ this repository, pinned to the image of the release it was committed with. A
 red CI on a merge publishes nothing, and the workflow run fails and names the
 commit. The next green merge publishes `main`'s head, including that commit.
 
+### A development stack from the checkout
+
+To run what the checkout holds, with the GTM extension and web search, launch
+from the repository root with every overlay named once in `.env`, so a plain
+`docker compose up -d --build` reproduces it:
+
+```bash
+# .env (on Windows separate the files with ; instead of :)
+COMPOSE_FILE=compose.yaml:compose.override.yaml:deploy/compose/foundry/compose.foundry.yaml:deploy/compose/docker-compose.web-search.yml:deploy/compose/docker-compose.gtm.yml
+SEARXNG_SECRET=<a long random string>
+```
+
+| File | What it adds |
+|---|---|
+| `compose.yaml` | The stack itself. |
+| `compose.override.yaml` | Your machine's own settings (gitignored). Compose stops loading it on its own once `COMPOSE_FILE` is set, so it is named here. |
+| `deploy/compose/foundry/compose.foundry.yaml` | Models from Azure AI Foundry ([Foundry](foundry.md)); leave it out to use OpenAI. |
+| `deploy/compose/docker-compose.web-search.yml` | A SearXNG instance for web research and GTM's searches. |
+| `deploy/compose/docker-compose.gtm.yml` | Builds the image with `PHEASANT_BUILD_EXTENSIONS=gtm` and runs the network-less `gtm-parser` sidecar ([GTM research](../how-to/gtm-research.md)). |
+
+Add `deploy/compose/docker-compose.gtm-render.yml` after the GTM overlay for
+its page renderer. GTM searches only while web research is not `off` for its
+knowledge base (Admin -> Web research). None of this is the default for
+anyone else: `compose.yaml` alone still runs the published image.
+
 ## Upgrade
 
 Each release updates the image tag that `compose.yaml` names, so an upgrade is

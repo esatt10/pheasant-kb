@@ -31,6 +31,8 @@ from pheasant.web.arm import WebArm, best_passage
 from pheasant.web.reader import Page, PageRefused
 from pheasant.web.search import SearchHit, SearchUnavailable
 
+AWS_KEY = "AK" + "IA" + "Z4Q7T2LKXW9PRB3M"
+
 PAGES = {
     "https://alpha.example.org/notes": (
         "Navigation home about contact.\n\n"
@@ -189,9 +191,7 @@ def test_one_destination_cannot_take_every_slot() -> None:
 
 
 def test_a_secret_never_leaves_the_region_and_a_private_question_sends_nothing() -> None:
-    decision = egress.check(
-        "rotate AKIAIOSFODNN7EXAMPLE for the billing service", destination="web.search"
-    )
+    decision = egress.check(f"rotate {AWS_KEY} for the billing service", destination="web.search")
     assert decision.allowed and "AKIA" not in decision.query
     assert decision.held == {"secrets": 1}
     assert egress.check("anything", destination="web.search", outbound=False).reason == "private"

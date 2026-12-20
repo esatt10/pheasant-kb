@@ -52,6 +52,10 @@ class _PreparedItem:
     #: unreachable page failed the whole pass, and a queued sync of a large web
     #: collection was redelivered from its first page, forever.
     read_error: str | None = None
+    #: The HTTP status the server answered the read with, when it did
+    #: (`urllib`'s ``HTTPError.code``). Carried beside the message so a
+    #: permanent refusal is told from a transient one without parsing text.
+    read_status: int | None = None
     #: An image's bytes, or a fetched web page's HTML, carried to the single
     #: writer so it can store them in the media store (`ingestion.media`), under
     #: the store's size cap. Everything else is text the chunks already hold,
@@ -155,6 +159,10 @@ def _remote_inflight_batches(workers: int, batches: int, urls: int, configured: 
     return max(1, min(workers, batches, per_fleet))
 
 
+#: HTTP answers that a retry will not change.
+PERMANENT_HTTP_STATUSES = frozenset({401, 403, 404, 410})
+
+
 class ReadFailures:
     """The items one pass could not read, and what that means for the pass.
 
@@ -171,6 +179,7 @@ class ReadFailures:
         self.source_name = source_name
         self.items: list[tuple[str, str]] = []
         self.uris: list[str | None] = []
+        self.statuses: list[int | None] = []
 
     def __len__(self) -> int:
         return len(self.items)
@@ -183,6 +192,7 @@ class ReadFailures:
         path = prepared.item.relative_path
         self.items.append((path, prepared.read_error))
         self.uris.append(prepared.item.uri)
+        self.statuses.append(prepared.read_status)
         logger.warning(
             "%s: could not read %s (%s); keeping what the index holds",
             self.source_name,
@@ -191,8 +201,21 @@ class ReadFailures:
         )
         return [{"path": path, "error": prepared.read_error}]
 
+    def all_permanent(self) -> bool:
+        """Every unreadable item was refused with a permanent HTTP status."""
+
+        return bool(self.statuses) and all(s in PERMANENT_HTTP_STATUSES for s in self.statuses)
+
     def require_some_read(self, total_items: int) -> None:
-        if self.items and len(self.items) == total_items:
+        """Fail a pass that read nothing, unless every refusal is permanent.
+
+        Retrying a 401/403/404/410 only repeats it (a task was redelivered five
+        times and republished, forever), so that pass finishes ``degraded`` with
+        the items listed unreadable. A timeout, connection error or 5xx may
+        pass next time and still raises.
+        """
+
+        if self.items and len(self.items) == total_items and not self.all_permanent():
             path, error = self.items[0]
             raise RuntimeError(
                 f"could not read any of the {total_items} item(s) of {self.source_name} "
