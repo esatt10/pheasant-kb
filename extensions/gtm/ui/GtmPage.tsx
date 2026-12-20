@@ -6,6 +6,7 @@ import { SourceSyncProgress } from "@pheasant/ui/components/SyncProgress";
 import { GtmRegistration } from "./GtmRegistration";
 import { GtmCatalog, isGtmCatalog } from "./GtmCatalog";
 import "./workspace.css";
+import { Button, Select } from "@pheasant/ui/components/form";
 
 export function GtmPage() {
   const [search, setSearch] = useSearchParams();
@@ -40,12 +41,12 @@ export function GtmPage() {
         <div><small>GTM / Account research</small><h1>{search.get("company")?"Company record":"Companies"}</h1></div>
         <span className="crm-spacer"/>
         {catalogs.length>0&&<label className="crm-source"><span>Catalog</span>
-          <select value={catalog?.name??""} onChange={e=>setSearch({catalog:e.target.value})}>
+          <Select value={catalog?.name??""} onChange={e=>setSearch({catalog:e.target.value})}>
             {!catalog&&<option value="" disabled>Select a catalog</option>}
             {catalogs.map(c=><option key={c.name} value={c.name}>{c.name.split("~").pop()}</option>)}
-          </select></label>}
+          </Select></label>}
         <Link to="/sources" className="btn">Manage sources</Link>
-        <button className="btn btn--primary" data-permission="sources.manage" onClick={()=>setShowAdd(true)}>{catalog?"+ Add company":"+ Create catalog"}</button>
+        <Button variant="primary" data-permission="sources.manage" onClick={()=>setShowAdd(true)}>{catalog?"+ Add company":"+ Create catalog"}</Button>
       </header>
       {sources.isLoading ? <p className="muted">Loading catalogs…</p> : null}
       {sources.error ? <p className="error" role="alert">{sources.error.message}</p> : null}

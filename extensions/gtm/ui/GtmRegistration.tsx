@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GtmResearchLimits, MAX_RESEARCH_LIMIT, validLimit } from "./GtmResearchLimits";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@pheasant/ui/api/client";
+import { Button, Checkbox, Field, NumberInput, Select, TextArea, TextInput } from "@pheasant/ui/components/form";
 import type { SourceRecord } from "@pheasant/ui/api/types";
 import { sourceConfig } from "@pheasant/ui/sources/sourceConfig";
 import { gtmApi } from "./api";
@@ -141,55 +142,57 @@ export function GtmRegistration({ source, catalogName, catalogOnly, onGtmRegiste
       <section className="modal modal--wide gtm-registration" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} aria-labelledby="gtm-registration-title">
         <header className="modal__header gtm-registration__header">
           <div><span className="gtm-registration__eyebrow">GTM RESEARCH</span><h2 id="gtm-registration-title">{editing ? "Edit company" : "Add a company"}</h2></div>
-          <button className="btn btn--ghost" aria-label="Close dialog" onClick={onClose}>×</button>
+          <Button variant="ghost" aria-label="Close dialog" onClick={onClose}>×</Button>
         </header>
         <p className="gtm-registration__intro">Start with the company identity. You can adjust discovery and research depth later.</p>
         <div className="gtm-registration__primary">
-          <label className="field">
-            <span>{grouped ? "Catalog" : "Source name"}</span>
-            <input className="text-input" disabled={editing} value={name} onChange={(e) => setName(e.target.value)} list={grouped ? "gtm-registration-catalogs" : undefined} placeholder={grouped ? DEFAULT_CATALOG : "example-gtm"} aria-invalid={nameTaken || !!name && !nameValid} />
+          <Field
+            className="field"
+            label={grouped ? "Catalog" : "Source name"}
+            hint={grouped && !editing ? (knownSource && isGtmCatalog(knownSource) ? "Adds this company to the existing catalog." : "New catalog. Use one catalog to compare companies together.") : undefined}
+            error={nameTaken ? "This source name is already taken." : undefined}
+          >
+            <TextInput disabled={editing} value={name} onChange={(e) => setName(e.target.value)} list={grouped ? "gtm-registration-catalogs" : undefined} placeholder={grouped ? DEFAULT_CATALOG : "example-gtm"} aria-invalid={nameTaken || !!name && !nameValid} />
             {grouped ? <datalist id="gtm-registration-catalogs">{(known.data ?? []).filter(isGtmCatalog).map((entry) => <option key={entry.name} value={localSourceName(entry.name)} />)}</datalist> : null}
-            {grouped && !editing ? <span className="muted small">{knownSource && isGtmCatalog(knownSource) ? "Adds this company to the existing catalog." : "New catalog. Use one catalog to compare companies together."}</span> : null}
-            {nameTaken ? <span className="error small">This source name is already taken.</span> : null}
-          </label>
-          {!editing && !catalogName && !catalogOnly ? <label className="checkbox"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} />Group under a company catalog</label> : null}
-          {grouped ? <label className="field"><span>Company ID</span><input className="text-input" value={directory} placeholder={folder || "example-company"} aria-invalid={!!directory && !folderValid} onChange={(e) => setDirectory(e.target.value)} /><span className="muted small">Folder ID used to group this company's research.</span></label> : null}
+          </Field>
+          {!editing && !catalogName && !catalogOnly ? <Checkbox label="Group under a company catalog" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> : null}
+          {grouped ? <Field className="field" label="Company ID" hint="Folder ID used to group this company's research."><TextInput value={directory} placeholder={folder || "example-company"} aria-invalid={!!directory && !folderValid} onChange={(e) => setDirectory(e.target.value)} /></Field> : null}
           <div className="gtm-registration__identity">
-            <label className="field"><span>Company name</span><input className="text-input" autoFocus value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Acme, Inc." /></label>
-            <label className="field"><span>Official website</span><input className="text-input" type="url" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://example.com" /></label>
+            <Field className="field" label="Company name"><TextInput autoFocus value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Acme, Inc." /></Field>
+            <Field className="field" label="Official website"><TextInput type="url" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://example.com" /></Field>
           </div>
         </div>
         <details className="gtm-registration__advanced">
           <summary><span>Research settings</span><small>Sources, industry, depth, and refresh schedule</small></summary>
           <div className="gtm-registration__grid">
             <section className="gtm-registration__section"><h3>Sources and industry</h3>
-              <label className="field"><span>Seed URLs, one per line</span><textarea className="text-area" value={urlsText} onChange={(e) => setUrlsText(e.target.value)} /></label>
-              <label className="field"><span>Official fallback URLs, one per line</span><textarea className="text-area" value={fallbackUrls} onChange={(e) => setFallbackUrls(e.target.value)} /><span className="muted small">Used if the primary website cannot establish identity. Requires a company name and website.</span></label>
-              <label className="field"><span>NAICS industry code (optional)</span><input className="text-input" value={naicsCode} list="gtm-registration-naics" placeholder="513210 · Software Publishers" maxLength={6} aria-invalid={!validNaics} onChange={(e) => setNaicsCode(e.target.value)} /><datalist id="gtm-registration-naics">{naics.data?.codes.map((row) => <option key={row.code} value={row.code} label={row.sub_industry ?? row.industry} />)}</datalist></label>
-              <label className="field"><span>Industry playbook</span><select className="text-input" value={pack} onChange={(event) => setPack(event.target.value)}><option value="">Automatically, from the industry</option>{(playbooks.data?.playbooks ?? []).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.naics.length ? ` (NAICS ${entry.naics.map((row) => row.code).join(", ")})` : ""}</option>)}{pack && playbooks.data && !playbooks.data.playbooks.some((entry) => entry.id === pack) ? <option value={pack}>{pack}</option> : null}</select><span className="muted small">Automatic uses the NAICS code above, or the industry found during research.</span></label>
-              <label className="field"><span>Input web collection</span><select className="text-input" value={inputSource} onChange={(e) => setInputSource(e.target.value)}><option value="">None</option>{(known.data ?? []).filter((entry) => entry.type === "web_collection" && entry.enabled).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</select></label>
-              <label className="checkbox"><input type="checkbox" checked={discover} onChange={(e) => setDiscover(e.target.checked)} />Discover additional sources with web search</label>
-              <label className="checkbox"><input type="checkbox" checked={registries} onChange={(e) => setRegistries(e.target.checked)} />Check public company registries</label>
-              <label className="checkbox"><input type="checkbox" checked={dnsSignals} onChange={(e) => setDnsSignals(e.target.checked)} />Check public DNS records</label>
+              <Field className="field" label="Seed URLs, one per line"><TextArea className="text-area" value={urlsText} onChange={(e) => setUrlsText(e.target.value)} /></Field>
+              <Field className="field" label="Official fallback URLs, one per line" hint="Used if the primary website cannot establish identity. Requires a company name and website."><TextArea className="text-area" value={fallbackUrls} onChange={(e) => setFallbackUrls(e.target.value)} /></Field>
+              <Field className="field" label="NAICS industry code (optional)"><TextInput value={naicsCode} list="gtm-registration-naics" placeholder="513210 · Software Publishers" maxLength={6} aria-invalid={!validNaics} onChange={(e) => setNaicsCode(e.target.value)} /><datalist id="gtm-registration-naics">{naics.data?.codes.map((row) => <option key={row.code} value={row.code} label={row.sub_industry ?? row.industry} />)}</datalist></Field>
+              <Field className="field" label="Industry playbook" hint="Automatic uses the NAICS code above, or the industry found during research."><Select value={pack} onChange={(event) => setPack(event.target.value)}><option value="">Automatically, from the industry</option>{(playbooks.data?.playbooks ?? []).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.naics.length ? ` (NAICS ${entry.naics.map((row) => row.code).join(", ")})` : ""}</option>)}{pack && playbooks.data && !playbooks.data.playbooks.some((entry) => entry.id === pack) ? <option value={pack}>{pack}</option> : null}</Select></Field>
+              <Field className="field" label="Input web collection"><Select value={inputSource} onChange={(e) => setInputSource(e.target.value)}><option value="">None</option>{(known.data ?? []).filter((entry) => entry.type === "web_collection" && entry.enabled).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>
+              <Checkbox label="Discover additional sources with web search" checked={discover} onChange={(e) => setDiscover(e.target.checked)} />
+              <Checkbox label="Check public company registries" checked={registries} onChange={(e) => setRegistries(e.target.checked)} />
+              <Checkbox label="Check public DNS records" checked={dnsSignals} onChange={(e) => setDnsSignals(e.target.checked)} />
             </section>
             <section className="gtm-registration__section"><h3>Research depth and output</h3>
-              <label className="checkbox"><input type="checkbox" checked={depth === "deep"} onChange={(e) => { setDepth(e.target.checked ? "deep" : "standard"); setLimits((current) => ({ ...current, page: "" })); }} />Deep research</label>
+              <Checkbox label="Deep research" checked={depth === "deep"} onChange={(e) => { setDepth(e.target.checked ? "deep" : "standard"); setLimits((current) => ({ ...current, page: "" })); }} />
               <GtmResearchLimits value={limits} onChange={setLimits} deep={depth === "deep"} />
               <p className="muted small">Blank limits use the defaults for this research depth.</p>
-              <label className="field"><span>Additional product and service page attempts</span><input className="text-input" type="number" min={0} max={MAX_RESEARCH_LIMIT} value={productBudget} onChange={(e) => setProductBudget(Math.max(0, Math.min(MAX_RESEARCH_LIMIT, Math.trunc(Number(e.target.value)))))} /></label>
+              <Field className="field" label="Additional product and service page attempts"><NumberInput min={0} max={MAX_RESEARCH_LIMIT} value={productBudget} onChange={(e) => setProductBudget(Math.max(0, Math.min(MAX_RESEARCH_LIMIT, Math.trunc(Number(e.target.value)))))} /></Field>
               <GtmTechnologySelection value={technologies} onChange={setTechnologies} />
               <GtmEnrichmentControls value={enrichment} onChange={setEnrichment} />
-              <details className="gtm-registration__json"><summary>Advanced research inputs</summary><label className="field"><span>Playbook, seller profile, and watch list as JSON</span><textarea className="text-area" value={researchInputs} onChange={(event) => setResearchInputs(event.target.value)} /></label></details>
+              <details className="gtm-registration__json"><summary>Advanced research inputs</summary><Field className="field" label="Playbook, seller profile, and watch list as JSON"><TextArea className="text-area" value={researchInputs} onChange={(event) => setResearchInputs(event.target.value)} /></Field></details>
             </section>
           </div>
           <div className="gtm-registration__schedule">
-            <label className="checkbox"><input type="checkbox" checked={syncNow} onChange={(e) => setSyncNow(e.target.checked)} />Sync now</label>
-            <label className="field"><span>Refresh schedule</span><select className="text-input" value={refresh} onChange={(event) => setRefresh(event.target.value)}><option value="">{editing ? "Keep the current schedule" : "On demand only"}</option><option value="86400">Automatically, daily</option><option value="604800">Automatically, weekly</option></select><span className="muted small">On demand research runs at registration, on Sync now, or when you request a refresh.</span></label>
+            <Checkbox label="Sync now" checked={syncNow} onChange={(e) => setSyncNow(e.target.checked)} />
+            <Field className="field" label="Refresh schedule" hint="On demand research runs at registration, on Sync now, or when you request a refresh."><Select value={refresh} onChange={(event) => setRefresh(event.target.value)}><option value="">{editing ? "Keep the current schedule" : "On demand only"}</option><option value="86400">Automatically, daily</option><option value="604800">Automatically, weekly</option></Select></Field>
           </div>
         </details>
         {error ? <p className="error" role="alert">{error}</p> : null}
         {missing.length ? <p className="gtm-registration__validation muted small">Still needed: {missing.join("; ")}.</p> : null}
-        <footer className="gtm-registration__footer"><button className="btn btn--ghost" onClick={onClose}>Cancel</button><button className="btn btn--primary" disabled={!nameValid || !folderValid || !validNaics || !limitsValid || nameTaken || !hasTarget || !hasFallbackDetails || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Saving..." : editing ? "Save company" : grouped ? "Add company" : "Register source"}</button></footer>
+        <footer className="gtm-registration__footer"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" pending={mutation.isPending} disabled={!nameValid || !folderValid || !validNaics || !limitsValid || nameTaken || !hasTarget || !hasFallbackDetails} onClick={() => mutation.mutate()}>{mutation.isPending ? "Saving..." : editing ? "Save company" : grouped ? "Add company" : "Register source"}</Button></footer>
       </section>
     </div>
   );

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 import { GtmAccountBrief, fieldValueText } from "./GtmAccountBrief";
 import type { GtmCompanyProfile } from "./types";
 import "./detail.css";
+import { Button } from "@pheasant/ui/components/form";
 
 type Props = {
   profile: GtmCompanyProfile;
@@ -57,12 +58,12 @@ export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchO
           <p>{profile.domain}{profile.identity_method === "official_fallback" ? " · Verification publisher" : ""}</p></div>
       </div>
       <div className="gtm-record__actions">
-        <button className="btn btn--small gtm-record__primary" data-permission="sources.manage" disabled={refreshPending} onClick={onRefresh}>Refresh research</button>
-        <button className="btn btn--small" onClick={() => openDocument(profile.path)}>View source</button>
+        <Button size="small" className="gtm-record__primary" data-permission="sources.manage" disabled={refreshPending} onClick={onRefresh}>Refresh research</Button>
+        <Button size="small" onClick={() => openDocument(profile.path)}>View source</Button>
         <details className="gtm-record__menu"><summary className="btn btn--small">More actions <span aria-hidden="true">⌄</span></summary>
-          <div><button data-permission="sources.manage" disabled={refreshPending} onClick={onResearchOfferings}>Research offerings</button>
-            {!profile.research ? <button data-permission="sources.manage" disabled={refreshPending} onClick={onEnableDeepResearch}>Enable deep research</button> : null}
-            <button data-permission="sources.manage" disabled={removePending} onClick={onRemove}>Remove company</button></div>
+          <div><Button variant="plain" data-permission="sources.manage" disabled={refreshPending} onClick={onResearchOfferings}>Research offerings</Button>
+            {!profile.research ? <Button variant="plain" data-permission="sources.manage" disabled={refreshPending} onClick={onEnableDeepResearch}>Enable deep research</Button> : null}
+            <Button variant="plain" data-permission="sources.manage" disabled={removePending} onClick={onRemove}>Remove company</Button></div>
         </details>
       </div>
       {refreshSuccess ? <span className="gtm-record__status" role="status">Refresh requested</span> : null}
@@ -81,15 +82,15 @@ export function GtmCompanyDetail({ profile, openDocument, onRefresh, onResearchO
       <main className="gtm-record__content">
         <div className="gtm-record__workspace">
           <nav className="gtm-record__nav" aria-label="Company record sections" role="tablist">
-            {[ ["overview", "Overview"], ["sales", "Sales briefing"], ["offerings", "Offerings"], ["technology", "Technology"], ...(profile.coverage ? [["coverage", "Evidence"]] : []), ...(profile.hubspot?.length ? [["properties", "CRM properties"]] : []), ["research", "Research settings"] ].map(([id, label]) => <button key={id} id={`gtm-tab-${id}`} type="button" role="tab" aria-selected={activeSection === id} aria-controls="gtm-detail-panel" tabIndex={activeSection === id ? 0 : -1} onClick={() => setActiveSection(id)} onKeyDown={selectTabByKey}>{label}</button>)}
+            {[ ["overview", "Overview"], ["sales", "Sales briefing"], ["offerings", "Offerings"], ["technology", "Technology"], ...(profile.coverage ? [["coverage", "Evidence"]] : []), ...(profile.hubspot?.length ? [["properties", "CRM properties"]] : []), ["research", "Research settings"] ].map(([id, label]) => <Button variant="plain" key={id} id={`gtm-tab-${id}`} type="button" role="tab" aria-selected={activeSection === id} aria-controls="gtm-detail-panel" tabIndex={activeSection === id ? 0 : -1} onClick={() => setActiveSection(id)} onKeyDown={selectTabByKey}>{label}</Button>)}
           </nav>
           <div ref={panel} id="gtm-detail-panel" className="gtm-record__panels" role="tabpanel" aria-labelledby={`gtm-tab-${activeSection}`} data-active-section={activeSection}>
             <div className="gtm-record__brief"><GtmAccountBrief profile={profile} openDocument={openDocument} /></div>
             <section className="gtm-record__settings"><div className="gtm-record__section-heading"><span>RESEARCH WORKSPACE</span><h3>Research &amp; field settings</h3><p>Manage the evidence and research used to build this company record.</p></div>{children}</section>
           </div>
           {(paging.before || paging.after) && <div className="gtm-record__pager">
-            <button type="button" className="btn" disabled={!paging.before} onClick={() => pageBy(-1)}>Previous page</button>
-            <button type="button" className="btn" disabled={!paging.after} onClick={() => pageBy(1)}>Next page</button>
+            <Button disabled={!paging.before} onClick={() => pageBy(-1)}>Previous page</Button>
+            <Button disabled={!paging.after} onClick={() => pageBy(1)}>Next page</Button>
           </div>}
         </div>
       </main>
