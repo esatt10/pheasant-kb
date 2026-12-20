@@ -187,6 +187,7 @@ RULES: tuple[Rule, ...] = (
             "/sources",
             "/stewardship",
             "/sync",
+            "/tables",
             "/taxonomy",
             "/telemetry",
             "/tuning",
