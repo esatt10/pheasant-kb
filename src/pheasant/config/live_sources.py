@@ -21,8 +21,9 @@ from pheasant.config.model import ModelMixin
 
 #: ``mcp``: an MCP server's search (and fetch) tools over streamable HTTP.
 #: ``api_search``: an HTTP GET whose URL holds ``{query}`` and answers JSON.
+#: ``pheasant_region``: a peer Pheasant region over ``POST /search``.
 #: ``auto``: ``api_search`` when the endpoint holds ``{query}``, else ``mcp``.
-ADAPTERS = ("auto", "mcp", "api_search")
+ADAPTERS = ("auto", "mcp", "api_search", "pheasant_region")
 #: ``live``: asked at question time, nothing kept. ``keep_cited``: as live, and
 #: a cited result can be kept (indexed as a document of the source).
 #: ``sync_selected``: as keep_cited, and kept items are re-read on each sync.

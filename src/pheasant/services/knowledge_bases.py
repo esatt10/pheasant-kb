@@ -758,18 +758,10 @@ def overview(context: ServiceContext) -> dict[str, Any]:
 
 
 def _activity(context: ServiceContext) -> dict[str, dict[str, Any]]:
-    """Calls per knowledge base over seven days, from the interaction ledger when it is on.
-
-    The ledger already carries every API and MCP call, and a call about a
-    pooled knowledge base carries its name (``kb_scope.resolve`` annotates
-    it); the rest are the configured one's. With observation off this is
-    empty, and the overview shows zeros rather than inventing a figure.
-    """
-
+    """Calls per KB over seven days from the interaction ledger when on."""
     import json
 
-    since = _iso(_now() - timedelta(days=7))
-    configured = context.config.knowledge_base_id
+    since, configured = _iso(_now() - timedelta(days=7)), context.config.knowledge_base_id
     try:
         total = context.state.rows(
             "SELECT COUNT(*) AS n, MAX(started_at) AS last FROM interaction_events "

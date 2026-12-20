@@ -351,6 +351,21 @@ class LiveQuery:
         def ask(seconds: float) -> tuple[str, Any]:
             if adapter == "api_search":
                 return "GET", client.api_search(source, query, seconds)
+            if adapter == "pheasant_region":
+                from pheasant.federation import regions
+
+                headers = client.headers_of(source)
+                auth = headers.get("Authorization") or headers.get("authorization") or ""
+                token = auth.removeprefix("Bearer ").strip() if auth else ""
+                result = regions.search_peer(
+                    client.endpoint_of(source),
+                    query,
+                    token=token,
+                    region_id=source.name,
+                    max_results=limit,
+                    timeout_seconds=seconds,
+                )
+                return "pheasant_region.search", result.get("results") or []
             tool = search_tool(source, seconds)
             if tool is None:
                 raise client.LiveCallFailed(

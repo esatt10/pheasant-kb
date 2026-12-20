@@ -21,14 +21,23 @@ def caller_cache_scope() -> str:
 
 def filter_live_hits(hits: list[dict[str, Any]], *, acl_check: bool = True) -> list[dict[str, Any]]:
     """Filter live hits carrying ACL/permission metadata against the calling Identity."""
-    if not acl_check:
+    if not acl_check or not hits:
         return hits
-    from pheasant.security.acl import admits
+    if not any(
+        (hit.get("acl") or hit.get("permissions") or (hit.get("metadata") or {}).get("acl"))
+        is not None
+        for hit in hits
+    ):
+        return hits
+    import json
+
+    from pheasant.security.acl import is_allowed, principal_identities
     from pheasant.security.identity import current_identity
 
     identity = current_identity()
     principal = identity.principal if identity else None
     groups = list(identity.groups or ()) if identity else []
+    identities = principal_identities(principal, groups, None)
     kept = []
     for hit in hits:
         acl = hit.get("acl") or hit.get("permissions") or (hit.get("metadata") or {}).get("acl")
@@ -39,11 +48,11 @@ def filter_live_hits(hits: list[dict[str, Any]], *, acl_check: bool = True) -> l
             allowed = {str(x).lower() for x in (acl.get("allowed_principals") or ())}
             who = {str(principal).lower()} if principal else set()
             who.update(str(g).lower() for g in groups)
-            if not (allowed & who):
-                continue
-            kept.append(hit)
+            if allowed & who:
+                kept.append(hit)
             continue
-        if admits(acl, principal, groups):
+        acl_json = json.dumps(acl) if isinstance(acl, dict) else str(acl)
+        if is_allowed(acl_json, identities, default_public=True):
             kept.append(hit)
     return kept
 

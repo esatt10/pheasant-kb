@@ -162,7 +162,8 @@ def detection_for(context: ServiceContext, source: dict[str, Any]) -> dict[str, 
             detection_mode = "delta"
     from pheasant.services import push_capture
 
-    pushed = push_capture.last_push(context.state, name)
+    state = getattr(context, "state", None)
+    pushed = push_capture.last_push(state, name) if state is not None else None
     last_push_at = pushed.get("last_push_at") if pushed else None
     if last_push_at:
         detection_mode = "push"

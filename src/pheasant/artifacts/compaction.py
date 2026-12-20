@@ -70,18 +70,21 @@ def _tokens(text: str) -> frozenset[str]:
     return frozenset(part for part in _TOKEN_SPLIT.split(normalized) if len(part) > 1)
 
 
-def _bucket_key(
-    record: MemoryRecord, *, kb_id: str = "", composition_scope: str = ""
-) -> tuple[str, str, str, str, str, str]:
-    """Scope clusters strictly by KB, composition, scope, subject, kind, and ACL."""
+def _bucket_key(record: MemoryRecord) -> tuple[str, str, str, str]:
+    """The 4-tuple bucket key shared with L3 synthesis."""
     return (
-        kb_id,
-        composition_scope,
         record.scope,
         record.subject or "",
         record.kind,
         acl_class_for(record.scope, record.written_by),
     )
+
+
+def _scoped_bucket_key(
+    record: MemoryRecord, *, kb_id: str = "", composition_scope: str = ""
+) -> tuple[str, str, str, str, str, str]:
+    """Scope clusters strictly by KB, composition, scope, subject, kind, and ACL."""
+    return (kb_id, composition_scope, *_bucket_key(record))
 
 
 def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
@@ -191,7 +194,7 @@ def find_clusters(
         rec_kb = kb_id or str(getattr(record, "kb_id", "") or "")
         rec_comp = composition_scope or str(getattr(record, "composition_scope", "") or "")
         buckets.setdefault(
-            _bucket_key(record, kb_id=rec_kb, composition_scope=rec_comp), []
+            _scoped_bucket_key(record, kb_id=rec_kb, composition_scope=rec_comp), []
         ).append(record)
 
     plans: list[ClusterPlan] = []

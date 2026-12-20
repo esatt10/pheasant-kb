@@ -355,15 +355,24 @@ def query(
     owner = _actor()
     kb = context.knowledge_base(knowledge_base)
     table = _projection(context, kb, source, path, sheet)
-    executed_sql = (
-        table_answers.validate_readonly_sql(sql)
-        if sql
-        else table_answers.nl_to_sql(table["columns"], question or "")
-    )
-    use_extended = bool(executed_sql)
-    if use_extended and executed_sql:
+    operation = None
+    parse_error: ValueError | None = None
+    try:
+        operation = parse_query(table["columns"], sql=sql, question=question)
+    except ValueError as exc:
+        parse_error = exc
+    if operation is None:
+        executed_sql = (
+            table_answers.validate_readonly_sql(sql)
+            if sql
+            else table_answers.nl_to_sql(table["columns"], question or "")
+        )
+        if not executed_sql:
+            assert parse_error is not None
+            raise parse_error
+        col_types = table.get("types") or ["text"] * len(table["columns"])
         result = table_answers.evaluate_in_memory(
-            table["columns"], table["types"], table["rows"], executed_sql
+            table["columns"], col_types, table["rows"], executed_sql
         )
         if _actor() != owner or _projection(context, kb, source, path, sheet) != table:
             raise ValueError("table or permission changed during calculation")
@@ -376,7 +385,7 @@ def query(
             "sheet": table["sheet"],
             "sheets": table.get("sheets", []),
             "columns": table["columns"],
-            "types": table["types"],
+            "types": col_types,
             "sql": result["sql"],
             "engine": result["engine"],
             "result_columns": result["result_columns"],
@@ -397,7 +406,6 @@ def query(
                 (receipt_id, owner, json.dumps(receipt_payload), datetime.now(UTC).isoformat()),
             )
         return {**receipt_payload, "receipt_id": receipt_id, "lineage": lineage}
-    operation = parse_query(table["columns"], sql=sql, question=question)
     result = _worker({"width": len(table["columns"]), "rows": table["rows"], **operation})
     if _actor() != owner or _projection(context, kb, source, path, sheet) != table:
         raise ValueError("table or permission changed during calculation")

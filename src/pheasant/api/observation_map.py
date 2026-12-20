@@ -158,7 +158,9 @@ RULES: tuple[Rule, ...] = (
             "/documents",
             "/entities",
             "/evaluation",
+            "/evidence",
             "/extensions",
+            "/federation",
             "/files",
             "/fleet",
             "/fs",
@@ -190,6 +192,7 @@ RULES: tuple[Rule, ...] = (
             "/tuning",
             "/verifications",
             "/watches",
+            "/webhooks",
             # Extensions register their own families.
             "/gtm",
             "/workplace",

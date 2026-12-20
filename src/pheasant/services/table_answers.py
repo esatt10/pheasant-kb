@@ -195,13 +195,36 @@ def evaluate_in_memory(
         fetched = cur.fetchall()
         out_rows = [[None if v is None else str(v) for v in r] for r in fetched]
         value = out_rows[0][-1] if len(out_rows) == 1 and out_cols else None
+        matched_rows = [int(r["number"]) for r in rows]
+        where_m = re.search(
+            r"\bwhere\s+(.+?)(?:\s+group\s+by\b|\s+having\b|\s+order\s+by\b|\s+limit\b|$)",
+            clean_sql,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if where_m:
+            con.execute(f"CREATE TABLE _pheasant_rows (_row_num BIGINT, {col_defs})")
+            if rows:
+                ph = ", ".join(["?"] * (len(columns) + 1))
+                conv = [
+                    [int(row["number"]), *[None if c == "" else c for c in row["cells"]]]
+                    for row in rows
+                ]
+                con.executemany(f"INSERT INTO _pheasant_rows VALUES ({ph})", conv)
+            try:
+                rcur = con.execute(
+                    "SELECT _row_num FROM _pheasant_rows "
+                    f"WHERE {where_m.group(1)} ORDER BY _row_num"
+                )
+                matched_rows = [int(r[0]) for r in rcur.fetchall()]
+            except Exception:
+                pass
         return {
             "engine": "duckdb-readonly",
             "sql": clean_sql,
             "result_columns": out_cols,
             "result_rows": out_rows,
             "value": value,
-            "rows": [int(r["number"]) for r in rows],
+            "rows": matched_rows,
         }
     finally:
         con.close()

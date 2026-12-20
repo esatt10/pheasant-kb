@@ -112,7 +112,20 @@ def _fill(
         have = sum(1 for h in kept if h.get("knowledge_base") == cut.kb_id)
         if cut.is_empty or have >= per_kb:
             continue
-        for row in exact_rows(context, cut, query, per_kb * 2):
+        rows = None
+        if len(cut.documents) > 100 or len(union.names) > 50:
+            try:
+                from pheasant.services import fluid_masks
+
+                chash = fluid_masks.compile_mask(
+                    context.state, cut.documents, str(getattr(cut, "revision", "1"))
+                )
+                rows = fluid_masks.search_with_mask(context.state, chash, query, per_kb * 2)
+            except Exception:  # noqa: BLE001 - fall back to direct SQL unnest
+                rows = None
+        if rows is None:
+            rows = exact_rows(context, cut, query, per_kb * 2)
+        for row in rows:
             hit = _row_hit(cut, row)
             key = (cut.kb_id, _chunk_key(hit))
             if key in seen:
