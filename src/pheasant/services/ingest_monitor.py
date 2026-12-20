@@ -53,6 +53,9 @@ _SHELL_WORDS = ("script shell", "javascript", "no text", "no_text", "little text
 _BUSY_WORDS = ("403", "429", "503", "502", "504", "timed out", "timeout", "too many", "refused")
 
 
+_BLOCKED_WORDS = ("401", "403", "forbidden", "unauthorized")
+
+
 def monitor(context: ServiceContext, knowledge_base: str | None = None) -> dict[str, Any]:
     """Lanes, freshness, link lag and unreadable items for every source of a knowledge base."""
 
@@ -240,7 +243,7 @@ def fixes_for(source_type: str | None, error: str | None, *, renderer: bool) -> 
     actions = ["retry_now"]
     if web and any(word in text for word in _BUSY_WORDS):
         actions.append("retry_tonight")
-    if web and renderer and any(word in text for word in _SHELL_WORDS):
+    if web and renderer and any(word in text for word in _SHELL_WORDS + _BLOCKED_WORDS):
         actions.append("use_rendered")
     actions.append("upload_as_files")
     return [{"action": action, "label": FIX_LABELS[action]} for action in actions]

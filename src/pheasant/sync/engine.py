@@ -134,6 +134,13 @@ FULL_RESUME_SCOPE = commit_fence.FULL_RESUME_SCOPE
 ProgressHook = Callable[..., None]
 
 
+def _http_status(exc: BaseException) -> int | None:
+    """The HTTP status a failed read carries (``HTTPError.code``), else ``None``."""
+
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+
 def _hook_accepts_meta(hook: ProgressHook) -> bool:
     """Does this callback take the Phase-35.1 ``meta`` argument?
 
@@ -1119,6 +1126,7 @@ class SyncEngine:
                 previous,
                 skipped=True,
                 read_error=f"{type(exc).__name__}: {exc}"[:500],
+                read_status=_http_status(exc),
             )
         content_hash = payload.sha256 or item.sha256 or sha256_bytes(payload.content)
         if mode == "incremental" and previous and previous.get("sha256") == content_hash:
