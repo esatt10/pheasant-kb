@@ -6393,6 +6393,10 @@ select.text-input {
   background: var(--warn-soft);
   color: var(--warn);
 }
+.syncs__reason--info {
+  background: var(--accent-soft);
+  color: var(--muted);
+}
 .syncs__reason--error {
   background: var(--danger-soft);
   color: var(--danger);

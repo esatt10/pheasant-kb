@@ -806,7 +806,16 @@ function QualityBar({ quality }: { quality: PipelineRow["quality"] }) {
 }
 
 function QualityPill({ status, flags }: { status: string; flags: LedgerDocument["flags"] }) {
-  if (status === "ok") return <span className="pill pill--ok">OK</span>;
+  if (status === "ok") {
+    // Governance marks (severity "info": masked, recorded) are neutral; the file is still OK.
+    const marks = flags.filter((f) => f.severity === "info");
+    if (marks.length === 0) return <span className="pill pill--ok">OK</span>;
+    return (
+      <span className="pill" title={marks.map((f) => f.reason).join("\n")}>
+        {marks[0].code.charAt(0).toUpperCase() + marks[0].code.slice(1)}
+      </span>
+    );
+  }
   const label = flags[0]?.code.replace("_", " ") ?? status;
   return (
     <span className={`pill ${status === "error" ? "pill--danger" : "pill--warn"}`} title={flags.map((f) => f.reason).join("\n")}>

@@ -137,11 +137,19 @@ def _iban(value: str) -> bool:
 
 
 _PLACEHOLDER = re.compile(
-    r"^(?:\$|<|\{|%|\*{3}|x{4,}|\.{3})|^(?:changeme|example|password|secret|"
-    r"redacted|none|null|true|false|string|required|optional|your[_-]\w*|"
-    r"placeholder|dummy|test|xxx+)$",
+    r"^(?:\$|<|\{|%|\*{3}|x{4,}|\.{3})|^(?:changeme|change[_-]?me|example|password|secret|"
+    r"redacted|none|null|true|false|string|required|optional|your[_-]?\w*|my[_-]?(?:pass\w*|secret)|"
+    r"placeholder|dummy|test|xxx+|\*+)$",
     re.IGNORECASE,
 )
+
+
+#: AWS's documented example credentials (the IAM and SDK guides): not secrets.
+_AWS_EXAMPLES = frozenset({"AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"})
+
+
+def _real_aws(value: str) -> bool:
+    return value not in _AWS_EXAMPLES and not value.endswith("EXAMPLE")
 
 
 def _real_secret(value: str) -> bool:
@@ -189,7 +197,11 @@ DETECTORS: tuple[Detector, ...] = (
         ("PRIVATE KEY-----",),
     ),
     Detector(
-        "aws_access_key", "secrets", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), ("AKIA", "ASIA")
+        "aws_access_key",
+        "secrets",
+        re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+        ("AKIA", "ASIA"),
+        check=_real_aws,
     ),
     Detector(
         "aws_secret_key",
@@ -197,6 +209,7 @@ DETECTORS: tuple[Detector, ...] = (
         re.compile(r"aws_secret_access_key[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9/+=]{40})\b", _I),
         ("aws_secret",),
         group=1,
+        check=_real_aws,
         fold=True,
     ),
     Detector("google_api_key", "secrets", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), ("AIza",)),
