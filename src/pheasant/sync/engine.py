@@ -1210,6 +1210,17 @@ class SyncEngine:
             return _PreparedItem(
                 position, item, previous, skipped=True, transfer_skipped=True
             ), None
+        except (ConnectorUnavailable, cancel_scope.Stopped):
+            raise
+        except Exception as exc:  # noqa: BLE001 - one unreadable item is not the source
+            return _PreparedItem(
+                position,
+                item,
+                previous,
+                skipped=True,
+                read_error=f"{type(exc).__name__}: {exc}"[:500],
+                read_status=_http_status(exc),
+            ), None
         content_hash = payload.sha256 or item.sha256 or sha256_bytes(payload.content)
         if mode == "incremental" and previous and previous.get("sha256") == content_hash:
             return _PreparedItem(position, item, previous, fetched=True, skipped=True), None

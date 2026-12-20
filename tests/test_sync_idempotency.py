@@ -1874,6 +1874,31 @@ def test_a_source_whose_only_page_is_permanently_refused_ends_degraded(
         engine.close()
 
 
+def test_a_refused_page_is_an_unreadable_item_on_the_remote_path_too(
+    tmp_path: Path, flaky_site: _FlakySite
+) -> None:
+    """Remote preparation reads each item on the indexer before dispatch. A
+    read error there raised out of the batch, so a 403 failed the task (and
+    redelivered) wherever gRPC workers prepare, whatever the local path did."""
+
+    from pheasant.sync.connectors import connector_for_source
+
+    engine = _web_engine(tmp_path, flaky_site.base, ["only"])
+    try:
+        flaky_site.broken = {"only"}
+        flaky_site.codes = {"only": 403}
+        source = engine.config.sources[0]
+        connector = connector_for_source(source, engine.state)
+        [item] = list(connector.list_items())
+        done, payload = engine._remote_precheck(connector, source, "incremental", {}, 0, item)
+        assert payload is None
+        assert done is not None and done.skipped
+        assert done.read_status == 403
+        assert "403" in (done.read_error or "")
+    finally:
+        engine.close()
+
+
 def test_a_page_that_answers_503_still_fails_the_pass(
     tmp_path: Path, flaky_site: _FlakySite
 ) -> None:
