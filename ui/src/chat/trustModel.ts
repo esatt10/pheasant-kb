@@ -1,4 +1,4 @@
-import type { ChatAnswer, Citation } from "../api/types";
+import type { AnswerReceipt, ChatAnswer, Citation } from "../api/types";
 
 export type TrustTone = "plain" | "ok" | "warn" | "gap";
 
@@ -175,5 +175,17 @@ export function howSummary(answer: ChatAnswer): string {
   if (searches) parts.push(plural(searches, "web search"));
   if (answer.model) parts.push(answer.model);
   else if (answer.mode === "extractive") parts.push("no model");
+  return parts.join(" · ");
+}
+
+export function receiptHeader(receipt: AnswerReceipt, citations: Citation[]): string {
+  const parts = [`${receipt.seconds.toFixed(1)} s`, plural(receipt.model_calls, "model call")];
+  const passages = evidence(citations).length;
+  if (passages) parts.push(plural(passages, "passage"));
+  if (receipt.input_tokens || receipt.output_tokens) {
+    const cached = receipt.cached_share != null ? ` (${Math.round(receipt.cached_share * 100)}% cached)` : "";
+    parts.push(`${receipt.input_tokens.toLocaleString("en-US")} in${cached} / ${receipt.output_tokens.toLocaleString("en-US")} out tokens`);
+  }
+  if (receipt.cost) parts.push(`$${receipt.cost.usd.toFixed(4)}`);
   return parts.join(" · ");
 }

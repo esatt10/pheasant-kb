@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { load } from "./load.mjs";
 
-const { trustChips, ago, settingsLabel, howSummary, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
+const { trustChips, ago, settingsLabel, howSummary, receiptHeader, MOBILE_TRUST_CHIPS } = await load("chat/trustModel.ts");
 
 const now = Date.parse("2026-12-14T12:00:00Z");
 const cite = (index, path, used = true, source = "docs") => ({
@@ -87,6 +87,17 @@ test("how it was answered, in one line", () => {
     howSummary(answer({ workflow: "agentic", receipt: { seconds: 6.24 }, steps: [{}, {}], research_plan: { web: { searches: 3 } } })),
     "agentic · 6.2 s · 2 steps · 3 web searches · gpt",
   );
+});
+
+test("one header line carries time, calls, passages, tokens and cost", () => {
+  const receipt = { seconds: 6.24, model_calls: 3, input_tokens: 12000, cached_input_tokens: 4800, cached_share: 0.4, output_tokens: 300, reused: false, steps: [] };
+  const cites = [cite(1, "a.md"), cite(2, "b.md")];
+  assert.equal(receiptHeader(receipt, cites), "6.2 s · 3 model calls · 2 passages · 12,000 in (40% cached) / 300 out tokens");
+  assert.equal(
+    receiptHeader({ ...receipt, model_calls: 1, cached_share: null, cost: { usd: 0.01234, priced_calls: 1, unpriced_models: [] } }, []),
+    "6.2 s · 1 model call · 12,000 in / 300 out tokens · $0.0123",
+  );
+  assert.equal(receiptHeader({ ...receipt, input_tokens: 0, output_tokens: 0 }, []), "6.2 s · 3 model calls");
 });
 
 const { duration } = await load("activity/timingFormat.ts");

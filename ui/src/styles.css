@@ -2291,6 +2291,18 @@ select.text-input {
 
 }
 
+.trace-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--sp));
+}
+
+.trace-card__header {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: max(12px, calc(12.5px * var(--fs)));
+}
+
 .trace {
   display: flex;
   flex-direction: column;

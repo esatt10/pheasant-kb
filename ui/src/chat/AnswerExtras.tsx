@@ -1,5 +1,6 @@
 import { Button } from "../components/form";
-import type { AnswerReceipt, ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan } from "../api/types";
+import type { ChatAnswer, ConflictSide, EvidenceConflict, ResearchPlan, WorkflowStep } from "../api/types";
+import { receiptHeader } from "./trustModel";
 
 export function ageText(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))} seconds`;
@@ -85,35 +86,75 @@ export function ReuseNote({ answer, onAsk }: { answer: ChatAnswer; onAsk: (text:
   );
 }
 
-export function ReceiptPopover({ receipt }: { receipt?: AnswerReceipt }) {
-  if (!receipt) return null;
-  const tokens = receipt.input_tokens + receipt.output_tokens;
+function AgentTrace({ steps }: { steps: NonNullable<ChatAnswer["steps"]> }) {
   return (
-    <details className="msg__receipt small">
-      <summary className="muted">
-        {receipt.seconds.toFixed(1)} s · {receipt.model_calls} model call
-        {receipt.model_calls === 1 ? "" : "s"}
-        {tokens ? ` · ${tokens.toLocaleString()} tokens` : ""}
-        {receipt.cost ? ` · $${receipt.cost.usd.toFixed(4)}` : ""}
-      </summary>
-      <dl className="msg__receipt-body">
-        <dt>Input tokens</dt>
-        <dd>
-          {receipt.input_tokens.toLocaleString()}
-          {receipt.cached_share != null
-            ? ` (${Math.round(receipt.cached_share * 100)}% from the provider's cache)`
-            : ""}
-        </dd>
-        <dt>Output tokens</dt>
-        <dd>{receipt.output_tokens.toLocaleString()}</dd>
-        {receipt.cost?.unpriced_models.length ? (
-          <>
-            <dt>Not priced</dt>
-            <dd>{receipt.cost.unpriced_models.join(", ")}</dd>
-          </>
-        ) : null}
-      </dl>
-      {receipt.steps.length ? (
+    <div className="trace">
+      <ol className="trace__list">
+        {steps.map((step, index) => (
+          <li key={`${step.name}-${index}`}>
+            <span className="trace__name">{step.name}</span>
+            <div className="trace__detail">
+              <div>
+                {step.detail}
+                {step.model ? (
+                  <span className="trace__model" title="Model this step used">
+                    {step.model}
+                  </span>
+                ) : null}
+              </div>
+              <FanoutBreakdown timings={step.fanout_timings} />
+            </div>
+            <span className="trace__metrics">
+              {step.passages > 0 ? (
+                <span>{step.passages} {step.name === "read" ? "files" : "passages"}</span>
+              ) : null}
+              <span>in {step.input_tokens == null ? "—" : step.input_tokens} tokens</span>
+              <span>out {step.output_tokens == null ? "—" : step.output_tokens} tokens</span>
+              <span>
+                {step.duration_seconds == null ? "—" : `${step.duration_seconds.toFixed(3)}s`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function FanoutBreakdown({ timings }: { timings?: WorkflowStep["fanout_timings"] }) {
+  if (!timings?.length) return null;
+  return (
+    <div className="trace__fanouts">
+      {timings.map((timing, index) => {
+        const evidence = timing.phase === "facts" || timing.phase === "figures";
+        const label =
+          timing.phase === "embedding"
+            ? `${timing.mode} embeddings · ${timing.query_count ?? 0} queries`
+            : evidence
+              ? `${timing.mode} · ${timing.phase}`
+              : `${timing.mode} · ${timing.query_label ?? `query ${(timing.query_index ?? 0) + 1}`}`;
+        return (
+          <span className="trace__fanout" key={`${timing.mode}-${timing.phase}-${index}`}>
+            <span>{label}</span>
+            {timing.passages == null ? null : <span>{timing.passages} passages</span>}
+            {evidence && timing.items != null ? <span>{timing.items} found</span> : null}
+            <span className="trace__fanout-time">{timing.duration_seconds.toFixed(3)}s</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TraceCard({ answer }: { answer: ChatAnswer }) {
+  const receipt = answer.receipt;
+  const steps = answer.steps ?? [];
+  if (!receipt && steps.length < 2) return null;
+  return (
+    <div className="trace-card">
+      {receipt ? <p className="trace-card__header">{receiptHeader(receipt, answer.citations ?? [])}</p> : null}
+      {steps.length > 1 ? <AgentTrace steps={steps} /> : null}
+      {!steps.length && receipt?.steps.length ? (
         <ol className="msg__receipt-steps">
           {receipt.steps.map((step, index) => (
             <li key={index}>
@@ -124,7 +165,10 @@ export function ReceiptPopover({ receipt }: { receipt?: AnswerReceipt }) {
           ))}
         </ol>
       ) : null}
-    </details>
+      {receipt?.cost?.unpriced_models.length ? (
+        <p className="msg__hint">Not priced: {receipt.cost.unpriced_models.join(", ")}</p>
+      ) : null}
+    </div>
   );
 }
 

@@ -40,7 +40,7 @@ import {
   useStarterQuestions,
   type PendingAttachment,
 } from "./AskAsYouAdd";
-import { ConflictCard, ReceiptPopover, ResearchPlanCard, ReuseNote } from "./AnswerExtras";
+import { ConflictCard, ResearchPlanCard, ReuseNote, TraceCard } from "./AnswerExtras";
 import { startUpload, useBackground } from "../state/background";
 import { dictationUnsupported, spliceAtCaret } from "./dictation";
 import { SourceStrip, citedFile, openable } from "./SourceStrip";
@@ -931,72 +931,6 @@ export function ChatPanel({
   );
 }
 
-function AgentTrace({ steps }: { steps: NonNullable<ChatAnswer["steps"]> }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="trace">
-      <Button variant="plain" className="trace__toggle" onClick={() => setOpen((v) => !v)}>
-        {open ? "\u25be" : "\u25b8"} {steps.length} steps
-      </Button>
-      {open ? (
-        <ol className="trace__list">
-          {steps.map((step, index) => (
-            <li key={`${step.name}-${index}`}>
-              <span className="trace__name">{step.name}</span>
-              <div className="trace__detail">
-                <div>
-                  {step.detail}
-                  {step.model ? (
-                    <span className="trace__model" title="Model this step used">
-                      {step.model}
-                    </span>
-                  ) : null}
-                </div>
-                <FanoutBreakdown timings={step.fanout_timings} />
-              </div>
-              <span className="trace__metrics">
-                {step.passages > 0 ? (
-                  <span>{step.passages} {step.name === "read" ? "files" : "passages"}</span>
-                ) : null}
-                <span>in {step.input_tokens == null ? "—" : step.input_tokens} tokens</span>
-                <span>out {step.output_tokens == null ? "—" : step.output_tokens} tokens</span>
-                <span>
-                  {step.duration_seconds == null ? "—" : `${step.duration_seconds.toFixed(3)}s`}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </div>
-  );
-}
-
-function FanoutBreakdown({ timings }: { timings?: WorkflowStep["fanout_timings"] }) {
-  if (!timings?.length) return null;
-  return (
-    <div className="trace__fanouts">
-      {timings.map((timing, index) => {
-        const evidence = timing.phase === "facts" || timing.phase === "figures";
-        const label =
-          timing.phase === "embedding"
-            ? `${timing.mode} embeddings · ${timing.query_count ?? 0} queries`
-            : evidence
-              ? `${timing.mode} · ${timing.phase}`
-              : `${timing.mode} · ${timing.query_label ?? `query ${(timing.query_index ?? 0) + 1}`}`;
-        return (
-          <span className="trace__fanout" key={`${timing.mode}-${timing.phase}-${index}`}>
-            <span>{label}</span>
-            {timing.passages == null ? null : <span>{timing.passages} passages</span>}
-            {evidence && timing.items != null ? <span>{timing.items} found</span> : null}
-            <span className="trace__fanout-time">{timing.duration_seconds.toFixed(3)}s</span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
 function routingTitle(routing: NonNullable<ChatAnswer["model_routing"]>): string {
   const shape = routing.answer_shape;
   const answer = shape ? `; a ${shape.depth} ${shape.intent} answer (${shape.depth_why})` : "";
@@ -1301,9 +1235,8 @@ function AnswerTurn({
             </>
           ) : null}
         </div>
-        {answer.steps && answer.steps.length > 1 ? <AgentTrace steps={answer.steps} /> : null}
+        <TraceCard answer={answer} />
         <ResearchPlanCard plan={answer.research_plan} />
-        <ReceiptPopover receipt={answer.receipt} />
       </HowAnswered>
     </div>
   );
