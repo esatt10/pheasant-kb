@@ -1,6 +1,5 @@
 import { useSearchParams } from "react-router-dom";
 import { ArtifactsPanel } from "../artifacts/ArtifactsPanel";
-import { ArtifactRecords } from "../artifacts/ArtifactRecords";
 
 export function ArtifactsPage() {
   const [params, setParams] = useSearchParams();
@@ -14,7 +13,6 @@ export function ArtifactsPage() {
   return <div className="page">
     <h1>Artifacts</h1>
     <p className="muted">Published knowledge, composed files, reports, and the evidence behind them.</p>
-    {!selected ? <ArtifactRecords /> : null}
     <ArtifactsPanel selectedId={selected} onSelect={select} />
   </div>;
 }
