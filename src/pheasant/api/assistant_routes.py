@@ -98,6 +98,10 @@ class ChatRequest(BaseModel):
     web: str | bool | None = None
     # ``off`` asks anew; unset may serve an unchanged repeat (`services/answer_reuse.py`).
     reuse: str | None = None
+    # Several knowledge bases in one answer (native, composed, or task KBs).
+    knowledge_bases: list[str] | None = None
+    # Negotiated capability enabling composed and task knowledge bases.
+    composition_v1: bool = False
 
     def service_request(self, channel: str = "api") -> assistant_service.AnswerRequest:
         return assistant_service.AnswerRequest(
@@ -132,6 +136,8 @@ class ChatRequest(BaseModel):
             attachments=self.attachments,
             web=self.web,
             reuse=self.reuse,
+            knowledge_bases=self.knowledge_bases,
+            composition_v1=self.composition_v1,
         )
 
 

@@ -51,6 +51,11 @@ class RequestBudget:
             return [dict(item) for item in self._timings]
 
 
+def fast_budget(seconds: float = 2.0) -> RequestBudget:
+    """Create a strict monotonic fast-profile budget (default 2.0 s)."""
+    return RequestBudget(seconds)
+
+
 @contextmanager
 def activate(deadline: float | RequestBudget | None) -> Iterator[None]:
     """Expose a request deadline to clients called in this context."""

@@ -100,6 +100,8 @@ class AssistantTools(ComposeTools, ResearchTools):
         live: str | None = None,
         web: str | bool | None = None,
         reuse: str | None = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
         """Answer a question from the knowledge base, with citations and graph facts.
 
@@ -113,7 +115,8 @@ class AssistantTools(ComposeTools, ResearchTools):
         With no model configured the answer is extractive (the retrieved
         passages, attributed), so this is always safe to call.
         """
-        self._require_knowledge_base(knowledge_base)
+        if not knowledge_bases and not composition_v1:
+            self._require_knowledge_base(knowledge_base)
         from pheasant.services import assistant as assistant_service
 
         # Transport adapter. The operation is `services.assistant.answer`.
@@ -154,6 +157,8 @@ class AssistantTools(ComposeTools, ResearchTools):
                 live=live,
                 web=web,
                 reuse=reuse,
+                knowledge_bases=knowledge_bases,
+                composition_v1=composition_v1,
             ),
             # A progress sink, for a caller that follows the answer as a job
             # (compose_artifact); the MCP tool itself passes none.
@@ -315,92 +320,38 @@ def register_assistant_tools(
         live: str | None = None,
         web: str | bool | None = None,
         reuse: str | None = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
-        """Answer a question from the knowledge base, with citations and graph facts.
+        """Answer a question from the knowledge base with citations and facts.
 
-        Use this for a synthesized, cited answer; search_context returns the
-        raw passages to reason over yourself.
+        Use for synthesized cited answers; search_context returns raw passages.
+        Inventory questions ("list sources", "sync status", or @pheasant …)
+        answer from the index (route.intent="inventory").
 
-        A question about the knowledge base itself ("list all sources", "how
-        many PDFs are in notes", "sync status") is answered directly from the
-        index rather than by searching: route.intent is "inventory" and
-        "inventory" holds the describe_knowledge_base / list_documents
-        result. Start the question with @pheasant to ask one explicitly
-        ("@pheasant list documents in notes").
+        history: oldest-first [{"question": ..., "answer": ...}] (last 6 used).
 
-        history is the conversation so far, oldest first, as
-        [{"question": ..., "answer": ...}]. Pass it for follow-ups ("what
-        about the second one?"): the region keeps no conversation state, so
-        continuity is what you send. At most the last 6 turns are used.
+        depth: "short" (default), "medium", or "long"/"deep" (deep research;
+        research_knowledge_base runs it as a job). visual: "diagram", "image",
+        "none", or a shape (e.g. "timeline", "table", "mindmap"); figures appear
+        as [fig:n] in "figures" (fetch via get_image).
 
-        depth is "short" (a direct answer; the default), "medium" (a few
-        sections) or "long" (deep research: the region searches each aspect
-        of the question, follows up, and writes a sectioned answer; "deep" is
-        the same; minutes, and research_knowledge_base runs it as a job).
-        Leave it unset to let the question decide ("in detail" reads as a
-        long answer without the research, "briefly" as short). visual is
-        "diagram" (a visual whose every element cites a passage), "image"
-        (images the cited documents show), "none", or a shape to draw the
-        diagram as (any create_visual kind, e.g. "timeline", "table",
-        "mindmap"); unset reads it off the question
-        ("draw…", "a timeline of…", "show me the figure…"). A host
-        that supports MCP Apps renders the result; the JSON is complete
-        without one. Figures appear in the answer as [fig:n] markers and in
-        "figures"; fetch one with get_image.
+        artifact_policy: same as search_context. path_prefix limits to one
+        file/folder under source_name. exclude_documents omits by name/path/id;
+        @current, @dir and @exclude combine in question text.
 
-        artifact_policy controls how this region's typed records take part,
-        exactly as on search_context.
+        intent: "knowledge", "procedural", or "compose" (new artifact verified
+        against sources; @compose in question). source_names limits to multiple
+        sources. artifacts: "include" (default), "exclude", "only", or bool.
+        save keeps a composed answer (bool).
 
-        path_prefix keeps every retrieval inside one file, or one folder, of
-        source_name, as browse_source lists it ("docs/guides").
+        model / decision_model pick catalog ids from list_models. model_routing
+        overrides selection (mode: openai|anthropic|custom|off, models, criteria,
+        reasoning_levels); send model or model_routing, not both.
 
-        exclude_documents leaves documents out by name, path or id. In the
-        question, @current and @dir scope it to current_document (a
-        "source/path" or artifact id) and current_directory ("source/path",
-        or "source" for its root) — what you have open — and @exclude <names>
-        leaves documents out; they combine with every other keyword ("@dir
-        @docs", "@current @doc", "@dir @exclude README.md how is it built").
-        The answer's "scope" says what was searched and left out.
-
-        intent pins the answer's shape: "knowledge" (what it is), "procedural"
-        (how to do it, with real examples) or "compose" (a NEW artifact — a
-        configuration, script or set of files — assembled from what the
-        sources document, each identifier checked against them before the
-        answer returns; values the sources do not give become placeholder
-        variables). Unset reads it off the question; starting the question
-        with @compose says the same as intent="compose".
-
-        source_names keeps retrieval inside several sources (one is source_name).
-
-        artifacts: whether saved artifacts (composed answers, reports) take
-        part: "include" (default), "exclude" or "only"; true/false read as
-        include/exclude.
-
-        save keeps a composed answer as an artifact (true), or not (false);
-        unset follows the region's auto_save. It is filed under session.
-
-        model and decision_model pick the answering and the judgement model
-        for this question, by the ids list_models returns; unset, the region's
-        default of each. The answer's "models" says which ran.
-
-        model_routing overrides automatic selection for this request/session:
-        mode is openai, anthropic, custom or off; models lists custom catalog ids;
-        criteria is a runtime rubric (default: low/medium/high reasoning), and
-        reasoning_levels optionally maps candidate ids to low/medium/high.
-        Send model or model_routing, not both. Runtime overrides need no save
-        permission; configure_model_routing saves defaults for Contributor/Admin.
-
-        web: off, fallback or always also reads the web (unset: the region's).
-
-        session names the conversation (opaque; recorded, never verified).
-
-        attachments: your submit_documents receipt ids, read now (no
-        wait_for_sync); while "confirmation" is "pending", ask again later.
-
-        live: live sources as on search_context; a leading @<key> asks one.
-
-        reuse: "off" asks anew; unset may serve an unchanged repeat ("reuse").
-        "receipt": time, calls, tokens.
+        web: off|fallback|always. session: opaque conversation key.
+        attachments: submit_documents receipt ids. live: same as search_context.
+        reuse: "off" skips cache. "receipt": time, calls, tokens.
         """
 
         return tools.ask_knowledge_base(
@@ -435,6 +386,8 @@ def register_assistant_tools(
             live=live,
             web=web,
             reuse=reuse,
+            knowledge_bases=knowledge_bases,
+            composition_v1=composition_v1,
         )
 
     @mcp.tool(meta=app_meta())

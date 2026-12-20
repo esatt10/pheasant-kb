@@ -204,17 +204,14 @@ class PheasantTools(
         task = self._publish_sync(source_name, "incremental", operation="prune_documents")
         return {"status": "queued", "queued_tasks": [task["task_id"]]}
 
-    def list_knowledge_bases(self, overview: bool = False, access: bool = False) -> dict:
-        from pheasant.services import kb_access, knowledge_bases
+    def list_knowledge_bases(
+        self, overview: bool = False, access: bool = False, composition_v1: bool = False
+    ) -> dict:
+        from pheasant.services import knowledge_bases
 
-        result = (
-            knowledge_bases.overview(self.services)
-            if overview
-            else {"knowledge_bases": knowledge_bases.list_all(self.services)}
+        return knowledge_bases.list_for_mcp(
+            self.services, overview_mode=overview, access=access, composition_v1=composition_v1
         )
-        if access:
-            result["access"] = kb_access.access_map(self.services)
-        return result
 
     def register_source(
         self,
@@ -841,6 +838,8 @@ class PheasantTools(
         artifacts: Any = None,
         live: str | None = None,
         web: Any = None,
+        knowledge_bases: list[str] | None = None,
+        composition_v1: bool = False,
     ) -> dict:
         """Retrieve passages for a query.
 
@@ -895,7 +894,8 @@ class PheasantTools(
         ignored: nothing ever read either, and removing a parameter breaks
         callers that pass it (rule 8). ``expand`` is what the second claimed.
         """
-        self._require_knowledge_base(knowledge_base)
+        if not knowledge_bases and not composition_v1:
+            self._require_knowledge_base(knowledge_base)
         # Transport adapter. The operation is `services.retrieval.search`:
         # over-fetch, criteria, the memory policy, the metric and the graph
         # generation are decided there, so the HTTP route of the same name
@@ -928,6 +928,8 @@ class PheasantTools(
                 visible_after=visible_after,
                 as_of=as_of,
                 expand=expand,
+                knowledge_bases=knowledge_bases,
+                composition_v1=composition_v1,
             ),
         )
 
@@ -950,7 +952,8 @@ class PheasantTools(
         rank across queries; ``searches`` holds each query's own payload unless
         ``per_query`` is false.
         """
-        self._require_knowledge_base(knowledge_base)
+        if not criteria.get("knowledge_bases") and not criteria.get("composition_v1"):
+            self._require_knowledge_base(knowledge_base)
         # Transport adapter. The operation is `services.retrieval.search_batch`.
         return retrieval_service.search_batch(
             self.services,

@@ -55,6 +55,43 @@ _CURRENT: ContextVar[str | None] = ContextVar("pheasant_current_kb", default=Non
 #: Knowledge bases a search with none named searches across (the MCP
 #: workspace URL); an empty tuple is every one the caller can see.
 _ACROSS: ContextVar[tuple[str, ...] | None] = ContextVar("pheasant_across_kbs", default=None)
+#: Capabilities the client negotiated (``X-Pheasant-Capabilities``), such as
+#: ``composition_v1``, which lets composed and task knowledge bases be named.
+_CAPABILITIES: ContextVar[frozenset[str]] = ContextVar("pheasant_capabilities", default=frozenset())
+#: MCP endpoint restriction bound by transport (``(kind, allowed_kbs)``).
+_ENDPOINT_BOUNDS: ContextVar[tuple[str, tuple[str, ...]] | None] = ContextVar(
+    "pheasant_endpoint_bounds", default=None
+)
+
+
+@contextmanager
+def bind_endpoint_bounds(kind: str, knowledge_bases: tuple[str, ...]) -> Iterator[None]:
+    token = _ENDPOINT_BOUNDS.set((kind, tuple(knowledge_bases)))
+    try:
+        yield
+    finally:
+        _ENDPOINT_BOUNDS.reset(token)
+
+
+def endpoint_bounds() -> tuple[str, tuple[str, ...]] | None:
+    return _ENDPOINT_BOUNDS.get()
+
+
+def bind_capabilities(names: Any) -> Token:
+    return _CAPABILITIES.set(frozenset(str(n).strip() for n in names or () if str(n).strip()))
+
+
+def unbind_capabilities(token: Token) -> None:
+    _CAPABILITIES.reset(token)
+
+
+def capabilities() -> frozenset[str]:
+    return _CAPABILITIES.get()
+
+
+def has_capability(name: str) -> bool:
+    return name in _CAPABILITIES.get()
+
 
 #: A placeholder source no knowledge base can own (``~`` twice is never a
 #: qualified name), so an empty pooled knowledge base searches nothing rather
@@ -97,6 +134,11 @@ def binds_request(fn: Callable[..., Any]) -> Callable[..., Any]:
         named = (getattr(request, "knowledge_base", None) or "").strip()
         if not named:
             return fn(context, request, *args, **kwargs)
+        from pheasant.services import fluid_cut
+
+        if fluid_cut.is_virtual(context, named):
+            with bound(named):
+                return fn(context, request, *args, **kwargs)
         with bound(context.knowledge_base(named)):
             return fn(context, request, *args, **kwargs)
 
@@ -116,6 +158,17 @@ def searching_across(knowledge_bases: tuple[str, ...] = ()) -> Iterator[None]:
     """Let a search that names no knowledge base search across these."""
 
     token = _ACROSS.set(tuple(knowledge_bases))
+    try:
+        yield
+    finally:
+        _ACROSS.reset(token)
+
+
+@contextmanager
+def unscoped_across() -> Iterator[None]:
+    """Temporarily clear ``_ACROSS`` so composition actor resolution stays stable."""
+
+    token = _ACROSS.set(None)
     try:
         yield
     finally:
@@ -235,6 +288,13 @@ def resolve(context: Any, requested_kb: str | None = None) -> str:
             raise UnknownKnowledgeBase(name)
     if name != configured:
         row = lifecycle_row(context.state, name) if KB_ID.match(name) else None
+        if row is None:
+            from pheasant.services import fluid_cut
+
+            # A composed or task knowledge base is virtual: the operations that
+            # can read one (search, ask, listings, graph) resolve it through
+            # `fluid_cut` before they get here, so anything else is refused.
+            fluid_cut.refuse_native(context, name)
         if (
             row is None
             or row.get("status") == "purged"

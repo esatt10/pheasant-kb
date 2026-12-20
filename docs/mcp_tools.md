@@ -568,3 +568,20 @@ the worker reserves the worst-case input, output and spending limits together
 before sending text. A missing policy, missing approval, unsupported path,
 sensitive-content detection, exhausted budget or provider failure prevents
 publication of model candidates.
+
+## Composed and task knowledge bases (`composition_v1`)
+
+With `PHEASANT_FLUID_PILOT=1`, callers can opt into saved compositions and
+leased task knowledge bases (`task--<id>`) without changing existing callers:
+
+- `list_knowledge_bases(composition_v1=true)` appends the caller's saved
+  compositions (`kind: "composed"`, `composition_mode: "reference"`) and active
+  leased task knowledge bases (`kind: "task"`, `lifetime_mode: "leased"`,
+  `lease_expires_at`).
+- `search_context`, `search_context_batch`, and `ask_knowledge_base` accept
+  optional `knowledge_bases` (a union of native, composed, or task IDs) and
+  `composition_v1=true`.
+- Composed and task knowledge bases are read-only; writes are refused with
+  `READ_ONLY_COMPOSITION` and expired tasks return `TASK_EXPIRED` (HTTP 410).
+- Restricted MCP endpoints (`/mcp/workspace?kb=...` and `/k/<kb>/mcp`) enforce
+  their origin bounds against every composed KB's resolved origins.

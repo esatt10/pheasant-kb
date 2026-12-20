@@ -26,6 +26,18 @@ CREATE TABLE IF NOT EXISTS fluid_task_promotions (
  preview_token TEXT NOT NULL, operation_id TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(owner,task_id,promotion_id)
 );
+CREATE TABLE IF NOT EXISTS fluid_board_proposals (
+ owner TEXT NOT NULL, board_id TEXT NOT NULL, proposal_id TEXT NOT NULL,
+ proposer TEXT NOT NULL, summary TEXT NOT NULL, actions_json TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+ PRIMARY KEY(owner,board_id,proposal_id)
+);
+CREATE TABLE IF NOT EXISTS fluid_board_history_cursor (
+ owner TEXT NOT NULL, board_id TEXT NOT NULL,
+ undo_stack_json TEXT NOT NULL DEFAULT '[]',
+ redo_stack_json TEXT NOT NULL DEFAULT '[]',
+ PRIMARY KEY(owner,board_id)
+);
 """
 
 

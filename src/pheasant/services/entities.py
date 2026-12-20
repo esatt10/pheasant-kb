@@ -108,6 +108,16 @@ def card(
     pending = catching_up(context, sources)
     settled = [doc for doc in documents if readable[doc]["source_id"] not in pending]
     aliases = sorted(labels, key=lambda label: (-labels[label], entity_registry.label_rank(label)))
+    overlay_count = 0
+    if context.state is not None:
+        try:
+            ov_rows = context.state.rows(
+                "SELECT mention_id FROM pilot_entity_assignments WHERE kb_id=? AND target_id=?",
+                (kb_id, target),
+            )
+            overlay_count = len(ov_rows)
+        except Exception:  # noqa: BLE001 - overlay table absent before first edit
+            overlay_count = 0
     return {
         "knowledge_base": kb_id,
         "entity": {
@@ -119,6 +129,7 @@ def card(
             "catching_up": pending,
             "type": _visible_type(attrs),
             "related": _related(graph, target, settled),
+            "overlay_assignments": overlay_count,
         },
         "documents": {
             "items": [_short(readable[doc]) for doc in documents[:MAX_CARD_ITEMS]],

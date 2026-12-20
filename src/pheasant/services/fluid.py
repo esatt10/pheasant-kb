@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 from copy import deepcopy
 
@@ -115,7 +116,8 @@ class Fluid:
                     if state and state[0]["status"] in {"purge_scheduled", "purged"}:
                         raise ValueError("origin scheduled for removal")
                 origins.add(kb)
-                if len(origins) > MAX_ORIGINS:
+                max_origins = int(os.environ.get("PHEASANT_FLUID_MAX_ORIGINS") or MAX_ORIGINS)
+                if len(origins) > max_origins:
                     raise ValueError("too many origins")
                 if kb in leaves:
                     return leaves[kb]

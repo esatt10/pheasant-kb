@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pheasant.persistence import fluid as metadata
 from pheasant.persistence import fluid_canvas as storage
 from pheasant.persistence import fluid_evidence as evidence_storage
-from pheasant.services import fluid_ask, fluid_evidence, fluid_search
+from pheasant.services import fluid_ask, fluid_canvas_extras, fluid_evidence, fluid_search
 
 MAX_CARDS = 200
 MAX_EDGES = 400
@@ -50,7 +50,7 @@ class Canvas:
     def _check(self, conn, board):
         heads = self.fluid._heads(conn, self.actor)
         for card in board["cards"]:
-            if "evidence" in card:
+            if "evidence" in card or "assertion" in card:
                 continue
             if card.get("knowledge_base"):
                 if not self.fluid.authorize_kb(self.actor, card["knowledge_base"]):
@@ -62,70 +62,7 @@ class Canvas:
                 self.fluid._resolve(self.actor, heads, {cid: heads[cid][1]}, None)
 
     def _evidence(self, conn, reference):
-        keys = (
-            "task_id",
-            "run_id",
-            "origin",
-            "document_id",
-            "chunk_id",
-            "source",
-            "path",
-            "sha256",
-            "chunk_sha256",
-        )
-        if not isinstance(reference, dict) or any(
-            not isinstance(reference.get(k), str) or not reference[k] for k in keys
-        ):
-            raise ValueError("invalid evidence reference")
-        generation = reference.get("generation")
-        _required_generation(generation)
-        row = conn.execute(
-            "SELECT id,composition_id,generation,status,created_at,expires_at,"
-            "scope_json,spec_json "
-            "FROM fluid_tasks WHERE owner=? AND id=?",
-            (self.actor, reference["task_id"]),
-        ).fetchone()
-        task = _live(dict(row) if row else None, generation)
-        current = _scope(
-            self.fluid, self.actor, conn, task["composition_id"], task.get("spec_json")
-        )
-        if current != json.loads(task["scope_json"]):
-            raise ValueError("task snapshot unavailable or changed")
-        owner = _json([self.actor, "task", reference["task_id"], generation])
-        receipt = conn.execute(
-            "SELECT receipt_json FROM fluid_evidence_receipts WHERE owner=? AND run_id=?",
-            (owner, reference["run_id"]),
-        ).fetchone()
-        if not receipt:
-            raise ValueError("evidence unavailable")
-        content = json.loads(receipt[0])
-        occurrence = next(
-            (
-                item
-                for item in content["occurrences"]
-                if all(item.get(k) == reference[k] for k in keys[2:])
-            ),
-            None,
-        )
-        if occurrence is None:
-            raise ValueError("evidence unavailable")
-        rows = conn.execute(
-            "SELECT f.text FROM chunks_fts f JOIN artifacts a ON a.id=f.artifact_id "
-            "WHERE f.chunk_id=? AND f.artifact_id=? AND f.source_id=? "
-            "AND a.relative_path=? AND a.sha256=?",
-            (
-                reference["chunk_id"],
-                reference["document_id"],
-                reference["source"],
-                reference["path"],
-                reference["sha256"],
-            ),
-        ).fetchall()
-        if (
-            not rows
-            or hashlib.sha256(rows[0]["text"].encode()).hexdigest() != reference["chunk_sha256"]
-        ):
-            raise ValueError("evidence unavailable")
+        fluid_canvas_extras.check_evidence(conn, self.actor, reference, _live, _scope, self.fluid)
 
     def _visible(self, conn, board):
         visible = deepcopy(board)
@@ -188,7 +125,29 @@ class Canvas:
     def get_board(self, board_id):
         with self.state.backend.conn as conn:
             metadata.lock(conn)
-            return self._visible(conn, self._board(conn, _name(board_id)))
+            board = self._visible(conn, self._board(conn, _name(board_id)))
+            return fluid_canvas_extras.attach_cursor(conn, self.actor, board["id"], board)
+
+    def list_proposals(self, board_id):
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            self._board(conn, _name(board_id))
+            return {"proposals": fluid_canvas_extras.list_proposals(conn, self.actor, board_id)}
+
+    def propose(self, board_id, proposer, summary, actions):
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            self._board(conn, _name(board_id))
+            return fluid_canvas_extras.create_proposal(
+                conn, self.actor, board_id, str(proposer or "agent"), summary, actions
+            )
+
+    def resolve_proposal(self, board_id, proposal_id, accept):
+        with self.state.backend.conn as conn:
+            metadata.lock(conn)
+            return fluid_canvas_extras.resolve_proposal(
+                self, conn, _name(board_id), _name(proposal_id), bool(accept)
+            )
 
     def operate(self, board_id, expected_revision, operation_id, action):
         _name(board_id)
@@ -216,7 +175,8 @@ class Canvas:
                 ).fetchone()
                 result = json.loads(row[0])
                 self._check(conn, result)
-                return {**self._visible(conn, result), "operation_id": operation_id}
+                out = {**self._visible(conn, result), "operation_id": operation_id}
+                return fluid_canvas_extras.attach_cursor(conn, self.actor, board_id, out)
             if board["revision"] != expected_revision:
                 raise ValueError("revision conflict")
             before = deepcopy(board)
@@ -240,21 +200,39 @@ class Canvas:
                 "VALUES(?,?,?,?,?,?)",
                 (self.actor, board_id, operation_id, request, _json(before), board["revision"]),
             )
-            return {**self._visible(conn, board), "operation_id": operation_id}
+            kind = action.get("type")
+            if kind == "undo":
+                fluid_canvas_extras.record_undo_cursor(
+                    conn, self.actor, board_id, str(action.get("target_operation_id") or "")
+                )
+            elif kind != "redo":
+                fluid_canvas_extras.record_operation(
+                    conn, self.actor, board_id, operation_id, str(kind or "")
+                )
+            out = {**self._visible(conn, board), "operation_id": operation_id}
+            return fluid_canvas_extras.attach_cursor(conn, self.actor, board_id, out)
 
     def _change(self, conn, board, action):
         kind = action.get("type")
         cards = {c["id"]: c for c in board["cards"]}
         edges = {e["id"]: e for e in board["edges"]}
+        if kind == "redo":
+            fluid_canvas_extras.apply_redo(
+                conn, self.actor, board, action.get("target_operation_id")
+            )
+            return
         if kind == "undo":
-            target = _name(action.get("target_operation_id"))
+            undo_stack, _ = fluid_canvas_extras.load_cursor(conn, self.actor, board["id"])
+            target = _name(
+                action.get("target_operation_id") or (undo_stack[-1] if undo_stack else None)
+            )
             row = conn.execute(
                 "SELECT before_snapshot,result_revision FROM fluid_board_operations "
                 "WHERE owner=? AND board_id=? AND operation_id=?",
                 (self.actor, board["id"], target),
             ).fetchone()
-            if not row or row[1] != board["revision"]:
-                raise ValueError("undo requires the latest operation")
+            if not row:
+                raise ValueError("undo operation unavailable")
             saved = json.loads(row[0])
             board.update({k: saved[k] for k in ("cards", "edges", "selected")})
             return
@@ -273,18 +251,21 @@ class Canvas:
         if kind == "add_card":
             if ident in cards or len(cards) >= MAX_CARDS:
                 raise ValueError("card unavailable or limit reached")
-            comp, kb, evidence = (
+            comp, kb, evidence, assertion = (
                 action.get("composition_id"),
                 action.get("knowledge_base"),
                 action.get("evidence"),
+                action.get("assertion"),
             )
-            if sum(bool(v) for v in (comp, kb, evidence)) != 1:
+            if sum(bool(v) for v in (comp, kb, evidence, assertion)) != 1:
                 raise ValueError("card needs exactly one input")
             x, y = _position(action)
             card = {"id": ident, "x": x, "y": y}
             if evidence:
                 self._evidence(conn, evidence)
                 card["evidence"] = deepcopy(evidence)
+            elif assertion:
+                card["assertion"] = fluid_canvas_extras.build_assertion(action)
             else:
                 card["composition_id" if comp else "knowledge_base"] = _name(comp or kb)
             board["cards"].append(card)
@@ -300,6 +281,9 @@ class Canvas:
             board["selected"] = [i for i in board["selected"] if i != ident]
         elif kind == "add_edge":
             a, b, label = action.get("from_id"), action.get("to_id"), action.get("label", "")
+            relation = str(action.get("relation") or "relates_to").strip().lower()
+            if relation not in fluid_canvas_extras.EDGE_RELATIONS:
+                relation = "relates_to"
             if (
                 ident in edges
                 or len(edges) >= MAX_EDGES
@@ -311,7 +295,14 @@ class Canvas:
             if not isinstance(label, str) or len(label) > 256:
                 raise ValueError("invalid edge label")
             board["edges"].append(
-                {"id": ident, "from_id": a, "to_id": b, "label": label, "attributed_to": self.actor}
+                {
+                    "id": ident,
+                    "from_id": a,
+                    "to_id": b,
+                    "label": label or relation,
+                    "relation": relation,
+                    "attributed_to": self.actor,
+                }
             )
         elif kind == "remove_edge":
             if ident not in edges:

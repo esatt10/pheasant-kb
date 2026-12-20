@@ -311,7 +311,17 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     let active = true;
     const off = onApiAuthRequired(() => { setLocked(true); previewEpoch.current++; });
     knowledgeBases.list().then(list => {
-      if (active) setBases(list.knowledge_bases.filter(k => k.lifecycle === "active" || k.kind === "configured"));
+      if (active) {
+        setBases(
+          list.knowledge_bases.filter(
+            k =>
+              (k.lifecycle === "active" || k.kind === "configured") &&
+              k.composition_mode !== "reference" &&
+              k.kind !== "composed" &&
+              k.kind !== "task",
+          ),
+        );
+      }
     }).catch(e => { if (active) setError(message(e)); }).finally(() => { if (active) setInitial(false); });
     request<{ scopes: Scope[]; shared?: boolean }>("/scopes", unbound).then(data => {
       if (active) { setShared(!!data.shared); setScopes(data.scopes); setAccess(""); }
@@ -319,6 +329,19 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       "Sign in with a personal account to save a private knowledge base." : message(e)); });
     return () => { active = false; off(); };
   }, []);
+
+  const appliedUnion = useRef(false);
+  useEffect(() => {
+    if (appliedUnion.current || !bases.length || !mutable || files.length > 0) return;
+    const raw = new URLSearchParams(window.location.search).get("union") ?? "";
+    const wanted = raw.split(",").map(s => s.trim()).filter(Boolean);
+    if (!wanted.length) return;
+    appliedUnion.current = true;
+    for (const id of wanted) {
+      const kb = bases.find(b => b.id === id);
+      if (kb) void addBase(kb);
+    }
+  }, [bases, mutable, files.length]);
 
   function inspect(node: Focus) {
     focused.current = node.id;

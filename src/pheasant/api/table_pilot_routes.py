@@ -66,3 +66,22 @@ def register_table_pilot_routes(app, *, services):
     @app.get("/tables/receipts/{receipt_id}")
     def receipt(receipt_id: str):
         return call(lambda: table_pilot.receipt(services, receipt_id))
+
+    @app.get("/tables/sheets")
+    def sheets(source: str, path: str, knowledge_base: str | None = None):
+        def _run():
+            from pheasant.services import source_browser, table_answers
+
+            kb = services.knowledge_base(knowledge_base)
+            row = source_browser._resolve(
+                services,
+                path,
+                source,
+                source_browser.ReadRequest(path=path, source_name=source, knowledge_base=kb),
+            )
+            raw = source_browser._indexed_bytes(row, limit=table_pilot.MAX_BYTES)
+            if raw is None or not path.lower().endswith(".xlsx"):
+                return {"sheets": []}
+            return {"sheets": table_answers.list_xlsx_sheets(raw)}
+
+        return call(_run)

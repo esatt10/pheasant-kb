@@ -71,12 +71,20 @@ def _tokens(text: str) -> frozenset[str]:
 
 
 def _bucket_key(record: MemoryRecord) -> tuple[str, str, str, str]:
+    """The 4-tuple bucket key shared with L3 synthesis."""
     return (
         record.scope,
         record.subject or "",
         record.kind,
         acl_class_for(record.scope, record.written_by),
     )
+
+
+def _scoped_bucket_key(
+    record: MemoryRecord, *, kb_id: str = "", composition_scope: str = ""
+) -> tuple[str, str, str, str, str, str]:
+    """Scope clusters strictly by KB, composition, scope, subject, kind, and ACL."""
+    return (kb_id, composition_scope, *_bucket_key(record))
 
 
 def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
@@ -163,6 +171,8 @@ def find_clusters(
     *,
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     min_cluster_size: int = DEFAULT_MIN_CLUSTER_SIZE,
+    kb_id: str = "",
+    composition_scope: str = "",
 ) -> list[ClusterPlan]:
     """Bucket, cluster, and pick one medoid per qualifying cluster.
 
@@ -179,9 +189,13 @@ def find_clusters(
         for record in records
         if record.kind not in STEERING_KINDS and tiers.get(record.record_id, "hot") == "hot"
     ]
-    buckets: dict[tuple[str, str, str, str], list[MemoryRecord]] = {}
+    buckets: dict[tuple[str, str, str, str, str, str], list[MemoryRecord]] = {}
     for record in live:
-        buckets.setdefault(_bucket_key(record), []).append(record)
+        rec_kb = kb_id or str(getattr(record, "kb_id", "") or "")
+        rec_comp = composition_scope or str(getattr(record, "composition_scope", "") or "")
+        buckets.setdefault(
+            _scoped_bucket_key(record, kb_id=rec_kb, composition_scope=rec_comp), []
+        ).append(record)
 
     plans: list[ClusterPlan] = []
     for key in sorted(buckets):

@@ -43,6 +43,7 @@ export function LiveSourcesPanel() {
   const [endpoint, setEndpoint] = useState("");
   const [key, setKey] = useState("");
   const [mode, setMode] = useState<LiveSourceRow["mode"]>("keep_cited");
+  const [authMode, setAuthMode] = useState<"shared" | "delegated">("shared");
   const [error, setError] = useState<string | null>(null);
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["live-sources"] });
@@ -55,7 +56,7 @@ export function LiveSourcesPanel() {
         name: name.trim(),
         endpoint: endpoint.trim(),
         key: key.trim().replace(/^@/, "") || null,
-        live: { mode },
+        live: { mode, auth_mode: authMode } as unknown as { mode: LiveSourceRow["mode"] },
       }),
     onSuccess: () => {
       setName("");
@@ -166,6 +167,13 @@ export function LiveSourcesPanel() {
                   {m.label}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Credentials</span>
+            <select value={authMode} onChange={(event) => setAuthMode(event.target.value as "shared" | "delegated")}>
+              <option value="shared">Shared region connection</option>
+              <option value="delegated">Delegated per-user account</option>
             </select>
           </label>
           <span className="button-row">

@@ -10,8 +10,8 @@ export interface KnowledgeBaseEntry {
   id: string;
   name: string;
   description: string | null;
-  /** `configured` (the region's own), `short` (expires) or `long`. */
-  kind: "configured" | "short" | "long";
+  /** `configured` (the region's own), `short` (expires), `long`, `composed`, or `task`. */
+  kind: "configured" | "short" | "long" | "composed" | "task";
   /** `active`, `archived` (read-only) or `purge_scheduled` (removal pending). */
   lifecycle: "active" | "archived" | "purge_scheduled" | "purged";
   visibility: "everyone" | "owner" | "members";
@@ -26,6 +26,12 @@ export interface KnowledgeBaseEntry {
   last_indexed_at: string | null;
   created_at: string | null;
   copied_from: string | null;
+  composition_mode?: "owned" | "reference";
+  lifetime_mode?: "managed" | "saved" | "leased";
+  scope_revision?: number | null;
+  lease_expires_at?: string | null;
+  origins?: string[];
+  read_only?: boolean;
   activity?: { requests_7d: number; last_request_at: string | null };
   /** Admin overview only (`services/kb_storage.py`): what holding it costs. */
   storage?: KnowledgeBaseStorage;

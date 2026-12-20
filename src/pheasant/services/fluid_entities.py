@@ -35,10 +35,17 @@ def _digest(value):
 
 
 def _actor():
+    from pheasant.security.identity import API_TOKEN, SHARED_TOKEN_PRINCIPAL
+
     identity = current_identity()
-    if identity is None or not identity.is_person or not identity.principal:
+    if identity is None or not identity.principal:
         raise ValueError("verified person required")
-    return _json([identity.tenant_id, identity.principal.lower()])
+    if not identity.is_person and not (
+        identity.method == API_TOKEN and identity.principal == SHARED_TOKEN_PRINCIPAL
+    ):
+        raise ValueError("verified person required")
+    owner = {"credential": "shared-token"} if not identity.is_person else identity.principal.lower()
+    return _json([identity.tenant_id, owner])
 
 
 class Entities:

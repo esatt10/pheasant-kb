@@ -339,6 +339,9 @@ export function requestHeaders(initial?: HeadersInit, json = true, poll = false)
   if (knowledgeBase && !headers.has("x-pheasant-knowledge-base")) {
     headers.set("x-pheasant-knowledge-base", knowledgeBase);
   }
+  if (!headers.has("x-pheasant-capabilities")) {
+    headers.set("x-pheasant-capabilities", "composition_v1");
+  }
   const token = getApiToken();
   if (token && !headers.has("authorization")) {
     headers.set("authorization", `Bearer ${token}`);
@@ -1072,6 +1075,8 @@ export const api = {
     model?: string | null;
     decision_model?: string | null;
     model_routing?: Partial<ModelRoutingPolicy> | null;
+    knowledge_bases?: string[] | null;
+    composition_v1?: boolean;
   }) =>
     request<ChatAnswer>("/assistant/chat", {
       method: "POST",
@@ -1098,6 +1103,10 @@ export const api = {
       source_name?: string | null;
       /** Several sources at once (the rail's "+ scope"); one means `source_name`. */
       source_names?: string[] | null;
+      /** Several knowledge bases at once (native, composed, or task KBs). */
+      knowledge_bases?: string[] | null;
+      /** Negotiated capability enabling composed and task knowledge bases. */
+      composition_v1?: boolean;
       /** The answer shape, pinned: knowledge, procedural or compose. */
       intent?: "knowledge" | "procedural" | "compose" | null;
       /** One file, or everything under one folder, of `source_name`. */

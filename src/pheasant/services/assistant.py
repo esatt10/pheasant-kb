@@ -150,6 +150,10 @@ class AnswerRequest:
     web: str | None = None
     #: ``off`` asks anew; ``auto``/``None`` lets a repeat be served (`answer_reuse`).
     reuse: str | None = None
+    #: Several knowledge bases in one answer (native, composed, or task KBs).
+    knowledge_bases: list[str] | None = None
+    #: Negotiated client capability enabling composed and task knowledge bases.
+    composition_v1: bool = False
 
 
 def _direct_search(context: ServiceContext, request: AnswerRequest) -> bool:
@@ -178,7 +182,19 @@ def admit(context: ServiceContext, request: AnswerRequest) -> None:
     direct_search = _direct_search(context, request)
     if request.save is True and not direct_search:
         require_permission("artifacts.manage")
-    context.knowledge_base(request.knowledge_base)
+    from pheasant.services import fluid_cut
+
+    union = None
+    if request.knowledge_bases or fluid_cut.involves_virtual(context, request.knowledge_base, None):
+        union = fluid_cut.union_for(
+            context, request.knowledge_base, request.knowledge_bases, request.composition_v1
+        )
+        if request.save is True and not union.native:
+            from pheasant.services.errors import ReadOnlyComposition
+
+            raise ReadOnlyComposition(union.names[0] if union.names else "composition")
+    else:
+        context.knowledge_base(request.knowledge_base)
     settings = getattr(context.config, "assistant", None)
     if settings is not None and not getattr(settings, "enabled", True):
         raise AssistantDisabled()
@@ -266,13 +282,10 @@ def answer(
     from pheasant.request_budget import activate
 
     budget = request_budget or create_request_budget(context, request)
-    from pheasant.services import answer_extras, artifacts, chat_commands, kb_scope
+    from pheasant.services import answer_extras, artifacts, chat_commands, fluid_cut
 
-    # Only the sources this knowledge base owns, its own saved work among them.
-    kb_id, named = context.knowledge_base(request.knowledge_base), request.source_names
-    named = artifacts.scope_in(context, kb_id, request.artifacts, request.source_name, named)
-    source_name, source_names, exclude_sources = kb_scope.scope(
-        context.state, kb_id, context.config.knowledge_base_id, *named
+    union, kb_id, source_name, source_names, exclude_sources = fluid_cut.prepare_answer(
+        context, request
     )
     from pheasant.services import models
     from pheasant.telemetry import usage as metering
@@ -337,7 +350,7 @@ def answer(
                     context, kb_id, request, asked, source_name, source_names, exclude_sources
                 )
             scope = (source_name, source_names, exclude_sources)
-            if direct_search:
+            if direct_search or union is not None:
                 from pheasant.services.answer_reuse import Probe
 
                 probe = Probe(asked=asked)
@@ -346,10 +359,18 @@ def answer(
                     context, request, kb_id, asked, scope, live, selected_model
                 )
             asked = probe.asked
+            search_engine = (
+                fluid_cut.CutSearcher(context.searcher, context, union)
+                if union is not None
+                else context.searcher
+            )
+            answer_kb = (
+                kb_id if union is not None else context.knowledge_base(request.knowledge_base)
+            )
             payload = probe.hit or answer_question(
                 asked,
-                search=context.searcher,
-                knowledge_base=context.knowledge_base(request.knowledge_base),
+                search=search_engine,
+                knowledge_base=answer_kb,
                 config=config,
                 graph=context.graph,
                 state=context.state,
@@ -388,6 +409,9 @@ def answer(
                 attachments=attached or None,
                 live=live,
             )
+            if union is not None:
+                fluid_cut.verify_union(context, union)
+                payload["workspace_scope"] = union.describe()
             live_sources.report(payload, live)
             attachments.outcome(attached, payload)
             from pheasant.assistant.citation_targets import locate_all
@@ -412,10 +436,10 @@ def answer(
                 )
             payload["suggestions"] = (
                 []
-                if direct_search
+                if direct_search or union is not None
                 else source_guides.next_questions(
                     context,
-                    context.knowledge_base(request.knowledge_base),
+                    answer_kb,
                     asked,
                     payload.get("citations") or [],
                 )
@@ -436,14 +460,18 @@ def answer(
                 payload["verification"] = vouched
             # A composed answer is kept as an artifact the moment it exists,
             # for every surface: `services/artifacts.py`.
-            kept = artifacts.keep_composed(
-                context,
-                request.question,
-                request.principal,
-                payload,
-                save=request.save,
-                conversation_id=request.conversation_id,
-                channel=request.channel,
+            kept = (
+                None
+                if union is not None
+                else artifacts.keep_composed(
+                    context,
+                    request.question,
+                    request.principal,
+                    payload,
+                    save=request.save,
+                    conversation_id=request.conversation_id,
+                    channel=request.channel,
+                )
             )
             if kept is not None:
                 payload["artifact"] = kept
