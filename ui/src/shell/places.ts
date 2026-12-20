@@ -45,7 +45,6 @@ export const CORE_PLACES: readonly Place[] = [
   { id: "ask", to: "/", label: "Ask", icon: "ask", group: "primary", order: 10, keywords: ["notebook", "chat", "question"] },
   { id: "sources", to: "/sources", label: "Sources", icon: "sources", group: "primary", order: 20, keywords: ["add", "sync", "index"] },
   { id: "graph", to: "/graph", label: "Graph", icon: "graph", group: "primary", order: 30, keywords: ["knowledge", "nodes", "path"] },
-  { id: "builder", to: "/builder", label: "Knowledge Builder", icon: "agent", group: "primary", order: 35, keywords: ["build", "documents", "knowledge builder"] },
   { id: "artifacts", to: "/artifacts", label: "Artifacts", icon: "artifacts", group: "primary", order: 40, keywords: ["reports", "files", "kept"] },
   {
     id: "activity",
@@ -61,17 +60,27 @@ export const CORE_PLACES: readonly Place[] = [
     id: "workspace",
     to: "/workspace",
     label: "All knowledge bases",
-    icon: "sources",
+    icon: "workspace",
     group: "more",
     section: "Workspace",
     order: 1,
     keywords: ["workspace", "knowledge bases", "overview", "switch"],
   },
   {
+    id: "builder",
+    to: "/builder",
+    label: "Knowledge Builder",
+    icon: "builder",
+    group: "more",
+    section: "Workspace",
+    order: 10,
+    keywords: ["build", "documents", "knowledge builder"],
+  },
+  {
     id: "boards",
     to: "/boards",
     label: "Private boards",
-    icon: "graph",
+    icon: "boards",
     group: "more",
     section: "Workspace",
     order: 20,
@@ -88,17 +97,6 @@ export const CORE_PLACES: readonly Place[] = [
     keywords: ["watched", "questions", "changes", "notices", "@watch"],
   },
   {
-    id: "quality",
-    to: "/evaluation",
-    label: "Retrieval quality",
-    icon: "quality",
-    group: "more",
-    section: "This knowledge base",
-    order: 10,
-    matches: ["/tuning"],
-    keywords: ["quality", "effectiveness", "evaluation", "metrics"],
-  },
-  {
     id: "gaps",
     to: "/gaps",
     label: "Knowledge gaps",
@@ -107,17 +105,6 @@ export const CORE_PLACES: readonly Place[] = [
     section: "This knowledge base",
     order: 12,
     keywords: ["unanswered", "missing", "questions", "gaps"],
-  },
-  {
-    id: "tuning",
-    to: "/tuning",
-    label: "Tuning",
-    icon: "tuning",
-    group: "more",
-    section: "This knowledge base",
-    order: 15,
-    permission: "tuning.manage",
-    keywords: ["experiments", "parameters"],
   },
   // The region's configuration lives in Admin (its Configuration tab, with the
   // scope selector); /config still opens it there, so nothing here points at it.
@@ -151,10 +138,10 @@ export interface ExtensionPlaces {
  * Every place a person may go, split into primary places and the rest.
  *
  * Extension pages always join More, under the section they name ("Extensions"
- * when they name none): six primary places fit the responsive bottom bar,
- * and an installed extension must not push Activity off a phone. Quality is
- * one place covering Effectiveness and Tuning, so Tuning is listed in More only
- * for the command bar's sake (`commandsOnly`).
+ * when they name none): up to six primary places fit the responsive bottom
+ * bar, and an installed extension must not push Activity off a phone. Retrieval
+ * quality and Tuning are not listed: their routes remain in the app, and the
+ * command bar reads this same list, so they are not offered there either.
  */
 export function navigation(
   extensions: readonly ExtensionPlaces[],
@@ -174,10 +161,10 @@ export function navigation(
   );
   const byOrder = (a: Place, b: Place) => a.order - b.order || a.label.localeCompare(b.label);
   const primary = allowed.filter((place) => place.group === "primary").sort(byOrder).slice(0, PRIMARY_LIMIT);
-  const more = [...allowed.filter((place) => place.group === "more" && place.id !== "tuning"), ...contributed].sort(
+  const more = [...allowed.filter((place) => place.group === "more"), ...contributed].sort(
     (a, b) => sectionRank(a.section) - sectionRank(b.section) || byOrder(a, b),
   );
-  const all = [...primary, ...more, ...allowed.filter((place) => place.id === "tuning")];
+  const all = [...primary, ...more];
   return { primary, more, all };
 }
 

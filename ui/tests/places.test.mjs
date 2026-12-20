@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "./load.mjs";
 
@@ -8,12 +9,47 @@ const nobody = () => false;
 const example = { id: "example", routes: [{ path: "/example", label: "Example" }], nav: { section: "Build", icon: "agent" } };
 const gtm = { id: "gtm", routes: [{ path: "/gtm", label: "GTM" }] };
 
-test("the six primary places, in one order, whatever is installed (UI-1)", () => {
+test("the primary places, in one order, whatever is installed (UI-1)", () => {
   const bare = navigation([], everyone).primary.map((place) => place.label);
   const loaded = navigation([example, gtm], everyone).primary.map((place) => place.label);
-  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Knowledge Builder", "Artifacts", "Activity"]);
+  assert.deepEqual(bare, ["Ask", "Sources", "Graph", "Artifacts", "Activity"]);
   assert.deepEqual(loaded, bare);
-  assert.equal(bare.length, PRIMARY_LIMIT);
+  assert.ok(bare.length <= PRIMARY_LIMIT);
+});
+
+test("Knowledge Builder is in the Workspace group, not the primary places", () => {
+  const { primary, more } = navigation([], everyone);
+  const builder = more.find((place) => place.id === "builder");
+  assert.ok(builder, "builder is in More");
+  assert.equal(builder.section, "Workspace");
+  assert.equal(builder.to, "/builder");
+  assert.ok(!primary.some((place) => place.id === "builder"));
+});
+
+test("the four workspace places each draw their own glyph", () => {
+  const iconSource = readFileSync(new URL("../src/shell/Icon.tsx", import.meta.url), "utf8");
+  const paths = Object.fromEntries([...iconSource.matchAll(/^\s+(\w+): "([^"]+)",$/gm)].map((m) => [m[1], m[2]]));
+  const { all } = navigation([], everyone);
+  const icons = ["workspace", "sources", "builder", "boards"];
+  for (const name of icons) assert.ok(paths[name], `Icon.tsx draws "${name}"`);
+  assert.equal(new Set(icons.map((name) => paths[name])).size, icons.length, "no two share a drawing");
+  const byId = Object.fromEntries(all.map((place) => [place.id, place.icon]));
+  assert.equal(byId.workspace, "workspace");
+  assert.equal(byId.sources, "sources");
+  assert.equal(byId.builder, "builder");
+  assert.equal(byId.boards, "boards");
+  assert.equal(new Set(["workspace", "sources", "builder", "boards"].map((id) => byId[id])).size, 4);
+});
+
+test("Tuning and Retrieval quality are out of the nav and the command bar, routes stay", () => {
+  const { all } = navigation([], everyone);
+  const ids = all.map((place) => place.id);
+  assert.ok(!ids.includes("tuning"));
+  assert.ok(!ids.includes("quality"));
+  assert.ok(!all.some((place) => place.to === "/tuning" || place.to === "/evaluation"));
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /path="\/tuning"/);
+  assert.match(app, /path="\/evaluation"/);
 });
 
 test("extension pages join More under the section they name, or Extensions", () => {
@@ -29,25 +65,20 @@ test("extension pages join More under the section they name, or Extensions", () 
 test("places a person cannot open are not offered", () => {
   const ids = navigation([], nobody).all.map((place) => place.id);
   assert.ok(!ids.includes("admin"));
-  assert.ok(!ids.includes("tuning"));
   // Settings left More: configuration is an Admin tab now (/config opens it).
   assert.ok(!ids.includes("settings"));
   assert.ok(ids.includes("workspace"), "the workspace view is everyone's");
-  const managers = navigation([], everyone);
-  assert.ok(managers.all.some((place) => place.id === "tuning"), "Tuning stays reachable from the command bar");
-  assert.ok(!managers.more.some((place) => place.id === "tuning"), "but More shows Quality for it");
+  assert.ok(!navigation([], nobody).all.some((place) => place.id === "tuning"));
 });
 
 test("Activity is current on its old address, Ask only on its own", () => {
-  const { primary, more } = navigation([], everyone);
+  const { primary } = navigation([], everyone);
   const activity = primary.find((place) => place.id === "activity");
   const ask = primary.find((place) => place.id === "ask");
-  const quality = more.find((place) => place.id === "quality");
   assert.ok(isCurrent(activity, "/activity"));
   assert.ok(isCurrent(activity, "/syncs"));
   assert.ok(!isCurrent(ask, "/sources"));
   assert.ok(isCurrent(ask, "/"));
-  assert.ok(isCurrent(quality, "/tuning"));
 });
 
 test("Graph exploration and private boards have separate destinations", () => {
