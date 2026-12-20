@@ -214,7 +214,7 @@ export function KeywordReference({
         {typing ? " Tab completes the first match." : ""}
       </p>
       {typing ? null : (
-        <TextInput
+        <TextInput plain
           className="keyref__filter"
           type="search"
           placeholder="Filter…"

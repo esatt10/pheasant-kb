@@ -545,7 +545,7 @@ export function ChatPanel({
             permission="sources.manage"
             busy={uploading}
           />
-          <TextArea
+          <TextArea plain
             ref={textareaRef}
             rows={1}
             value={draft}
@@ -838,7 +838,7 @@ export function ChatPanel({
                 @ keywords
               </Button>
             ) : null}
-            <Select
+            <Select plain
               className="composer__depth"
               value={answerDepth ?? "auto"}
               title={DEPTHS.find((d) => d.value === (answerDepth ?? "auto"))?.title}
@@ -894,7 +894,7 @@ export function ChatPanel({
               title="Search the web when the sources fall short: the region's default, only when the knowledge base is thin, every answer, inside every search of the answer, or never"
             >
               web
-              <Select
+              <Select plain
                 aria-label="Web research for this answer"
                 value={webMode}
                 onChange={(event) => setWebMode(event.target.value as typeof webMode)}

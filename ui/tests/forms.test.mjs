@@ -9,10 +9,7 @@ const ROOT = join(UI, "..");
 const FORM_DIR = join(UI, "src", "components", "form");
 const BARE = new Set(["input", "select", "textarea", "button"]);
 
-const ALLOWLIST = [
-  ["extensions/workplace/ui/WorkplacePage.tsx", 8],
-  ["ui/src/browser/ExportButton.tsx", 1],
-];
+const ALLOWLIST = [];
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

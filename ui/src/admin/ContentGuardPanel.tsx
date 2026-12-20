@@ -80,7 +80,7 @@ function PolicyPanel({ scope }: { scope?: SettingScope }) {
         {Object.entries(data.categories).map(([category, info]) => (
           <label key={category} className="small">
             {CATEGORY_LABEL[category] ?? category}{" "}
-            <Select
+            <Select plain
               value={info.action}
               onChange={(event) => change.mutate({ actions: { [category]: event.target.value as GuardAction } })}
             >
@@ -164,7 +164,7 @@ function FindingsPanel() {
         <h2 className="section__title" id="guard-findings-title">
           What the guard found
         </h2>
-        <Select aria-label="Show findings" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+        <Select plain aria-label="Show findings" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
           <option value="open">Open</option>
           <option value="released">Released</option>
           <option value="dismissed">Dismissed</option>

@@ -186,7 +186,7 @@ function RemovalDialog({
           ) : null}
           {immediate ? (
             <Field label={<>Type <code>{kb.id}</code> to confirm</>} className="admin-form__wide">
-              <TextInput value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
+              <TextInput plain value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus spellCheck={false} />
             </Field>
           ) : null}
           {remove.isError ? <div className="banner banner--error admin-form__wide">{(remove.error as Error).message}</div> : null}

@@ -195,7 +195,7 @@ export function ConnectForm({ provider, onConnected, returnTo, vaultReason }: Fo
           }
         >
           {field.kind === "textarea" ? (
-            <TextArea
+            <TextArea plain
               className="text-area text-area--code"
               value={values[field.name] ?? ""}
               placeholder={field.placeholder}

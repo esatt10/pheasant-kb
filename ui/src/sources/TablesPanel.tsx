@@ -99,7 +99,7 @@ export function TablesPanel() {
   return <details className="panel tables-panel" onToggle={(event) => { const open = event.currentTarget.open; setOpened(open); if (open) void load(); else { generation.current++; setBusy(""); } }}>
     <summary>Tables <span className="tables-panel__pilot">Pilot</span></summary>
     <p className="tables-panel__intro">Inspect an indexed table, calculate a result, and open the rows behind it.</p>
-    <div className="tables-panel__toolbar"><Field label={<>Sheet name <span>(for workbooks)</span></>}><TextInput value={sheet} placeholder="Default sheet" onChange={(event) => changeSheet(event.target.value)} /></Field><Button size="small" onClick={() => void load()}>Refresh tables</Button></div>
+    <div className="tables-panel__toolbar"><Field label={<>Sheet name <span>(for workbooks)</span></>}><TextInput plain value={sheet} placeholder="Default sheet" onChange={(event) => changeSheet(event.target.value)} /></Field><Button size="small" onClick={() => void load()}>Refresh tables</Button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {busy && <p className="muted small" role="status">{busy}…</p>}
     <div className="tables-panel__catalog"><div className="tables-panel__eyebrow">Indexed tables <span>{items.length}</span></div>
@@ -110,15 +110,15 @@ export function TablesPanel() {
       <div className="tables-panel__eyebrow">Selected table</div><h3>{selected.path.split("/").pop()}</h3>
       <p className="tables-panel__source">{selected.source} / {selected.path}{description.sheet ? ` / ${description.sheet}` : ""} · {description.row_count.toLocaleString()} rows</p>
       {description.sheets && description.sheets.length > 1 && (
-        <Field className="tables-panel__hint" label="Workbook sheet"><Select value={sheet || description.sheet || ""} onChange={(e) => changeSheet(e.target.value)}>{description.sheets.map((s) => <option key={s} value={s}>{s}</option>)}</Select></Field>
+        <Field className="tables-panel__hint" label="Workbook sheet"><Select plain value={sheet || description.sheet || ""} onChange={(e) => changeSheet(e.target.value)}>{description.sheets.map((s) => <option key={s} value={s}>{s}</option>)}</Select></Field>
       )}
       <p className="tables-panel__columns">{description.columns.map((name, i) => `${name} (${description.types[i]})`).join(" · ")}</p>
-      <Field className="tables-panel__question" label="Ask a question"><TextInput aria-label="Table question" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void compute(); }} /></Field>
+      <Field className="tables-panel__question" label="Ask a question"><TextInput plain aria-label="Table question" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void compute(); }} /></Field>
       <p className="tables-panel__hint">Try “count rows”, “sum Amount”, or “average Amount where Region = Northeast”.</p>
       <div className="tables-panel__actions"><Button variant="primary" disabled={!!busy || !query.trim()} onClick={() => void compute()}>Calculate</Button><Button onClick={() => dispatch({ type: "open-file", file: { source: selected.source, path: selected.path } })}>Open source table</Button></div>
       <details className="tables-panel__history"><summary>Reopen a receipt</summary>
         <p className="tables-panel__hint">Receipts are checked against your access and this table’s current version.</p>
-        <div className="tables-panel__receipt-input"><TextInput aria-label="Receipt ID" value={receiptInput} onChange={(event) => setReceiptInput(event.target.value)} placeholder="Receipt ID" /><Button size="small" disabled={!!busy || !receiptInput.trim()} onClick={() => void reopen(receiptInput)}>Open receipt</Button></div>
+        <div className="tables-panel__receipt-input"><TextInput plain aria-label="Receipt ID" value={receiptInput} onChange={(event) => setReceiptInput(event.target.value)} placeholder="Receipt ID" /><Button size="small" disabled={!!busy || !receiptInput.trim()} onClick={() => void reopen(receiptInput)}>Open receipt</Button></div>
         {history.filter((item) => item.source === selected.source && item.path === selected.path && item.sheet === description.sheet).map((item) => <Button variant="plain" className="tables-panel__history-item" key={item.id} disabled={!!busy} onClick={() => void reopen(item.id, item.question)}>{item.question} <span>{item.id.slice(0, 8)}…</span></Button>)}
       </details>
       {answer && <section className="table-receipt" aria-label="Calculation receipt">

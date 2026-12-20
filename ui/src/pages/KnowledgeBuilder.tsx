@@ -625,7 +625,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             <Button onClick={()=>setPinned(!pinned)}>{pinned ? "Unpin to canvas" : "Pin to dock"}</Button>
           </div>
           <small><Glyph kind="kb" /> {saved ? "Composed knowledge base" : review ? "Review selection" : "New knowledge base"}</small>
-          {saved ? <h2>{saved}</h2> : <TextInput aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
+          {saved ? <h2>{saved}</h2> : <TextInput plain aria-label="Knowledge base name" placeholder="Name your knowledge base" maxLength={128} disabled={!mutable}
             value={name} onChange={e => setName(e.target.value)} />}
           <Button variant="plain" className="builder-count" onClick={() => setShowFiles(!showFiles)} aria-expanded={showFiles}>
             {plural(displayed.length)} from {new Set(displayed.map(f=>f.origin)).size} {new Set(displayed.map(f=>f.origin)).size === 1 ? "KB" : "KBs"} {showFiles ? "⌃" : "⌄"}
@@ -654,7 +654,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
             setName(""); setSaved(""); setQuery(""); setHits(null);
           }}>Use as a starting point</Button></div>
           <form onSubmit={e => { e.preventDefault(); if (query.trim() && !busy) search(); }}>
-            <TextInput aria-label="Search this KB" value={query} placeholder="Search or ask this KB" onChange={e => setQuery(e.target.value)} />
+            <TextInput plain aria-label="Search this KB" value={query} placeholder="Search or ask this KB" onChange={e => setQuery(e.target.value)} />
             <div className="builder-actions">
               <Button variant="plain" type="submit" className="builder-primary" disabled={!query.trim() || !!busy}>Search</Button>
               <Button disabled={!query.trim() || !!busy} onClick={() => triggerInlineAsk({
@@ -678,7 +678,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
     <header className="builder-header">
       <div><small>Workspace / {canvas ? "KB canvas" : "Catalog"}</small><h1>Knowledge Builder</h1></div>
       {shared ? <small>Shared-token workspace</small> : <Link className="btn" to="/boards">Private boards</Link>}
-      <Select aria-label="Knowledge base canvas" disabled={!!busy || !persistence.ready} value={canvas?.kind==="kb"?canvas.kb:""} onChange={e=>void switchCanvas(e.target.value?{kind:"kb",kb:e.target.value}:null)}>
+      <Select plain aria-label="Knowledge base canvas" disabled={!!busy || !persistence.ready} value={canvas?.kind==="kb"?canvas.kb:""} onChange={e=>void switchCanvas(e.target.value?{kind:"kb",kb:e.target.value}:null)}>
         <option value="">{built?"Source canvases":"All KBs · catalog"}</option>
         {bases.map(k=><option key={k.id} value={k.id}>{k.name} · {k.kind === "configured" ? "Configured" : k.kind === "short" ? "Short-lived" : "Long-lived"}</option>)}
       </Select>
@@ -686,7 +686,7 @@ function BuilderSession({canvas,navigate}:{canvas:CanvasRef|null;navigate:(next:
       <small role="status">{persistence.status} · {canvas ? "Canvas" : "Catalog draft"}</small>
       <Button disabled={!persistence.ready || !!busy} onClick={()=>void persistence.flush()}>Save now</Button>
       <Link className="btn" to="/">Back to knowledge base</Link>
-      <Select aria-label="Open a composed knowledge base" disabled={!!busy || !persistence.ready} value={saved} onChange={e => {if(e.target.value)void switchCanvas({kind:"built",kb:e.target.value});}}>
+      <Select plain aria-label="Open a composed knowledge base" disabled={!!busy || !persistence.ready} value={saved} onChange={e => {if(e.target.value)void switchCanvas({kind:"built",kb:e.target.value});}}>
         <option value="">Open a built KB</option>
         {scopes.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
       </Select>

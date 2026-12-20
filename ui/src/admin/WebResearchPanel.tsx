@@ -56,7 +56,7 @@ export function WebResearchPanel({ scope }: { scope?: SettingScope } = {}) {
         <legend className="muted small">Default for every answer</legend>
         {data.modes.map((value) => (
           <label key={value} className="small">
-            <TextInput
+            <TextInput plain
               type="radio"
               name="web-research-mode"
               checked={mode === value}

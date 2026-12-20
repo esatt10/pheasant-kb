@@ -72,7 +72,7 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         <legend className="muted small">Default for every answer</legend>
         {data.modes.map((value) => (
           <label key={value} className="small">
-            <TextInput
+            <TextInput plain
               type="radio"
               name="answer-reuse-mode"
               checked={data.mode === value}
@@ -83,7 +83,7 @@ function ReusePanel({ scope }: { scope?: SettingScope }) {
         ))}
         <label className="small">
           Keep an answer for{" "}
-          <Select
+          <Select plain
             value={data.ttl_seconds}
             onChange={(event) => change.mutate({ ttl_seconds: Number(event.target.value) })}
           >
@@ -133,7 +133,7 @@ function ConflictsPanel() {
         <h2 className="section__title" id="conflicts-title">
           Sources that disagree
         </h2>
-        <Select aria-label="Show disagreements" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+        <Select plain aria-label="Show disagreements" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
           <option value="open">Open</option>
           <option value="resolved">Resolved</option>
           <option value="all">All</option>

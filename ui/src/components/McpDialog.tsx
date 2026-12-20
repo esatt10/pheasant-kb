@@ -104,7 +104,7 @@ function Scopes({ info }: { info: McpInfo }) {
       {profiles.length ? (
         <label className="field small" style={{ marginBottom: 8 }}>
           <span>Tools</span>
-          <Select value={profile} onChange={(event) => setProfile(event.target.value)}>
+          <Select plain value={profile} onChange={(event) => setProfile(event.target.value)}>
             <option value="">All tools</option>
             {profiles.map((name) => (
               <option key={name} value={name}>

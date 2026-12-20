@@ -132,10 +132,10 @@ export function LiveSourcesPanel() {
           }}
         >
           <Field className="field" label="Name">
-            <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="linear" required />
+            <TextInput plain value={name} onChange={(event) => setName(event.target.value)} placeholder="linear" required />
           </Field>
           <Field className="field" label="Address">
-            <TextInput
+            <TextInput plain
               value={endpoint}
               onChange={(event) => setEndpoint(event.target.value)}
               placeholder="https://mcp.linear.app/mcp"
@@ -143,10 +143,10 @@ export function LiveSourcesPanel() {
             />
           </Field>
           <Field className="field" label="@key (optional)">
-            <TextInput value={key} onChange={(event) => setKey(event.target.value)} placeholder="made from the name" />
+            <TextInput plain value={key} onChange={(event) => setKey(event.target.value)} placeholder="made from the name" />
           </Field>
           <Field className="field" label="What to keep">
-            <Select value={mode} onChange={(event) => setMode(event.target.value as LiveSourceRow["mode"])}>
+            <Select plain value={mode} onChange={(event) => setMode(event.target.value as LiveSourceRow["mode"])}>
               {MODES.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
@@ -155,7 +155,7 @@ export function LiveSourcesPanel() {
             </Select>
           </Field>
           <Field className="field" label="Credentials">
-            <Select value={authMode} onChange={(event) => setAuthMode(event.target.value as "shared" | "delegated")}>
+            <Select plain value={authMode} onChange={(event) => setAuthMode(event.target.value as "shared" | "delegated")}>
               <option value="shared">Shared region connection</option>
               <option value="delegated">Delegated per-user account</option>
             </Select>

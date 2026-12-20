@@ -52,7 +52,7 @@ export function UploadDrop({
           if (event.key === "Enter" || event.key === " ") inputRef.current?.click();
         }}
       >
-        <TextInput
+        <TextInput plain
           ref={inputRef}
           aria-label="Choose files to upload"
           type="file"
@@ -63,7 +63,7 @@ export function UploadDrop({
             event.target.value = "";
           }}
         />
-        <TextInput
+        <TextInput plain
           ref={folderRef}
           aria-label="Choose a folder to upload"
           type="file"

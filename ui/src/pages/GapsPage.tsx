@@ -285,9 +285,9 @@ function GapDetail({ id }: { id: string }) {
           <label>
             {FORM_LABEL[form]}
             {form === "write_record" ? (
-              <TextArea rows={3} value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
+              <TextArea plain rows={3} value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
             ) : (
-              <TextInput value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
+              <TextInput plain value={value} onChange={(event) => setValue(event.target.value)} autoFocus />
             )}
           </label>
           <div className="gaps__actions">

@@ -55,7 +55,7 @@ export function CompanyList({source,rows,standing,criteria,change,link,loading,m
   return <div className="crm-list">
     <div className="crm-toolbar">
       <label className="crm-search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
-        <TextInput type="search" aria-label="Search companies" placeholder="Search by company or domain" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+        <TextInput plain type="search" aria-label="Search companies" placeholder="Search by company or domain" value={search} onChange={e=>setSearch(e.target.value)}/></label>
       <Button onClick={openFilters}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M2 5h4m4 0h8M2 14h8m4 0h4"/><circle cx="8" cy="5" r="2"/><circle cx="12" cy="14" r="2"/></svg>Filters{filterCount?" ("+filterCount+")":""}</Button>
       {filterCount>0&&<Button variant="plain" className="crm-link" onClick={()=>{setSearch("");clear();}}>Clear filters</Button>}
       <span className="crm-spacer"/>

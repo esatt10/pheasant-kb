@@ -20,11 +20,11 @@ export function SyncPreview({ onStarted }: { onStarted: () => void }) {
   return <section className="activity__group" aria-label="Preview a sync">
     <h2 className="activity__group-title">Preview a sync</h2>
     <p className="muted small">Choose a source in the current knowledge base. Other jobs keep their existing controls.</p>
-    <label>Source <Select disabled={run.isPending || preview.isPending} value={source} onChange={(e) => { setSource(e.target.value); edit(); }}>
+    <label>Source <Select plain disabled={run.isPending || preview.isPending} value={source} onChange={(e) => { setSource(e.target.value); edit(); }}>
       <option value="">Select a source</option>
       {(sources.data ?? []).filter((item) => Boolean(item.enabled)).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
     </Select></label>{" "}
-    <label>Mode <Select disabled={run.isPending || preview.isPending} value={mode} onChange={(e) => { setMode(e.target.value as Mode); edit(); }}>
+    <label>Mode <Select plain disabled={run.isPending || preview.isPending} value={mode} onChange={(e) => { setMode(e.target.value as Mode); edit(); }}>
       <option value="incremental">Incremental</option><option value="full">Full</option>
     </Select></label>{" "}
     <Button size="small" disabled={!source || preview.isPending || run.isPending} onClick={() => preview.mutate()}>Preview</Button>{" "}

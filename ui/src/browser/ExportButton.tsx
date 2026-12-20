@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ExportJobResult, JobRecord } from "../api/types";
 import { exportJobFor, takeExport, wantExport } from "../state/background";
-import { Button, Checkbox } from "../components/form";
+import { Button, Checkbox, TextInput } from "../components/form";
 
 type Format = "zip" | "jsonl" | "parquet";
 
@@ -76,7 +76,8 @@ export function ExportPanel({
       <div className="export-control__formats" role="radiogroup" aria-label="Format">
         {FORMATS.map((option) => (
           <label key={option.value} className={`export-control__format${format === option.value ? " is-selected" : ""}`}>
-            <input
+            <TextInput
+              plain
               type="radio"
               name={`export-format-${source}`}
               value={option.value}

@@ -41,7 +41,7 @@ export function GtmPage() {
         <div><small>GTM / Account research</small><h1>{search.get("company")?"Company record":"Companies"}</h1></div>
         <span className="crm-spacer"/>
         {catalogs.length>0&&<label className="crm-source"><span>Catalog</span>
-          <Select value={catalog?.name??""} onChange={e=>setSearch({catalog:e.target.value})}>
+          <Select plain value={catalog?.name??""} onChange={e=>setSearch({catalog:e.target.value})}>
             {!catalog&&<option value="" disabled>Select a catalog</option>}
             {catalogs.map(c=><option key={c.name} value={c.name}>{c.name.split("~").pop()}</option>)}
           </Select></label>}

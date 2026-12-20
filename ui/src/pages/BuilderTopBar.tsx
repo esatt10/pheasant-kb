@@ -370,7 +370,7 @@ export function BuilderTopBar({
         }}
       >
         <label className="builder-topbar__query" title={scopeLabel}>
-          <TextInput
+          <TextInput plain
             type="search"
             aria-label="Find questions, files, or sources in this scope"
             style={{ minWidth: 0, width: "100%" }}
@@ -380,7 +380,7 @@ export function BuilderTopBar({
           />
         </label>
         <div className="builder-topbar__scope">
-          <Select
+          <Select plain
             aria-label={`Search scope: ${scopeLabel}`}
             title={scopeLabel}
             value={scopedChoice}

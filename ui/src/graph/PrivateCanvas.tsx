@@ -270,8 +270,8 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
     {error && <div className="banner banner--error" role="alert">{error}</div>}
     {conflict && <div className="private-canvas__review" role="alert">{conflict} <Button variant="plain" onClick={() => setConflict("")}>Dismiss</Button></div>}
     <div className="private-canvas__toolbar">
-      <label>Board <Select disabled={editBusy} value={board?.id || ""} onChange={(e) => { const id = e.target.value; stopRead(); setBoard(null); setTask(null); setAnswer(null); setReceipt(null); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</Select></label>
-      <label>New board <TextInput value={boardName} onChange={(e) => setBoardName(e.target.value)} /></label>
+      <label>Board <Select plain disabled={editBusy} value={board?.id || ""} onChange={(e) => { const id = e.target.value; stopRead(); setBoard(null); setTask(null); setAnswer(null); setReceipt(null); if (id) void run(async () => setBoard(await get<Board>(`/pilot/boards/${idPath(id)}`))); }}><option value="">Select a board</option>{boards.map((b) => <option key={b.id} value={b.id}>{b.id}</option>)}</Select></label>
+      <label>New board <TextInput plain value={boardName} onChange={(e) => setBoardName(e.target.value)} /></label>
       <Button variant="plain" disabled={editBusy || !boardName.trim()} onClick={() => void run(async () => { const next = await post<Board>("/pilot/boards", { id: boardName.trim() }); setBoard(next); setBoardName(""); await refreshBoards(); })}>Create board</Button>
       <Button variant="plain" disabled={editBusy || !board?.can_undo} onClick={() => void run(() => operate({ type: "undo", target_operation_id: board?.undo_operation_id }))} title="Undo (Ctrl+Z)">Undo</Button>
       <Button variant="plain" disabled={editBusy || !board?.can_redo} onClick={() => void run(() => operate({ type: "redo", target_operation_id: board?.redo_operation_id }))} title="Redo (Ctrl+Shift+Z)">Redo</Button>
@@ -284,13 +284,13 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
     {board && <div className="private-canvas__layout">
       <section className="private-canvas__main" aria-label="Canvas workspace">
         <div className="private-canvas__toolbar">
-          <label>Card type <Select value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setOrigin(""); }}><option value="knowledge_base">Knowledge base</option><option value="composition_id">Composition</option><option value="assertion">Assertion</option></Select></label>
+          <label>Card type <Select plain value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setOrigin(""); }}><option value="knowledge_base">Knowledge base</option><option value="composition_id">Composition</option><option value="assertion">Assertion</option></Select></label>
           {kind === "assertion" ? <>
-            <label>Kind <Select value={assertionType} onChange={(e) => setAssertionType(e.target.value as Assertion["type"])}>{ASSERTION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select></label>
-            <label>Statement <TextInput value={assertionText} onChange={(e) => setAssertionText(e.target.value)} placeholder="Type a claim or decision" /></label>
+            <label>Kind <Select plain value={assertionType} onChange={(e) => setAssertionType(e.target.value as Assertion["type"])}>{ASSERTION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select></label>
+            <label>Statement <TextInput plain value={assertionText} onChange={(e) => setAssertionText(e.target.value)} placeholder="Type a claim or decision" /></label>
             <Button variant="plain" disabled={editBusy || !assertionText.trim()} onClick={() => void run(async () => { await operate({ type: "add_card", id: key(), assertion: { type: assertionType, text: assertionText.trim(), status: "draft" }, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }); setAssertionText(""); })}>Add assertion</Button>
           </> : <>
-            <label>Source <Select value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">Select</option>{(kind === "knowledge_base" ? bases : scopes.map((s) => ({ id: s.id, name: s.id }))).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>
+            <label>Source <Select plain value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">Select</option>{(kind === "knowledge_base" ? bases : scopes.map((s) => ({ id: s.id, name: s.id }))).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>
             <Button variant="plain" disabled={editBusy || !origin} onClick={() => void run(() => operate({ type: "add_card", id: key(), [kind]: origin, x: 80 + (board.cards.length % 4) * 200, y: 80 + (Math.floor(board.cards.length / 4) % 5) * 130 }))}>Add card</Button>
           </>}
           <Button variant="plain" onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))} aria-label="Zoom out">−</Button><span>{Math.round(zoom * 100)}%</span><Button variant="plain" onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))} aria-label="Zoom in">+</Button>
@@ -333,10 +333,10 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
           <h2>{selected.length} selected</h2>
           {selected.map((card) => <Button variant="plain" className="selection-card" key={card.id} onClick={() => toggleCard(card.id)}>{displayName(card)} ×</Button>)}
           <details><summary>Connect cards</summary>
-            <label>From <Select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</Select></label>
-            <label>To <Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</Select></label>
-            <label>Relation <Select value={edgeRelation} onChange={(e) => setEdgeRelation(e.target.value as EdgeRelation)}>{RELATIONS.map((r) => <option key={r} value={r}>{r}</option>)}</Select></label>
-            <label>Reason <TextInput value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+            <label>From <Select plain value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</Select></label>
+            <label>To <Select plain value={to} onChange={(e) => setTo(e.target.value)}><option value="">Select</option>{board.cards.map((c) => <option key={c.id} value={c.id}>{title(c)}</option>)}</Select></label>
+            <label>Relation <Select plain value={edgeRelation} onChange={(e) => setEdgeRelation(e.target.value as EdgeRelation)}>{RELATIONS.map((r) => <option key={r} value={r}>{r}</option>)}</Select></label>
+            <label>Reason <TextInput plain value={reason} onChange={(e) => setReason(e.target.value)} /></label>
             <Button variant="plain" disabled={editBusy || !from || !to || from === to} onClick={() => void run(async () => { await operate({ type: "add_edge", id: key(), from_id: from, to_id: to, relation: edgeRelation, label: reason.trim() || edgeRelation }); setReason(""); })}>Connect</Button>
           </details>
         </div>
@@ -347,7 +347,7 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
           <Button size="small" onClick={() => void run(() => refreshProposals(board.id))}>Refresh proposals</Button>
         </div>
         <div hidden={panel !== "Scopes"}>
-          <details><summary>Build scope from selected KBs</summary><label>Name <TextInput value={scopeName} onChange={(e) => setScopeName(e.target.value)} /></label><Button variant="plain" disabled={!scopeName.trim() || selectedBases.length < 2} onClick={() => void run(async () => setScopePreview(await post<ScopePreview>("/scope-plans/union", { id: scopeName.trim(), origins: selectedBases, expected: 0, idempotency_key: key() })))}>Preview scope</Button>{scopePreview && <Button variant="plain" onClick={() => void run(async () => { await post(`/scope-plans/${idPath(scopePreview.plan_id)}/apply`, { ...scopePreview.apply_body, preview_token: scopePreview.token }); setScopePreview(null); await refreshChoices(); })}>Save scope</Button>}</details>
+          <details><summary>Build scope from selected KBs</summary><label>Name <TextInput plain value={scopeName} onChange={(e) => setScopeName(e.target.value)} /></label><Button variant="plain" disabled={!scopeName.trim() || selectedBases.length < 2} onClick={() => void run(async () => setScopePreview(await post<ScopePreview>("/scope-plans/union", { id: scopeName.trim(), origins: selectedBases, expected: 0, idempotency_key: key() })))}>Preview scope</Button>{scopePreview && <Button variant="plain" onClick={() => void run(async () => { await post(`/scope-plans/${idPath(scopePreview.plan_id)}/apply`, { ...scopePreview.apply_body, preview_token: scopePreview.token }); setScopePreview(null); await refreshChoices(); })}>Save scope</Button>}</details>
           <PrivateCompositions />
         </div>
         <section hidden={panel !== "Ask"} className="task-inspector">
@@ -355,13 +355,13 @@ export function PrivateCanvas({ onExplore, initialUnion, initialQuestion }: { on
           {!taskActive && <Button variant="plain" disabled={editBusy || (!selectedBases.length && !selectedCompositionIds.length)} onClick={() => void run(async () => { acceptTask(await post<Task>("/pilot/tasks", { id: key(), knowledge_bases: selectedBases, composition_ids: selectedCompositionIds, ttl_seconds: 120 })); setTaskInputs({ bases: selectedBases, compositions: selectedCompositionIds }); setAnswer(null); setReceipt(null); setPromotion(null); })} className="canvas-primary">Start 2-minute task</Button>}
           {task && taskActive && <>
             <div className="task-actions"><strong>{remaining ?? 0}s left</strong><Button variant="plain" onClick={() => void run(async () => acceptTask(await post<Task>(`${taskPath}/extend`, { expected_generation: task.generation, ttl_seconds: 120 })))}>Extend</Button><Button variant="plain" onClick={() => void run(async () => acceptTask(await post<Task>(`${taskPath}/end`, { expected_generation: task.generation })))}>End</Button></div>
-            <label>Search or ask <TextArea value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+            <label>Search or ask <TextArea plain value={query} onChange={(e) => setQuery(e.target.value)} /></label>
             <div className="task-actions">
               <Button variant="plain" disabled={readPending || !query.trim()} onClick={() => void readTask("search")}>Search</Button>
               <Button variant="plain" disabled={readPending || !query.trim()} onClick={() => void readTask("ask")}>Ask</Button>
               {readPending && <Button variant="danger" onClick={stopRead}>Stop</Button>}
             </div>
-            <details><summary>Save task scope as composition</summary><label>Name <TextInput value={promotionName} onChange={(e) => setPromotionName(e.target.value)} /></label><Button variant="plain" disabled={!promotionName.trim()} onClick={() => void run(async () => setPromotion(await post<Promotion>(`${taskPath}/promotion-preview`, { expected_generation: task.generation, promotion_id: key(), target_id: promotionName.trim() })))}>Review</Button>{promotion && <Button variant="plain" onClick={() => void run(async () => { const applied = await post<{ operation_id: string }>(`${taskPath}/promotion-apply`, { expected_generation: task.generation, promotion_id: promotion.promotion_id, preview_token: promotion.preview_token }); setPromotionOperation(applied.operation_id); setPromotion(null); await refreshChoices(); })}>Save</Button>}</details>
+            <details><summary>Save task scope as composition</summary><label>Name <TextInput plain value={promotionName} onChange={(e) => setPromotionName(e.target.value)} /></label><Button variant="plain" disabled={!promotionName.trim()} onClick={() => void run(async () => setPromotion(await post<Promotion>(`${taskPath}/promotion-preview`, { expected_generation: task.generation, promotion_id: key(), target_id: promotionName.trim() })))}>Review</Button>{promotion && <Button variant="plain" onClick={() => void run(async () => { const applied = await post<{ operation_id: string }>(`${taskPath}/promotion-apply`, { expected_generation: task.generation, promotion_id: promotion.promotion_id, preview_token: promotion.preview_token }); setPromotionOperation(applied.operation_id); setPromotion(null); await refreshChoices(); })}>Save</Button>}</details>
             {answer && <div className="scope-results">{answer.answer && <p>{answer.answer}</p>}{(answer.results || answer.citations || []).map((p, i) => <div key={i}><strong>{p.origin}</strong> {p.source || p.source_id} / {p.path}<p>{p.snippet || p.text}</p></div>)}</div>}
             <EvidenceHistory key={`${task.id}:${task.generation}`} task={{ id: task.id, generation: task.generation }} />
           </>}

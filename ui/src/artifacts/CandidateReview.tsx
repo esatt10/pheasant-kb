@@ -516,7 +516,7 @@ export function CandidateReview() {
       </p>
 
       <div className="candidates__toolbar">
-        <TextInput
+        <TextInput plain
           className="input"
           type="search"
           placeholder="Filter proposals…"

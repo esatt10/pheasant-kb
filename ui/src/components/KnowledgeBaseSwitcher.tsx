@@ -49,7 +49,7 @@ export function KnowledgeBaseSwitcher({ fallbackName }: { fallbackName?: string 
 
   return (
     <>
-      <Select
+      <Select plain
         className="topbar__kb topbar__kb-switch"
         aria-label="Knowledge base"
         value={current}
@@ -149,11 +149,11 @@ export function NewKnowledgeBaseDialog({
         <form className="admin-form" onSubmit={submit}>
           <label className="field">
             <span>Name</span>
-            <TextInput value={name} onChange={(event) => setName(event.target.value)} autoFocus required />
+            <TextInput plain value={name} onChange={(event) => setName(event.target.value)} autoFocus required />
           </label>
           <label className="field">
             <span>Keep it</span>
-            <Select value={lifetime} onChange={(event) => setLifetime(event.target.value)}>
+            <Select plain value={lifetime} onChange={(event) => setLifetime(event.target.value)}>
               <option value="0">Until I remove it</option>
               <option value="1">For a day</option>
               <option value="7">For a week</option>
@@ -162,7 +162,7 @@ export function NewKnowledgeBaseDialog({
           </label>
           <label className="field">
             <span>Who can open it</span>
-            <Select value={visibility} onChange={(event) => setVisibility(event.target.value as Visibility)}>
+            <Select plain value={visibility} onChange={(event) => setVisibility(event.target.value as Visibility)}>
               <option value="everyone">Everyone with access to this region</option>
               <option value="members">Me, the people I name and the Admins</option>
               <option value="owner">Only me and the Admins</option>
@@ -171,7 +171,7 @@ export function NewKnowledgeBaseDialog({
           {visibility === "members" ? (
             <label className="field">
               <span>Members (comma-separated)</span>
-              <TextInput
+              <TextInput plain
                 value={members}
                 placeholder="name@company.com, group:Sales"
                 onChange={(event) => setMembers(event.target.value)}
@@ -180,7 +180,7 @@ export function NewKnowledgeBaseDialog({
           ) : null}
           <label className="field">
             <span>Add now (optional, one per line)</span>
-            <TextArea
+            <TextArea plain
               rows={3}
               value={sources}
               placeholder="A folder, a web page or a repository"

@@ -52,7 +52,7 @@ export function PilotEntityDetail({ entityId }: { entityId: string }) {
   if (!detail) return null;
   return <details className="pane__body pane__body--pad">
     <summary>Scoped entity detail (pilot)</summary>
-    <label>Knowledge base <Select value={kb} onChange={(e) => setKb(e.target.value)}>{bases.data?.knowledge_bases.filter((b) => b.kind === "configured" || b.lifecycle === "active").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></label>
+    <label>Knowledge base <Select plain value={kb} onChange={(e) => setKb(e.target.value)}>{bases.data?.knowledge_bases.filter((b) => b.kind === "configured" || b.lifecycle === "active").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></label>
     <p className="muted small">{detail.limitation}</p>
     {error && <div role="alert" className="banner banner--error">{error}</div>}
     <p>Entity: {detail.entity.id} · overlay revision {detail.revision}</p>
@@ -64,9 +64,9 @@ export function PilotEntityDetail({ entityId }: { entityId: string }) {
     <h4>History</h4>{detail.history.map((item) => <p key={`${item.operation_id}-${item.revision}`}>Revision {item.revision} · {item.action} · {item.actor}: {item.reason}</p>)}
     {can("sources.manage") && <section>
       <p className="muted small">Corrections affect only this knowledge base's pilot overlay; the native index is unchanged.</p>
-      <label>Correction <Select value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setPlan(null); }}><option value="merge">Merge into entity</option><option value="split">Split selected mentions</option></Select></label>
-      {kind === "merge" && <label>Target entity ID <TextInput value={target} onChange={(e) => { setTarget(e.target.value); setPlan(null); }} /></label>}
-      <label>Reason <TextInput value={reason} onChange={(e) => { setReason(e.target.value); setPlan(null); }} /></label>
+      <label>Correction <Select plain value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setPlan(null); }}><option value="merge">Merge into entity</option><option value="split">Split selected mentions</option></Select></label>
+      {kind === "merge" && <label>Target entity ID <TextInput plain value={target} onChange={(e) => { setTarget(e.target.value); setPlan(null); }} /></label>}
+      <label>Reason <TextInput plain value={reason} onChange={(e) => { setReason(e.target.value); setPlan(null); }} /></label>
       <Button variant="plain" disabled={busy || !reason.trim() || (kind === "merge" ? !target.trim() : !selected.length || selected.length >= detail.entity.mentions.length)} onClick={() => void run(async () => setPlan(await post<Plan>("/pilot/entity-plans", { knowledge_base: kb, kind, entity_id: entityId, target_entity_id: kind === "merge" ? target.trim() : null, mention_ids: kind === "split" ? selected : [], reason: reason.trim(), expected_revision: detail.revision, idempotency_key: crypto.randomUUID() })))}>Review correction</Button>
       {plan && <div><p>Move {plan.mention_ids.length} mentions from {plan.source.id} to {plan.target_entity_id}. Reason: {plan.reason}</p><ul>{plan.source.mentions.filter((m) => plan.mention_ids.includes(m.id)).map((m) => <li key={m.id}>{m.label || m.id}{m.citations.map((c) => <span key={c.id}> · {c.source} / {c.path}</span>)}</li>)}</ul><Button variant="plain" disabled={busy} onClick={() => void run(async () => { const result = await post<{ operation_id: string }>(`/pilot/entity-plans/${encodeURIComponent(plan.operation_id)}/apply`, { knowledge_base: kb, preview_token: plan.preview_token }); setLastOperation(result.operation_id); setPlan(null); await reload(); })}>Apply reviewed correction</Button></div>}
       {lastOperation && <Button variant="plain" disabled={busy || !reason.trim()} onClick={() => void run(async () => { await post(`/pilot/entity-operations/${encodeURIComponent(lastOperation)}/undo`, { knowledge_base: kb, expected_revision: detail.revision, reason: reason.trim() }); setLastOperation(""); await reload(); })}>Undo last correction</Button>}

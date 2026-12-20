@@ -22,7 +22,7 @@ export function AttachButton({
   };
   return (
     <>
-      <TextInput ref={files} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
+      <TextInput plain ref={files} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
         onChange={(event) => take(event.target.files)} data-testid="composer-attach-input" />
       <Button variant="plain"
         type="button"

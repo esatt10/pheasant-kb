@@ -88,7 +88,7 @@ export function BuilderQuestions({ scope, draftScope, selectionScope, onAsk, onO
       <Button aria-pressed={scopeChoice==="selection"} disabled={!selectionScope} onClick={()=>{setScopeChoice("selection");setCursor(null);setPreviousCursors([]);}}>This node</Button>
       <Button aria-pressed={scopeChoice==="draft"} onClick={()=>{setScopeChoice("draft");setCursor(null);setPreviousCursors([]);}}>In this draft</Button>
     </div>
-    <label className="builder-question-filter">Filter questions<TextInput autoFocus value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a question" /></label>
+    <label className="builder-question-filter">Filter questions<TextInput plain autoFocus value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find a question" /></label>
     {error && <p role="alert">{error}</p>}{busy && !rows.length && <p role="status">Loading questions…</p>}
     {evidenceError && <p role="alert">{evidenceError}</p>}
     {Object.keys(statusCounts).length > 0 && <div className="builder-question-status" aria-label="Question status counts">{Object.entries(statusCounts).map(([status,count])=><span key={status}>{status}: {count}</span>)}</div>}

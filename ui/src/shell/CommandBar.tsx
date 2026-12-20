@@ -218,7 +218,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       <div className="cmdbar__panel" role="dialog" aria-modal="true" aria-label="Command bar">
         <div className="cmdbar__field">
           <Icon name="search" size={18} />
-          <TextInput
+          <TextInput plain
             ref={inputRef}
             className="cmdbar__input"
             role="combobox"

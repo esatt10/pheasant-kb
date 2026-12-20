@@ -105,7 +105,7 @@ export function HorizonControls({
             </Button>
           </>
         )}
-        <Select
+        <Select plain
           className="btn btn--small"
           value={layout}
           onChange={(event) => onLayout(event.target.value as GraphLayout)}

@@ -203,7 +203,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                 <p>{typeInfo?.description}</p>
                 {type === "web_collection" ? (<>
                   <Field className="field" label={crawl ? "Seed URLs, one per line" : "Page URLs, one per line"}>
-                    <TextArea
+                    <TextArea plain
                       className="text-area"
                       value={urlsText}
                       onChange={(e) => setUrlsText(e.target.value)}
@@ -321,7 +321,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
 
             <div className="form-grid">
               <Field className="field" label="Include patterns">
-                <TextArea
+                <TextArea plain
                   className="text-area"
                   value={includeText}
                   onChange={(e) => setIncludeText(e.target.value)}
@@ -329,7 +329,7 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
                 />
               </Field>
               <Field className="field" label="Exclude patterns">
-                <TextArea
+                <TextArea plain
                   className="text-area"
                   value={excludeText}
                   onChange={(e) => setExcludeText(e.target.value)}
@@ -382,11 +382,11 @@ export function AddSourceWizard({ source, onClose }: AddSourceWizardProps) {
               </div>
               {type !== "web_collection" && (
                 <Field className="field" label="URLs">
-                  <TextArea className="text-area" value={urlsText} onChange={(e) => setUrlsText(e.target.value)} />
+                  <TextArea plain className="text-area" value={urlsText} onChange={(e) => setUrlsText(e.target.value)} />
                 </Field>
               )}
               <Field className="field" label="Connector JSON">
-                <TextArea className="text-area text-area--code" value={connectorText} onChange={(e) => setConnectorText(e.target.value)} />
+                <TextArea plain className="text-area text-area--code" value={connectorText} onChange={(e) => setConnectorText(e.target.value)} />
               </Field>
             </details>
 

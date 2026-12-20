@@ -48,11 +48,11 @@ export function BuilderAsk({bases,focus,files,close,create,inspect,initialQuesti
     <div className="builder-actions"><h2>Ask the catalog</h2><Button onClick={close}>Close</Button></div>
     <form onSubmit={e=>{e.preventDefault();void search();}}>
       {initialScope==="focus" && scope==="focus" && <small className="builder-scope-chip">Exact evidence file · {focus?.files[0]?.origin} / {focus?.files[0]?.source} / {focus?.files[0]?.path}</small>}
-      <TextInput aria-label="Concept" autoFocus maxLength={256} placeholder="Find a concept or phrase" value={query} onChange={e=>setQuery(e.target.value)}/>
-      <Select aria-label="Search depth" value={depth} onChange={e=>setDepth(e.target.value==="deep"?"deep":"shallow")}>
+      <TextInput plain aria-label="Concept" autoFocus maxLength={256} placeholder="Find a concept or phrase" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <Select plain aria-label="Search depth" value={depth} onChange={e=>setDepth(e.target.value==="deep"?"deep":"shallow")}>
         <option value="shallow">Shallow · metadata</option><option value="deep">Deep · indexed text</option>
       </Select>
-      <Select aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value as "all"|"bases"|"focus"|"draft")}>
+      <Select plain aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value as "all"|"bases"|"focus"|"draft")}>
         <option value="all">All accessible KBs</option><option value="bases">Choose KBs</option>
         <option value="focus" disabled={!focus?.files.length}>Selection · {focus?.name || "none"}</option>
         <option value="draft" disabled={!files.length}>Linked files ({files.length})</option>
@@ -65,7 +65,7 @@ export function BuilderAsk({bases,focus,files,close,create,inspect,initialQuesti
     {result && <><small>{result.tag.kind} · {result.tag.query} · {result.tag.scope} · {result.hits.length} matches{result.hits.length===50?" (first 50)":""}</small>
       {!!result.hits.length && <><div className="builder-actions"><label><Checkbox checked={picked.size===result.hits.length}
         onChange={e=>setPicked(new Set(e.target.checked?result.hits.map(identity):[]))}/> Select all</label>
-        <TextInput aria-label="Group name" maxLength={128} value={title} onChange={e=>setTitle(e.target.value)}/>
+        <TextInput plain aria-label="Group name" maxLength={128} value={title} onChange={e=>setTitle(e.target.value)}/>
         <Button disabled={!picked.size || !title.trim()} onClick={()=>create({...result.tag,name:title.trim(),members:result.hits.filter(f=>picked.has(identity(f)))})}>Add group ({picked.size})</Button></div>
         {result.hits.map(hit=><div className="builder-match" key={identity(hit)}><Checkbox aria-label={"Select "+hit.path} checked={picked.has(identity(hit))}
           onChange={()=>setPicked(prev=>{const next=new Set(prev);if(!next.delete(identity(hit)))next.add(identity(hit));return next;})}/>

@@ -59,7 +59,7 @@ function ArtifactSettingsBar() {
           </label>
           <label>
             Also index every{" "}
-            <NumberInput data-permission="artifacts.manage"
+            <NumberInput plain data-permission="artifacts.manage"
               min={0}
               defaultValue={Math.round(current.index_interval_seconds / 60)}
               onBlur={(event) => number("index_interval_seconds", String(Number(event.target.value) * 60))}
@@ -75,14 +75,14 @@ function ArtifactSettingsBar() {
           </label>
           <label>
             Archive drafts after{" "}
-            <NumberInput data-permission="artifacts.manage"
+            <NumberInput plain data-permission="artifacts.manage"
               min={0}
               defaultValue={current.retention_days}
               onBlur={(event) => number("retention_days", event.target.value)}
             />{" "}
             days (0 keeps)
           </label>
-          <label>Keep finished jobs for <NumberInput data-permission="artifacts.manage" min={0}
+          <label>Keep finished jobs for <NumberInput plain data-permission="artifacts.manage" min={0}
             defaultValue={current.job_retention_days}
             onBlur={event => number("job_retention_days", event.target.value)} /> days (0 keeps)</label>
           <label>
